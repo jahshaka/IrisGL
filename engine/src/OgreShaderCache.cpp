@@ -653,7 +653,7 @@ bool ShaderCache::readManifestAt(const std::string &dir, std::vector<Entry> &fil
     return true;
 }
 
-bool ShaderCache::writeManifest(const std::vector<Entry> &files, unsigned shaders) const {
+bool ShaderCache::writeManifestAt(const std::string &dir, const std::vector<Entry> &files, unsigned shaders) {
     std::ostringstream o;
     o << "jahshaka-shader-cache " << kCacheFormat << "\n"
       << "saved " << nowUnixMs() << "\n"
@@ -661,7 +661,7 @@ bool ShaderCache::writeManifest(const std::vector<Entry> &files, unsigned shader
     for (const Entry &e : files)
         o << "file " << e.name << " " << e.bytes << " " << e.hash << " " << e.key << "\n";
     const std::string s = o.str();
-    return iris::files::writeAtomic(iris::files::path(path(kManifest)), s);
+    return iris::files::writeAtomic(iris::files::path(dir + "/" + kManifest), s);
 }
 
 bool ShaderCache::readVerified(const Entry &e, std::string &out) const { return readVerifiedAt(mDir, e, out); }
@@ -1826,7 +1826,275 @@ ShaderCacheStats ShaderCache::stats(Ogre::Root *root) const {
     return s;
 }
 
+// ---------------------------------------------------------------------------
+// THE MERGE (WARM-SHARE-1 call 7, the lead's ruling 2026-11-29): N processes warm one shared cache, each its own set; a
+// promotion that REPLACED it dropped every set but the last one's (fresh_home.sh rule 3: H2,
+// spikes/shader-system-1/w1/h2/H2.md). Each entry is content-keyed, so a union is never stale: the SPIR-V by Ogre's
+// microcode hash, a recipe by HlmsDiskCache::jahEntryKey (one template checksum: another's recipes are the newer file's
+// alone - Ogre would re-parse the older ones), a compute record by its input key. The pipeline blob is the driver's and
+// cannot be merged without a device: the newer cache's (the manifests' saved stamps). The stamps: the union's, each
+// entry's latest. No device, no engine, no Ogre manager: every entry is COPIED as the bytes its writer wrote.
+namespace {
+using Key128 = std::pair<std::uint64_t, std::uint64_t>;
+static_assert(sizeof(Ogre::GpuProgramManager::Hash) == 16, "the microcode file's hash is 16 bytes");
+
+/// Ogre's microcode file (OgreGpuProgramManager.cpp saveMicrocodeCache): a uint32 count, then per blob its 16-byte hash, a
+/// uint32 length and the bytes - each blob's whole record by its hash. False unless the bytes are exactly that.
+bool microcodeRecords(const std::string &b, std::map<Key128, std::string_view> &out) {
+    std::uint32_t n = 0;
+    if (b.size() < sizeof n) return false;
+    std::memcpy(&n, b.data(), sizeof n);
+    size_t at = sizeof n;
+    for (std::uint32_t i = 0; i < n; ++i) {
+        std::uint64_t h[2];
+        std::uint32_t len = 0;
+        if (b.size() - at < sizeof h + sizeof len) return false;
+        std::memcpy(h, b.data() + at, sizeof h);
+        std::memcpy(&len, b.data() + at + sizeof h, sizeof len);
+        const size_t record = sizeof h + sizeof len + size_t(len);
+        if (b.size() - at < record) return false;
+        out.emplace(Key128{ h[0], h[1] }, std::string_view(b.data() + at, record));
+        at += record;
+    }
+    return at == b.size();
+}
+
+/// AN hlms.N.bin's PARTS, walked in Ogre's layout (fork OgreHlmsDiskCache.cpp saveTo) with Ogre's own field readers -
+/// never loadFrom, whose PSO list asks a render system for its blocks: `identity`, every header byte a recipe's meaning
+/// rests on (the version, the template checksum, the type, the shader profile, the language, the precision); `head`,
+/// that and the datablocks' piece files; each recipe's bytes by its content key (jahEntryKey: the engine's stamp key);
+/// `tail`, the PSO list. Another version is another layout: no layer this walk reads (the live row reds on a bump).
+struct HlmsParts {
+    std::string_view identity, head, tail;
+    std::vector<std::pair<Key128, std::string_view>> recipes;
+};
+constexpr std::uint16_t kHlmsLayoutVersion = 7u;   // fork OgreHlmsDiskCache.cpp c_hlmsDiskCacheVersion
+
+bool hlmsParts(std::string &bytes, HlmsParts &p) {
+    Ogre::HlmsDiskCache d(nullptr);   // its readers only: they touch no manager
+    Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(bytes.data(), bytes.size(), false, true));
+    const auto raw = [&s](void *v, size_t n) { return s->read(v, n) == n; };
+    const auto upTo = [&bytes, &s](size_t from) { return std::string_view(bytes.data() + from, s->tell() - from); };
+    std::uint16_t version = 0, debugStr = 0, hashBits = 0, langVer = 0;
+    std::uint64_t hash[2];
+    std::uint8_t type = 0, precision = 0, fastHack = 0;
+    std::uint32_t n = 0;
+    Ogre::String str;
+    try {
+        if (!raw(&version, 2) || version != kHlmsLayoutVersion || !raw(&debugStr, 2) || !raw(&hashBits, 2) ||
+            !raw(hash, 16) || !raw(&type, 1))
+            return false;
+        d.mDebugStrSize = debugStr;
+        d.load(s, str);   // the shader profile
+        if (!raw(&langVer, 2) || !raw(&precision, 1) || !raw(&fastHack, 1)) return false;
+        p.identity = upTo(0);
+        if (!raw(&n, 4)) return false;
+        for (std::uint32_t i = 0; i < n; ++i) {   // the datablocks' piece files: hash, file name, resource group
+            if (!raw(hash, 16)) return false;
+            d.load(s, str);
+            d.load(s, str);
+        }
+        p.head = upTo(0);
+        if (!raw(&n, 4)) return false;
+        for (std::uint32_t i = 0; i < n; ++i) {   // a recipe: its merged properties and pieces, then each stage's source
+            const size_t at = s->tell();
+            Ogre::HlmsDiskCache::SourceCode recipe;   // (its merged cache: Hlms::RenderableCache is Hlms-protected)
+            d.load(s, recipe.mergedCache);
+            for (size_t j = 0; j < Ogre::NumShaderTypes; ++j) d.load(s, str);
+            Ogre::uint64 k[2];
+            Ogre::HlmsDiskCache::jahEntryKey(recipe.mergedCache, k);
+            p.recipes.emplace_back(Key128{ k[0], k[1] }, upTo(at));
+        }
+    } catch (const std::exception &) {   // Ogre's exceptions and a length no allocation holds
+        return false;
+    }
+    p.tail = std::string_view(bytes.data() + s->tell(), bytes.size() - s->tell());
+    return p.tail.size() >= sizeof(std::uint32_t);   // the PSO list's count at least: a short read ends before it
+}
+}  // namespace
+
+ShaderCacheMerge ShaderCache::merge(const std::string &into, const std::string &from) {
+    ShaderCacheMerge r;
+    const auto refused = [&r](const std::string &why) { r.refusal = why; return r; };
+    // INTO's WRITER LOCK FIRST (rule 4): no engine writes it while it is read and rewritten; kept to the return.
+    struct Lock {
+        int fd = -1;
+        ~Lock() { if (fd >= 0) ::close(fd); }
+    } lock;
+    lock.fd = ::open((into + "/" + kLockFile).c_str(), O_RDWR | O_CREAT, 0644);
+    struct flock fl {};
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    if (lock.fd < 0 || ::fcntl(lock.fd, F_SETLK, &fl) != 0)
+        return refused(into + ": IN USE - its writer lock (" + kLockFile + ") is held by another process, or it is no "
+                       "directory");
+
+    // EVERY INPUT READ AND VERIFIED WHOLE before a byte is written: a refusal leaves `into` as it was.
+    struct Side {
+        std::string dir;
+        std::vector<Entry> files;
+        long long saved = 0;
+        unsigned shaders = 0;
+        std::map<std::string, std::string> bytes;   ///< by file name, verified
+        const Entry *entry(const std::string &name) const {
+            for (const Entry &e : files)
+                if (e.name == name) return &e;
+            return nullptr;
+        }
+    };
+    Side in{ into }, fr{ from };
+    for (Side *s : { &in, &fr }) {
+        if (!readManifestAt(s->dir, s->files, &s->saved, &s->shaders))
+            return refused(s->dir + ": CORRUPT - no " + kManifest + " of this cache format (" +
+                           std::to_string(kCacheFormat) + ")");
+        for (const Entry &e : s->files) {
+            if (layerOf(e.name) == Layer::Unknown)
+                return refused(s->dir + ": CORRUPT - its manifest names " + e.name + ", no layer of the cache");
+            if (!readVerifiedAt(s->dir, e, s->bytes[e.name]))
+                return refused(s->dir + ": CORRUPT - " + e.name + " fails its manifest (missing, its length or its checksum)");
+        }
+    }
+    // FOREIGN IDENTITY: a layer both hold, at another key (another build, GPU, driver or render system) - never merged.
+    const auto keys = [](const Side &s) {
+        std::map<Layer, std::set<std::string>> k;
+        for (const Entry &e : s.files) k[layerOf(e.name)].insert(e.key);
+        return k;
+    };
+    const auto keysIn = keys(in), keysFrom = keys(fr);
+    for (const auto &l : keysIn) {
+        const auto it = keysFrom.find(l.first);
+        if (it != keysFrom.end() && it->second != l.second)
+            return refused(from + ": FOREIGN IDENTITY - its " + (l.first == Layer::Hlms ? std::string("hlms.N.bin") :
+                           l.first == Layer::Pipeline ? std::string("pipeline.cache") :
+                           l.first == Layer::Microcode ? std::string("microcode.cache") : std::string("compute.bin")) +
+                           " is at key " + shortKey(*it->second.begin()) + ", " + into + "'s at " + shortKey(*l.second.begin()));
+    }
+    Side &newer = fr.saved > in.saved ? fr : in;
+    Side &older = &newer == &fr ? in : fr;
+
+    std::set<std::string> names;
+    for (const Side *s : { &in, &fr })
+        for (const Entry &e : s->files) names.insert(e.name);
+    std::map<std::string, std::string> out;   // the merged layers, by name
+    std::map<std::string, std::string> outKey;
+    const auto bytesOf = [](Side &s, const std::string &name) -> std::string * {
+        const auto it = s.bytes.find(name);
+        return it == s.bytes.end() ? nullptr : &it->second;
+    };
+    for (const std::string &name : names) {
+        Side &owner = newer.entry(name) ? newer : older;
+        outKey[name] = owner.entry(name)->key;
+        std::string *a = bytesOf(in, name), *b = bytesOf(fr, name);
+        switch (layerOf(name)) {
+        case Layer::Pipeline:
+            out[name] = *bytesOf(owner, name);
+            break;
+        case Layer::Microcode: {
+            std::map<Key128, std::string_view> mi, mf;
+            if (a && !microcodeRecords(*a, mi)) return refused(into + ": CORRUPT - " + name + " is no microcode layer");
+            if (b && !microcodeRecords(*b, mf)) return refused(from + ": CORRUPT - " + name + " is no microcode layer");
+            for (const auto &e : mf) r.microcodeAdded += mi.emplace(e).second ? 1u : 0u;
+            const std::uint32_t n = std::uint32_t(mi.size());
+            std::string &o = out[name];
+            o.assign(reinterpret_cast<const char *>(&n), sizeof n);
+            for (const auto &e : mi) o.append(e.second);
+            r.microcode += n;
+            break;
+        }
+        case Layer::Compute: {
+            ComputeLayerRead ri, rf;
+            if (a) ri = readComputeLayer(a->data(), a->size());
+            if (b) rf = readComputeLayer(b->data(), b->size());
+            if (a && !ri.ok) return refused(into + ": CORRUPT - " + name + " is no compute layer");
+            if (b && !rf.ok) return refused(from + ": CORRUPT - " + name + " is no compute layer");
+            std::set<ComputeKey128> have;
+            std::vector<ComputeRecordPtr> records;
+            for (ComputeLayerRead *side : { &ri, &rf })
+                for (ComputeCodeRecord &rec : side->records)
+                    if (have.insert(rec.inputKey).second) {
+                        r.computeAdded += side == &rf ? 1u : 0u;
+                        records.push_back(std::make_shared<const ComputeCodeRecord>(std::move(rec)));
+                    }
+            const std::vector<char> o = writeComputeLayer(records);
+            out[name].assign(o.data(), o.size());
+            r.compute += unsigned(records.size());
+            break;
+        }
+        case Layer::Hlms: {
+            // The newer file is the base (its header, piece files and PSO list); the older's recipes join it when both
+            // hold one identity (one template checksum, type, shader profile, language and precision).
+            HlmsParts pi, pf;
+            if (a && !hlmsParts(*a, pi)) return refused(into + ": CORRUPT - " + name + " is no Hlms disk cache this build reads");
+            if (b && !hlmsParts(*b, pf)) return refused(from + ": CORRUPT - " + name + " is no Hlms disk cache this build reads");
+            const HlmsParts &pn = !b || (a && &newer == &in) ? pi : pf;
+            const HlmsParts &po = &pn == &pi ? pf : pi;
+            const bool oneIdentity = a && b && pn.identity == po.identity;
+            std::set<Key128> have, before;
+            for (const auto &e : pi.recipes) before.insert(e.first);
+            std::string body;
+            std::uint32_t n = 0u;
+            for (const HlmsParts *p : { &pn, &po }) {
+                if (p == &po && !oneIdentity) break;
+                for (const auto &e : p->recipes)
+                    if (have.insert(e.first).second) {
+                        body.append(e.second);
+                        ++n;
+                        r.recipesAdded += before.count(e.first) ? 0u : 1u;
+                    }
+            }
+            std::string &o = out[name];
+            o.assign(pn.head);
+            o.append(reinterpret_cast<const char *>(&n), sizeof n);
+            o.append(body);
+            o.append(pn.tail);
+            r.recipes += n;
+            break;
+        }
+        case Layer::Unknown:
+            break;
+        }
+    }
+
+    // THE STAMPS (EntryUses.h): each entry's latest of the two tables, the later launch; a table that is not whole is
+    // not read (as load() reads it), and with neither `into`'s file stands.
+    UseTable uses;
+    std::uint32_t launch = 0u;
+    bool stamped = false;
+    for (const Side *s : { &in, &fr }) {
+        const std::optional<std::string> bytes = iris::files::readAll(iris::files::path(s->dir + "/" + kEntryUses));
+        UseTable t;
+        std::uint32_t l = 0u;
+        if (!bytes || !readUseTable(bytes->data(), bytes->size(), t, l)) continue;
+        stamped = true;
+        launch = std::max(launch, l);
+        for (const auto &e : t) uses[e.first] = std::max(uses[e.first], e.second);
+    }
+
+    // THE WRITE: the layers, the stamps (a table ahead of its generation only stamps an entry later, never evicts one
+    // sooner), then the manifest - the publication: until it is written a reader sees the previous generation.
+    std::vector<Entry> files;
+    for (const auto &o : out) {
+        if (!iris::files::writeAtomic(iris::files::path(into + "/" + o.first), o.second))
+            return refused(into + ": could not write " + o.first + " - its manifest was not rewritten");
+        files.push_back({ o.first, o.second.size(), hex128(o.second.data(), o.second.size()), outKey[o.first] });
+    }
+    if (stamped) {
+        const std::vector<char> table = writeUseTable(uses, launch);
+        if (!iris::files::writeAtomic(iris::files::path(into + "/" + kEntryUses),
+                                      std::string_view(table.data(), table.size())))
+            return refused(into + ": could not write " + kEntryUses + " - its manifest was not rewritten");
+    }
+    if (!writeManifestAt(into, files, std::max(in.shaders, fr.shaders)))
+        return refused(into + ": could not write " + kManifest);
+    r.merged = true;
+    return r;
+}
+
 }  // namespace detail
+
+ShaderCacheMerge mergeShaderCache(const std::string &into, const std::string &from) {
+    return detail::ShaderCache::merge(into, from);
+}
 
 // THE ENGINE's SHADER IDENTITY, NO DEVICE (SHADER-SYSTEM-1 stage 6a; Engine.h): the cache's own build terms
 // (detail::buildLayerKeyInputs, what configure() starts from), composed and hashed exactly as the cache does.

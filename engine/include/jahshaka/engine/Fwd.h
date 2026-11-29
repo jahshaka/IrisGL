@@ -203,5 +203,6 @@ struct ViewFrames;
 enum class TargetFormat;
 struct WindowTargetShape;
 struct ShaderIdentity;
+struct ShaderCacheMerge;
 
 }}  // namespace jahshaka::engine

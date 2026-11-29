@@ -156,6 +156,17 @@ struct ShaderIdentity {
     std::string raySpirvId;      ///< JAHSHAKA_RAY_SPIRV_ID: the ray tier's SPIR-V ("none": the tier compiled out)
 };
 
+/// WHAT A CACHE MERGE DID (mergeShaderCache, Engine.h): `merged` false = REFUSED, `refusal` naming the input and its
+/// fault, the target untouched (or, past every check, the file the disk would not take); else each union layer's
+/// entries after the merge and, of them, those `from` added.
+struct ShaderCacheMerge {
+    bool        merged = false;
+    std::string refusal;
+    unsigned    microcode = 0, microcodeAdded = 0;   ///< SPIR-V blobs, by Ogre's microcode hash
+    unsigned    recipes = 0, recipesAdded = 0;       ///< Hlms recipes, every hlms.N.bin, by their content key
+    unsigned    compute = 0, computeAdded = 0;       ///< compute records, by their input key (7.7)
+};
+
 /// What the persistent shader cache did this run, and what is on disk
 /// (SHADER_CACHE_SPEC.md §4.5). `app.shaderCache()` is this struct.
 struct ShaderCacheStats {

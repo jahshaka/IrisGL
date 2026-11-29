@@ -84,6 +84,12 @@ std::string mediaDigest(const std::string &dir);
 /// `engine-identity engine=<engine>|ray=<ray-spirv>|media=<media>|cache=<cache>`, one `<name> <value>` each, `media` the
 /// caller's mediaDigest of its media/. An executable adds its own lines after them (the app: `pass-code`, `identity`).
 std::string shaderIdentityText(const std::string &mediaDigest);
+/// THE CACHE MERGE (WARM-SHARE-1 call 7; `jahlab --merge-shader-cache <into> <from>`): no engine, no device. `from`'s
+/// entries join `into`'s - the union of the SPIR-V, the Hlms recipes (of one template checksum; another's: the newer
+/// file whole) and the compute records, the newer cache's pipeline blob (the manifests' saved stamps) - and `into` holds
+/// the merged generation. REFUSED, nothing written: an input that is no cache, a file that fails its manifest or does not
+/// parse whole (CORRUPT), a layer both hold at another key (FOREIGN IDENTITY), `into`'s writer lock held by a process.
+ShaderCacheMerge mergeShaderCache(const std::string &into, const std::string &from);
 
 /// A renderable scene. Views draw it; several Views may share one, or each may own one.
 /// Owned by the Engine: destroy with Engine::destroyScene().

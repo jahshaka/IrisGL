@@ -3341,6 +3341,9 @@ public:
     void prewarmCompute();
 
     ShaderCacheStats stats(Ogre::Root *root) const;
+    /// THE MERGE (mergeShaderCache, Engine.h, says the law): every input read and verified whole BEFORE a byte of
+    /// `into` is written - a refusal leaves it untouched; then its layers, the manifest, the stamps (the union's).
+    static ShaderCacheMerge merge(const std::string &into, const std::string &from);
     void progress(unsigned &compiled, unsigned &fromCache, unsigned &expected) const;
     /// Of `compiled`, those compiled on the background compiler's threads (ASYNC-SHADERS-1).
     void backgroundCompiles(unsigned &background, unsigned &foreground) const;
@@ -3445,7 +3448,8 @@ private:
                                unsigned *shaders);
     /// `shaders` is passed rather than read from mExpectedShaders: the writer
     /// thread calls this, and the member belongs to the caller's thread.
-    bool  writeManifest(const std::vector<Entry> &files, unsigned shaders) const;
+    bool  writeManifest(const std::vector<Entry> &files, unsigned shaders) const { return writeManifestAt(mDir, files, shaders); }
+    static bool writeManifestAt(const std::string &dir, const std::vector<Entry> &files, unsigned shaders);
     /// Reads `name`, checks it against the manifest entry, and returns the bytes.
     /// Empty on any mismatch — the caller then wipes.
     bool  readVerified(const Entry &e, std::string &out) const;
