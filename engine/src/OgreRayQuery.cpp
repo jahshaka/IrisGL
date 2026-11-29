@@ -1057,8 +1057,14 @@ public:
     /// runs this frame - its build starts now, if it is not started (the render thread; no wait), before the passes.
     void needReflectAhead() { launchAhead(kAheadReflect); }
     /// EVERY BUILD AT ONCE (Engine::prepareRayPipelines, COLD-BOOT-1 stage 4): the startup gate's first frame starts them
-    /// all, the reflection's first (the id order) - each on its own worker, none waited for here.
-    void launchAllAhead() { for (unsigned i = 0; i < kAheadCount; ++i) launchAhead(AheadId(i)); }
+    /// all - each on its own worker, none waited for (SHADER-SYSTEM-1 7.2: the gate never waits for a ray build). THE
+    /// GATHER FIRST: every view's GI route (ROUTE-ROWS-1) is drawn on it, so the editor's first frames need it soonest;
+    /// then the id order (a build already started is not started again).
+    void launchAllAhead()
+    {
+        launchAhead(kAheadGather);
+        for (unsigned i = 0; i < kAheadCount; ++i) launchAhead(AheadId(i));
+    }
     /// The finished builds joined, their lines logged (each frame, the render thread: a finished build never waits for
     /// its consumer to be counted done).
     void harvestAhead();
