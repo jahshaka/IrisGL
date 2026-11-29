@@ -142,37 +142,26 @@
 	float3 jahReemit = float3( 0, 0, 0 );
 
 	// VOXEL-R13: THE HALVES ARE THE FIXED POINT (jah_voxel_halves.glsl) - each half of the voxel is its own surface,
-	// L_q = D_q + rho G_q, G_q gathered FROM ITS OWN FACES along ITS OWN NORMAL (the ray tier: rq_voxel_sides.comp over the
-	// same list; the no-ray tier: the voxel rays, below), written into the pass's target as (radiance x k, k).
+	// L_q = D_q + rho G_q, G_q gathered FROM ITS OWN FACES along ITS OWN NORMAL (rq_voxel_sides.comp over the same list, the
+	// TLAS's), written into the pass's target as (radiance x k, k). EACH HALF IS ONE TRIP OF THE ONE LOOP BELOW (NONDET-1
+	// stage 4: no local array indexed by its counter - the driver fact in vulkan-and-gpu-resources.md): its direct term, its
+	// gather, its hold and its write, in that order.
 	const int jahHalfW = imageSize( lightVoxel ).x / 6;
 	const float3 jahCovP = OGRE_Load3D( vctProbeCovP[0], jahCell, 0 ).xyz;
 	const float3 jahCovN = OGRE_Load3D( vctProbeCovN[0], jahCell, 0 ).xyz;
-	// each half's target, (radiance x k, k): its direct term, and below what it re-emits of its own gather
-	float4 jahHalfTarget[6];
-	float4 jahHalfDirectAt[6];
-	for( int q = 0; q < 6; ++q )
-	{
-		jahHalfDirectAt[q] = jahHalfDirectLoad( jahHalfTexel( int3( jahCell ), q / 3, q % 3, jahHalfW ) );
-		jahHalfTarget[q] = jahHalfDirectAt[q];
-	}
 
-	if( anyInvocationARB( albedoVal.a > 0 ) )
+	// the group gathers where any of its voxels holds a surface; what a voxel re-emits of its gather is the same for its six
+	// halves
+	const bool jahGathers = anyInvocationARB( albedoVal.a > 0 );
+	float3 reemit = float3( 0.0f, 0.0f, 0.0f );
+	// each half's gather is the TLAS's (rq_voxel_sides.comp): its slot's voxel, its half
+	const uint3 jahIn = jahCell - jahBrick * 8u;
+	const uint jahBase = ( gl_WorkGroupID.y * 512u + jahIn.x + 8u * jahIn.y + 64u * jahIn.z ) * 12u;
+	// (the scratch's law, NONDET-1 D: a slot's row inside the scratch - rq_voxel_sides.comp writes none past it, and a row
+	// it never wrote gathers nothing)
+	const bool jahRowIn = jahBase + 12u <= uint( jahSideGather.length() );
+	if( jahGathers )
 	{
-		float3 gatheredHalf[6];
-		// each half's gather is the TLAS's (rq_voxel_sides.comp): its slot's voxel, its half
-		{
-			const uint3 jahIn = jahCell - jahBrick * 8u;
-			const uint jahBase = ( gl_WorkGroupID.y * 512u + jahIn.x + 8u * jahIn.y + 64u * jahIn.z ) * 12u;
-			// (the scratch's law, NONDET-1 D: a slot's row inside the scratch - rq_voxel_sides.comp writes none past it,
-			// and a row it never wrote gathers nothing)
-			const bool jahRowIn = jahBase + 12u <= uint( jahSideGather.length() );
-			for( int q = 0; q < 6; ++q )
-			{
-				const float2 jahRg = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q )] ) : float2( 0, 0 );
-				const float2 jahB = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q ) + 1u] ) : float2( 0, 0 );
-				gatheredHalf[q] = float3( jahRg.x, jahRg.y, jahB.x );
-			}
-		}
 		// THE BOUNCE RE-EMITS WHAT THE SURFACE RENDERS (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): a voxel lit by
 		// the gather of its surroundings reflects the lobes' HEMISPHERICAL albedos of it, at the voxel's own roughness
 		// (the emissive volume's alpha): the SPECULAR lobe (METAL-BOUNCE-1, ENGINE-POLISH-PHOTON-1 stage 2) its
@@ -194,14 +183,7 @@
 		}
 		// (per unit of the surfaces' radiance: a half's store is premultiplied by its own coverage k below; the voxel's
 		// opacity c multiplies the sensitivity's re-emission, jahReemit, as the store did)
-		const float3 reemit = ( albedoVal.xyz * ( float3( 1.0f, 1.0f, 1.0f ) - esBar ) + esBar ) * p_iterationDampening;
-		// each half its own fixed point (a half without coverage holds nothing)
-		for( int q = 0; q < 6; ++q )
-		{
-			const float k = min( q < 3 ? jahCovP[q % 3] : jahCovN[q % 3], 1.0f );
-			if( k > 0.0f )
-				jahHalfTarget[q].xyz += reemit * gatheredHalf[q] * k;
-		}
+		reemit = ( albedoVal.xyz * ( float3( 1.0f, 1.0f, 1.0f ) - esBar ) + esBar ) * p_iterationDampening;
 		jahReemit = reemit * albedoVal.w;
 	}
 
@@ -254,8 +236,19 @@
 	for( int q = 0; q < 6; ++q )
 	{
 		const int3 t = jahHalfTexel( int3( jahCell ), q / 3, q % 3, jahHalfW );
+		// the half's target, (radiance x k, k): its direct term, and what it re-emits of its own gather - its own fixed
+		// point (a half without coverage holds nothing)
+		const float4 direct = jahHalfDirectLoad( t );
+		float4 target = direct;
+		if( jahGathers )
+		{
+			const float2 jahRg = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q )] ) : float2( 0, 0 );
+			const float2 jahB = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q ) + 1u] ) : float2( 0, 0 );
+			const float k = min( q < 3 ? jahCovP[q % 3] : jahCovN[q % 3], 1.0f );
+			if( k > 0.0f )
+				target.xyz += reemit * float3( jahRg.x, jahRg.y, jahB.x ) * k;
+		}
 		const float4 stored = OGRE_Load3D( vctProbes[0], t, 0 );
-		float4 target = jahHalfTarget[q];
 		const float3 step = exp2( floor( log2( max( max( abs( target.xyz ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
 		// (a) THE WRITE HOLD: max( 1, 0.5 / (1 - r) ) steps, CAPPED at 0.8 of a code at the value's own level (a code: 1 %
 		// of the value over the store's floor kGiBrickFloor) - never over a code anywhere; at the floor, where a code IS
@@ -280,7 +273,7 @@
 		const float invK = now.w > 0.0 ? 1.0 / now.w : 0.0;
 		jahHalfMoved = max( jahHalfMoved, jahBrickChange( stored.xyz * invK, moved * invK ) );
 		const bool cleared =
-			jahBrickCleared && all( equal( floatBitsToUint( stored ), floatBitsToUint( jahHalfDirectAt[q] ) ) );
+			jahBrickCleared && all( equal( floatBitsToUint( stored ), floatBitsToUint( direct ) ) );
 		jahHalfAbs = max( jahHalfAbs, ( cleared ? abs( moved ) : abs( moved - stored.xyz ) ) * invK );
 		jahHalfMaxNew = max( jahHalfMaxNew, max( max( abs( moved.x ), abs( moved.y ) ), abs( moved.z ) ) * invK );
 	}
