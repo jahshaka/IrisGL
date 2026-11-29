@@ -107,6 +107,7 @@ void OgreView::buildChain() {
     mChainSsao = chainDesc().ssao;
     mChainProbeGather = chainDesc().probeGather;
     mChainPhotonTerm = chainDesc().photonTerm;
+    mChainHitListRows = chainDesc().hitListRows;
 }
 
 /// How many mip levels a `w x h` closest-depth pyramid has: down to 1x1, the
@@ -1022,8 +1023,12 @@ bool OgreView::setScene(Scene *scene) {
         mFramesPresented = 0;
         // THE SCENE DECIDES THE ID PASS (ChainDesc::atomDraw): a view built before it
         // had a scene carries none, and the graph is re-derived HERE, before its first
-        // attach, never one frame later.
-        if (sceneShapeMoved()) rebuildDetachedWorkspaceDef();
+        // attach, never one frame later. AND THE HIT LIST IS THE VIEW's (HISTORY-1 stage 2): a definition rebuilt while an
+        // earlier scene's overflow had grown the list baked those rows (chainDesc: max(grown, created)); detachScene
+        // reset the rows, so a same-shape scene re-derives the graph at the rows it would be built with now - a
+        // definition rebuild, never a compile. (Rows are not shape - ChainDesc::sameShape - so sceneShapeMoved, which
+        // rebuildRtt reads too, does not compare them.)
+        if (sceneShapeMoved() || mChainHitListRows != chainDesc().hitListRows) rebuildDetachedWorkspaceDef();
         return attachWorkspace();
     } JAH_CATCH(mError, false);
 }
@@ -1624,6 +1629,7 @@ void OgreView::rebuildDetachedWorkspaceDef() {
     mChainSsao = chainDesc().ssao;
     mChainProbeGather = chainDesc().probeGather;
     mChainPhotonTerm = chainDesc().photonTerm;
+    mChainHitListRows = chainDesc().hitListRows;
 }
 
 bool OgreView::dropWorkspaceForShadowRebuild() {

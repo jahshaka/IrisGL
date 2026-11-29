@@ -8569,6 +8569,7 @@ private:
     /// a frame with the scene's other shape terms (sceneShapeMoved).
     bool                       mChainProbeGather = false;
     bool                       mChainPhotonTerm = false;   ///< ChainDesc::photonTerm as the definition was built
+    unsigned                   mChainHitListRows = 0u;     ///< ChainDesc::hitListRows as the definition was built
     /// THE HIT LIST'S SIZE (sizeHitList, kHitListWidth): the rows the list holds (0 until the first sizeHitList reads the
     /// built list; a graph is built at max(this, hitListCreateRows())). Never decreases WITHIN A SCENE; 0 again at
     /// detachScene (URGENT #157: the list dies with the workspace there, and a second scene is built at its own creation
