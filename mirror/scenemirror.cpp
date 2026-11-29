@@ -7670,7 +7670,7 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
             }
             const GiQualityFacts facts = giQualityFacts(q);
             const bool traced = mSource->ssrMode > 0 && photonOn && facts.rayReflections &&
-                                mTarget && mTarget->rayTracingResolvedFor(jahshaka::engine::RayTracingMode::Auto);
+                                mTarget && mTarget->engine() && mTarget->engine()->rayQueryAvailable();
             // ...AT THE DOCUMENT'S RESOLUTION (REFLECT-MODE-1): Auto the tier's, else the row's full (2) or half (1).
             const int resolution = qBound(0, mSource->reflectionResolution, 2);
             fx.ssr = !traced ? mSource->ssrMode : resolution == 1 ? 2 : resolution == 2 ? 1 : facts.reflectTrace;

@@ -531,10 +531,9 @@ bool PhotonComponent::probeGridWanted() const {
 // THE DOWN HALF, in one place: the grid a ray tier does not build is taken down
 // (the binding lets go, the datablocks take their sky cube back) and the probe
 // record goes with it, so giStatus reads the ray tier and not a drop verdict. A
-// staged build parked on a probe stage walks on to the field. Called by the Ray
-// Tracing row's write (setRayTracing) and by the frame's flush for every other
-// way the rule can turn — the device answering `rayQueryAvailable` only once a
-// view exists, the process latch, the tier's facts.
+// staged build parked on a probe stage walks on to the field. Called by the
+// frame's flush for every way the rule can turn — the device answering
+// `rayQueryAvailable` only once a view exists, the tier's facts.
 void PhotonComponent::dropProbeGridByRays() {
     JAH_TRY {
         destroyProbeGrid();
@@ -9245,10 +9244,10 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // THE CARDS RUN ONLY WHERE RAYS RUN (PHOTON-CARDS-2; ATOM-S3-CARDCAP): every
     // reader of a card is a ray job's hit (rq_reflect.comp, the gather,
     // jah_rq_card.glsl), and a card's sun term is itself TRACED (traceSun) — so
-    // the cache exists exactly where the ray tier does (the World row resolved
-    // against the machine, `rayReflectionsWanted`) and costs nothing elsewhere.
+    // the cache exists exactly where the ray tier does (`rayTracingResolved`,
+    // the device's answer) and costs nothing elsewhere.
     // Off refuses it; on (the default) resolves against the rays.
-    const bool want = mGi.cards && mScene.rayReflectionsWanted();
+    const bool want = mGi.cards && mScene.rayTracingResolved();
     if (!want) {
         if (mSurfaceCache) mSurfaceCache.reset();
         return;

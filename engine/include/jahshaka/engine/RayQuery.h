@@ -18,20 +18,13 @@ namespace jahshaka { namespace engine {
 ///
 /// `available` is the DEVICE's answer (VK_KHR_acceleration_structure +
 /// VK_KHR_ray_query enabled at vkCreateDevice) and cannot be changed by
-/// anything but the hardware and the driver; `enabled` is ours — the no-rays
-/// switch, which is how a machine WITH rays renders the picture a machine
-/// without them gets, so every ray-consuming suite can assert both. Off, every
-/// other field reads zero.
+/// anything but the hardware and the driver: there is no switch (NO-RAY-CUT-1),
+/// so it is also whether the scene traces (`Scene::rayTracingResolved()`).
+/// False (headless), every other field reads zero.
 struct RayQueryStatus {
     /// The device has the extensions and the features (never true on macOS:
     /// MoltenVK exposes neither, SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
     bool available = false;
-    /// ...and we are using them. False with `available` true is the PROCESS
-    /// switch in force (Engine::setRayTracing / --no-ray-query /
-    /// JAHSHAKA_NO_RAY_QUERY=1). It is engine-wide: what one SCENE resolves to
-    /// is `Scene::rayTracingResolved()`, which ANDs this with the project's own
-    /// state (iris::Scene::rayTracing, the World panel's row).
-    bool enabled = false;
     /// Bottom-level structures held — one per unique (mesh, level) the traced
     /// set asks for: the near copies' levels and every mesh's coarsest.
     int  blasCount = 0;
@@ -265,7 +258,7 @@ struct RayQueryStatus {
     unsigned long long tlasRefits = 0;
     unsigned long long blasBuilds = 0;
     /// RAY-TRACED REFLECTIONS (PHOTON_SPEC §7 R5). True when this scene's
-    /// drawn views are tracing reflections — which needs `enabled`, a view
+    /// drawn views are tracing reflections — which needs `available`, a view
     /// whose SSR row is on (High and Epic; the SSR contract, not a second
     /// setting) and a chain that carries the SSR textures. With it false the
     /// reflections are the screen-space march alone, which is the picture this

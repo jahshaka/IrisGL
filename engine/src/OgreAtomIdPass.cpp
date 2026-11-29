@@ -66,7 +66,6 @@
 #include <cstring>
 #include <vector>
 
-#if JAH_RAY_QUERY
 #include "OgreVulkanDevice.h"
 #include "OgreVulkanMappings.h"
 #include "OgreVulkanQueue.h"
@@ -80,7 +79,6 @@
 #include "rayquery/atom_id_vert_spv.h"
 #include "jahshaka/engine/Atom.h"
 #include "jahshaka/engine/Culling.h"
-#endif
 
 namespace jahshaka {
 namespace engine {
@@ -222,7 +220,6 @@ bool recordOcclusionPyramidRect(Ogre::RenderSystem *rs, Ogre::TextureGpu *depth,
     return origin && recordPyramid(rs, depth, hzb, origin);
 }
 
-#if JAH_RAY_QUERY
 namespace {
 
 /// The push constants, as atom_id.vert and atom_id.frag declare them (std430
@@ -1184,21 +1181,6 @@ AtomIdDevice &HlmsAtom::idDevice() {
     return *mIdDevice;
 }
 
-#else   // !JAH_RAY_QUERY — no raw Vulkan here (macOS): every view keeps the Atom queue on PBS.
-
-struct AtomIdDevice {};
-struct AtomIdViewRing {};
-void AtomIdViewRingDelete::operator()(AtomIdViewRing *p) const { delete p; }
-void AtomIdDeviceDelete::operator()(AtomIdDevice *p) const { delete p; }
-AtomIdDevice &HlmsAtom::idDevice() {
-    if (!mIdDevice) mIdDevice.reset(new AtomIdDevice());
-    return *mIdDevice;
-}
-bool atomIdPassSupported(Ogre::RenderSystem *) { return false; }
-void registerAtomIdPass() {}
-void releaseAtomIdPass() {}
-
-#endif
 
 }  // namespace detail
 }  // namespace engine

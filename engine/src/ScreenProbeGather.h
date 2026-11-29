@@ -54,10 +54,8 @@
 #include <unordered_map>
 #include <vector>
 
-#ifdef JAH_RAY_QUERY
 #    include <vulkan/vulkan.h>
 #    include <OgreResourceTransition.h>   // the hit set's transitions (hitSetTransitions)
-#endif
 
 namespace Ogre {
 class CompositorPass;
@@ -96,7 +94,6 @@ inline bool isCameraCut(const float *prevPos, const float *prevRight, const floa
     return dot3(d, d) > double(kCameraCutMetres) * kCameraCutMetres;
 }
 
-#ifdef JAH_RAY_QUERY
 
 /// HOW MANY CASCADES THE HIT SHADING READS — the shaders' `kMaxCascades`, and
 /// the two must agree.
@@ -983,7 +980,6 @@ private:
     bool mSaidWorkGroupClamp = false;
 };
 
-#endif   // JAH_RAY_QUERY
 
 }   // namespace engine
 }   // namespace jahshaka

@@ -61,20 +61,6 @@ enum class GiQuality { Low, Medium, High, Epic };
 /// what lets a suite measure ONE of them at a time instead of measuring "High".
 enum class GiToggle { Auto, Off, On };
 
-/// WHAT THE SCENE WAS AUTHORED FOR, as far as hardware ray tracing goes
-/// (Scene::setRayTracing). The document carries no such field: the mirror
-/// pushes nothing, so a scene stays Auto.
-///
-/// `Auto` traces wherever the machine can and falls back silently; `On` does
-/// exactly the same in the renderer and differs only OUTSIDE it (the editor
-/// tells the author when the machine falls short — nothing here can conjure
-/// ray hardware); `Off` never traces, even on a device that advertises ray
-/// queries, so a scene can look and cost the same on every machine.
-///
-/// The renderer asks ONE question of all this — `Scene::rayTracingResolved()`
-/// — and every ray-consuming stage reads that predicate and nothing else.
-enum class RayTracingMode { Auto, Off, On };
-
 /// WHY THE REFLECTION-PROBE GRID WAS LAST MARKED STALE (ENGINE_CACHE_POLICY_SPEC
 /// §2 P1/P7) — GiStatus::lastStaleReason.
 ///

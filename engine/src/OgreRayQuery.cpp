@@ -47,10 +47,9 @@
 //
 // THE BOUNDARY. One of the engine's six Vulkan TUs (with OgreScreenProbeGather.cpp,
 // OgreVrSession.cpp, OgreEngine.cpp and the Atom id/caster passes; the raw pools
-// share VkDescriptorPools.h). The public headers stay Vulkan-free (RayQueryStatus is plain data), and on a
-// platform without the Vulkan render system the whole file compiles to nothing
-// (JAH_RAY_QUERY, set by CMake — macOS takes that path, because MoltenVK
-// exposes neither extension: SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
+// share VkDescriptorPools.h). The public headers stay Vulkan-free (RayQueryStatus is plain data). There is no
+// build without it: the configure refuses a platform where the ray tier cannot build (irisgl/engine/CMakeLists.txt,
+// NO-RAY-CUT-1 ruling b; the Mac until Mac prep: SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
 #include "AtomPass.h"
 #include <thread>
 #include <cassert>
@@ -86,8 +85,6 @@
 #include <Vao/OgreIndexBufferPacked.h>
 #include <Vao/OgreVaoManager.h>
 #include <Vao/OgreUavBufferPacked.h>
-
-#if JAH_RAY_QUERY
 
 #include "OgreVulkanRenderSystem.h"
 #include "OgreVulkanTextureGpu.h"
@@ -895,6 +892,11 @@ private:
         /// tree may be refit, and only with the same flags (the arm is per frame now,
         /// so a tree built with it off must be rebuilt when it turns on).
         bool tlasUpdatable = false;
+        /// THE STRUCTURE IS TRUSTWORTHY: set by a frame's update, false when that update FAILED (the structure it left
+        /// can reference bottom-level structures compaction retired in the same frame: round 3, finding 6) - every
+        /// trace refuses a scene without it. The tier's own state, never published (RayQueryStatus has one field,
+        /// `available`, the device's answer: NO-RAY-CUT-1 stage 2).
+        bool live = false;
 
         /// The GPU times (blasMs, tlasMs, skinMs, skinRefitMs) are NOT kept here:
         /// they are the monitor's CacheScope rows this scene filed (owner = this
@@ -5278,7 +5280,7 @@ void RayQueryTier::updateScene(OgreScene *scene) {
     if (!isOpen() || !scene) return;
     SceneAs &sa = asFor(scene);
     sa.st.available = true;
-    sa.st.enabled = true;
+    sa.live = true;
     // THE FRAME'S HOST WORK, COUNTED (stage 3: engine.ray_update_counts), from zero.
     sa.st.updateLookups = 0ull;
     sa.st.updateRows = 0ull;
@@ -5493,7 +5495,7 @@ void RayQueryTier::updateScene(OgreScene *scene) {
                     retire(sa.tlas, sa.tlasStorage);
                     ++sa.blasVersion;
                     sa.inputsNeedFull = true;
-                    sa.st.enabled = false;
+                    sa.live = false;
                     return;
                 }
                 scope.setUnits(built);
@@ -5521,7 +5523,7 @@ void RayQueryTier::updateScene(OgreScene *scene) {
         retire(sa.tlas, sa.tlasStorage);
         ++sa.blasVersion;
         sa.inputsNeedFull = true;
-        sa.st.enabled = false;
+        sa.live = false;
         return;
     }
     cmd = frameCmd();
@@ -5551,7 +5553,7 @@ void RayQueryTier::updateScene(OgreScene *scene) {
                 retire(sa.tlas, sa.tlasStorage);
                 ++sa.blasVersion;
                 sa.inputsNeedFull = true;
-                sa.st.enabled = false;
+                sa.live = false;
                 return;
             }
             // THE TRACED SET, not the TLAS's 2N: a per-unit cost that halved
@@ -5628,14 +5630,9 @@ void RayQueryTier::updateScene(OgreScene *scene) {
 RayQueryStatus RayQueryTier::status(const OgreScene *scene) const {
     const SceneAs *sa = asOf(scene);
     if (!sa) {
-        // A scene the tier has not seen yet (nothing has drawn it). `enabled`
-        // is the SWITCH's answer, not "false because there is no structure":
-        // the tier being open at all means the switch is on, and reporting
-        // false here made a fresh scene indistinguishable from a machine with
-        // rays switched off (round 2, finding 18).
+        // A scene the tier has not seen yet (nothing has drawn it): the device's answer, and no structure.
         RayQueryStatus st;
         st.available = isOpen();
-        st.enabled = isOpen();
         return st;
     }
     RayQueryStatus st = sa->st;
@@ -5761,11 +5758,11 @@ bool RayQueryTier::traceBlocking(OgreScene *scene, const std::vector<float> &ray
         return false;
     }
     // A DISABLED SCENE'S STRUCTURE IS NOT TRUSTWORTHY (round 3, finding 6).
-    // `enabled` goes false when a frame's build FAILED, and the structure it
+    // `live` goes false when a frame's build FAILED, and the structure it
     // left behind can reference bottom-level structures compaction retired in
     // the same frame. Refusing is the honest answer; tracing it would return
     // confident nonsense, or lose the device.
-    if (!saP->st.enabled) {
+    if (!saP->live) {
         err = "rayquery: this scene's structure is stale (the last update failed)";
         return false;
     }
@@ -7193,7 +7190,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     SceneAs *saP = asOf(scene);
     if (!saP) return;
     SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.st.enabled || sa.instanceCount == 0u) return;
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) return;
 
     if (!mReflectPipeline) {
         std::string err;
@@ -9341,7 +9338,7 @@ void RayQueryTier::registerColourPick(OgreScene *scene, unsigned long long engin
 
 uint64_t RayQueryTier::tlasAddressOf(const OgreScene *scene) const {
     const SceneAs *sa = asOf(scene);
-    if (!sa || !sa->tlas || !sa->st.enabled || sa->instanceCount == 0u) return 0u;
+    if (!sa || !sa->tlas || !sa->live || sa->instanceCount == 0u) return 0u;
     VkAccelerationStructureDeviceAddressInfoKHR ai{};
     ai.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
     ai.accelerationStructure = sa->tlas;
@@ -9450,7 +9447,7 @@ void RayQueryTier::recordMotion(const ReflectPassListener *key, OgreView *view,
     if (mMotionSkinPipeline && arm(ArmId::ReflectPosed, true)) {
         SceneAs *sit = asOf(scene);
         const uint32_t vaoFrame = mRs->getVaoManager()->getFrameCount();
-        if (sit && sit->tlas && sit->st.enabled &&
+        if (sit && sit->tlas && sit->live &&
             sit->skinPosedFrame != 0xFFFFFFFFu && uint32_t(vaoFrame - sit->skinPosedFrame) <= 2u) {
             skinSa = sit;
             gs.flushGeomRows();
@@ -9905,7 +9902,7 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     SceneAs *saP = asOf(scene);
     if (!saP) return;
     SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.st.enabled || sa.instanceCount == 0u) return;
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) return;
     // TWO EYES, ONE GATHER (PHOTON-GA-VR — the reflection trace's REFLECT-VR-1
     // rule, below where the basis is built): a stereo target is gathered per eye
     // in the same dispatches, each eye's layer through its own located basis,
@@ -10665,7 +10662,7 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
     SceneAs *saP = asOf(scene);
     if (!saP) { decline("the scene has no ray structures yet"); return; }
     SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.st.enabled || sa.instanceCount == 0u) {
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) {
         decline("the scene's top-level structure is empty");
         return;
     }
@@ -11036,7 +11033,7 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
     SceneAs *saP = asOf(scene);
     if (!saP) { decline("the scene has no ray structures yet"); return; }
     SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.st.enabled || sa.instanceCount == 0u) {
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) {
         decline("the scene's top-level structure is empty");
         return;
     }
@@ -11419,7 +11416,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     SceneAs *saP = asOf(scene);
     if (!saP) return false;
     SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.st.enabled || sa.instanceCount == 0u) return false;
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) return false;
     if (mCmFailed) return false;
     if (!mCmPipeline) {
         std::string err;
@@ -11790,7 +11787,7 @@ CardGatherResult RayQueryTier::gatherCards(OgreScene *scene, const CardGatherTra
     if (!aheadReady(kAheadCardGather, scene)) return CardGatherResult::Wait;
     // ...and one that traces but whose structure is not there this frame waits (never the voxel rays here).
     SceneAs *saP = asOf(scene);
-    if (!saP || !saP->tlas || !saP->st.enabled || saP->instanceCount == 0u) return CardGatherResult::Wait;
+    if (!saP || !saP->tlas || !saP->live || saP->instanceCount == 0u) return CardGatherResult::Wait;
     SceneAs &sa = *saP;
     if (!mCgPipeline) {
         std::string err;
@@ -12148,7 +12145,7 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     // background, the pass WAITS (the voxel rays this pass, counted)
     if (!aheadReady(kAheadVoxelSides, scene)) return wait();
     SceneAs *saP = asOf(scene);
-    if (!saP || !saP->tlas || !saP->st.enabled || saP->instanceCount == 0u) return wait();
+    if (!saP || !saP->tlas || !saP->live || saP->instanceCount == 0u) return wait();
     SceneAs &sa = *saP;
     if (!mVsPipeline) {
         std::string err;
@@ -13788,7 +13785,7 @@ void RayQueryTier::bindGlassEscape(const ReflectPassListener *key, OgreView *vie
     const auto it = mEscape.find(key);
     const EscapeList *l = it != mEscape.end() ? &it->second.lists[which] : nullptr;
     const SceneAs *sa = asOf(scene);
-    const bool live = l && l->ready && sa && sa->tlas && sa->st.enabled && sa->instanceCount > 0u &&
+    const bool live = l && l->ready && sa && sa->tlas && sa->live && sa->instanceCount > 0u &&
                       !arm(ArmId::GlassEscapeOff, false);   // (the test door: no list, the same permutation)
     FogHlmsListener::setGlassEscape(scene->sceneManager(), true, live ? l->address : 0ull, live ? l->capacity : 0u);
 }
@@ -13809,7 +13806,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
     // (the target the add writes: the pass's own colour attachment)
     Ogre::TextureGpu *target = const_cast<Ogre::TextureGpu *>(pass->getAnyTargetTexture());
     // (the same test as the registration's: a list the pass could append to is traced, every time)
-    if (!saP || !saP->tlas || !saP->st.enabled || saP->instanceCount == 0u || !cam || !target ||
+    if (!saP || !saP->tlas || !saP->live || saP->instanceCount == 0u || !cam || !target ||
         target->getPixelFormat() != Ogre::PFG_RGBA16_FLOAT)
         return;
     SceneAs &sa = *saP;
@@ -14100,21 +14097,8 @@ void RayQueryTier::glassEscapeStatsInto(const OgreScene *scene, RayQueryStatus &
 }
 
 // ---------------------------------------------------------------------------
-// THE ENGINE SIDE. Three methods and one frame hook; everything above is
+// THE ENGINE SIDE. Two methods and one frame hook; everything above is
 // private to this TU.
-void OgreEngine::setRayTracing(bool on) {
-    // THE HOST'S CALL IS A MESSAGE (U3 stage 4a, decision 39), applied at the drain; JAH_HOST_CALL counts a direct one.
-    if (hostPosts()) mHostRayTracing = on;   // the host's record, at the call
-    if (postedAsMessage([=](OgreEngine &e) { e.setRayTracing(on); return true; })) return;
-    JAH_HOST_CALL("Engine::setRayTracing");
-    if (mRayTracingWanted == on) return;
-    mRayTracingWanted = on;
-    mHostRayTracing = on;   // the host's record (Engine::rayTracing)
-    if (!on) shutdownRayQuery();
-    Ogre::LogManager::getSingleton().logMessage(
-        std::string("Jahshaka: hardware ray tracing switched ") + (on ? "ON" : "OFF") +
-        " (the no-rays switch)");
-}
 
 // THE TIER'S STORAGE FORMATS, ASKED OF THE DEVICE (RAY-FMT-CHECK, PHOTON P3).
 //
@@ -14179,8 +14163,8 @@ bool OgreEngine::deviceRayQuery() const {
 }
 
 void OgreEngine::ensureRayTier() {
-    if (!mRayTracingWanted || mHeadless || !mRoot || mRayTier) return;
-    if (!rayQueryAvailable()) return;             // the fallback picture, silently
+    if (mHeadless || !mRoot || mRayTier) return;
+    if (!rayQueryAvailable()) return;             // a refused device (noteDevice's hard error): nothing to open
     mRayTier = new detail::RayQueryTier();
     mRayTier->setArms(&mArms);
     std::string err;
@@ -14194,7 +14178,7 @@ void OgreEngine::ensureRayTier() {
 void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     // (every scene's lamp rays off first: the traced ones are switched on below, after their TLAS is current)
     for (auto &s : mScenes) FogHlmsListener::setLampRays(s->sceneManager(), false, 0ull, 0ull, 0.0f, 0.0f);
-    if (!mRayTracingWanted || mHeadless || !mRoot) return;
+    if (mHeadless || !mRoot) return;
     ensureRayTier();
     if (!mRayTier) return;
     // THE RAY PIPELINES' BUILDS (ORPHAN-REDS-1): a finished one joined (its lines, its pending count gone); the
@@ -14207,17 +14191,13 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
         if (!vs || !vs->rayTracingResolved() || std::find(drawn.begin(), drawn.end(), vs) == drawn.end()) continue;
         if (v->chainRayReflect()) { mRayTier->needReflectAhead(); break; }
     }
-    // A scene whose project row says OFF must cost nothing, not just look the
-    // same (world.rayTracing's contract): no gather, no BLAS/TLAS for it. The
-    // structures it may already hold were released when the row flipped
-    // (OgreScene::setRayTracing → forgetRayQuery).
     // GATHER-0: A BACKSTOP, and only that since the fix round (D2). The
     // registration is PASS-scoped — `ReflectPassListener::passPosExecute`
     // takes it away as its own pass ends — so by the time a frame starts the
     // map is already empty. This line stays because the map is process-wide
     // state and a frame that begins with it non-empty is a bug this costs
     // nothing to be immune to. NOTE it is NOT the teardown path: the early
-    // return above (the no-rays switch) skips it, which is why
+    // returns above (no tier) skip it, which is why
     // `RayQueryTier::close()` clears it too (D1).
     // ...and the sun contact's registration, the same backstop (PHOTON-RAYS-1). Each scene
     // holds its own (FogHlmsListener::SceneBinds), so the backstop visits every scene.
@@ -14559,28 +14539,12 @@ bool OgreScene::rayNearAddresses(std::vector<unsigned long long> &addresses) con
     return true;
 }
 
-bool OgreScene::rayReflectionsWanted() const {
-    // The project's own World row (world.rayTracing: off / auto / on — owner,
-    // ledger §425) resolved against the machine: OgreScene::rayTracingResolved
-    // = the row is not Off × the diagnostic latch (--no-ray-query,
-    // JAHSHAKA_NO_RAY_QUERY — the one thing that still lets every
-    // ray-consuming suite run BOTH pictures on one GPU) × the device's answer.
-    return rayTracingResolved();
-}
-
 RayQueryStatus OgreScene::rayQueryStatus() const {
     RayQueryStatus st;
     if (!mEngine) return st;
     st.available = mEngine->rayQueryAvailable();
-    if (!mEngine->mRayTier) {
-        // NO TIER YET — either nothing has drawn since it was switched on, or
-        // it is off. `enabled` must say WHICH (round 2, finding 18): reporting
-        // false for both made "switched on, first frame not drawn" look exactly
-        // like "this machine has ray tracing switched off", and a caller
-        // reading straight after the row flipped to "auto" would be told no.
-        st.enabled = st.available && mEngine->rayTracing();
-        return st;
-    }
+    if (!mEngine->mRayTier) return st;   // no tier yet: nothing has drawn on the device
+
     st = mEngine->mRayTier->status(this);
     // R5's own readings ride the same struct: the tier keeps them per VIEW (a
     // trace is a screen-space pass) and this folds the views of THIS scene into
@@ -14610,116 +14574,3 @@ bool OgreScene::traceRays(const std::vector<float> &rays, std::vector<float> &hi
 }   // namespace engine
 }   // namespace jahshaka
 
-#else   // !JAH_RAY_QUERY
-
-// NO VULKAN RENDER SYSTEM ON THIS PLATFORM (macOS, and any build where the
-// plugin or the Vulkan headers are absent): the tier does not exist, and every
-// consumer takes the no-rays path — which is a supported picture, not a
-// degraded one. Audit C-6's defect was a CMake FATAL_ERROR here; there is none.
-namespace jahshaka {
-namespace engine {
-namespace detail {
-
-void OgreEngine::setRayTracing(bool on) { mRayTracingWanted = on; mHostRayTracing = on; }
-bool OgreEngine::deviceRayQuery() const { return false; }
-void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &) {}
-void OgreEngine::ensureRayTier() {}
-// (no ray tier: no swept box and no posed slot, and none of the list's mover consumers - the cards, the gather, the
-// reflection, the hits - runs without it; movers are not voxel geometry)
-void OgreEngine::listRayMovers(const std::vector<OgreScene *> &) {}
-unsigned OgreEngine::rayAheadInFlight() const { return 0u; }
-unsigned long long OgreEngine::rayAheadJoinedWaiting() const { return 0u; }
-unsigned long long OgreEngine::rayAheadLanded() const { return 0u; }
-void OgreEngine::launchRayPipelines() {}
-void OgreEngine::joinRayAhead() {}
-void OgreEngine::shutdownRayQuery() {}
-void registerPhotonRayPasses(AtomPassProvider *) {}
-struct RaySceneStructures {};
-void RaySceneStructuresDelete::operator()(RaySceneStructures *p) const { delete p; }
-RayQueryStatus OgreScene::rayQueryStatus() const { return RayQueryStatus(); }
-bool OgreScene::traceRays(const std::vector<float> &, std::vector<float> &hits) {
-    JAH_HOST_CALL("Scene::traceRays");
-    hits.clear();
-    return false;
-}
-void OgreScene::forgetRayQuery() {}
-bool OgreScene::readTlasInstances(TlasReadback &, std::string &err) {
-    err = "rayquery: not built";
-    return false;
-}
-bool OgreScene::rayNearLevels(std::vector<int> &levels) const {
-    levels.clear();
-    return false;
-}
-bool OgreScene::rayNearAddresses(std::vector<unsigned long long> &addresses) const {
-    addresses.clear();
-    return false;
-}
-bool PhotonComponent::probeGatherWanted() const { return false; }
-bool OgreScene::traceCardMovers(const CardMoverTrace &) { return false; }
-CardGatherResult OgreScene::gatherCards(const CardGatherTrace &) { return CardGatherResult::NoRays; }
-int OgreScene::gatherVoxelSides(const Ogre::PhotonVoxelSideTrace &, unsigned) { return 0; }
-void OgreScene::voxelSideCounts(GiStatus::VoxelSideCounts &out) const { out = GiStatus::VoxelSideCounts(); }
-bool OgreScene::giVoxelSideShares(GiVoxelSideShares &out) { out = GiVoxelSideShares(); return false; }
-void OgreScene::cardGatherCounts(CardCacheStatus::GatherCounts &out) const { out = CardCacheStatus::GatherCounts(); }
-void OgreScene::cardGatherSky(std::vector<std::pair<unsigned, unsigned>> &out) { out.clear(); }
-bool OgreScene::cardTracePresent() const { return false; }
-void OgreScene::cardMoverTimes(float &, float &) {}
-void OgreScene::gatherStatusInto(GatherStatus &out) const { out = GatherStatus(); }
-bool OgreScene::cardReadersRestComplete(unsigned restFrames[2], bool active[2]) const {
-    restFrames[0] = restFrames[1] = 0u;
-    active[0] = active[1] = false;
-    return true;
-}
-bool OgreScene::reflectRestPastHandOver() const { return true; }
-bool OgreScene::rayBuildRefusedPending() const { return false; }
-bool OgreScene::rayInputRefused() { return false; }
-bool OgreScene::gatherRestPastHandOver() const { return true; }
-void PhotonComponent::setSunContact(const SunContactDesc &d) { mSunContact = d; }
-bool PhotonComponent::sunContactWanted() const { return false; }
-SunContactStatus OgreScene::sunContactStatus() const { return SunContactStatus(); }
-void rayTierAreaVisStatsInto(const OgreEngine *, const OgreScene *, AreaVisStatus &) {}
-bool OgreScene::rayReflectionsWanted() const { return false; }
-void OgreView::dropReflectState() {}
-void OgreView::retirePhotonOverlay() {
-    // No tier, nothing ever wrote it (the verb refuses ScreenProbes and Hits).
-    if (mPhotonOverlay && mRoot && mRoot->getRenderSystem())
-        mRoot->getRenderSystem()->getTextureGpuManager()->destroyTexture(mPhotonOverlay);
-    mPhotonOverlay = nullptr;
-    mPhotonOverlayWritten = false;
-}
-bool OgreEngine::giLaw(GiLaw, const std::vector<GiLawQuestion> &, std::vector<GiLawAnswer> &out) {
-    out.clear();
-    mLastError = "giLaw: no ray-query tier on this platform";
-    return false;
-}
-
-bool OgreEngine::cardReadParity(Scene *, const std::vector<CardReadQuery> &,
-                                std::vector<CardReadPick> &out) {
-    out.clear();
-    mLastError = "cardReadParity: no ray-query tier on this platform";
-    return false;
-}
-
-// R5 takes the same road: with no tier there is nothing to hook, so the
-// listener is never created and `jahSsrReflection` holds what the screen-space
-// resolve wrote — the fallback picture, which is the picture this renderer drew
-// before ray tracing existed.
-ReflectPassListener::~ReflectPassListener() {}
-void ReflectPassListener::passPreExecute(Ogre::CompositorPass *) {}
-void ReflectPassListener::passPosExecute(Ogre::CompositorPass *) {}
-void OgreView::syncReflectListener() {
-    // No tier on this platform: the chain is built with `rayReflect` false by
-    // construction (the predicate above answers false), so there is nothing to
-    // arm and nothing to rebuild.
-    if (mReflectListener) {
-        removeWorkspaceListener(mReflectListener.get());
-        mReflectListener.reset();
-    }
-}
-
-}   // namespace detail
-}   // namespace engine
-}   // namespace jahshaka
-
-#endif  // JAH_RAY_QUERY

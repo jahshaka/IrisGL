@@ -59,7 +59,6 @@ struct ViewPipDesc;
 enum class GiMode;
 enum class GiQuality;
 enum class GiToggle;
-enum class RayTracingMode;
 enum class GiStaleReason;
 struct GiParams;
 enum class GiViewProfile;

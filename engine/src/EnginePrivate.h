@@ -1439,9 +1439,9 @@ struct ChainDesc {
     /// in the roughness band the march declines. It rides the SSR chain (the
     /// prepass' normals and packed roughness are its inputs, `jahSsrReflection`
     /// its output), so it can only be true when `ssr` is, and it is set by the
-    /// VIEW from the machine's answer (`Engine::rayQueryAvailable()` and the
-    /// `app.rayTracing` preference) rather than by the document: ray tracing is
-    /// a capability of the machine (PHOTON_SPEC §4 D4).
+    /// VIEW from the machine's answer (`Scene::rayTracingResolved()`, the
+    /// device's) rather than by the document: ray tracing is a capability of
+    /// the machine (PHOTON_SPEC §4 D4).
     ///
     /// IT CHANGES THE GRAPH, which is why it lives here and not in a per-frame
     /// push: `jahSsrReflection` gains the Uav flag so a compute pass may write
@@ -5319,19 +5319,6 @@ public:
     void forgetRayQuery();
     /// engine.tlas_compute (a TOOL path: submits and waits) — TlasReadback.
     bool readTlasInstances(TlasReadback &out, std::string &err);
-    /// THE ONE PREDICATE that decides whether this scene's reflections are
-    /// traced (PHOTON_SPEC §7 R5 item 5). It answers the DOCUMENT's half —
-    /// "does this project want rays" — resolved against the MACHINE's
-    /// (`rayQueryAvailable()`); the view adds the third term, its SSR row,
-    /// because that is a property of the view's chain and not of the scene.
-    ///
-    /// TODAY it reads the application latch (`Engine::rayTracing()`, R1's
-    /// `app.rayTracing` / `--no-ray-query`). LANE RAYROW-1 replaces that ONE
-    /// line with the project's own World row — off / auto / on, with "on"
-    /// additionally raising a scene issue on a machine that cannot trace
-    /// (owner, ledger §425). Everything downstream reads this function, so that
-    /// lane changes an input and not a pass.
-    bool rayReflectionsWanted() const;
     bool traceRays(const std::vector<float> &rays, std::vector<float> &hits) override;
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message
@@ -5394,10 +5381,7 @@ public:
     unsigned planarReflectorArms() const { return mPlanarArms; }
     unsigned mPlanarArms = 0;   ///< armReflector's actors made (a diagnostic)
 
-    // ---- Hardware ray tracing, per scene (ledger §425; impl OgreScene.cpp) ----
-    /// Defined in OgreScene.cpp: a flip to Off also releases the scene's ray
-    /// structures (forgetRayQuery) so Off costs nothing, as the verb promises.
-    void setRayTracing(RayTracingMode mode) override;
+    // ---- Hardware ray tracing, per scene (impl OgreScene.cpp) ----
     bool rayTracingResolved() const override;
     /// The scene's live PlanarReflections, or null when the budget is 0. Views
     /// read this once a frame to decide whether to arm their listener.
@@ -7760,10 +7744,6 @@ private:
     std::vector<std::string> mPlanarNodeDefs;
     std::set<NodeId>         mReflectors;
     std::map<NodeId, Ogre::PlanarReflectionActor *> mActors;
-    /// WHAT THIS SCENE WAS AUTHORED FOR, as far as rays go (ledger §425). The
-    /// document's field, pushed by SceneMirror; `rayTracingResolved()` is the
-    /// only thing that reads it, and that is what the ray stages ask.
-    RayTracingMode           mRayTracing = RayTracingMode::Auto;
     /// Abandoned particle definitions, keyed by ParticleTopology::key(). They
     /// cannot be destroyed (no such API on ParticleSystemManager2 — defs are
     /// freed only in its destructor, i.e. with the SceneManager), so a released
@@ -9284,10 +9264,11 @@ public:
     void setVsync(bool on) override;
 
     // ---- The hardware ray-query tier (PHOTON_SPEC §7 R1) -------------------
-    void setRayTracing(bool on) override;
     /// The device's own answer (the base's rayQueryAvailable is fixed from it at noteDevice).
     bool deviceRayQuery() const;
-    /// Fixes the device's constants (Engine::deviceInfo / rayQueryAvailable) once the device exists; idempotent.
+    /// Fixes the device's constants (Engine::deviceInfo / rayQueryAvailable / rayQueryWhy) once the device exists;
+    /// idempotent. A rendering device without ray query is THE HARD ERROR: its sentence logged as critical here, and
+    /// prepareDevice refuses with it.
     void noteDevice();
     bool mDeviceKnown = false;
     /// THE FRAME'S RAY-TIER UPDATE: the acceleration structures for every drawn
@@ -9313,8 +9294,6 @@ public:
     /// a unique_ptr would need it complete wherever ~OgreEngine is compiled.
     /// shutdownRayQuery() is the one owner-side delete.
     RayQueryTier *mRayTier = nullptr;
-    /// The no-rays switch (EngineConfig::rayTracing, Engine::setRayTracing).
-    bool mRayTracingWanted = true;
 
     // ---- VR state (all four RAW: the types are incomplete everywhere but
     //      OgreVrSession.cpp, and a unique_ptr would need them complete

@@ -2470,45 +2470,15 @@ void OgreScene::addObjectCounts(ObjectCounts &out) const {
 }
 
 // ---------------------------------------------------------------------------
-// HARDWARE RAY TRACING, RESOLVED (owner, 2026-09-15; ledger §425)
+// HARDWARE RAY TRACING, RESOLVED (NO-RAY-CUT-1 stage 2: no switch)
 // ---------------------------------------------------------------------------
-// The scene says what it was authored for and the machine says what it can do;
-// this is the AND of the two, and it is the only question any ray-consuming
-// stage asks. Deliberately here, beside the scene's other render state, and not
-// in the ray tier's own TU: the tier is one consumer of this answer, not its
-// owner.
-//
-// `Engine::rayTracing()` is the PROCESS latch (`--no-ray-query` /
-// JAHSHAKA_NO_RAY_QUERY): a diagnostic that makes this box render the picture a
-// machine without ray hardware renders, so the fallback is proved on every push
-// instead of assumed. `rayQueryAvailable()` is the DEVICE's own answer and
-// nothing in the document can move it — which is the whole point of the row:
-// On does not force hardware, it asks the editor to SAY when there is none.
-bool OgreScene::rayTracingResolved() const { JAH_SYNC_GETTER("Scene::rayTracingResolved"); return rayTracingResolvedFor(mRayTracing); }
-
-void OgreScene::setRayTracing(RayTracingMode mode) {
-    // THE HOST'S CALL IS A MESSAGE (U3 stage 4a, decision 39), applied at the drain; JAH_HOST_CALL counts a direct one.
-    if (postScene([=](OgreScene &s) { s.setRayTracing(mode); return true; })) return;
-    JAH_HOST_CALL("Scene::setRayTracing");
-    const bool wasOn = mRayTracing != RayTracingMode::Off;
-    const bool gridWas = probeGridWanted();
-    mRayTracing = mode;
-    // OFF is a COST guarantee, not only a picture: the ray structures this
-    // scene holds are released now, and updateRayQuery skips it from here.
-    if (wasOn && mode == RayTracingMode::Off) forgetRayQuery();
-    // THE ROW MOVES THE PROBE GRID'S RULE (PHOTON-F12-PCC): at a ray tier the
-    // grid is not built, so the row turning the rays on there takes the grid
-    // down and turning them off builds it — the two things a technique change
-    // already does, and nothing else. Down is `dropProbeGridByRays` (the
-    // binding lets go, the datablocks take their sky cube back, the probe
-    // record goes with it); up is the from-scratch `rebuildVct`, owed through the
-    // flush: the cheap paths' belt refuses a hybrid that wants a grid and has
-    // none (refreshCascadesFast), so the flush takes the
-    // rebuild, and a rebuild that has to wait (a camera, a texture) stays armed.
-    const bool gridNow = probeGridWanted();
-    if (gridWas == gridNow) return;
-    if (!gridNow) dropProbeGridByRays();
-    else mPhoton.markGiCachesDirty();
+// The only question any ray-consuming stage asks: the DEVICE's answer
+// (Engine::rayQueryAvailable). Nothing in the document or the process can move
+// it; a rendering device without ray query is refused at its first view
+// (OgreEngine::noteDevice / prepareDevice), so false is the headless engine.
+bool OgreScene::rayTracingResolved() const {
+    JAH_SYNC_GETTER("Scene::rayTracingResolved");
+    return mEngine && mEngine->rayQueryAvailable();
 }
 
 

@@ -67,8 +67,8 @@ namespace jahshaka { namespace engine {
 ///     inside `Root::_updateAllRenderTargets`, before the swap). Ogre's frame
 ///     state is not whole after that, so it is TERMINAL (`GpuFault`): the
 ///     engine renders nothing more and the host must end the process.
-/// The Vulkan kinds need the Vulkan render system linked into the engine
-/// (`JAH_RAY_QUERY`); without it they raise the plain `Throw`.
+/// The Vulkan kinds need the Vulkan render system (a NULL-render-system
+/// engine has none and raises the plain `Throw`).
 enum class FrameFault { None, Throw, ThrowDeviceLost, VulkanOutOfDeviceMemory, VulkanDeviceLost,
                         VulkanOutOfDeviceMemoryInRecord };
 

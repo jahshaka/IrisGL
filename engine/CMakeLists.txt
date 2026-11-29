@@ -175,14 +175,16 @@ set(JAHSHAKA_ENGINE_SCRIPT_SOURCES "${JAHSHAKA_ENGINE_SCRIPT_SOURCES}" PARENT_SC
 # 1.4 — which is what SPV_KHR_ray_query documents and what the pin's own GLSL
 # path can never emit (OgreVulkanProgram.cpp never sets a target environment).
 #
-# NOTHING HERE IS FATAL. A platform without the Vulkan plugin (macOS: MoltenVK
-# exposes neither VK_KHR_ray_query nor VK_KHR_acceleration_structure), without
-# the Vulkan headers, or without glslang simply compiles the TU to nothing and
-# takes the no-rays path — which is a supported picture, not a degraded build.
-# (The S3 spike's find_library + FATAL_ERROR was audit C-6's macOS defect; this
-# is the correction.)
+# THE CONFIGURE REFUSES WHERE THE TIER CANNOT BUILD (NO-RAY-CUT-1, ruling b): there is no rays-off route, so a
+# build without the ray tier would have no lighting at all. macOS refuses until Mac prep (plan 6.3) builds the tier on
+# our MoltenVK (it exposes neither VK_KHR_ray_query nor VK_KHR_acceleration_structure today); a Linux box without the
+# Vulkan plugin, the Vulkan headers or glslang refuses, naming what is missing.
 set(JAH_RAY_QUERY_OK OFF)
-set(JAH_RAY_SPIRV_HEADERS "")   # the ray tier's generated SPIR-V (set below); empty when the tier compiles out
+set(JAH_RAY_SPIRV_HEADERS "")   # the ray tier's generated SPIR-V (set below)
+if(NOT UNIX OR APPLE)
+    message(FATAL_ERROR "Jahshaka: this platform cannot build the hardware ray-query tier, and Jahshaka has no "
+                        "renderer without it - the Mac builds once Mac prep (plan 6.3) brings the tier up on MoltenVK.")
+endif()
 if(UNIX AND NOT APPLE)
     # THE PLUGIN IS NOT A "lib" (both platforms). Ogre installs its render
     # systems UNPREFIXED — `RenderSystem_Vulkan.so` on Linux,
@@ -205,16 +207,13 @@ if(UNIX AND NOT APPLE)
        AND EXISTS "${OGRE_NEXT_PREFIX}/include/OGRE-Next/RenderSystems/Vulkan/OgreVulkanDevice.h")
         set(JAH_RAY_QUERY_OK ON)
     endif()
-    # SAY WHICH PICTURE THIS BUILD RENDERS. A tier that compiles out is a
-    # supported outcome, but never a silent one: a lane that expected rays and
-    # got the fallback must be able to see it in the configure log.
     if(JAH_RAY_QUERY_OK)
         message(STATUS "Jahshaka: hardware ray-query tier COMPILED IN "
                        "(${OGRE_NEXT_VULKAN_RS_LIB})")
     else()
-        message(STATUS "Jahshaka: hardware ray-query tier COMPILED OUT — plugin="
-                       "'${OGRE_NEXT_VULKAN_RS_LIB}' vulkan=${Vulkan_FOUND} "
-                       "glslang='${JAH_GLSLANG_VALIDATOR}'")
+        message(FATAL_ERROR "Jahshaka: the hardware ray-query tier cannot build here, and Jahshaka has no renderer "
+                            "without it - plugin='${OGRE_NEXT_VULKAN_RS_LIB}' vulkan=${Vulkan_FOUND} "
+                            "glslang='${JAH_GLSLANG_VALIDATOR}'")
     endif()
 endif()
 
@@ -709,10 +708,6 @@ set(OGRE_NEXT_VULKAN_RS_LIB "${OGRE_NEXT_VULKAN_RS_LIB}" PARENT_SCOPE)
 # Applied to BOTH the engine library and the tests' sanitised copy of the same
 # sources, so `test_engine_asan` instruments the tier too.
 function(jahshaka_engine_ray_query target)
-    if(NOT JAH_RAY_QUERY_OK)
-        return()
-    endif()
-    target_compile_definitions(${target} PRIVATE JAH_RAY_QUERY=1)
     # BOTH Vulkan header roots: the install flattens the render system's own
     # headers into RenderSystems/Vulkan, but those headers include their
     # siblings as `Vao/OgreVulkanBufferInterface.h`, which only resolves under
@@ -935,9 +930,7 @@ function(jahshaka_engine_generated_deps target)
         foreach(_l IN LISTS _incs)
             string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" _h "${_l}")
             if(_h MATCHES "^rayquery/")
-                if(JAH_RAY_QUERY_OK)
-                    list(APPEND _deps "${JAH_RQ_GEN_DIR}/../${_h}")
-                endif()
+                list(APPEND _deps "${JAH_RQ_GEN_DIR}/../${_h}")
             else()
                 list(APPEND _deps "${JAHSHAKA_ENGINE_BUILD_ID_DIR}/${_h}")
             endif()

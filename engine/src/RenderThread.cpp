@@ -109,7 +109,6 @@ void mergeRecord(FrameInput &p, FrameInput &&in) {
         if (sc.environment) it->environment = sc.environment;
         if (sc.fog) it->fog = sc.fog;
         if (sc.heightFog) it->heightFog = sc.heightFog;
-        if (sc.rayTracing) it->rayTracing = sc.rayTracing;
         if (sc.sunContact) it->sunContact = sc.sunContact;
         if (sc.gi) it->gi = sc.gi;
         if (sc.planar) it->planar = sc.planar;

@@ -43,7 +43,6 @@
 #include "ScreenProbeGather.h"
 #include "ReadbackDecode.h"
 
-#ifdef JAH_RAY_QUERY
 
 #include "EnginePrivate.h"
 #include "GpuCheckpoints.h"
@@ -3056,4 +3055,3 @@ void ScreenProbeGather::finish(const void *key) {
 }   // namespace engine
 }   // namespace jahshaka
 
-#endif   // JAH_RAY_QUERY

@@ -2,8 +2,8 @@
 // (OgreAtomIdPass.cpp) and the caster cut (OgreAtomCasterPass.cpp) both record into
 // Ogre's command buffer and both address Ogre's buffers — the VkBuffer and offset of
 // an Ogre buffer (the ray tier's own reach) and its device address as a shader's
-// uvec2. Only a JAH_RAY_QUERY TU includes this (it needs the Vulkan render system's
-// private headers).
+// uvec2. Only a TU built with the Vulkan render system's private headers includes this
+// (jahshaka_engine_ray_query's include roots).
 #ifndef JAHSHAKA_ENGINE_ATOMVULKAN_H
 #define JAHSHAKA_ENGINE_ATOMVULKAN_H
 

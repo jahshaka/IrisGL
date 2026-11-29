@@ -54,7 +54,7 @@ JAH_RECORD_COUNT(HeightFogStatus, 3);
 JAH_RECORD_COUNT(PublishedFrame::Completeness, 4);
 JAH_RECORD_COUNT(CloudStatus, 8);
 JAH_RECORD_COUNT(AtmosphereStatus, 11);
-JAH_RECORD_COUNT(RayQueryStatus, 97);
+JAH_RECORD_COUNT(RayQueryStatus, 96);
 JAH_RECORD_COUNT(RayQueryStatus::ReflectEmitter, 4);
 JAH_RECORD_COUNT(RayQueryStatus::HitListView, 8);
 JAH_RECORD_COUNT(SunContactStatus, 13);

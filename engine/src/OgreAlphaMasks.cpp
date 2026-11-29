@@ -3,11 +3,9 @@
 #include "AlphaMasks.h"
 #include "EnginePrivate.h"
 #include "GpuScene.h"
-#if JAH_RAY_QUERY
 #include "AtomVulkan.h"
 #include "OgreVulkanDevice.h"
 #include "OgreVulkanQueue.h"
-#endif
 
 #include <OgreHlmsCompute.h>
 #include <OgreHlmsComputeJob.h>
@@ -269,7 +267,6 @@ void AlphaMaskStore::endFrame(Ogre::RenderSystem *rs) {
     // solver cannot see. One memory barrier after the frame's makes, before any of them records.
     if (mDispatched) {
         mDispatched = false;
-#if JAH_RAY_QUERY
         Ogre::VulkanRenderSystem *vk = atomVulkanOf(rs);
         Ogre::VulkanDevice *dev = vk ? vk->getVulkanDevice() : nullptr;
         if (dev) {
@@ -285,9 +282,6 @@ void AlphaMaskStore::endFrame(Ogre::RenderSystem *rs) {
                                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                                  0, 1, &mb, 0, nullptr, 0, nullptr);
         }
-#else
-        (void)rs;
-#endif
     }
     // FORGET THE IDLE MASKS (no table names one and none asked for one in kIdleFrames) - ONE SWEEP PER kIdleFrames
     // FRAMES on its own clock (decision 15.4 of U5: it walked every mask every frame).

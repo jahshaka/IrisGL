@@ -18,16 +18,14 @@
 #include <OgreGpuProgram.h>
 #include "AtomPass.h"
 #include "HlmsAtom.h"
+#include "RayPredicate.h"
 
-#if JAH_RAY_QUERY
-// For the injected Vulkan frame faults only (raiseFrameFault): the render
-// system's own failure function and its device. Linked whenever the ray tier
-// is, which is every Linux build.
+// The Vulkan render system and its device: the injected frame faults (raiseFrameFault), the OOM counters, the
+// validation proof and the device's ray answer (every build: the configure refuses one without the ray tier).
 #include "OgreVulkanDevice.h"
 #include "OgreVulkanRenderSystem.h"
 #if defined(__linux__)
 #include "OgreVulkanXcbWindow.h"   // windowTargetShape: the window's own format and sample choices (fork statics)
-#endif
 #endif
 
 #include <cctype>
@@ -130,25 +128,6 @@ bool OgreEngine::init(const EngineConfig &cfg, std::string &error) {
     mDefaultSamples = OgreView::sanitizeSamples(cfg.sampleCount);
     mVsync = cfg.vsync;
     mHostVsync = mVsync;
-    // THE HARDWARE RAY-TRACING PREFERENCE at boot (PHOTON_SPEC §7 R1): the tier
-    // comes up only where the device advertises it AND this says yes.
-    // `EngineConfig::rayTracing` is the HOST's answer — Studio fills it from the
-    // application preference (Preferences > Rendering) ANDed with
-    // --no-ray-query. The environment variable is kept as the override a suite
-    // can set when it cannot reach the config.
-    mRayTracingWanted = cfg.rayTracing && getenv("JAHSHAKA_NO_RAY_QUERY") == nullptr;
-    mHostRayTracing = mRayTracingWanted;   // the host's record (Engine::rayTracing)
-    // ...and OFF REACHES THE DEVICE: the fork's VulkanDevice asks for the ray
-    // extensions and feature bits only while this static says so, so a no-rays
-    // process runs on exactly the device a machine without the hardware gets.
-    // Before the render system loads (and before the OpenXR route builds its
-    // device request, which reads the same static). A build without the ray
-    // tier (the Mac, a Linux box without glslang or the Vulkan headers) has no
-    // ray extension to ask for and does not see the device's header
-    // (PHOTON-7 stage 0's read R1, the no-ray arm's build).
-#if JAH_RAY_QUERY
-    Ogre::VulkanDevice::msRayQueryAllowed = mRayTracingWanted;
-#endif
     // THE GPU CHECKPOINTS (GpuCheckpoints.h): JAHSHAKA_GPU_CHECKPOINTS=1 asks the device for the marks, before it exists
     detail::gpuCheckpointsConfigure();
     // Process-wide static, read by Mesh::prepareForShadowMapping at mesh-build
@@ -347,6 +326,8 @@ bool OgreEngine::prepareDevice() {
             mNullWindow = mRoot->createRenderWindow(processUniqueName("jahshaka-null"), 8, 8, false, &wp);
             noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
         }
+        // A RENDERING DEVICE WITHOUT RAY QUERY IS REFUSED (noteDevice's hard error): there is no rays-off route.
+        if (!mHeadless && !mDeviceRayQuery) { mLastError = mDeviceRayQueryWhy; return false; }
         ensureHlms();
         if (!mHlmsRegistered) { mLastError = "prepareDevice: Hlms unavailable"; return false; }
         return true;
@@ -864,7 +845,7 @@ bool OgreEngine::windowTargetShape(NativeWindowHandle window, unsigned requested
         mLastError = "windowTargetShape: this engine is headless (NULL render system) - it has no window system";
         return false;
     }
-#if JAH_RAY_QUERY && defined(__linux__)
+#if defined(__linux__)
     if (!mDisplay || !window) { mLastError = "windowTargetShape: host must supply its X display and the window"; return false; }
     if (!mHlmsRegistered && !prepareDevice()) return false;   // the device the window will be drawn with
     JAH_TRY {
@@ -2000,18 +1981,14 @@ GpuFault OgreEngine::gpuFault() const {
 }
 
 unsigned OgreEngine::vulkanOomCount() const {
-#if JAH_RAY_QUERY
     auto *vkRs = mRoot ? dynamic_cast<Ogre::VulkanRenderSystem *>(mRoot->getRenderSystem()) : nullptr;
     if (vkRs && vkRs->getVulkanDevice()) return vkRs->getVulkanDevice()->getOutOfMemoryFailures();
-#endif
     return 0u;
 }
 
 std::string OgreEngine::vulkanLastOom() const {
-#if JAH_RAY_QUERY
     auto *vkRs = mRoot ? dynamic_cast<Ogre::VulkanRenderSystem *>(mRoot->getRenderSystem()) : nullptr;
     if (vkRs && vkRs->getVulkanDevice()) return vkRs->getVulkanDevice()->getLastOutOfMemory();
-#endif
     return std::string();
 }
 
@@ -2067,7 +2044,6 @@ void OgreEngine::raiseFrameFault() {
     const FrameFault fault = mFrameFault;
     if (--mFrameFaultLeft == 0u) mFrameFault = FrameFault::None;
     if (fault == FrameFault::ThrowDeviceLost) mFrameFaultDeviceLost = true;
-#if JAH_RAY_QUERY
     // THE RENDER SYSTEM'S OWN FAILURE PATH (lane FORK-OOM-1): the function every
     // `checkVkResult` calls, with the live device, so the fork's latch decision
     // is the thing under test. It always throws.
@@ -2086,7 +2062,6 @@ void OgreEngine::raiseFrameFault() {
                                   "OgreEngine::renderOneFrame", __FILE__, __LINE__);
         }
     }
-#endif
     OGRE_EXCEPT(Ogre::Exception::ERR_INTERNAL_ERROR,
                 "Jahshaka: an injected frame fault (Engine::setFrameFault) - TEST ONLY",
                 "OgreEngine::renderOneFrame");
@@ -2398,7 +2373,13 @@ void OgreEngine::noteDevice() {
     // creates it, or at the end of a headless init, whose NULL system names no device at all.
     if (info.renderSystem.empty()) return;
     mDeviceInfo = info;
-    mDeviceRayQuery = deviceRayQuery();
+    // THE ONE PREDICATE (RayPredicate.h): a rendering device without ray query is THE HARD ERROR - said once, critical,
+    // here at the first view's device; prepareDevice refuses with the same sentence (NO-RAY-CUT-1 ruling e).
+    const RayQueryAnswer rays = rayQueryAnswer(mHeadless, deviceRayQuery());
+    mDeviceRayQuery = rays.available;
+    mDeviceRayQueryWhy = rays.why;
+    if (rays.refused)
+        Ogre::LogManager::getSingleton().logMessage(std::string("Jahshaka: REFUSED - ") + rays.why, Ogre::LML_CRITICAL);
     mDeviceKnown = true;
 }
 
@@ -3450,7 +3431,6 @@ void OgreEngine::drainFrameInput(FrameInput &handed, bool any, bool budgeted) {
                        [&](const EnvironmentDesc &v) { sc->setEnvironment(v); });
         applyIfChanged(part.fog, last.fog, applied, [&](const FogDesc &v) { sc->setFog(v); });
         applyIfChanged(part.heightFog, last.heightFog, applied, [&](const HeightFogDesc &v) { sc->setHeightFog(v); });
-        applyIfChanged(part.rayTracing, last.rayTracing, applied, [&](RayTracingMode v) { sc->setRayTracing(v); });
         applyIfChanged(part.sunContact, last.sunContact, applied,
                        [&](const SunContactDesc &v) { sc->setSunContact(v); });
         applyIfChanged(part.pixelTolerance, last.pixelTolerance, applied,
@@ -3821,7 +3801,7 @@ void OgreEngine::waitForAsyncShaders() {
 void OgreEngine::prepareRayPipelines() {
     // THE HOST'S CALL IS A MESSAGE of the engine's stream (U3 stage 4a, decision 39 c), applied at the drain.
     if (postedAsMessage([](OgreEngine &e) { e.prepareRayPipelines(); return true; })) return;
-    if (!mRayTracingWanted || mHeadless || !mRoot) return;
+    if (mHeadless || !mRoot) return;
     launchRayPipelines();
 }
 
@@ -4957,7 +4937,6 @@ ValidationStatus OgreEngine::validation() const {
     for (const std::string &l : s.layers)
         if (l.find("VkLayer_khronos_validation") != std::string::npos) layerLoaded = true;
     s.active = layerLoaded;
-#if JAH_RAY_QUERY
     // ...AND, where this build reaches the Vulkan device, ON THE DEVICE: its vkCmdDraw resolves
     // into the layer's library (the stronger proof; a build without the device headers keeps the
     // first).
@@ -4968,7 +4947,6 @@ ValidationStatus OgreEngine::validation() const {
         if (fn && dladdr(fn, &info) && info.dli_fname) s.drawEntry = info.dli_fname;
         s.active = layerLoaded && s.drawEntry.find("VkLayer_khronos_validation") != std::string::npos;
     }
-#endif
     return s;
 }
 

@@ -125,32 +125,6 @@ struct EngineConfig {
     bool optimizeShadowMeshes = true;
     /// Host's display connection; required only for on-screen Views (see above).
     NativeDisplayHandle display = 0;
-    /// HARDWARE RAY TRACING, at boot (PHOTON_SPEC §7 R1). True (the default)
-    /// lets the tier come up wherever the device advertises it; false is the
-    /// fallback picture a machine without ray tracing gets — the one path a Mac
-    /// takes, and the one every ray-consuming suite must be able to run on this
-    /// GPU so the fallback is proved on every push.
-    ///
-    /// FALSE REACHES THE DEVICE, not just this tier: the engine hands it to the
-    /// fork's VulkanDevice::msRayQueryAllowed before the render system loads (fork
-    /// 98a6f4d34's static, gating 0038's requests at vkCreateDevice), so the
-    /// process comes up on exactly the instance, extension list and feature set
-    /// it would have had if the tier did not exist. "The picture a machine without ray tracing renders" is therefore
-    /// literal and not a manner of speaking — which is what makes the suites
-    /// that assert the fallback worth anything.
-    ///
-    /// THE HOST OWNS THIS ANSWER, and since 2026-09-15 (ledger §425) it is the
-    /// DIAGNOSTIC LATCH and nothing else: Studio fills it from
-    /// `--no-ray-query` alone. What a PROJECT asks for is a document field
-    /// pushed per scene (Scene::setRayTracing / RayTracingMode), because ray
-    /// tracing is a property of the project met with a property of the machine
-    /// — an application preference beside the document's row would be two
-    /// layers that can disagree. Change this one at runtime with
-    /// Engine::setRayTracing.
-    ///
-    /// It is NOT a quality dial: with rays off the tier builds nothing at all,
-    /// costs nothing at all, and `giStatus().rayQuery.enabled` reads false.
-    bool rayTracing = true;
     /// OPENXR (VR-START-1): the process's VR policy (see VrPolicy). Disabled by
     /// default; a host enables it per process. It changes NOTHING about the
     /// boot — every engine runs on its own device — only whether, and to which

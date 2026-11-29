@@ -80,7 +80,6 @@
 #include <utility>
 #include <vector>
 
-#if JAH_RAY_QUERY
 #include "OgreVulkanDevice.h"
 #include "OgreVulkanMappings.h"
 #include "OgreVulkanQueue.h"
@@ -98,13 +97,11 @@
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"
-#endif
 
 namespace jahshaka {
 namespace engine {
 namespace detail {
 
-#if JAH_RAY_QUERY
 namespace {
 
 /// The push constants, as atom_caster.vert and atom_caster_point.frag declare them:
@@ -1692,28 +1689,6 @@ bool OgreScene::casterProbeForTest(CasterProbe &out) {
     return true;
 }
 
-#else   // !JAH_RAY_QUERY — no raw Vulkan here (macOS): no shadow node carries the pass.
-
-void OgreScene::armCasterProbeForTest(unsigned, unsigned) {}
-void warmCasterPassJobs(OgreScene *, Ogre::RenderSystem *, const Ogre::Camera *, Ogre::TextureGpu *, Ogre::TextureGpu *) {}
-void sweepCasterPyramids(AtomCasterScene *) {}
-bool OgreScene::casterProbeForTest(CasterProbe &) { return false; }
-void registerAtomCasterPass() {}
-void releaseAtomCasterPass() {}
-struct AtomCasterDevice {};
-struct AtomCasterScene {};
-void AtomCasterSceneDelete::operator()(AtomCasterScene *p) const { delete p; }
-void AtomCasterDeviceDelete::operator()(AtomCasterDevice *p) const { delete p; }
-AtomCasterDevice &HlmsAtom::casterDevice() {
-    if (!mCasterDevice) mCasterDevice.reset(new AtomCasterDevice());
-    return *mCasterDevice;
-}
-AtomCasterScene &AtomComponent::casterState() {
-    if (!mCasterState) mCasterState.reset(new AtomCasterScene());
-    return *mCasterState;
-}
-
-#endif
 
 }  // namespace detail
 }  // namespace engine

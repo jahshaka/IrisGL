@@ -27,9 +27,9 @@
 //       - THE HOST'S OWN RECORD: what the host set, kept on its side of the boundary and never a read of the engine
 //         — the boundary's identities (Scene/View name, Scene::engine, View::isOffscreen, Engine::isHeadless), its
 //         bindings (View::scene, Engine::vrView / vrMirrorView, listViews), what the host pushed (View::pushed*,
-//         Engine::vsync / rayTracing / frameMonitor / shadowFilter / shadowResolution / vrPolicy /
+//         Engine::vsync / frameMonitor / shadowFilter / shadowResolution / vrPolicy /
 //         shadowMeshOptimization / texture loader config, hasEnabledViews over them) and the device's constants
-//         fixed when the device was made (deviceInfo, rayQueryAvailable). The echo getters the host never needs
+//         fixed when the device was made (deviceInfo, rayQueryAvailable, rayQueryWhy). The echo getters the host never needs
 //         are gone; the fixtures read the engine's own record through EngineInspect.h.
 //       - THE SNAPSHOT: Engine::published() and each Scene::published(), the last closed frame's state.
 //       - THE COUNTED GETTERS that stay (host.sync_getters; Engine::syncGetters lists them): the request-shaped ones
@@ -1469,29 +1469,13 @@ public:
     // (engine.planar): an edit that does not move a mirror-relevant state re-arms nothing.
     // -> Scene::published().factsBlock().reflectorArms (U3 stage 3).
 
-    // ---- Hardware ray tracing (owner, 2026-09-15; ledger §425) -----------
-    /// WHAT THE SCENE WAS AUTHORED FOR (RayTracingMode). Scene-level, like GI
-    /// and planar reflections, and pushed by the host from the document — ray
-    /// tracing is a property of the PROJECT, and whether it happens is that
-    /// property met with what the machine can do. Idempotent and free: it
-    /// stores an enum, builds nothing and destroys nothing.
-    virtual void           setRayTracing(RayTracingMode) = 0;
-    /// THE ONE PREDICATE EVERY RAY-CONSUMING STAGE READS: does THIS scene trace
-    /// on THIS machine? = the scene's state is not Off, AND the device
-    /// advertises ray queries, AND the process is not latched off
-    /// (`--no-ray-query` / JAHSHAKA_NO_RAY_QUERY, the diagnostic switch that
-    /// makes a ray-capable box render the picture a machine without the
-    /// hardware renders). False in every headless engine.
-    ///
-    /// Auto and On answer identically here, on purpose: they render the same
-    /// picture and differ only in whether the EDITOR tells the author that this
-    /// machine fell short (SceneIssues, "rays.absent").
+    // ---- Hardware ray tracing (NO-RAY-CUT-1: the one lighting method) -----
+    /// THE ONE PREDICATE EVERY RAY-CONSUMING STAGE READS: does THIS scene trace?
+    /// = the device answered ray query (Engine::rayQueryAvailable). There is no
+    /// switch: a machine without ray query is refused at its first view's
+    /// device (Engine::prepareDevice, Engine::rayQueryWhy); false only in a
+    /// headless (NULL render system) engine, which renders nothing.
     virtual bool           rayTracingResolved() const = 0;
-    /// The same predicate for a state this scene does not hold YET — a host building the frame's input (a view's
-    /// chain reads it) before the drain applies the scene's FrameInputScene::rayTracing.
-    /// A host computation (ENGINE-UPGRADE-U3 stage 2): the mode, the engine's ray switch and the device's answer —
-    /// all the host's own record — never a read of the engine (defined after Engine, below).
-    bool                   rayTracingResolvedFor(RayTracingMode mode) const;
 protected:
     std::string mIdentityName;
     Engine     *mIdentityEngine = nullptr;
@@ -2001,10 +1985,9 @@ class Engine {
 public:
     // ---- THE HOST'S OWN RECORD (ENGINE-UPGRADE-U3 stage 2, F5) ---------------------------------------------------
     // What the host itself set — never a read of the engine's state, which U3 moves to its own thread: the monitor
-    // level it asked for, the ray-tracing switch, the views the engine made for
+    // level it asked for, the views the engine made for
     // it and whether one of them (or a VR session, whose loop IS its heartbeat) has anything to draw.
     MonitorLevel frameMonitor() const { return mHostMonitorLevel; }
-    bool rayTracing() const { return mHostRayTracing; }
     /// Is there anything to draw? A VR session always (its frame loop is the session's heartbeat), else any view
     /// enabled as the host (or, for its own view, the session) last set it — View::pushedEnabled.
     bool hasEnabledViews() const {
@@ -2032,6 +2015,10 @@ public:
     /// prepareDevice): its identity and whether it can trace rays. Defaults (an empty name, false) before.
     DeviceInfo deviceInfo() const { return mDeviceInfo; }
     bool rayQueryAvailable() const { return mDeviceRayQuery; }
+    /// ...and WHY NOT (RayPredicate.h's rayQueryAnswer): empty when it traces, "headless" on the NULL render system,
+    /// else the one sentence a machine without ray query is told at start-up (prepareDevice refuses with it).
+    /// "no device yet" before the device exists.
+    const std::string &rayQueryWhy() const { return mDeviceRayQueryWhy; }
     virtual ~Engine() = default;
 
     /// Creates the engine. Returns null on failure and fills `error`.
@@ -2724,17 +2711,7 @@ public:
     bool vsync() const { return mHostVsync; }   ///< as the host last set it (U3 stage 2)
 
     // ---- The hardware ray-query tier (PHOTON_SPEC §7 R1) -------------------
-    /// THE NO-RAYS SWITCH at runtime. True lets the tier run wherever the
-    /// device advertises VK_KHR_ray_query; false tears its structures down and
-    /// renders the picture a machine WITHOUT ray tracing renders — which is the
-    /// point: the fallback is not a second authoring path, it is the same
-    /// scene with one term computed differently, and every ray-consuming suite
-    /// runs both on this GPU.
-    ///
-    /// A no-op where the device has no rays (there is nothing to switch off).
-    /// Boots from EngineConfig::rayTracing.
-    virtual void setRayTracing(bool) = 0;
-    /// The DEVICE's answer, once and for all: were the extensions and features
+    /// rayQueryAvailable() (above) is the DEVICE's answer, once and for all: were the extensions and features
     /// enabled at vkCreateDevice? False on macOS, on a pre-RTX GPU, on
     /// lavapipe builds without ray query, and in a headless (NULL render
     /// system) engine.
@@ -3260,7 +3237,6 @@ public:
                                   std::vector<EnvironmentConeAnswer> &out) = 0;
 protected:
     MonitorLevel        mHostMonitorLevel = MonitorLevel::Off;
-    bool                mHostRayTracing = false;
     bool                mHostVrSessionLive = false;
     std::vector<View *> mHostViews;
     bool                mHostRecordsMode = false;   ///< EngineConfig::hostRecords (the snapshot backs the VR records)
@@ -3270,6 +3246,7 @@ protected:
     View               *mHostVrView = nullptr;
     DeviceInfo          mDeviceInfo;
     bool                mDeviceRayQuery = false;
+    std::string         mDeviceRayQueryWhy = "no device yet";
     VrPolicy            mHostVrPolicy;
     bool                mHostVrBuilt = false;          ///< the engine has a Root AND was built with JAH_VR (set only under JAH_VR)
     View               *mHostVrMirrorView = nullptr;
@@ -3280,10 +3257,5 @@ protected:
     unsigned            mHostShadowResolution = 2048;
     bool                mHostShadowMeshOptimization = true;
 };
-
-inline bool Scene::rayTracingResolvedFor(RayTracingMode mode) const {
-    return mode != RayTracingMode::Off && mIdentityEngine && mIdentityEngine->rayTracing() &&
-           mIdentityEngine->rayQueryAvailable();
-}
 
 }}  // namespace jahshaka::engine

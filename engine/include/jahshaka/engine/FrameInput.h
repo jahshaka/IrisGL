@@ -132,7 +132,6 @@ struct FrameInputScene {
     std::optional<EnvironmentDesc>        environment;   ///< R5b: what the environment capture photographs
     std::optional<FogDesc>                fog;
     std::optional<HeightFogDesc>          heightFog;
-    std::optional<RayTracingMode>         rayTracing;
     std::optional<SunContactDesc>         sunContact;
     std::optional<GiParams>               gi;          ///< a tuning-only change applies through setGiTuning
     std::optional<PlanarReflectionParams> planar;

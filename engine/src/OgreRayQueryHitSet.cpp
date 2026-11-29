@@ -2,7 +2,6 @@
 // ray job that reads its hits (ScreenProbeGather.h, HitSetSources says what the set is and who binds it). Before it the
 // reflection and the gather each wrote the same thirty-three bindings inline, and the cards' gather would have been a
 // third copy (the lead's ruling: never a fourth).
-#ifdef JAH_RAY_QUERY
 
 #include "ScreenProbeGather.h"
 
@@ -334,4 +333,3 @@ void brickMaskTransitions(Ogre::BarrierSolver &solver, Ogre::ResourceTransitionA
 }   // namespace engine
 }   // namespace jahshaka
 
-#endif   // JAH_RAY_QUERY

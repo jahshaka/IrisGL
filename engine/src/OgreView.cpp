@@ -80,9 +80,8 @@ OgreView::OgreView(HostShell, Ogre::Root *root, const std::string &name, unsigne
 }
 
 // THE HIT LIST'S CREATION SIZE (kHitListWidth's law in EnginePrivate.h): kHitListCreateShare x W x H records (width() is
-// an eye pair's for a stereo view), in rows of kHitListWidth - W x H arithmetic, so it is defined here for EVERY build:
-// chainDesc() asks for it with or without the ray tier (a build without JAH_RAY_QUERY linked no definition, PHOTON-7
-// stage 0's read R1; the growth, OgreView::sizeHitList, is the ray tier's, OgreRayQuery.cpp).
+// an eye pair's for a stereo view), in rows of kHitListWidth - W x H arithmetic, defined here beside chainDesc() that
+// asks for it (the growth, OgreView::sizeHitList, is the ray tier's, OgreRayQuery.cpp).
 unsigned OgreView::hitListCreateRows() const {
     const unsigned long long records =
         (unsigned long long)std::ceil(double(kHitListCreateShare) * double(width()) * double(height()));
@@ -306,7 +305,7 @@ ChainDesc OgreView::chainDesc() const {
     // pixel, `ssr == 1` one in four, exactly as the march does. (At a ray tier
     // the HOST feeds the row the tier's own trace resolution rather than the
     // document's SSR row — GiQualityFacts::reflectTrace, SceneMirror.)
-    d.rayReflect     = d.ssr > 0 && mScene && mScene->rayReflectionsWanted();
+    d.rayReflect     = d.ssr > 0 && mScene && mScene->rayTracingResolved();
     // HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the same shape and the same
     // three terms as the gather's line above — the scene's resolved row, below
     // the offscreen early-out, and never in a stereo view (the job declines a

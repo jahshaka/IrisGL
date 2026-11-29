@@ -423,12 +423,18 @@ void registerFrameCommands(Host &host, const Commands &k)
               if (e) e->publishShadowStatus(unsigned(c[0].asInt()));
               return Value();
           });
-    r.add({"engine.rayQueryAvailable", {Access::Reads, {}, Kind::Bool},
-           "Whether this device traces rays (Engine::rayQueryAvailable: fixed when the device was made; false before it, "
-           "and on the NULL render system)."},
+    r.add({"engine.rayQuery", {Access::Reads, {}, Kind::Object},
+           "Whether this device traces rays, and why not: {available, why} (Engine::rayQueryAvailable / rayQueryWhy, "
+           "fixed when the device was made). why is \"\" when it traces, \"headless\" on the NULL render system, \"no "
+           "device yet\" before the first view, else the one sentence a machine without Vulkan ray query is refused "
+           "with (there is no rays-off route)."},
           [k](Call &c) -> Value {
               Engine *e = k.engine(c);
-              return e ? Value(e->rayQueryAvailable()) : Value();
+              if (!e) return Value();
+              Value::Object o;
+              o.emplace_back("available", Value(e->rayQueryAvailable()));
+              o.emplace_back("why", Value(e->rayQueryWhy()));
+              return Value(std::move(o));
           });
 }
 
