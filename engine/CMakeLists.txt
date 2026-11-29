@@ -695,6 +695,18 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_probe_resume_clock_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_resume_final_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_resume_ring_spv.h")
+    # H-OPT's ARM (SHADER-SYSTEM-1 stage 8, OPEN CALL 5): A MEASURING ARM, measured once, REVERTED by a new commit -
+    # each ray-tier module (rq_*) through spirv-opt -O, kept only where spirv-val --relax-block-layout passes it
+    # (../cmake/SpvOptArm.py names each).
+    find_program(JAH_SPVOPT_ARM_PYTHON python3 REQUIRED)
+    foreach(_h IN LISTS JAH_RAY_SPIRV_HEADERS)
+        get_filename_component(_n "${_h}" NAME)
+        if(_n MATCHES "^rq_")
+            add_custom_command(OUTPUT "${_h}" APPEND
+                COMMAND "${JAH_SPVOPT_ARM_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SpvOptArm.py" "${_h}"
+                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SpvOptArm.py")
+        endif()
+    endforeach()
     add_custom_target(JahshakaRayQuerySpv DEPENDS ${JAH_RAY_SPIRV_HEADERS})
     set(JAH_RQ_GEN_DIR "${JAH_RQ_GEN_DIR}" PARENT_SCOPE)
 endif()
