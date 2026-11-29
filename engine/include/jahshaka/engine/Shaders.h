@@ -122,6 +122,16 @@ struct AsyncShaderStats {
     /// The permutations a GRAPHICS pass asked of the background compiler, ever (the fork's
     /// HlmsAsyncCompiler::getJahSubmittedGraphics; `submitted` counts the compute jobs too).
     unsigned long long submittedGraphics = 0;
+    /// THE COUNTS BY CLASS (SHADER-SYSTEM-1 7.E; the fork's HlmsAsyncCompiler::getJahRequests / getJahResolved, running
+    /// totals): a REQUEST is an entry into a class - a submit, or an ahead job moved to the frame's own queue (promoted,
+    /// or waited for) - and a resolve is counted in the class the job is in when it is published or discarded. Requests
+    /// of the three minus the moves = the submits; the three resolves = the jobs resolved (a moved job resolves in its frame class).
+    unsigned long long frameGraphicsRequests = 0;
+    unsigned long long frameComputeRequests = 0;
+    unsigned long long aheadRequests = 0;
+    unsigned long long frameGraphicsResolved = 0;
+    unsigned long long frameComputeResolved = 0;
+    unsigned long long aheadResolved = 0;
     /// THE BUILDS' BURST, "n of m" (SHADER-SYSTEM-1 stage 7; the notice's ONE fact, every host reads it - the app's
     /// toolbar indicator, jahlab's overlay and LAB BUILDING lines, the headset's surround): a burst BEGINS when the pending
     /// count rises from 0, `landed` counts its landings (a failure is a landing), `total` = landed + pending; when pending

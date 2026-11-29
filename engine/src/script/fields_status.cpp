@@ -1202,6 +1202,12 @@ const Table<AsyncShaderStats> &Record<AsyncShaderStats>::table()
         JAH_FIELD(AsyncShaderStats, aheadPromoted),
         JAH_FIELD(AsyncShaderStats, aheadOverOwn),
         JAH_FIELD(AsyncShaderStats, submittedGraphics),
+        JAH_FIELD(AsyncShaderStats, frameGraphicsRequests),
+        JAH_FIELD(AsyncShaderStats, frameComputeRequests),
+        JAH_FIELD(AsyncShaderStats, aheadRequests),
+        JAH_FIELD(AsyncShaderStats, frameGraphicsResolved),
+        JAH_FIELD(AsyncShaderStats, frameComputeResolved),
+        JAH_FIELD(AsyncShaderStats, aheadResolved),
         JAH_FIELD(AsyncShaderStats, shaderBurst),
         JAH_FIELD(AsyncShaderStats, rayBurst),
     });

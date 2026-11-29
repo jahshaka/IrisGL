@@ -3755,6 +3755,13 @@ AsyncShaderStats OgreEngine::asyncShaderStats() const {
     out.aheadPromoted = c->getJahPromoted();
     out.aheadOverOwn = c->getJahAheadOverOwn();
     out.submittedGraphics = c->getJahSubmittedGraphics();
+    using AC = Ogre::HlmsAsyncCompiler;
+    out.frameGraphicsRequests = c->getJahRequests(AC::JahFrameGraphics);
+    out.frameComputeRequests = c->getJahRequests(AC::JahFrameCompute);
+    out.aheadRequests = c->getJahRequests(AC::JahAhead);
+    out.frameGraphicsResolved = c->getJahResolved(AC::JahFrameGraphics);
+    out.frameComputeResolved = c->getJahResolved(AC::JahFrameCompute);
+    out.aheadResolved = c->getJahResolved(AC::JahAhead);
     out.failed    = c->getNumFailed();
     out.submitted = c->getJahNumResolved() + c->getNumOutstanding();
     out.placeholderDraws = mRetiredPlaceholderDraws;
