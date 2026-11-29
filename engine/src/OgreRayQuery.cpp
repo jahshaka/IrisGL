@@ -1007,6 +1007,27 @@ private:
         std::vector<RayAheadNote> notes;   // the worker's own, read after the join
     };
     Ahead mAhead[kAheadCount];
+    /// THE PIPELINES EACH AHEAD BUILD CREATES (SHADER-SYSTEM-1 stage 7.4a: the "Ray tracing" set's totals; AheadId's
+    /// order): the reflection's six (reflect, its compact twin, the filter, the temporal, the resolve, the compose), the
+    /// cards' gather and movers one each, the voxel sides one, the glass escape and its add, the screen-probe gather's
+    /// ten (place select, place, trace, filter, integrate and the resume's five: ScreenProbeGather::buildPipelines).
+    /// ITS PROOF is joinAhead's: a build that succeeded created exactly its entry, else "FAIL:" and a misfit.
+    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u };
+    /// The set's counts: the pipelines of the builds launched, those created on a worker (createComputePipeline, any
+    /// thread: atomic) plus, at a failed build's join, the rest it never created (a failure is a landing), and the
+    /// table's misfits.
+    unsigned long long mPipelinesRequested = 0, mTableMisfits = 0;
+    std::atomic<unsigned long long> mPipelinesLanded{ 0 };
+    /// THE CREATES RUNNING ON WORKERS (the set's `building`: the longest-running one's name, copied in BEFORE the
+    /// driver's call and taken out after it - never a pointer): each with its start's order, under its own small mutex.
+    struct RunningCreate {
+        std::string name;
+        unsigned long long order = 0;
+        std::thread::id by;
+    };
+    mutable std::mutex mRunningMutex;
+    std::vector<RunningCreate> mRunning;
+    unsigned long long mRunningOrder = 0;
     /// THE BUILDERS' SLOTS (COLD-BOOT-1 stage 4; irisgl/core/threadbudget.h, ThreadBudget::rayBuilds): a worker takes one
     /// before its driver compiles and gives it back after, so no more than the tier's width build at once; the reflection's
     /// worker, launched first, takes the first. A worker waits for a slot ON ITS OWN THREAD - never the render thread.
@@ -1047,6 +1068,8 @@ public:
     unsigned aheadInFlight() const;
     unsigned long long joinedWaiting() const { return mJoinedWaiting; }
     unsigned long long landed() const { return mLanded; }
+    /// The "Ray tracing" set's feed (BuildSets.h), read on the render thread.
+    RayPipelineCounts aheadPipelines() const;
     /// A ray consumer of `scene` was refused by a build still in flight (Ahead::refusedBy): its term will still arrive.
     bool rayBuildRefusedPending(const OgreScene *scene) const;
     /// A RAY INPUT WAS REFUSED since `scene` last asked (GATHER-HANG-1 stage 2, the lead's call 4): a job refused its
@@ -2856,10 +2879,22 @@ thread_local std::vector<RayAheadNote> *tAheadNotes = nullptr;
 
 VkResult RayQueryTier::createComputePipeline(const VkComputePipelineCreateInfo &cpi, VkPipeline *out,
                                              const char *name) {
+    if (tAheadNotes) {   // a worker's create: the set's `building` names it while it runs (7.4a)
+        const std::lock_guard<std::mutex> lock(mRunningMutex);
+        mRunning.push_back({ name ? name : "", mRunningOrder++, std::this_thread::get_id() });
+    }
     const auto t0 = std::chrono::steady_clock::now();
     const VkResult r = vkCreateComputePipelines(mVk, mDev ? mDev->mPipelineCache : VK_NULL_HANDLE, 1, &cpi, nullptr, out);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (tAheadNotes) {   // a worker: noted for the join, never logged here
+        {
+            const std::lock_guard<std::mutex> lock(mRunningMutex);
+            const std::thread::id me = std::this_thread::get_id();
+            mRunning.erase(std::remove_if(mRunning.begin(), mRunning.end(),
+                                          [me](const RunningCreate &c) { return c.by == me; }),
+                           mRunning.end());
+        }
+        mPipelinesLanded.fetch_add(1u, std::memory_order_relaxed);   // a failed create is a landing too
         // ABANDONED (abandonAhead): the process is ending at the engine's death. The driver's call has returned into this
         // kept object; nothing of ours runs after it - the build reports a failure, so its make*Pipeline returns at once
         // (every one returns on a failed create, building and writing nothing more) and the thread function ends.
@@ -3044,6 +3079,7 @@ bool RayQueryTier::launchAhead(AheadId id) {
     if (id == kAheadGather && !mGather) mGather = new ScreenProbeGather(*this);
     a.started = true;
     a.launchFrame = frameNow();
+    mPipelinesRequested += kAheadPipelines[id];   // the "Ray tracing" set takes the build's pipelines in (7.4a)
     // THE TEST DOOR rays.buildFail (a bit per AheadId): the build fails on its worker, as a pipeline that cannot be made
     const unsigned failIds = unsigned(armValue(ArmId::RayBuildFail));
     const bool fail = (failIds & (1u << unsigned(id))) != 0u;
@@ -3177,7 +3213,31 @@ void RayQueryTier::joinAhead(AheadId id, bool counted) {
             (mDev && mDev->mPipelineCache ? " (through the device's pipeline cache)" : " (no pipeline cache)") +
             " - built ahead on a worker, the render thread waited " + std::to_string(waited) + " ms");
     }
+    // THE RAY TABLE's PROOF (7.4a): a build that succeeded created exactly its kAheadPipelines entry; a failed one
+    // stopped at its failed create, and the pipelines it never made land with it (a failure is final)
+    const unsigned want = kAheadPipelines[id], made = unsigned(a.notes.size());
+    if (a.ok && made != want) {
+        ++mTableMisfits;
+        Ogre::LogManager::getSingleton().logMessage("FAIL: kAheadPipelines[" + std::to_string(unsigned(id)) + "] = " +
+                                                    std::to_string(want) + ", the build created " + std::to_string(made));
+    }
+    if (!a.ok && made < want) mPipelinesLanded.fetch_add(want - made, std::memory_order_relaxed);
     a.notes.clear();
+}
+
+RayPipelineCounts RayQueryTier::aheadPipelines() const {
+    RayPipelineCounts c;
+    c.requested = mPipelinesRequested;
+    c.landed = mPipelinesLanded.load(std::memory_order_relaxed);
+    c.misfits = mTableMisfits;
+    for (unsigned i = 0; i < kAheadCount; ++i)
+        if (mAhead[i].started && !mAhead[i].joined) c.inFlight += kAheadPipelines[i];
+    const std::lock_guard<std::mutex> lock(mRunningMutex);
+    const RunningCreate *oldest = nullptr;
+    for (const RunningCreate &r : mRunning)
+        if (!oldest || r.order < oldest->order) oldest = &r;
+    if (oldest) c.building = oldest->name;
+    return c;
 }
 
 bool RayQueryTier::abandonAhead() {
@@ -14449,6 +14509,9 @@ void registerPhotonRayPasses(AtomPassProvider *provider) {
 unsigned OgreEngine::rayAheadInFlight() const { return mRayTier ? mRayTier->aheadInFlight() : 0u; }
 unsigned long long OgreEngine::rayAheadJoinedWaiting() const { return mRayTier ? mRayTier->joinedWaiting() : 0u; }
 unsigned long long OgreEngine::rayAheadLanded() const { return mRayTier ? mRayTier->landed() : 0u; }
+RayPipelineCounts OgreEngine::rayAheadPipelines() const {
+    return mRayTier ? mRayTier->aheadPipelines() : RayPipelineCounts{};
+}
 
 void OgreEngine::launchRayPipelines() {
     ensureRayTier();

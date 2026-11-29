@@ -1207,17 +1207,29 @@ const Table<AsyncShaderStats> &Record<AsyncShaderStats>::table()
         JAH_FIELD(AsyncShaderStats, frameGraphicsResolved),
         JAH_FIELD(AsyncShaderStats, frameComputeResolved),
         JAH_FIELD(AsyncShaderStats, aheadResolved),
-        JAH_FIELD(AsyncShaderStats, shaderBurst),
-        JAH_FIELD(AsyncShaderStats, rayBurst),
+        JAH_FIELD(AsyncShaderStats, sets),
+        JAH_FIELD(AsyncShaderStats, rayTableMisfits),
     });
     return t;
 }
 
-const Table<AsyncShaderStats::Burst> &Record<AsyncShaderStats::Burst>::table()
+const Table<AsyncShaderStats::BuildSet> &Record<AsyncShaderStats::BuildSet>::table()
 {
-    static const Table<AsyncShaderStats::Burst> t({
-        JAH_FIELD(AsyncShaderStats::Burst, landed),
-        JAH_FIELD(AsyncShaderStats::Burst, total),
+    static const Table<AsyncShaderStats::BuildSet> t({
+        JAH_FIELD(AsyncShaderStats::BuildSet, name),
+        JAH_FIELD(AsyncShaderStats::BuildSet, batches),
+        JAH_FIELD(AsyncShaderStats::BuildSet, building),
+    });
+    return t;
+}
+
+const Table<AsyncShaderStats::BuildSet::Batch> &Record<AsyncShaderStats::BuildSet::Batch>::table()
+{
+    static const Table<AsyncShaderStats::BuildSet::Batch> t({
+        JAH_FIELD(AsyncShaderStats::BuildSet::Batch, landed),
+        JAH_FIELD(AsyncShaderStats::BuildSet::Batch, total),
+        JAH_FIELD(AsyncShaderStats::BuildSet::Batch, inFlight),
+        JAH_FIELD(AsyncShaderStats::BuildSet::Batch, intakeOpen),
     });
     return t;
 }

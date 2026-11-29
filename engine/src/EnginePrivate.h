@@ -47,7 +47,7 @@
 // nothing of OgreScene's Node, which is what keeps it bindable from an
 // HlmsComputeJob and buildable on a platform with no ray queries.
 #include "AlphaMasks.h"   // the cut-outs' masks (ENGINE-POLISH-ATOM-1 stage 3)
-#include "BuildBurst.h"   // the notice's "n of m" (SHADER-SYSTEM-1 stage 7)
+#include "BuildSets.h"   // the notice's "n of m" a set (SHADER-SYSTEM-1 stage 7.4a)
 #include "MovingSample.h"   // the moving sample index's one rule (TEST-STREAMLINE-1 3c)
 #include "SceneClock.h"     // a scene's clock, a pure value type (ONE-FRAME-1)
 #include "GpuCull.h"
@@ -9625,6 +9625,8 @@ public:
     unsigned long long rayAheadJoinedWaiting() const;
     /// The ray tier's builds that landed (joined, a failure included; not the teardown's).
     unsigned long long rayAheadLanded() const;
+    /// The ray tier's ahead PIPELINES, the "Ray tracing" set's feed (BuildSets.h; zeros without the tier).
+    RayPipelineCounts rayAheadPipelines() const;
     /// prepareRayPipelines' body (OgreRayQuery.cpp): the tier opened if it is not, every ahead build launched.
     void launchRayPipelines();
 
@@ -10008,10 +10010,12 @@ private:
     FrameCause mNextFrameCause = FrameCause::Driver;
     /// What the next frames may put off (OPEN_COVER_SPEC §2.1). `Complete` is the default; IN FORCE UNTIL SET AGAIN.
     FramePace  mFramePace = FramePace::Complete;   ///< Engine::setFramePace (the driver's, in force until set again)
-    /// THE BUILDS' BURSTS (SHADER-SYSTEM-1 stage 7; BuildBurst.h): fed at each publish (fillPublished, the render thread:
-    /// AsyncShaderStats::shaderBurst, rayBurst) - the background compiler's jobs and the ray pipeline builds; a
-    /// re-publish with nothing moved feeds the same values (idempotent)
-    mutable BuildBurst mShaderBurst, mRayBurst;
+    /// THE SETS' BATCHES (SHADER-SYSTEM-1 stage 7.4a; BuildSets.h): fed at each publish (fillPublished, the render
+    /// thread: AsyncShaderStats::sets, in its order); the Textures set's running totals are made here from the level
+    /// StreamingWork::materialsAwaitingTexture (a rise is that many requests, a fall that many landings)
+    mutable BuildBatches mSetBatches[4];
+    mutable unsigned long long mTextureRequests = 0, mTextureLandings = 0;
+    mutable unsigned mTexturesAwaiting = 0;
     unsigned long long mStreamingFrames = 0;      ///< the frames rendered on Streaming (PublishedEngineFrame::streamingFrames)
 
     /// XID-2: latched the first frame the render system reports a lost device.

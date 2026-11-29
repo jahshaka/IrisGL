@@ -3561,17 +3561,33 @@ void OgreEngine::fillPublished(PublishedEngineFrame &out) const {
     }
     out.streaming = streamingWork();
     out.shaders = asyncShaderStats();
-    // THE BUILDS' BURST (SHADER-SYSTEM-1 stage 7; BuildBurst.h): fed once a publish, the notice's "n of m"
-    // (the background compiler's landings are its RESOLVED jobs - published or discarded - never completed + failed:
-    // `completed` counts a job when it finishes running, before its publish, so it would count a job twice inside a
-    // burst; read here on the render thread, the thread that submits and publishes: the two reads agree)
+    // THE SETS' COUNTS (SHADER-SYSTEM-1 stage 7.4a; BuildSets.h): fed once a publish, the notice's "n of m" a set. The
+    // two frame classes' landings are their RESOLVED jobs (published or discarded: 7.E's counts, read here on the render
+    // thread, the thread that submits and publishes); the ahead class is in no set.
     {
-        const Ogre::HlmsAsyncCompiler *ac = mRoot ? mRoot->getHlmsManager()->getAsyncCompiler() : nullptr;
-        mShaderBurst.feed(ac ? ac->getNumOutstanding() : 0u, ac ? ac->getJahNumResolved() : 0ull);
+        AsyncShaderStats &s = out.shaders;
+        const auto outstanding = [](unsigned long long req, unsigned long long res) {
+            return unsigned(req > res ? req - res : 0ull);
+        };
+        mSetBatches[0].feed(s.frameGraphicsRequests, s.frameGraphicsResolved,
+                            outstanding(s.frameGraphicsRequests, s.frameGraphicsResolved));
+        mSetBatches[1].feed(s.frameComputeRequests, s.frameComputeResolved,
+                            outstanding(s.frameComputeRequests, s.frameComputeResolved));
+        const RayPipelineCounts rays = rayAheadPipelines();
+        mSetBatches[2].feed(rays.requested, rays.landed, rays.inFlight);
+        const unsigned awaiting = out.streaming.materialsAwaitingTexture;
+        if (awaiting > mTexturesAwaiting) mTextureRequests += awaiting - mTexturesAwaiting;
+        else mTextureLandings += mTexturesAwaiting - awaiting;
+        mTexturesAwaiting = awaiting;
+        mSetBatches[3].feed(mTextureRequests, mTextureLandings, awaiting);
+        static const char *const kSetNames[4] = { "Materials", "Lighting", "Ray tracing", "Textures" };
+        for (unsigned i = 0; i < 4u; ++i) {
+            s.sets[i].name = kSetNames[i];
+            mSetBatches[i].publish(s.sets[i]);
+        }
+        s.sets[2].building = rays.building;
+        s.rayTableMisfits = rays.misfits;
     }
-    mRayBurst.feed(out.shaders.rayBuildsInFlight, out.shaders.rayBuildsLanded);
-    out.shaders.shaderBurst = { mShaderBurst.landed(), mShaderBurst.total() };
-    out.shaders.rayBurst = { mRayBurst.landed(), mRayBurst.total() };
     out.hasEnabledViews = hasEnabledViews();
     out.paceOwesWork = framePaceOwesWork();
     out.streamingFrames = mStreamingFrames;
