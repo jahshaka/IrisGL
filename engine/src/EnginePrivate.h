@@ -4794,10 +4794,9 @@ public:
     EnvironmentDesc mEnvDesc;
     Ogre::TextureGpu *mDomeCube = nullptr;
     void destroyEnvironmentDome();
-    /// Is there an environment to capture at all: a dome, or a drawn sky that is not a backdrop.
+    /// Is there an environment to capture at all: a dome, or a drawn sky.
     bool environmentCaptured() const {
-        return mEnvDesc.source == EnvironmentSource::Cubemap ||
-               (mEnvDesc.source == EnvironmentSource::Sky && mSkyDesc.mode != SkyMode::NoSky);
+        return mEnvDesc.source == EnvironmentSource::Cubemap || mSkyDesc.mode != SkyMode::NoSky;
     }
     void destroySky();
     bool removeNode(NodeId id) override;

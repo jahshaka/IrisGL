@@ -1229,17 +1229,6 @@ int SceneMirror::sync(const FrameViews &frameViews)
     return mVisited;
 }
 
-jahshaka::engine::RayTracingMode SceneMirror::docRayTracing() const
-{
-    using jahshaka::engine::RayTracingMode;
-    if (!mSource) return RayTracingMode::Auto;
-    switch (mSource->rayTracing) {
-    case iris::RayTracingMode::Off: return RayTracingMode::Off;
-    case iris::RayTracingMode::On:  return RayTracingMode::On;
-    case iris::RayTracingMode::Auto: default: return RayTracingMode::Auto;
-    }
-}
-
 // ---- THE DIRTY SET (SPECS/DIRTY_SET_MIRROR_SPEC.md, owner option A) --------
 //
 // Everything below is the other half of sync(): the change list's consumers.
@@ -7681,7 +7670,7 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
             }
             const GiQualityFacts facts = giQualityFacts(q);
             const bool traced = mSource->ssrMode > 0 && photonOn && facts.rayReflections &&
-                                mTarget && mTarget->rayTracingResolvedFor(docRayTracing());
+                                mTarget && mTarget->rayTracingResolvedFor(jahshaka::engine::RayTracingMode::Auto);
             // ...AT THE DOCUMENT'S RESOLUTION (REFLECT-MODE-1): Auto the tier's, else the row's full (2) or half (1).
             const int resolution = qBound(0, mSource->reflectionResolution, 2);
             fx.ssr = !traced ? mSource->ssrMode : resolution == 1 ? 2 : resolution == 2 ? 1 : facts.reflectTrace;
@@ -7829,10 +7818,9 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
                              tint.b * skyLight->intensity, 1.0f);
         }
         scene.environmentLight = envGain;   // the engine's drain compares (the mirror's latch is gone)
-        // THE TWO AUTHOR TOOLS (R5b; the one-radiance law stays the default): a Sky Light whose source is a CUBEMAP is
+        // THE AUTHOR TOOL (R5b; the one-radiance law stays the default): a Sky Light whose source is a CUBEMAP is
         // an invisible dome - the environment photographed from its six faces x the same gain, the World sky drawn as
-        // authored; a World sky with lighting off is an UNLIT BACKDROP - drawn, photographing nothing. A dome wins
-        // (it is the light; the backdrop says only that the drawn sky emits nothing).
+        // authored.
         EnvironmentDesc env;
         const std::shared_ptr<iris::Texture2D> cube = skyLight && skyLight->skySource == iris::SkyLightSource::Cubemap
                                                          ? skyLight->skyCubeTexture : std::shared_ptr<iris::Texture2D>();
@@ -7854,8 +7842,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         if (mDomeSource && mDomeFaceTextures[0]) {
             env.source = EnvironmentSource::Cubemap;
             for (int i = 0; i < 6; ++i) env.faces[i] = mDomeFaceTextures[i];
-        } else if (!mSource->skyLighting) {
-            env.source = EnvironmentSource::Black;
         }
         scene.environment = env;
     }
@@ -7896,14 +7882,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         d.startDistance = hf.startDistance;
         scene.heightFog = d;
     }
-    // HARDWARE RAY TRACING (owner, 2026-09-15; ledger §425). The PROJECT's
-    // state, which is half of the answer — the machine's own capability is the
-    // other half and lives in the renderer, where Scene::rayTracingResolved()
-    // ANDs the two. Nothing here can turn rays on where the hardware has none,
-    // and Auto and On push the same thing on purpose: they render identically,
-    // and the difference between them (telling the author this machine falls
-    // short) belongs to the editor, not to the renderer.
-    scene.rayTracing = docRayTracing();
     // HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the project's row, pushed on
     // change. Like the ray row it is only half the answer — the renderer ANDs it
     // with the machine (Scene::sunContactStatus().on) — and it decides nothing

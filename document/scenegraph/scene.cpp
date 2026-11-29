@@ -40,27 +40,6 @@ namespace iris
 
 static constexpr float kPi = 3.14159265358979f;
 
-// THE PROJECT'S RAY-TRACING STATE, as stable strings (scene.h RayTracingMode).
-// The file, the `world.rayTracing` verb and the World-panel row all spell it
-// exactly one way.
-const char *rayTracingModeName(RayTracingMode mode)
-{
-    switch (mode) {
-    case RayTracingMode::Off: return "off";
-    case RayTracingMode::On:  return "on";
-    case RayTracingMode::Auto: break;
-    }
-    return "auto";
-}
-
-bool rayTracingModeFromName(const std::string &name, RayTracingMode &out)
-{
-    const std::string n = iris::text::asciiLower(std::string(iris::text::trim(name)));
-    if (n == "auto") { out = RayTracingMode::Auto; return true; }
-    if (n == "off")  { out = RayTracingMode::Off;  return true; }
-    if (n == "on")   { out = RayTracingMode::On;   return true; }
-    return false;
-}
 
 // THE VR WEARER'S LOCOMOTION, as stable strings (scene.h VrFlyMode /
 // VrTurnMode). The file, the `world.vr` and `vr.locomotion` verbs and the World

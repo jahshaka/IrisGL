@@ -339,7 +339,7 @@ bool OgreScene::applySkyMode(const SkyDesc &desc) {
     } JAH_CATCH(mError, false);
 }
 
-// THE ENVIRONMENT'S SOURCE (R5b, EnvironmentDesc): the drawn sky, an invisible dome, or an unlit backdrop. A dome's
+// THE ENVIRONMENT'S SOURCE (R5b, EnvironmentDesc): the drawn sky or an invisible dome. A dome's
 // six faces are copied into a picture-only cube (the Cubemap sky's own builder); a change is one recapture - the previous
 // environment stays bound until the new one lands, as for any sky change.
 bool OgreScene::setEnvironment(const EnvironmentDesc &desc) {
@@ -1084,8 +1084,8 @@ void OgreScene::applyPendingSkyCapture() {
     if (mCloudClearPending && mSkyCapturePending && cloudLayerDrawn()) captureCloudClearSky();
     if (!mSkyCapturePending) return;
     mSkyCapturePending = false;
-    // NOTHING TO PHOTOGRAPH - no sky and no dome, or an UNLIT BACKDROP (R5b: EnvironmentSource::Black) - is no sky light:
-    // the ambient and the reflection both go (the drawn sky stays). UNDER NO SKY TOO (the 10-3 read's F1): a dome's
+    // NOTHING TO PHOTOGRAPH - no sky and no dome - is no sky light:
+    // the ambient and the reflection both go. UNDER NO SKY TOO (the 10-3 read's F1): a dome's
     // convolved cube was left bound there, and a scene whose dome was hidden kept mirroring it (a no-op without a cube).
     if (!environmentCaptured()) {
         forgetSkySh();

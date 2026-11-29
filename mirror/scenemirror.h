@@ -821,8 +821,6 @@ private:
     /// The view's camera: the driving camera's description, its post overrides, the socket ride.
     void buildCamera(jahshaka::engine::FrameInputView &part, iris::CameraNodePtr camera,
                      jahshaka::engine::View *view, float framingAspect);
-    /// The document's ray-tracing mode in the engine's spelling (the scene's field, and what a view's chain asks).
-    jahshaka::engine::RayTracingMode docRayTracing() const;
     /// Set by invalidateEnvironment: the next record re-asserts its scene's and views' fields.
     bool mReassertPending = false;
     /// The frame's shader clock and grid, set during sync and emitted with its record.

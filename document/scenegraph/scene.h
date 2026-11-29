@@ -56,50 +56,14 @@ constexpr float kDefaultSunDiscSize  = 4.0f * kPhysicalSunDiscSize;   // 2.12 de
 constexpr float kMinSunDiscSize = 0.1f;
 constexpr float kMaxSunDiscSize = 10.0f;
 
-/// HARDWARE RAY TRACING, AS A PROPERTY OF THE PROJECT (owner, 2026-09-15 —
-/// ledger §425; it was an application preference for two days and that was the
-/// wrong shape). A scene says what it was AUTHORED for; the machine says what
-/// it can do; the renderer resolves the two. Nothing here can conjure ray
-/// hardware, and nothing here changes the picture between Auto and On — the
-/// difference is whether the editor SAYS SO when the machine falls short.
-///
-///   Auto  trace wherever the machine can, fall back silently. The default,
-///         and the honest answer for a scene nobody has thought about: the
-///         same file looks right on a ray-capable desktop and on a Mac.
-///   Off   never trace, even where the GPU can. What a scene that must look
-///         and cost the SAME on every machine asks for.
-///   On    authored for rays. It traces where it can and falls back where it
-///         cannot, exactly like Auto, and additionally raises a scene issue
-///         ("this project expects hardware ray tracing; this machine has
-///         none") so the author learns that this machine is not showing them
-///         what they built.
-///
-/// SERIALIZED AS A STABLE STRING ("auto"/"off"/"on"), like `playMode` and the
-/// GI modes, so the enum's ints stay free to be reordered. Auto is 0 on
-/// purpose: a value that arrives as a bare int from anywhere (an undo blob, a
-/// default-constructed field) then means the documented default rather than
-/// the most restrictive state.
-enum class RayTracingMode : int
-{
-    Auto = 0,
-    Off  = 1,
-    On   = 2
-};
-
-/// Stable strings for the file, the verb and the panel row.
-IRIS_DOCUMENT_API const char *rayTracingModeName(RayTracingMode mode);
-/// Case-insensitive; false (and `out` untouched) when `name` names no mode —
-/// the verb REFUSES rather than guessing, and the reader keeps its default.
-IRIS_DOCUMENT_API bool rayTracingModeFromName(const std::string &name, RayTracingMode &out);
-
 // ---- THE VR WEARER'S LOCOMOTION (VR-WORLD-1, owner request 2026-09-18) ------
 //
 // HOW A WEARER MOVES IS A PROPERTY OF THE PROJECT, not of the machine and not
 // of the session. A world authored at architectural scale is walked at a
 // different pace from a tabletop one, and the author who chose that pace
 // expects it back the next time they put the headset on — which is exactly the
-// argument that makes it a document field rather than a preference (the same
-// one `rayTracing` above carries). `vr.locomotion` still overrides any of them
+// argument that makes it a document field rather than a preference.
+// `vr.locomotion` still overrides any of them
 // FOR ONE SESSION, and an override writes nothing here.
 //
 // SERIALIZED AS STABLE STRINGS, like the modes above, so the ints stay free.
@@ -1027,10 +991,6 @@ public:
 	// shows two suns — the World-panel row's tooltip says so, and the answer is
 	// to aim the light or switch the disc off.
 	bool sunDiscVisible = true;
-	/// THE WORLD SKY's LIGHTING (PHOTON-7 10-3 R5b, an author tool on top of R5's one-radiance law: the film renderers'
-	/// backdrop): `true` (the default) - the sky emits what it shows; `false` - an UNLIT BACKDROP: the camera sees the
-	/// sky as drawn and it lights nothing (with no cubemap Sky Light, the scene has no sky light at all).
-	bool skyLighting = true;
 	/// Do reflection-probe captures contain the disc? FALSE by default (owner
 	/// pick 4, both options): the sun's energy already reaches glossy surfaces
 	/// through the directional light's own specular highlight, so capturing the
@@ -1050,14 +1010,6 @@ public:
 	/// dial up spreads the same energy over a wider disc instead of adding any
 	/// — bloom and an `inProbes` capture read the same total at every size.
 	float sunDiscSize = kDefaultSunDiscSize;
-
-	// ---- HARDWARE RAY TRACING (owner, 2026-09-15; ledger §425) ----------
-	/// What this PROJECT was authored for — see RayTracingMode above for what
-	/// each state means and why this is a document field and not an
-	/// application preference. Saved with the scene, so it travels with the
-	/// asset; pushed to the renderer by SceneMirror, which is where it meets
-	/// the machine's own answer. Default Auto.
-	RayTracingMode rayTracing = RayTracingMode::Auto;
 
 	// ---- VR (VR-WORLD-1) -----------------------------------------------
 	// THE PROJECT'S VR settings — what a session adopts as its defaults when

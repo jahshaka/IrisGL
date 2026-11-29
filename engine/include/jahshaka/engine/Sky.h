@@ -416,15 +416,14 @@ struct SkyDesc {
     }
 };
 
-/// THE ENVIRONMENT'S SOURCE (PHOTON-7 10-3 R5b: the two author tools every renderer has on top of R5's one-radiance law -
-/// Unreal's Sky Light Source Type and the film renderers' dome light / backdrop split). What the environment capture
+/// THE ENVIRONMENT'S SOURCE (PHOTON-7 10-3 R5b: the author tool on top of R5's one-radiance law - Unreal's Sky Light
+/// Source Type, the film renderers' dome light). What the environment capture
 /// photographs - the ambient SH, the convolved reflection cube and every escape that reads them - at the scene's Sky
 /// Light gain (Scene::setEnvironmentLight); the camera sees the scene's sky as drawn (SkyDesc) whatever this says.
 ///   * Sky (the default, R5): the sky as drawn - it emits what it shows;
 ///   * Cubemap: an INVISIBLE DOME LIGHT - six world-axis faces (SkyDesc::faces' order and frame), photographed instead
-///     of the drawn sky, at the faces' own size (a studio HDRI lighting a product against a black World sky);
-///   * Black: an UNLIT BACKDROP - nothing is photographed: no sky light at all, the sky still drawn.
-enum class EnvironmentSource : unsigned char { Sky = 0, Cubemap, Black };
+///     of the drawn sky, at the faces' own size (a studio HDRI lighting a product against a black World sky).
+enum class EnvironmentSource : unsigned char { Sky = 0, Cubemap };
 struct EnvironmentDesc {
     EnvironmentSource source = EnvironmentSource::Sky;
     TextureId faces[6] = { 0, 0, 0, 0, 0, 0 };   ///< Cubemap only; the faces are copied, the caller may destroy them

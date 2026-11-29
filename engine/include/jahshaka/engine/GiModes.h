@@ -62,8 +62,8 @@ enum class GiQuality { Low, Medium, High, Epic };
 enum class GiToggle { Auto, Off, On };
 
 /// WHAT THE SCENE WAS AUTHORED FOR, as far as hardware ray tracing goes
-/// (Scene::setRayTracing; iris::RayTracingMode is the document's twin, and the
-/// owner's decision is recorded there in full).
+/// (Scene::setRayTracing). The document carries no such field: the mirror
+/// pushes nothing, so a scene stays Auto.
 ///
 /// `Auto` traces wherever the machine can and falls back silently; `On` does
 /// exactly the same in the renderer and differs only OUTSIDE it (the editor

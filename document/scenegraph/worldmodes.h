@@ -96,30 +96,17 @@ struct Row {
     std::vector<EnumOption> options;       ///< Enum rows only
     int      minValue = 0, maxValue = 0;   ///< Int rows only
     int      tier[4] = { 0, 0, 0, 0 };  ///< Low, Medium, High, Epic
-    /// The row's tooltip text when it is the same on every machine. READ IT
-    /// THROUGH rowCost(), never directly: a row whose text depends on whether
-    /// this machine's rays resolve carries `costAt` instead and leaves this empty.
+    /// The row's tooltip text (the World panels and world.modeTable read it).
     std::string  cost;
-    /// THE TEXT OF A ROW WHOSE TRUTH DEPENDS ON THE MACHINE (STUDIO-CRUD-1
-    /// item 6). After PHOTON-F12-PCC no shipped tier builds a reflection-probe
-    /// grid wherever the scene traces rays, so a row that explains reflections
-    /// at High and Epic says one thing on a tracing machine and another off it.
-    /// The ONE text is computed from `sceneTracesRays` (through
-    /// tierRaysResolve), never two hand-kept literals.
-    std::function<std::string(bool sceneTracesRays)> costAt;
-    /// An Enum row whose option NAMES depend on the SCENE on this machine (the
-    /// technique: ordinal 2 is "VCT + rays" where probeGridByRays(scene,
-    /// sceneTracesRays) holds, "VCT + probes" where it does not — the ONE rule
-    /// the GI section and world.gi read too). Null = the options' own labels.
-    /// Read through optionLabel().
-    std::function<std::string(int value, const iris::ScenePtr &scene, bool sceneTracesRays)>
-        optionLabelAt;
-    /// A row whose OFFERED entries depend on the scene on this machine (the SSR
-    /// row at a ray tier offers "Off" and one disabled "Traced"). Null = one
-    /// enabled entry per option, named through optionLabel(). Read through
-    /// comboItems().
-    std::function<std::vector<ComboItem>(const iris::ScenePtr &scene, bool sceneTracesRays)>
-        comboItemsAt;
+    /// An Enum row whose option NAMES depend on the SCENE (the technique:
+    /// ordinal 2 is "VCT + rays" where probeGridByRays(scene) holds, "VCT +
+    /// probes" where it does not — the ONE rule the GI section and world.gi
+    /// read too). Null = the options' own labels. Read through optionLabel().
+    std::function<std::string(int value, const iris::ScenePtr &scene)> optionLabelAt;
+    /// A row whose OFFERED entries depend on the scene (the SSR row at a ray
+    /// tier offers "Off" and one disabled "Traced"). Null = one enabled entry
+    /// per option, named through optionLabel(). Read through comboItems().
+    std::function<std::vector<ComboItem>(const iris::ScenePtr &scene)> comboItemsAt;
     bool     available = true;         ///< false = declared but not yet implemented
     /// TIER SPACE — WHICH DIAL, IF ANY, RESOLVES THIS ROW.
     ///
@@ -226,20 +213,13 @@ IRIS_DOCUMENT_API const std::vector<Row> &rows();
 /// The row with this id, or null.
 IRIS_DOCUMENT_API const Row *row(const std::string &id);
 
-/// A row's tooltip text on a machine where the scene does (`sceneTracesRays`)
-/// or does not trace rays — IEditorViewport::sceneTracesRays, false with no
-/// engine. EVERY surface that shows a row's text reads it here (the World
-/// panels, world.modeTable), so a text cannot be right on one and stale on
-/// another.
-IRIS_DOCUMENT_API std::string rowCost(const Row &r, bool sceneTracesRays);
-/// An Enum row option's display name for `scene` on this machine (see
-/// Row::optionLabelAt). Every surface that names an option reads it here.
-IRIS_DOCUMENT_API std::string optionLabel(const Row &r, const EnumOption &o, const iris::ScenePtr &scene,
-                    bool sceneTracesRays);
-/// The entries an Enum row's combo OFFERS for `scene` on this machine (see
+/// An Enum row option's display name for `scene` (see Row::optionLabelAt).
+/// Every surface that names an option reads it here.
+IRIS_DOCUMENT_API std::string optionLabel(const Row &r, const EnumOption &o, const iris::ScenePtr &scene);
+/// The entries an Enum row's combo OFFERS for `scene` (see
 /// Row::comboItemsAt) — the World panels, the camera overrides and
 /// world.modeTable all read it, so no surface offers what another hides.
-IRIS_DOCUMENT_API std::vector<ComboItem> comboItems(const Row &r, const iris::ScenePtr &scene, bool sceneTracesRays);
+IRIS_DOCUMENT_API std::vector<ComboItem> comboItems(const Row &r, const iris::ScenePtr &scene);
 /// The index in `items` that shows backing value `value` (its own value or one
 /// it `shows`), -1 when none does.
 IRIS_DOCUMENT_API int comboIndexOf(const std::vector<ComboItem> &items, int value);
@@ -277,7 +257,7 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 //   High    the hybrid            128^3 near, 64^3   ON    8192 fit   1        512 / HDR / shadowed *   (dial)
 //   Epic    the hybrid            128^3 near, 64^3   ON    8192 fit   1        512 / HDR / shadowed *   (dial)
 //
-// * The hybrid is "VCT + rays" wherever the scene traces rays on this machine
+// * The hybrid is "VCT + rays" at a quality that traces its reflections
 //   (High's rayReflections: the rays are the reflection and NO probe grid is
 //   built, PHOTON-F12-PCC) and "VCT + probes" where it does not
 //   (techniqueLabel); the probe columns apply only in the second case.
@@ -390,25 +370,19 @@ IRIS_DOCUMENT_API int photonTierProbeFaceSize(PhotonTier t);
 /// AT A RAY TIER THE PROBE GRID IS NOT BUILT (PHOTON-F12-PCC) — the engine's
 /// rule (`OgreScene::probeGridByRays`) read from the DOCUMENT: the scene's
 /// quality column says its reflections are traced (the engine's
-/// `giQualityFacts(...).rayReflections`: High, which Epic reads) AND
-/// `sceneTracesRays` — the scene's Ray Tracing row met with this machine
-/// (IEditorViewport::sceneTracesRays; false with no engine). Technique-free on
-/// purpose: it answers "would a grid be built here", which is what world.gi's
-/// probe keys and the World panel's probe rows ask. False with no scene.
-IRIS_DOCUMENT_API bool probeGridByRays(const iris::ScenePtr &scene, bool sceneTracesRays);
-/// The same rule — the same function underneath — for a TIER rather than a
-/// scene: the tier's quality column traces its reflections and the scene
-/// traces rays on this machine. What the rows' tier-describing TEXTS read; a
-/// NAME for the scene in front of the user reads probeGridByRays.
-IRIS_DOCUMENT_API bool tierRaysResolve(PhotonTier t, bool sceneTracesRays);
+/// `giQualityFacts(...).rayReflections`: High, which Epic reads).
+/// Technique-free on purpose: it answers "would a grid be built here", which
+/// is what world.gi's probe keys and the World panel's probe rows ask. False
+/// with no scene.
+IRIS_DOCUMENT_API bool probeGridByRays(const iris::ScenePtr &scene);
 /// THE SSR ROW'S MEANING (D4-PHOTON-TIERS): true where the scene's reflections
-/// are TRACED — Photon on, a quality whose reflections the tier traces
-/// (giQualityFacts rayReflections: High, Epic) and a scene that traces rays on
-/// this machine. There the rays are the reflection wherever the row is on, and
+/// are TRACED — Photon on and a quality whose reflections the tier traces
+/// (giQualityFacts rayReflections: High, Epic). There the rays are the
+/// reflection wherever the row is on, and
 /// the row offers only "Off" and "Traced" (comboItems; choosing Traced drops the
 /// pin, applyComboItem): OFF IS HONOURED AT EVERY TIER (no trace, no march — SceneMirror feeds 0), and any
 /// other value is fed as the tier's trace resolution (GiQualityFacts::reflectTrace).
-IRIS_DOCUMENT_API bool reflectionsTraced(const iris::ScenePtr &scene, bool sceneTracesRays);
+IRIS_DOCUMENT_API bool reflectionsTraced(const iris::ScenePtr &scene);
 /// THE TECHNIQUE'S NAME — one source for the World rows, the GI panel and the
 /// docs: 0 "Off", 1 "VCT", 2 "VCT + rays" where `raysResolve`, else
 /// "VCT + probes".
