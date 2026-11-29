@@ -11,9 +11,10 @@
 //
 //     R(hit) = sum over the lights of D_l(hit) + E(hit) + the store's BOUNCE part
 //
-// D_l(hit) = rho_hit x Dd( L, V ) x (1 / pi) x the light's diffuse x its attenuation x cos( n_hit, L ) x
-// V_l(hit) - HlmsPbs's OWN DIFFUSE LOBE TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2: jahDisneyDiffuse at
-// N.L, N.V, V.H, BRDF_Default's, the decode's and the card read's), with the injection's per-light
+// D_l(hit) = rho_hit x g( L, V ) x (1 / pi) x the light's diffuse x its attenuation x cos( n_hit, L ) x
+// V_l(hit) - HlmsPbs's OWN DIFFUSE LOBE TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2; MATERIAL-ENERGY-1 stage 4: the
+// coupled lobe g = ( 1 - Es( N.L ) ) ( 1 - Es( N.V ) ) / ( 1 - Es-bar ), JahBrdf's jahCoupledDiffuse, BRDF_Default's,
+// the decode's and the card read's), with the injection's per-light
 // falloff (LightInjection_piece_cs.any's halfLight: a lamp's one falloff and range window, a spot's cone,
 // an area light's polygon form factor, the sun's cloud-sheet transmittance) and the hit's own shadow ray
 // per light instead of the voxel march. E(hit) the material's emissive. The material is
@@ -199,8 +200,11 @@ vec3 jahHitEdgeVec( vec3 v1, vec3 v2 )
 	const float thetaSinTheta = ( x > 0.0 ) ? v : 0.5 * inversesqrt( max( 1.0 - x * x, 1e-7 ) ) - v;
 	return cross( v1, v2 ) * thetaSinTheta;
 }
-float jahHitQuadFormFactor( vec3 N, vec3 P, vec3 c0, vec3 c1, vec3 c2, vec3 c3, bool twoSided )
+/// ...`F` the edges' vector sum in the frame ( t1, t2, N ): F.z over its length is the cosine the polygon's irradiance
+/// arrives at (the form-factor vector: the coupled lobe's light factor reads it - the pixel's LTC_EvaluateVec, P8 (a)).
+float jahHitQuadFormFactor( vec3 N, vec3 P, vec3 c0, vec3 c1, vec3 c2, vec3 c3, bool twoSided, out vec3 F )
 {
+	F = vec3( 0.0, 0.0, 1.0 );
 	const vec3 t1 = normalize( abs( N.y ) < 0.99 ? cross( N, vec3( 0.0, 1.0, 0.0 ) ) : cross( N, vec3( 1.0, 0.0, 0.0 ) ) );
 	const vec3 t2 = cross( N, t1 );
 	const mat3 toLocal = transpose( mat3( t1, t2, N ) );
@@ -235,9 +239,10 @@ float jahHitQuadFormFactor( vec3 N, vec3 P, vec3 c0, vec3 c1, vec3 c2, vec3 c3, 
 	if( n == 4 ) L[4] = L[0];
 	for( int k = 0; k < 5; ++k )
 		L[k] = normalize( L[k] );
-	float sum = jahHitEdgeVec( L[0], L[1] ).z + jahHitEdgeVec( L[1], L[2] ).z + jahHitEdgeVec( L[2], L[3] ).z;
-	if( n >= 4 ) sum += jahHitEdgeVec( L[3], L[4] ).z;
-	if( n == 5 ) sum += jahHitEdgeVec( L[4], L[0] ).z;
+	F = jahHitEdgeVec( L[0], L[1] ) + jahHitEdgeVec( L[1], L[2] ) + jahHitEdgeVec( L[2], L[3] );
+	if( n >= 4 ) F += jahHitEdgeVec( L[3], L[4] );
+	if( n == 5 ) F += jahHitEdgeVec( L[4], L[0] );
+	const float sum = F.z;
 	return twoSided ? abs( sum ) : max( 0.0, sum );
 }
 
@@ -278,6 +283,13 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 	vec3 sum = vec3( 0.0 );
 	vec3 spec = vec3( 0.0 );
 	const float NdotV = clamp( dot( N, V ), 0.0, 1.0 );
+	// THE COUPLED LOBE'S VIEW TERMS, once a hit: 1 - Es( N.V ) and 1 - Es-bar per channel from the hit's specular lobe
+	// (`metal`: F0 kS, kS - the pixel's jahSpecularEs / jahSpecularEsBar in the store's encoding)
+	float eA, eB, hA, hB;
+	jahSpecularAlbedo( NdotV, roughness, eA, eB );
+	jahSpecularAlbedoHemi( roughness, hA, hB );
+	const vec3 oneMinusEsV = vec3( 1.0 ) - ( metal.xyz * eA + metal.w * eB );
+	const vec3 oneMinusEsBar = vec3( 1.0 ) - ( metal.xyz * hA + metal.w * hB );
 	for( uint i = 0u; i < count; ++i )
 	{
 		const uint o = base + i * kJahHitLightWords;
@@ -312,12 +324,16 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 		if( !( atten > 0.0 ) )
 			continue;
 		float cosL = dot( N, L );
+		// (the light's cosine the lobe reads: N.L, an area light's form-factor vector's)
+		float muL = clamp( cosL, 0.0, 1.0 );
 		if( type == 5 )
 		{
 			vec3 c[4];
 			for( uint k = 0u; k < 4u; ++k )
 				c[k] = uintBitsToFloat( uvec3( T.u[o + 16u + 4u * k], T.u[o + 17u + 4u * k], T.u[o + 18u + 4u * k] ) );
-			cosL = jahHitQuadFormFactor( N, P, c[0], c[1], c[2], c[3], v3.w > 0.5 );
+			vec3 ffVec;
+			cosL = jahHitQuadFormFactor( N, P, c[0], c[1], c[2], c[3], v3.w > 0.5, ffVec );
+			muL = abs( ffVec.z ) / max( length( ffVec ), 1e-12 );
 		}
 		if( !( cosL > 0.0 ) )
 			continue;
@@ -376,21 +392,19 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 							: jahSunRay( origin, L, JAH_HIT_SUN_MASK, max( dist - lift, 0.0 ), max( dist - lift, 0.0 ) );
 		if( !( vis > 0.0 ) )
 			continue;
-		// THE DIFFUSE LOBE TOWARD V: BRDF_Default's normalised Disney lobe at ( L, V ). An AREA light (type 5) has no
-		// single L: its lobe is taken at the direction to its CENTRE (L above), its form factor cosL kept whole.
-		const float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
-		const vec3 halfV = L + V;
-		const float VdotH = dot( halfV, halfV ) > 1e-12 ? clamp( dot( V, normalize( halfV ) ), 0.0, 1.0 ) : 0.0;
-		sum += cosL * jahDisneyDiffuse( NdotL, NdotV, VdotH, roughness ) * ( 0.318309886 * v1.xyz ) * atten * vis;
+		// THE DIFFUSE LOBE TOWARD V: BRDF_Default's coupled lobe at ( muL, N.V ). An AREA light (type 5) has no single L:
+		// its light factor is taken at its form-factor vector's cosine (the pixel's, P8 (a)), its form factor cosL whole.
+		float lA, lB;
+		jahSpecularAlbedo( muL, roughness, lA, lB );
+		sum += cosL * jahCoupledDiffuse( vec3( 1.0 ) - ( metal.xyz * lA + metal.w * lB ), oneMinusEsV, oneMinusEsBar ) *
+			   ( 0.318309886 * v1.xyz ) * atten * vis;
 		// the light's irradiance E = v1 (pi x its intensity) at cosine cosL: sent toward V by the lobe (a
 		// reflection ray), or re-emitted by the lobe's integral, mu ( F0 A + w B ) E / pi (a GATHER ray:
 		// JAH_HIT_LOBE_INTEGRAL - the lead's ruling, the header says why)
 		if( metal.w > 0.0 )
 		{
 #ifdef JAH_HIT_LOBE_INTEGRAL
-			float sa, sb;
-			jahSpecularAlbedo( clamp( dot( N, L ), 0.0, 1.0 ), roughness, sa, sb );
-			spec += ( cosL * atten * vis * 0.318309886 ) * v1.xyz * ( metal.xyz * sa + metal.w * sb );
+			spec += ( cosL * atten * vis * 0.318309886 ) * v1.xyz * ( metal.xyz * lA + metal.w * lB );
 #else
 			// A LAMP HAS A SIZE (PHOTON-7 stage 11): a point or spot light's glint is the lobe widened by its sphere's
 			// angular size, its reflected flux the point lobe's (JahSpecularAlbedo's jahSphereLightWiden - the pixel's BRDF_Default takes the
@@ -480,28 +494,31 @@ uint jahHitAreaVisWord( vec3 P, vec3 N, float t, bool far )
 	return word;
 }
 
-/// THE STORE'S BOUNCE PART TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2). The store re-emits what a surface
-/// gathered by the lobes' HEMISPHERICAL albedos (LightVctBounceInject_piece_cs.any): rho Dd-bar( r ) for the
-/// diffuse lobe and F0 A-bar( r ) + w B-bar( r ) for the specular one, per channel. The diffuse share is sent
-/// toward V by the lobe's directional albedo at N.V over its hemispherical mean (the card's environment half,
-/// jah_card_view.glsl; its lobe split, jah_rq_card.glsl), the specular share kept as its integral (a gathered
-/// field's lobe, the PHOTON-3 ruling): bounce x ( rho Dd( N.V ) + S-bar ) / ( rho Dd-bar + S-bar ).
+/// THE STORE'S BOUNCE PART TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2; MATERIAL-ENERGY-1 stage 4). The store re-emits
+/// what a surface gathered by the lobes' HEMISPHERICAL albedos (LightVctBounceInject_piece_cs.any): rho ( 1 - Es-bar )
+/// for the coupled diffuse lobe (at the mean view) and S-bar = Es-bar = F0 A-bar( r ) + w B-bar( r ) for the specular
+/// one, per channel. The diffuse share is sent toward V by the coupled lobe's view factor (the card read's one factor,
+/// jah_card_view.glsl), the specular share kept as its integral (a gathered field's lobe, the PHOTON-3 ruling):
+/// bounce x ( rho ( 1 - Es( N.V ) ) + S-bar ) / ( rho ( 1 - Es-bar ) + S-bar ).
 #ifndef JAH_HIT_GATE_DECLARED
 #define JAH_HIT_GATE_DECLARED
 bool jahHitTracedLobe = false;   // (jah_rq_card.glsl states it)
 #endif
 vec3 jahHitBounceToward( vec3 bounce, vec3 albedo, float roughness, vec4 metal, float NdotV )
 {
-	float sa = 0.0, sb = 0.0;
+	float sa = 0.0, sb = 0.0, va = 0.0, vb = 0.0;
 	if( metal.w > 0.0 )
+	{
 		jahSpecularAlbedoHemi( roughness, sa, sb );
+		jahSpecularAlbedo( NdotV, roughness, va, vb );
+	}
 	const vec3 specLobe = metal.xyz * sa + metal.w * sb;
-	const vec3 whole = albedo * jahDiffuseAlbedoHemi( roughness ) + specLobe;
+	const vec3 whole = albedo * ( vec3( 1.0 ) - specLobe ) + specLobe;
 	// (C2: where the reader traces the lobe itself the bounce's specular share is left out - the traced lobe replaces it;
 	// and a NEAR-MIRROR sends none of it - a view-independent store holds no near-delta lobe, PHOTON-7 11-2 (7): its
 	// reflection is traced by the reader, C2's continuation)
 	const bool nearMirror = roughness * roughness <= 0.0011;
-	const vec3 toward = albedo * jahDiffuseAlbedo( NdotV, roughness ) +
+	const vec3 toward = albedo * ( vec3( 1.0 ) - ( metal.xyz * va + metal.w * vb ) ) +
 						( jahHitTracedLobe || nearMirror ? vec3( 0.0 ) : specLobe );
 	return mix( bounce, bounce * toward / max( whole, vec3( 1e-12 ) ), greaterThan( whole, vec3( 0.0 ) ) );
 }

@@ -49,11 +49,14 @@ layout( set = 0, binding = 36 ) uniform sampler2D jahHitCloud;
 #include "jah_rq_hit_radiance.glsl"
 #include "jah_rq_panes.glsl"
 // THE CARD READ'S LOBE INTEGRALS (jah_rq_card.glsl: the includer's): the store's table, through the hit table.
-void jahCardLobeHemi( float r, out float a, out float b )
+vec4 jahCardLobe( float v, float r )
 {
-	a = 0.0;
-	b = 0.0;
+	vec4 ab = vec4( 0.0 );
 	const uvec2 t = JAH_HIT_TABLE;
 	if( ( t.x | t.y ) != 0u )
-		jahSpecularAlbedoHemi( r, a, b );
+	{
+		jahSpecularAlbedo( v, r, ab.x, ab.y );
+		jahSpecularAlbedoHemi( r, ab.z, ab.w );
+	}
+	return ab;
 }

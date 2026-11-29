@@ -55,17 +55,23 @@ layout( set = 0, binding = 6 ) uniform Counts
 #define JAH_CARD_SLOTS cnt.counts.y
 #define JAH_CARD_RECORDS cnt.counts.z
 #include "jah_rq_card.glsl"
-// THE CARD READ'S LOBE INTEGRALS: this harness traces no lobe (jahHitTracedLobe stays false, so the read never cuts
-// the lobe's share and never calls this); defined for the link, it answers no lobe.
-void jahCardLobeHemi( float r, out float a, out float b )
-{
-	a = 0.0;
-	b = 0.0;
-}
-// ...and THE LIGHTS' LOBE (PHOTON-3 stage 2): the reflection's own loop over the ray tier's light table, no cloud
-// sheet (a harness question has none).
+// THE LIGHTS' LOBE (PHOTON-3 stage 2): the reflection's own loop over the ray tier's light table, no cloud sheet (a
+// harness question has none).
 #define JAH_HIT_TABLE cnt.hit.xy
 #include "jah_rq_card_lights.glsl"
+// ...and THE CARD READ'S LOBE INTEGRALS (the coupled lobe's view factor; this harness traces no lobe, so the read never
+// cuts): the store's table through the same table, as every ray job's
+vec4 jahCardLobe( float v, float r )
+{
+	vec4 ab = vec4( 0.0 );
+	const uvec2 t = JAH_HIT_TABLE;
+	if( ( t.x | t.y ) != 0u )
+	{
+		jahSpecularAlbedo( v, r, ab.x, ab.y );
+		jahSpecularAlbedoHemi( r, ab.z, ab.w );
+	}
+	return ab;
+}
 
 layout( set = 0, binding = 7 ) uniform JahTlas tlas;
 layout( std430, set = 0, binding = 8 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };

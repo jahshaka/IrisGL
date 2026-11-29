@@ -250,7 +250,6 @@
 	@insertpiece( DeclAreaLtcLightFuncs )
 	// Jahshaka (PHOTON-WRITER-1): the diffuse lobe's directional albedo, the
 	// function the pixel's environment lobe reads (jah_diffuse_albedo.glsl).
-	@insertpiece( JahDiffuseAlbedo )
 	// Jahshaka (METAL-BOUNCE-1): THE METAL'S LOBE INTEGRALS - PhotonSpecularAlbedo.h's table, two floats
 	// an entry and four to a float4 (slot 1, after the lights: PhotonVoxelLighting::update binds it).
 	@property( syntax != metal )
@@ -501,11 +500,17 @@
 					// the half's own normal (its faces' coverage-weighted mean, VoxelMerge_piece_cs.any)
 					const float3 nn = jahHalfNormalDecode( h == 0 ? jahHalfNrm[a].xy : jahHalfNrm[a].zw, a, h );
 					float cosL = dot( nn, lightDir );
+					// (the light's cosine the lobes read: N.L, an area light's form-factor vector's - the pixel's, P8 (a))
+					float muL = saturate( cosL );
 					@property( hlms_lights_area_ltc )
 						if( isLtc )
-							cosL = LTC_Evaluate( nn, float3( 0, 1, 0 ), voxelAabbCenter.xyz,
-												 buildFloat3x3( float3( 1, 0, 0 ), float3( 0, 1, 0 ), float3( 0, 0, 1 ) ),
-												 lights[lightIdx].points, doubleSidedLtc );
+						{
+							float3 ffVec;
+							cosL = LTC_EvaluateVec( nn, float3( 0, 1, 0 ), voxelAabbCenter.xyz,
+													buildFloat3x3( float3( 1, 0, 0 ), float3( 0, 1, 0 ), float3( 0, 0, 1 ) ),
+													lights[lightIdx].points, doubleSidedLtc, ffVec );
+							muL = abs( ffVec.z ) / max( length( ffVec ), 1e-12f );
+						}
 					@end
 					if( !( cosL > 0.0f ) )
 						continue;
@@ -562,16 +567,20 @@
 						}
 						@end
 					}
-					// THE ALBEDO THE SURFACE REALLY HAS FOR THIS LAMP (PHOTON-WRITER-1): the
-					// normalised Disney diffuse's directional albedo at this cosine and roughness.
-					halfLight[q] += cosL * jahDiffuseAlbedo( saturate( dot( nn, lightDir ) ), voxelRoughness ) *
-									lightCol * visH[q];
+					// THE ALBEDO THE SURFACE REALLY HAS FOR THIS LAMP (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): the
+					// coupled diffuse lobe at the mean view, 1 - Es( mu ) per channel (the store is view-independent: its
+					// readers take the view factor), and the specular lobe's directional albedo Es( mu ) - every kS > 0
+					// voxel, the two summing to rho + ( 1 - rho ) Es: the white furnace.
+					float3 es = float3( 0.0f, 0.0f, 0.0f );
 					if( metalVoxel )
 					{
 						float sa, sb;
-						jahSpecularAlbedo( saturate( dot( nn, lightDir ) ), voxelRoughness, sa, sb );
-						halfLight[q] += cosL * ( metalVal.xyz * sa + metalVal.w * sb ) * lightRaw * visH[q];
+						jahSpecularAlbedo( muL, voxelRoughness, sa, sb );
+						es = metalVal.xyz * sa + metalVal.w * sb;
 					}
+					halfLight[q] += cosL * ( float3( 1.0f, 1.0f, 1.0f ) - es ) * lightCol * visH[q];
+					if( metalVoxel )
+						halfLight[q] += cosL * es * lightRaw * visH[q];
 				}
 			}
 

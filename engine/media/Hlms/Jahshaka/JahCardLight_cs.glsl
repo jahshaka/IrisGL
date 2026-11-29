@@ -23,8 +23,9 @@
 // no-ray route's estimator.
 //
 // DIRECT = the sum over the scene's lights of HlmsPbs's own BRDF_Default
-// diffuse lobe — jahDisneyDiffuse, the fork's JahBrdf piece
-// (Hlms/Pbs/Any/JahBrdf_piece_all.any), the SAME function BRDF_Default calls —
+// diffuse lobe — the coupled lobe of the fork's JahBrdf piece
+// (Hlms/Pbs/Any/JahBrdf_piece_all.any, jahCoupledDiffuse: the light's factor
+// 1 - Es( N.L ) from JahSpecularAlbedo's table, the SAME text BRDF_Default reads) —
 // with the light terms of 800.PixelShader_piece_ps.any's DoPointLights /
 // DoSpotLights (the one falloff, inverse square windowed to the range, and
 // the spot cone) as JahBrdf's
@@ -35,14 +36,13 @@
 // form.
 //
 // A TEXEL IS READ FROM EVERY DIRECTION (a reflection ray's hit, a gather's),
-// so it stores the HEAD-ON diffuse and the READ restores the view term
-// (JahCardView, jah_card_view.glsl — PHOTON-CARDS-5): THE DIRECT half at V = N
-// (viewScatter = 1, fd90 on H = normalize( L + N )), with the texel's mean
-// light direction written beside it (the Albedo and Normal layers' alpha) so
-// the read takes the lobe at the ray's own V; THE ENVIRONMENT half at the
-// lobe's HEMISPHERICAL mean albedo, jahDiffuseAlbedoHemi(r) — the bounce job's
-// convention (a voxel re-emits the same mean; PHOTON-CARDS-2 audit F4), which
-// the read turns into the directional albedo at its own N.V. The specular lobe of
+// so it stores the coupled lobe AT THE MEAN VIEW and the READ applies the view
+// factor ( 1 - Es( N.V ) ) / ( 1 - Es-bar ) at its own ray (JahCardView,
+// jah_card_view.glsl — MATERIAL-ENERGY-1 stage 4: the lobe is separable, so the
+// factor is ONE for every light and the environment, exact): THE DIRECT half as
+// kD E N.L ( 1 - Es( N.L ) ), THE ENVIRONMENT half at the lobe's integral over a
+// uniform field, kD pi ( 1 - Es-bar ) — the bounce job's convention (a voxel
+// re-emits the same mean; PHOTON-CARDS-2 audit F4). The specular lobe of
 // the GATHERED light is cached as the store caches it - its energy, the same from
 // every direction (the Flat layer, below); the lights' lobe is the read's own,
 // evaluated toward its ray (PHOTON-3: jah_rq_card_lights.glsl).
@@ -57,8 +57,8 @@
 // layer's g (the low byte) and a (the high), exact per lamp; the lamps past the table
 // one visibility in its b, weighted by their shares of the texel's direct luminance
 // (rq_card_movers.comp's lamps mode). Area lights ARE summed (PHOTON-7 stage 5, 5-3):
-// the pixel's own LTC form factor (AreaLights_LTC's LTC_Evaluate with the identity:
-// BRDF_Default's area diffuse) over the light's rectangle, in JahBrdf's range window, by
+// the pixel's own LTC form factor (AreaLights_LTC's LTC_EvaluateVec with the identity:
+// BRDF_Default's area diffuse, coupled at the form-factor vector's cosine) over the light's rectangle, in JahBrdf's range window, by
 // its FRACTIONAL visibility in the b byte - the ratio of n x n stratified rays over its
 // rectangle (GiQualityFacts::cardAreaStrata by tier), exact for one such lamp a card,
 // never in the table. Stated, all three.
@@ -72,9 +72,8 @@
 // earned miss through the ONE environment (JahEnvironment) - radiance, as the
 // store holds it - and turned into
 // outgoing radiance as BRDF_EnvMap does, envColourD x diffuse x pi x the lobe's
-// albedo, with the albedo taken as its HEMISPHERICAL mean jahDiffuseAlbedoHemi
-// (the fork's JahDiffuseAlbedo piece; above) where the pixel takes it at its own
-// view angle (the read restores that). THE CACHE (the Indirect layer) holds, per channel, that diffuse
+// albedo, with the albedo taken at the mean view, 1 - Es-bar, where the pixel
+// takes 1 - Es( N.V ) at its own view angle (the read's factor restores that). THE CACHE (the Indirect layer) holds, per channel, that diffuse
 // half where the channel has a diffuse albedo (kD > 0: the layer exactly as it always was) and the
 // SPECULAR lobe's indirect share where it has none (kD = 0: a metal, a black dielectric) - so every
 // relight recovers the irradiance from it and a metal's card keeps its indirect lobe too
@@ -105,8 +104,6 @@
 // THE SUNVIS TEXEL'S CODEC (jah_card_sunvis.glsl: the sun, the fractional lamps, the 48-bit lamp mask)
 @insertpiece( JahCardSunVis )
 
-// (The Albedo and Normal layers are UAVs, u6 and u7 below: the job writes the
-// mean light direction into their alpha — JahCardView.)
 vulkan_layout( ogre_t0 ) uniform texture2D cardDepth;
 vulkan_layout( ogre_t1 ) uniform texture2D cardEmissive;
 vulkan_layout( ogre_t2 ) uniform texture2D cardShadowRough;
@@ -206,14 +203,11 @@ uniform restrict image2D cardIndirect;
 // carries one (camPos.w = 1). The captured term holds the still world only.
 layout( vulkan( ogre_u6 ) vk_comma @insertpiece( uav6_pf_type ) )
 uniform restrict readonly image2D cardMoverVis;
-// THE ALBEDO AND NORMAL LAYERS (PHOTON-CARDS-5): read here as the capture copied
-// them, and their ALPHA (which no reader used: the capture writes 1) rewritten
-// with the texels' mean light direction, octahedral (JahCardView) — the card
-// read restores the diffuse lobe's view term from it.
+// THE ALBEDO AND NORMAL LAYERS (PHOTON-CARDS-5): read here as the capture copied them.
 layout( vulkan( ogre_u7 ) vk_comma @insertpiece( uav7_pf_type ) )
-uniform restrict image2D cardAlbedo;
+uniform restrict readonly image2D cardAlbedo;
 layout( vulkan( ogre_u8 ) vk_comma @insertpiece( uav8_pf_type ) )
-uniform restrict image2D cardNormal;
+uniform restrict readonly image2D cardNormal;
 // THE FLAT TERM (ENGINE-POLISH-PHOTON-1 stage 3): the emissive plus the specular lobe's
 // re-emission, the part of the radiance the read adds outside the diffuse view restore.
 layout( vulkan( ogre_u9 ) vk_comma @insertpiece( uav9_pf_type ) )
@@ -355,7 +349,6 @@ layout( local_size_x = @value( threads_per_group_x ),
 
 @insertpiece( JahBrdf )
 @insertpiece( DeclAreaLtcLightFuncs )
-@insertpiece( JahDiffuseAlbedo )
 @insertpiece( JahSpecularAlbedo )
 @insertpiece( JahHalfRound )
 @insertpiece( JahCardView )
@@ -364,13 +357,14 @@ layout( local_size_x = @value( threads_per_group_x ),
 	@insertpiece( JahCloudShadow )
 @end
 
-// BRDF_Default's diffuse at V = N (NdotV = 1, so viewScatter is 1), times NdotL.
-float jahCardDiffuse( vec3 N, vec3 L, float perceptualRoughness )
+// BRDF_Default's diffuse at THE MEAN VIEW for a light at cosine mu: the coupled lobe's light factor 1 - Es( mu ) per
+// channel (jahCoupledDiffuse with the view's mean, ( 1 - Es-bar ) / ( 1 - Es-bar ) = 1), Es from the texel's specular
+// lobe - kD x it x mu x the light's irradiance is the direct half's share.
+vec3 jahCardDiffuse( float mu, float perceptualRoughness, vec3 specF0, float specW )
 {
-	float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
-	vec3 H = normalize( L + N );
-	float VdotH = clamp( dot( N, H ), 0.0, 1.0 );
-	return NdotL * jahDisneyDiffuse( NdotL, 1.0, VdotH, perceptualRoughness );
+	float a, b;
+	jahSpecularAlbedo( mu, perceptualRoughness, a, b );
+	return vec3( 1.0 ) - jahCardEs( vec2( a, b ), specF0, specW );
 }
 
 void main()
@@ -399,7 +393,6 @@ void main()
 	vec2 openOff = vec2( 0.0, 0.0 );
 	if( depth > 0.0 )
 	{
-		// Read raw and written back raw, the alpha replaced (no re-quantisation).
 		const vec4 albedoRaw = imageLoad( cardAlbedo, at );
 		const vec4 normalRaw = imageLoad( cardNormal, at );
 		vec3 kD = albedoRaw.xyz;
@@ -453,9 +446,6 @@ void main()
 			lampThrough = jahSunVisThrough( was );
 		}
 		vec3 direct = vec3( 0.0, 0.0, 0.0 );
-		// THE MEAN LIGHT DIRECTION (JahCardView): each light's direction weighted
-		// by its share of the direct half's luminance.
-		vec3 lightMean = vec3( 0.0, 0.0, 0.0 );
 		uint n = lightCount.x;
 		for( uint i = 0u; i < n; ++i )
 		{
@@ -469,9 +459,10 @@ void main()
 			}
 			else if( type > 2.5 )
 			{
-				// AN AREA LIGHT (PHOTON-7 stage 5, 5-3): the pixel's DoAreaLtcLights diffuse at V = N - the LTC form
-				// factor with the identity matrix over its rectangle (a frame built from any direction off the normal:
-				// the identity's integral is rotation-free) - in JahBrdf's range window, by its FRACTIONAL visibility
+				// AN AREA LIGHT (PHOTON-7 stage 5, 5-3): the pixel's DoAreaLtcLights diffuse at the mean view - the LTC
+				// form factor with the identity matrix over its rectangle (a frame built from any direction off the
+				// normal: the identity's integral is rotation-free), the coupled lobe's light factor at the FORM-FACTOR
+				// VECTOR's cosine (the pixel's, MATERIAL-ENERGY-1 P8 (a)) - in JahBrdf's range window, by its FRACTIONAL visibility
 				// (the 5-3 fix: never in the card's table; the fractional byte, the ratio of its rectangle's sampled
 				// visibility, rq_card_movers.comp - exact for one such lamp a card).
 				L = l.position.xyz - P;
@@ -481,12 +472,13 @@ void main()
 				L *= 1.0 / d;
 				const float lampVis = lampRest;
 				const vec3 frameV = abs( Ncone.y ) < 0.9 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );
-				const float ff = LTC_Evaluate( Ncone, frameV, P,
-											   buildFloat3x3( vec3( 1, 0, 0 ), vec3( 0, 1, 0 ), vec3( 0, 0, 1 ) ),
-											   l.points, l.points[0].w != 0.0 );
-				const vec3 share = l.diffuse.xyz * ( ff * jahLightWindow( d, l.attenuation.x ) * lampVis );
-				direct += share;
-				lightMean += L * dot( share, vec3( 0.2126, 0.7152, 0.0722 ) );
+				vec3 ffVec;
+				const float ff = LTC_EvaluateVec( Ncone, frameV, P,
+												  buildFloat3x3( vec3( 1, 0, 0 ), vec3( 0, 1, 0 ), vec3( 0, 0, 1 ) ),
+												  l.points, l.points[0].w != 0.0, ffVec );
+				const float muF = abs( ffVec.z ) / max( length( ffVec ), 1e-12 );
+				direct += l.diffuse.xyz * jahCardDiffuse( muF, perceptualRoughness, specF0, specW ) *
+						  ( ff * jahLightWindow( d, l.attenuation.x ) * lampVis );
 				continue;
 			}
 			else
@@ -521,28 +513,24 @@ void main()
 			if( type < 0.5 )
 				visibility *= jahCloudTransmittance( P, gp.cloudMap, gp.cloudSun );
 @end
-			// The PLANE-SNAPPED normal (Ncone), the one the read's view-term ratio
-			// divides by (jah_rq_card.glsl): the ratio is then exact by text.
-			const vec3 share = l.diffuse.xyz * ( jahCardDiffuse( Ncone, L, perceptualRoughness ) * atten * visibility );
-			direct += share;
-			lightMean += L * dot( share, vec3( 0.2126, 0.7152, 0.0722 ) );
+			// The PLANE-SNAPPED normal (Ncone), the one the read's view factor takes (jah_rq_card.glsl).
+			const float NdotL = clamp( dot( Ncone, L ), 0.0, 1.0 );
+			direct += l.diffuse.xyz * jahCardDiffuse( NdotL, perceptualRoughness, specF0, specW ) *
+					  ( NdotL * atten * visibility );
 			// ...and the sun's visibility, for the read's specular lobe of the sun
 			if( l.diffuse.w > 0.5 )
 				sunVis = visibility;
 		}
-		// No light reaches the texel: its direct half is zero and the direction is
-		// never used; the normal stands in.
-		const vec3 lightDir = dot( lightMean, lightMean ) > 1e-20 ? normalize( lightMean ) : Ncone;
-		const vec2 lightOct = jahCardOctEncode( lightDir );
-		imageStore( cardAlbedo, at, vec4( albedoRaw.xyz, lightOct.x ) );
-		imageStore( cardNormal, at, vec4( normalRaw.xyz, lightOct.y ) );
 
 		// THE INDIRECT HALF (mode bit 1 marches, bit 2 says "none yet", else the cached
 		// layer), turned into outgoing radiance as BRDF_EnvMap does: the diffuse lobe,
-		// envColourD x diffuse x pi x its albedo at the HEMISPHERICAL mean (the bounce's
-		// convention); the specular lobe, envColourD x ( F0 A-bar + w B-bar ) (the bounce
+		// envColourD x diffuse x pi x its albedo at the mean view, 1 - Es-bar (the bounce's
+		// convention); the specular lobe, envColourD x ( F0 A-bar + w B-bar ) = Es-bar (the bounce
 		// job's re-emission).
-		const vec3 diffuseLobe = kD * 3.141592654 * jahDiffuseAlbedoHemi( perceptualRoughness );
+		float hemiA, hemiB;
+		jahSpecularAlbedoHemi( perceptualRoughness, hemiA, hemiB );
+		const vec3 esBar = jahCardEs( vec2( hemiA, hemiB ), specF0, specW );
+		const vec3 diffuseLobe = kD * 3.141592654 * ( vec3( 1.0 ) - esBar );
 		vec3 specLobe = vec3( 0.0, 0.0, 0.0 );
 		// A NEAR-MIRROR STORES NO SPECULAR (PHOTON-7 11-2 (7), the lead's ruling; Lumen's surface cache keeps the same
 		// rule): a texel is a view-INDEPENDENT cache, and a near-delta lobe's re-emission is a view-DEPENDENT picture -
@@ -552,11 +540,7 @@ void main()
 		// diffuse half (about 0 for a metal), and the reflection it owes is traced by its readers (C2's continuation).
 		const bool nearMirror = alpha <= 0.0011;
 		if( specW > 0.0 && !nearMirror )
-		{
-			float sa, sb;
-			jahSpecularAlbedoHemi( perceptualRoughness, sa, sb );
-			specLobe = specF0 * sa + specW * sb;
-		}
+			specLobe = esBar;
 		// THE INDIRECT: marched (mode bit 1), the cached layer (neither bit), or none yet (bit 2)
 		vec3 irradiance = vec3( 0.0, 0.0, 0.0 );
 		if( ( mode & 1u ) != 0u )

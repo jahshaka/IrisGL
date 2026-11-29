@@ -67,7 +67,8 @@ layout( set = 0, binding = 1 ) uniform Params
 {
 	vec4 toSun;		// xyz = the unit direction TOWARDS the sun, w = the ray's length
 	vec4 knobs;		// x = the mask, y = the mode (0 movers, 1 still), zw = the alpha table's address (float bits)
-	uvec4 geom;		// x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5))
+	uvec4 geom;		// x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5)); yz = the ray
+					// tier's hit table's device address (the store's table: the lamps' diffuse shape), 0 = none
 } p;
 
 /// A CUT-OUT CASTS ITS HOLES ON A CARD TOO (REFLECT-MOVERS-2, jah_rq_alpha.glsl).
@@ -76,6 +77,10 @@ layout( set = 0, binding = 1 ) uniform Params
 #include "jah_card_sunvis.glsl"
 // the lamps' falloff, cone and the relight's diffuse shape: the fork's own text (unwrapped at build)
 #include "jah_fork_brdf.glsl"
+// ...and THE STORE'S TABLE (the coupled lobe's light factor, MATERIAL-ENERGY-1 stage 4): the hit table's floats, as
+// every ray job reads them (jah_rq_card_lights.glsl declares the read)
+#define JAH_HIT_TABLE p.geom.yz
+#include "jah_rq_card_lights.glsl"
 
 // ONE CARD, the relight's record layout (CardRelight): rect = (atlasX, atlasY,
 // size, the still mode's lift in metres); camPos; axisU.xyz/axisV.xyz with the ortho window's width /
@@ -127,6 +132,9 @@ layout( rgba32ui, set = 0, binding = 8 ) uniform uimage2D sunVis;   // jah_card_
 // ( 1 - f, the open sub-points' centroid offset u, v + 0.5, 1 = written ); every positional reader takes the texel at
 // that centroid (jah_card_open.glsl) and the relight scales its outgoing light by f: the area mean in the limit.
 layout( rgba8, set = 0, binding = 11 ) uniform image2D cardOpen;
+// THE SPECULAR LAYER (the lamps' diffuse shape: the relight's coupled lobe reads the texel's F0 kS and kS -
+// JahCardLight_cs.glsl's encoding: rgb = ( F0 - 0.04 ) kS / 0.96, a = kS)
+layout( set = 0, binding = 12 ) uniform sampler2D cardSpecular;
 // THE GEOMETRY ROWS (the buried test's wound normal, jah_rq_geom.glsl): the hit set's two
 layout( std430, set = 0, binding = 9 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };
 layout( std430, set = 0, binding = 10 ) readonly buffer JahGeomRows { uvec4 jahGeomRows[]; };
@@ -140,14 +148,22 @@ const float kLampEnd = 0.05;
 // a stratum's form factor and ray.
 #define JAH_AREA_STRATA_RAY 1   // the stratum seen by one ray (jahAreaStratum)
 #include "jah_area_strata.glsl"
-/// THE RELIGHT'S DIFFUSE SHAPE (JahCardLight_cs.glsl's jahCardDiffuse, the same text - BRDF_Default's diffuse at
-/// V = N, times NdotL): the weight a lamp's visibility takes in the byte is its share of the relight's own sum.
-float jahCardLampShape( vec3 N, vec3 L, float perceptualRoughness )
+/// THE RELIGHT'S DIFFUSE SHAPE (JahCardLight_cs.glsl's jahCardDiffuse, the same arithmetic - BRDF_Default's coupled
+/// lobe at the mean view, ( 1 - Es( N.L ) ) per channel, times NdotL): the weight a lamp's visibility takes in the byte is
+/// its share of the relight's own sum - `col` the lamp's colour, its luminance taken after the lobe's channels. No table
+/// bound: the factor is 1.
+float jahCardLampShape( vec3 N, vec3 L, float perceptualRoughness, vec3 specF0, float specW, vec3 col )
 {
-	float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
-	vec3 H = normalize( L + N );
-	float VdotH = clamp( dot( N, H ), 0.0, 1.0 );
-	return NdotL * jahDisneyDiffuse( NdotL, 1.0, VdotH, perceptualRoughness );
+	const float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
+	vec3 es = vec3( 0.0 );
+	const uvec2 tab = JAH_HIT_TABLE;
+	if( ( tab.x | tab.y ) != 0u )
+	{
+		float a, b;
+		jahSpecularAlbedo( NdotL, perceptualRoughness, a, b );
+		es = specF0 * a + specW * b;
+	}
+	return NdotL * dot( col * ( vec3( 1.0 ) - es ), vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
 /// THE CARD TEXEL'S WORLD POINT at depth `depth` (the relight's reconstruction): image row 0 is the card's +v side (the
@@ -204,6 +220,8 @@ void main()
 			const vec3 Ncone = dot( N, planeN ) > 0.99985 ? planeN : N;
 			const float alpha = imageLoad( shadowRough, at ).y / 1.001001 + 0.001;
 			const float roughness = sqrt( max( alpha, 0.0 ) );
+			const vec4 specRaw = texelFetch( cardSpecular, at, 0 );
+			const vec3 specF0 = specRaw.www * 0.04 + specRaw.xyz * 0.96;
 			// THE TEXEL AT ITS OPEN CENTROID (jah_card_open.glsl; the still mode wrote it at the capture)
 			// (camPos.w: the open layer holds this capture's - else the texel reads open, SurfaceCache openValid)
 			const vec3 open = r.camPos.w > 0.5 ? jahCardOpenRead( imageLoad( cardOpen, at ) ) : vec3( 1.0, 0.0, 0.0 );
@@ -272,8 +290,7 @@ void main()
 					}
 					continue;
 				}
-				const float w = dot( l.diffuse.xyz, vec3( 0.2126, 0.7152, 0.0722 ) ) * jahCardLampShape( Ncone, L, roughness ) *
-								atten;
+				const float w = jahCardLampShape( Ncone, L, roughness, specF0, specRaw.w, l.diffuse.xyz ) * atten;
 				if( !( w > 0.0 ) )
 					continue;   // lights nothing here: its bit stays set
 				float v = 1.0;

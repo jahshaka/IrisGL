@@ -306,13 +306,16 @@ layout( set = 0, binding = 49 ) uniform sampler2DArray jahHitPool;
 layout( set = 0, binding = 50 ) uniform sampler2D jahHitCloud;
 #define JAH_HIT_LOBE_INTEGRAL
 #include "jah_rq_hit_radiance.glsl"
-void jahCardLobeHemi( float r, out float a, out float b )
+vec4 jahCardLobe( float v, float r )
 {
-	a = 0.0;
-	b = 0.0;
+	vec4 ab = vec4( 0.0 );
 	const uvec2 t = JAH_HIT_TABLE;
 	if( ( t.x | t.y ) != 0u )
-		jahSpecularAlbedoHemi( r, a, b );
+	{
+		jahSpecularAlbedo( v, r, ab.x, ab.y );
+		jahSpecularAlbedoHemi( r, ab.z, ab.w );
+	}
+	return ab;
 }
 #include "jah_world_exit.glsl"
 // cascade c - 1's normalised space to cascade c's, from the two boxes (the chain's table, derived)

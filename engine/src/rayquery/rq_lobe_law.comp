@@ -1,0 +1,70 @@
+#version 460
+// gi.lobe_parity's GPU half (MATERIAL-ENERGY-1 stage 4): THE COUPLED DIFFUSE LOBE AS THE RAY JOBS COMPILE IT - the fork's
+// JahBrdf and JahSpecularAlbedo text unwrapped by the build (jah_fork_brdf.glsl, jah_spec_albedo.glsl) and the card's
+// read (jah_card_view.glsl) - over a list of questions, for the suite to hold against the same fork text compiled as C++
+// (tests/support/lobe_energy.h, engine.lobe_energy's mirror) and against itself. A test-only job: nothing in a frame
+// dispatches it (RayQueryTier::lawBlocking records it on its own command buffer and stalls on the answer).
+// ONE QUESTION: q = ( mu_l, mu_v, the perceptual roughness r, kS ), u = ( 0, F0's three channels as float bits ).
+// ITS ANSWER:
+//   a.xyz = THE PIXEL'S LOBE relative to kD: jahCoupledDiffuse( 1 - jahSpecularEs( mu_l ), 1 - jahSpecularEs( mu_v ),
+//           1 - jahSpecularEsBar ) - what BRDF_Default, the ray hit's direct and Atom's gather record take;
+//   b.xyz = THE CARD'S: the relight's store at the mean view, 1 - Es( mu_l ) from the card's specular texel (its
+//           encoding rgb = ( F0 - 0.04 ) kS / 0.96, a = kS: jahCardEs), times the read's one view factor
+//           (jahCardViewRadiance over no flat term) - the same lobe by the store's route; a.w = b.w = 0.
+#extension GL_GOOGLE_include_directive : require
+
+layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
+
+struct Question
+{
+	vec4 q;
+	uvec4 mode;
+};
+layout( std430, set = 0, binding = 0 ) readonly buffer QuestionBuf { Question questions[]; };
+struct Answer
+{
+	vec4 a;
+	vec4 b;
+};
+layout( std430, set = 0, binding = 1 ) writeonly buffer AnswerBuf { Answer answers[]; };
+// (the count, then THE STORE'S TABLE: PhotonSpecularAlbedo::kTable's floats, the host's)
+layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf
+{
+	uint questionCount;
+	uint lawPad[3];
+	float lawTable[];
+};
+
+#include "jah_fork_brdf.glsl"
+#define JAH_SPEC_ALBEDO( k ) lawTable[k]
+#include "jah_spec_albedo.glsl"
+#include "jah_half_round.glsl"
+#include "jah_card_view.glsl"
+
+void main()
+{
+	const uint i = gl_GlobalInvocationID.x;
+	if( i >= questionCount )
+		return;
+	const Question qu = questions[i];
+	const float muL = qu.q.x, muV = qu.q.y, r = qu.q.z, kS = qu.q.w;
+	const vec3 F0 = uintBitsToFloat( qu.mode.yzw );
+	Answer an;
+	// THE PIXEL'S
+	const vec3 esBar = jahSpecularEsBar( r, F0, vec3( kS ) );
+	an.a.xyz = jahCoupledDiffuse( vec3( 1.0 ) - jahSpecularEs( muL, r, F0, vec3( kS ) ),
+								  vec3( 1.0 ) - jahSpecularEs( muV, r, F0, vec3( kS ) ), vec3( 1.0 ) - esBar );
+	an.a.w = 0.0;
+	// THE CARD'S: the capture's encoding of the specular lobe, the relight's light factor, the read's view factor
+	const vec4 spec = vec4( ( F0 - 0.04 ) * kS / 0.96, kS );
+	const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
+	float la, lb, va, vb, ha, hb;
+	jahSpecularAlbedo( muL, r, la, lb );
+	jahSpecularAlbedo( muV, r, va, vb );
+	jahSpecularAlbedoHemi( r, ha, hb );
+	const vec3 stored = vec3( 1.0 ) - jahCardEs( vec2( la, lb ), specF0, spec.w );
+	an.b.xyz = jahCardViewRadiance( stored, vec3( 0.0 ), vec3( 1.0 ) - jahCardEs( vec2( va, vb ), specF0, spec.w ),
+									vec3( 1.0 ) - jahCardEs( vec2( ha, hb ), specF0, spec.w ) );
+	an.b.w = 0.0;
+	answers[i] = an;
+}

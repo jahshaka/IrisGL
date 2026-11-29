@@ -106,6 +106,7 @@
 #include "rayquery/rq_card_parity_spv.h"
 #include "rayquery/rq_share_law_spv.h"
 #include "rayquery/rq_card_law_spv.h"
+#include "rayquery/rq_lobe_law_spv.h"
 #include "rayquery/rq_sun_contact_spv.h"
 #include "rayquery/rq_area_vis_spv.h"
 #include "rayquery/rq_area_vis_resolve_spv.h"
@@ -1630,7 +1631,7 @@ private:
     VkShaderModule        mComposeModule = VK_NULL_HANDLE;
     VkDescriptorPool      mReflectPool = VK_NULL_HANDLE;
     /// The laws' harness (lawBlocking: gi.share_law, gi.card_law), one per GiLaw, made on first use.
-    static constexpr unsigned kGiLaws = 2u;
+    static constexpr unsigned kGiLaws = 3u;
     VkDescriptorSetLayout mLawSetLayout[kGiLaws] = {};
     VkPipelineLayout      mLawPipeLayout[kGiLaws] = {};
     VkShaderModule        mLawModule[kGiLaws] = {};
@@ -6299,14 +6300,15 @@ bool RayQueryTier::cardPickBlocking(OgreScene *scene, const std::vector<CardRead
 }
 
 // THE LAWS' HARNESS (BISTRO-REST-1): a law's test-only job - rq_share_law.comp (gi.share_law: the shipped bounce share,
-// jah_rq_hit.glsl, over a fixture store) or rq_card_law.comp (gi.card_law: a card texel's shipped stored terms, read and
-// move, jah_card_view.glsl) - recorded on its own command buffer, submitted and waited on. Three storage buffers: the
+// jah_rq_hit.glsl, over a fixture store), rq_card_law.comp (gi.card_law: a card texel's shipped stored terms, read and
+// move, jah_card_view.glsl) or rq_lobe_law.comp (gi.lobe_parity: the coupled lobe as the ray jobs compile it) - recorded on its own command buffer, submitted and waited on. Three storage buffers: the
 // questions, the answers, the count.
 bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out,
                                std::string &err) {
     out.clear();
     const unsigned l = unsigned(law);
     if (l >= kGiLaws) { err = "giLaw: no such law"; return false; }
+    static const char *const kLawNames[kGiLaws] = { "rayquery/share-law", "rayquery/card-law", "rayquery/lobe-law" };
     if (!isOpen()) { err = "giLaw: the ray tier is not open"; return false; }
     if (questions.empty()) { err = "giLaw: no questions"; return false; }
     VkDescriptorSetLayout &setLayout = mLawSetLayout[l];
@@ -6324,21 +6326,22 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
             b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
         DescriptorPoolPlan plan;
-        if (!plan.makeLayout(mVk, b, kBindings, 1u, setLayout, err, law == GiLaw::Card ? "rayquery/card-law" : "rayquery/share-law")) return false;
+        if (!plan.makeLayout(mVk, b, kBindings, 1u, setLayout, err, kLawNames[l])) return false;
         VkPipelineLayoutCreateInfo pli{};
         pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pli.setLayoutCount = 1;
         pli.pSetLayouts = &setLayout;
         VkShaderModuleCreateInfo smi{};
         smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        smi.codeSize = law == GiLaw::Card ? sizeof(krq_cardLawSpv) : sizeof(krq_shareLawSpv);
-        smi.pCode = law == GiLaw::Card ? krq_cardLawSpv : krq_shareLawSpv;
+        smi.codeSize = law == GiLaw::Lobe ? sizeof(krq_lobeLawSpv)
+                       : law == GiLaw::Card ? sizeof(krq_cardLawSpv) : sizeof(krq_shareLawSpv);
+        smi.pCode = law == GiLaw::Lobe ? krq_lobeLawSpv : law == GiLaw::Card ? krq_cardLawSpv : krq_shareLawSpv;
         if (vkCreatePipelineLayout(mVk, &pli, nullptr, &pipeLayout) != VK_SUCCESS ||
             vkCreateShaderModule(mVk, &smi, nullptr, &module) != VK_SUCCESS) {
             err = "giLaw: the harness pipeline could not be made";
             return false;
         }
-        if (!plan.create(mVk, law == GiLaw::Card ? "rayquery/card-law" : "rayquery/share-law", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, lawPool, err))
+        if (!plan.create(mVk, kLawNames[l], VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, lawPool, err))
             return false;
         VkComputePipelineCreateInfo cpi{};
         cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -6347,7 +6350,7 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         cpi.stage.module = module;
         cpi.stage.pName = "main";
         cpi.layout = pipeLayout;
-        if (createComputePipeline(cpi, &pipeline, law == GiLaw::Card ? "card law" : "share law") != VK_SUCCESS) {
+        if (createComputePipeline(cpi, &pipeline, kLawNames[l]) != VK_SUCCESS) {
             err = "giLaw: vkCreateComputePipelines failed";
             return false;
         }
@@ -6360,7 +6363,11 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         dropBuffer(qBuf);
         return false;
     }
-    if (!makeBuffer(64u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cBuf, err)) {
+    // THE COUNT, then THE STORE'S TABLE (MATERIAL-ENERGY-1 stage 4: the card law's read and relight take the shipped
+    // table, PhotonSpecularAlbedo::kTable, as every card read does; a law that reads none ignores it)
+    constexpr size_t kLawHead = 4u * sizeof(uint32_t);
+    const size_t tableBytes = sizeof(Ogre::PhotonSpecularAlbedo::kTable);
+    if (!makeBuffer(kLawHead + tableBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cBuf, err)) {
         dropBuffer(qBuf); dropBuffer(aBuf);
         return false;
     }
@@ -6371,8 +6378,9 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
             std::memcpy(&q[i * 8u + 4u], questions[i].u, 4u * sizeof(uint32_t));
         }
         std::memset(aBuf.mapped, 0, n * 8u * sizeof(float));
-        const uint32_t count = uint32_t(n);
-        std::memcpy(cBuf.mapped, &count, sizeof(count));
+        const uint32_t head[4] = { uint32_t(n), 0u, 0u, 0u };
+        std::memcpy(cBuf.mapped, head, kLawHead);
+        std::memcpy(static_cast<char *>(cBuf.mapped) + kLawHead, Ogre::PhotonSpecularAlbedo::kTable, tableBytes);
     }
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -11384,9 +11392,10 @@ struct CardMoverParams {
     float knobs[4] = {};
     uint32_t geom[4] = {};   ///< x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5))
 };
-/// ...0-8 the trace's own, 9 / 10 the geometry rows (the buried test's wound normal) and 11 THE OPEN FRACTION
-/// (PHOTON-7 11-2 (5), SurfaceCache's open layer: written by the still mode, read by the other two)
-constexpr unsigned kCardMoverBindings = 12u;
+/// ...0-8 the trace's own, 9 / 10 the geometry rows (the buried test's wound normal), 11 THE OPEN FRACTION
+/// (PHOTON-7 11-2 (5), SurfaceCache's open layer: written by the still mode, read by the other two) and 12 THE SPECULAR
+/// LAYER (the lamps' diffuse shape: the coupled lobe's light factor, MATERIAL-ENERGY-1 stage 4)
+constexpr unsigned kCardMoverBindings = 13u;
 /// The job's three modes' views (movers, still, lamps), each a ring of sets per scene: the pool holds them all.
 constexpr unsigned kCardMoverModes = 3u;
 /// The records ring's capacity: the relight list's (kMaxRelights, 80 B a card).
@@ -11428,6 +11437,7 @@ bool RayQueryTier::makeCardMoverPipelineNow(std::string &err) {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 9 the geometry rows' per-slot table
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 10 the geometry rows
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 11 the open fraction (11-2 (5))
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 12 cardSpecular (the lamps' diffuse shape)
     };
     for (unsigned i = 0; i < kCardMoverBindings; ++i) {
         b[i].binding = i;
@@ -11473,7 +11483,7 @@ bool RayQueryTier::makeCardMoverPipelineNow(std::string &err) {
 
 bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) {
     if (!isOpen() || !scene || !job.count || !job.records || !job.depth || !job.normal || !job.vis ||
-        !job.shadowRough || !job.lights || !job.sunVis || !job.open)
+        !job.shadowRough || !job.lights || !job.sunVis || !job.open || !job.specular)
         return false;
     // THE NEED's DOOR (ORPHAN-REDS-1), before its members are read: in flight in a scene that compiles in the
     // background, the false below' "not traced this frame" (the cards hold the still world's sun term)
@@ -11501,8 +11511,9 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     const VkImageView roughView = textureView(job.shadowRough, RayViewKind::Storage);
     const VkImageView sunVisView = textureView(job.sunVis, RayViewKind::Storage);
     const VkImageView openView = textureView(job.open, RayViewKind::Storage);
+    const VkImageView specularView = textureView(job.specular, RayViewKind::Sampled);
     if (!inputsMade(job.lamps ? "the cards' lamps" : job.still ? "the cards' still sun" : "the cards' mover sun",
-                    { depthView, normalView, visView, roughView, sunVisView, openView }))
+                    { depthView, normalView, visView, roughView, sunVisView, openView, specularView }))
         return false;
     CardMoverView &cv = job.lamps ? mCardLamps[scene] : job.still ? mCardStill[scene] : mCardMovers[scene];
     const unsigned count = std::min(job.count, kCardMoverMaxRecords);
@@ -11554,7 +11565,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     ub.range = sizeof(CardMoverParams);
     rb.buffer = cv.records[ring].buffer;
     rb.range = recBytes;
-    VkDescriptorImageInfo depth{}, normal{}, store{}, rough{}, sunVisInfo{};
+    VkDescriptorImageInfo depth{}, normal{}, store{}, rough{}, sunVisInfo{}, specular{};
     VkDescriptorBufferInfo lightsInfo{};
     {
         auto *bi = static_cast<Ogre::VulkanBufferInterface *>(job.lights->getBufferInterface());
@@ -11568,6 +11579,9 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     normal.sampler = mPointSampler;
     normal.imageView = normalView;
     normal.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    specular.sampler = mPointSampler;
+    specular.imageView = specularView;
+    specular.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     store.imageView = visView;
     store.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     rough.imageView = roughView;
@@ -11602,6 +11616,10 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
             geomRowsInfo = rowOfSlotInfo;
         }
         pp.geom[0] = slots;
+        // THE STORE'S TABLE through the hit table's address (the lamps' diffuse shape; 0 = none: the factor 1)
+        const uint64_t h = hitTableOf(scene);
+        pp.geom[1] = uint32_t(h & 0xFFFFFFFFu);
+        pp.geom[2] = uint32_t(h >> 32u);
         memcpy(cv.params[ring].mapped, &pp, sizeof(pp));
         geomRowsSrc = slots ? hs.geomRows : nullptr;
     }
@@ -11636,6 +11654,8 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     wds[10].pBufferInfo = &geomRowsInfo;
     wds[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     wds[11].pImageInfo = &openInfo;
+    wds[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wds[12].pImageInfo = &specular;
     vkUpdateDescriptorSets(mVk, kCardMoverBindings, wds, 0, nullptr);
 
     // THE LAYOUTS through Ogre's own solver, before the command buffer is taken:
@@ -11670,7 +11690,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
         solver.resolveTransition(trans, job.open, Ogre::ResourceLayout::Uav,
                                  job.still ? Ogre::ResourceAccess::ReadWrite : Ogre::ResourceAccess::Read, computeStage);
         if (geomRowsSrc) solver.resolveTransition(trans, geomRowsSrc, Ogre::ResourceAccess::Read, computeStage);
-        for (Ogre::TextureGpu *t : { job.depth, job.normal })
+        for (Ogre::TextureGpu *t : { job.depth, job.normal, job.specular })
             solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture,
                                      Ogre::ResourceAccess::Read, computeStage);
         mRs->executeResourceTransition(trans);

@@ -437,6 +437,9 @@ struct CardMoverTrace {
     Ogre::TextureGpu *sunVis = nullptr;
     /// ...THE OPEN FRACTION (PHOTON-7 11-2 (5), jah_card_open.glsl): written by the still mode, read by the other two
     Ogre::TextureGpu *open = nullptr;
+    /// ...THE SPECULAR LAYER (MATERIAL-ENERGY-1 stage 4): the lamps mode's diffuse shape reads the coupled lobe's light
+    /// factor from the texel's F0 kS and kS; bound in every mode
+    Ogre::TextureGpu *specular = nullptr;
     Ogre::Vector3 toSun;
     float range = 0.0f;
     bool still = false;
@@ -645,7 +648,7 @@ public:
     /// THE VIEW TERM'S FIVE (PHOTON-CARDS-5, jah_card_view.glsl): what the read
     /// needs besides the Radiance to restore the diffuse lobe's view term at a
     /// ray's own direction — the Indirect layer (the cached irradiance, the
-    /// diffuse indirect half kD pi Dd-bar times it) and the FLAT layer (what is the
+    /// diffuse indirect half kD pi ( 1 - Es-bar ) times it) and the FLAT layer (what is the
     /// same from every direction: the emissive and the specular lobe's
     /// re-emission, ENGINE-POLISH-PHOTON-1 stage 3 — outside the diffuse view
     /// restore), the ShadowRough layer (the roughness), and the Albedo and

@@ -3188,7 +3188,8 @@ public:
 
     /// A SHIPPED SHADER FUNCTION'S LAW, ASKED DIRECTLY (BISTRO-REST-1): GiLaw::Share the hit read's bounce share
     /// (rayquery/include/jah_rq_hit.glsl jahVoxelRadiance) over a fixture store (rq_share_law.comp, gi.share_law);
-    /// GiLaw::Card a card texel's stored terms, read and move (jah_card_view.glsl, rq_card_law.comp, gi.card_law) - each a
+    /// GiLaw::Card a card texel's stored terms, read and move (jah_card_view.glsl, rq_card_law.comp, gi.card_law);
+    /// GiLaw::Lobe the coupled diffuse lobe as the ray jobs compile it (rq_lobe_law.comp, gi.lobe_parity) - each a
     /// test-only compute job. A MEASUREMENT (dispatch, stall) - a suite, never a frame. False without a ray-query device
     /// (the reason in takeLastError()).
     virtual bool giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) = 0;

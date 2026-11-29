@@ -32,9 +32,17 @@ struct Answer
 	vec4 b;
 };
 layout( std430, set = 0, binding = 1 ) writeonly buffer AnswerBuf { Answer answers[]; };
-layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf { uint questionCount; };
+// (the count, then THE STORE'S TABLE: PhotonSpecularAlbedo::kTable's floats - the host's, as every card read takes them)
+layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf
+{
+	uint questionCount;
+	uint lawPad[3];
+	float lawTable[];
+};
 
 #include "jah_fork_brdf.glsl"
+#define JAH_SPEC_ALBEDO( k ) lawTable[k]
+#include "jah_spec_albedo.glsl"
 #include "jah_half_round.glsl"
 #include "jah_card_view.glsl"
 
@@ -64,14 +72,6 @@ vec3 jahFixUnorm( vec3 v )
 	return round( clamp( v, 0.0, 1.0 ) * 255.0 ) / 255.0;
 }
 
-/// THE LOBE's INTEGRALS ( A-bar, B-bar ): the fixture's stand-in for the store's table (JahSpecularAlbedo): both sides of
-/// the card - its relight and its read - read the SAME table in the engine, so the law needs only one value for both
-void jahFixLobeHemi( float r, out float a, out float b )
-{
-	a = 1.0 - 0.4 * r;
-	b = 0.1 + 0.2 * r;
-}
-
 /// One card texel's relight (JahCardLight_cs.glsl's caller of jahCardStoreTerms, its lobe set-up the same): its three
 /// layers as stored
 struct FixTexel
@@ -85,15 +85,13 @@ FixTexel jahFixRelight( uint mode, vec3 irradiance, vec3 cachedIn, vec3 direct, 
 	const float pr = sqrt( max( alpha, 0.0 ) );
 	const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
 	const float specW = spec.w;
-	const vec3 diffuseLobe = kD * 3.141592654 * jahDiffuseAlbedoHemi( pr );
-	vec3 specLobe = vec3( 0.0 );
+	// (the relight's lobe set-up: the coupled lobe at the mean view, 1 - Es-bar, and the specular lobe's Es-bar)
+	float sa, sb;
+	jahSpecularAlbedoHemi( pr, sa, sb );
+	const vec3 esBar = jahCardEs( vec2( sa, sb ), specF0, specW );
+	const vec3 diffuseLobe = kD * 3.141592654 * ( vec3( 1.0 ) - esBar );
 	const bool nearMirror = alpha <= 0.0011;
-	if( specW > 0.0 && !nearMirror )
-	{
-		float sa, sb;
-		jahFixLobeHemi( pr, sa, sb );
-		specLobe = specF0 * sa + specW * sb;
-	}
+	const vec3 specLobe = specW > 0.0 && !nearMirror ? esBar : vec3( 0.0 );
 	FixTexel t;
 	const float open = jahHalfStored( openF );   // (the relight's: JahCardLight_cs.glsl)
 	vec3 flatTerm;
@@ -105,17 +103,16 @@ FixTexel jahFixRelight( uint mode, vec3 irradiance, vec3 cachedIn, vec3 direct, 
 	return t;
 }
 
-/// ...and its read toward V by a reader tracing the lobe (C2), the stored normal N = +z and no light (L = N)
+/// ...and its read toward V by a reader tracing the lobe (C2), the stored normal N = +z: the table read at N.V, as
+/// jah_rq_card.glsl's jahCardRadiance takes it
 vec3 jahFixRead( FixTexel t, vec3 kD, vec4 spec, float alpha, vec3 V, out vec3 cut )
 {
 	const float r = sqrt( max( alpha, 0.0 ) );
-	float sa = 0.0, sb = 0.0;
+	vec4 lobe;
+	jahSpecularAlbedo( clamp( V.z, 0.0, 1.0 ), r, lobe.x, lobe.y );
+	jahSpecularAlbedoHemi( r, lobe.z, lobe.w );
 	const bool traced = alpha > kNearMirrorAlpha && spec.w > 0.0;
-	if( traced )
-		jahFixLobeHemi( r, sa, sb );
-	const vec3 N = vec3( 0.0, 0.0, 1.0 );
-	return jahCardReadView( t.radiance, t.cached, t.flatTerm, kD, spec, alpha, r, sa, sb, traced, kNearMirrorAlpha, N, N,
-							V, cut );
+	return jahCardReadView( t.radiance, t.cached, t.flatTerm, kD, spec, alpha, lobe, traced, kNearMirrorAlpha, cut );
 }
 
 /// A capture then an unchanged re-march: the re-march's move against the capture's reference (the Gather layer's a,

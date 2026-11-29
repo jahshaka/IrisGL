@@ -14,7 +14,7 @@
 #
 # UNWRAP is the other direction (PHOTON-CARDS-5): a piece of the FORK's media
 # that is plain GLSL between its piece header and its piece end (JahBrdf,
-# JahDiffuseAlbedo) is handed to glslang as that GLSL — the header line and the
+# JahSpecularAlbedo) is handed to glslang as that GLSL — the header line and the
 # end line dropped, and ANY other directive mark left inside refused, so the ray
 # jobs read the fork's own text and never a copy of it.
 #

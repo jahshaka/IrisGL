@@ -108,6 +108,26 @@
 			// in the diffuse response's units (Rd carries the albedo over pi)
 			return midf3( ( atomHitMetal.xyz * sa + atomHitMetal.w * sb ) * 0.318309886 );
 		}
+		// THE GATHER RECORD'S DIFFUSE IS THE COUPLED LOBE (MATERIAL-ENERGY-1 stage 4): custom_ps_preLights zeroed the
+		// record's specular (the lobe re-emits by its integral above), and with it the coupling's kS - the pixel's
+		// light and view terms then read Lambert. The record's own lobe (atomHitMetal: F0 kS, kS, the store's encoding)
+		// gives them back: the view's two terms once a record (custom_ps_preLights, at the lobe's roughness
+		// jahLobePerceptualRoughness, the pixel's), the light's factor per light (atomGatherCoupling, in the BRDF - the
+		// hook custom_ps_brdfDiffuse), the environment's 1 - Es( N.V ) (custom_ps_preEnvBrdf) - so a gather hit's diffuse
+		// is JahBrdf's jahCoupledDiffuse toward its ray, as the card read and the ray hit's direct take it. 1 for every
+		// record but a gather's.
+		float atomLobeR = 1.0;
+		float3 atomOneMinusEsV = float3( 1.0, 1.0, 1.0 );
+		float3 atomOneMinusEsBar = float3( 1.0, 1.0, 1.0 );
+		midf3 atomGatherCoupling( midf NdotL )
+		{
+			if( !( atomHitMetal.w > 0.0 ) )
+				return midf3_c( 1.0, 1.0, 1.0 );
+			float la, lb;
+			jahSpecularAlbedo( float( NdotL ), atomLobeR, la, lb );
+			return midf3_c( jahCoupledDiffuse( float3( 1.0, 1.0, 1.0 ) - ( atomHitMetal.xyz * la + atomHitMetal.w * lb ),
+											   atomOneMinusEsV, atomOneMinusEsBar ) );
+		}
 		// A HIT HAS NO SCREEN NEIGHBOURS: the fragments of one quad are four
 		// unrelated rays, so every screen derivative of the body is zero - the
 		// footprint in the record is the only width a hit has.
@@ -904,7 +924,7 @@
 		midf3 atomGatherMetalLobe( midf NdotL, midf perceptualRoughness );
 	@end
 	@piece( custom_ps_brdfDiffuse )
-		Rd += atomGatherMetalLobe( NdotL, pixelData.perceptualRoughness );
+		Rd = Rd * atomGatherCoupling( NdotL ) + atomGatherMetalLobe( NdotL, pixelData.perceptualRoughness );
 	@end
 	// THE MARK THE WRITE-BACK READS: w = 1 where a record was shaded, whatever
 	// alpha the material computes (a transparent surface's hit is shaded as its
@@ -946,6 +966,11 @@
 	@piece( custom_ps_preEnvBrdf )
 		if( atomHitTracedLobe )
 			pixelData.envColourS = midf3_c( 0.0, 0.0, 0.0 );
+		// (a gather record's environment diffuse: the coupled lobe's 1 - Es( N.V ) of its own lobe - atomGatherCoupling)
+		@property( needs_view_dir )
+			if( atomHitMetal.w > 0.0 )
+				pixelData.jahOneMinusEsV = atomOneMinusEsV;
+		@end
 	@end
 	// THE EYE VECTOR IS THE REVERSED RAY. Upstream's LightingHeader computes it from
 	// the view-space position (the camera's pinhole); the hook right after it is
@@ -998,6 +1023,16 @@
 	@property( needs_view_dir )
 			pixelData.viewDir = atomHitViewDir;
 			pixelData.NdotV = saturate( dot( pixelData.normal, pixelData.viewDir ) );
+			// THE GATHER RECORD'S COUPLED VIEW TERMS (atomGatherCoupling): its own lobe's, at the eye's reversed ray
+			if( atomHitMetal.w > 0.0 )
+			{
+				atomLobeR = float( @insertpiece( jahLobePerceptualRoughness ) );
+				float va, vb, ha, hb;
+				jahSpecularAlbedo( float( pixelData.NdotV ), atomLobeR, va, vb );
+				jahSpecularAlbedoHemi( atomLobeR, ha, hb );
+				atomOneMinusEsV = float3( 1.0, 1.0, 1.0 ) - ( atomHitMetal.xyz * va + atomHitMetal.w * vb );
+				atomOneMinusEsBar = float3( 1.0, 1.0, 1.0 ) - ( atomHitMetal.xyz * ha + atomHitMetal.w * hb );
+			}
 			@property( needs_refl_dir )
 				pixelData.reflDir = _h( 2.0 ) * dot( pixelData.viewDir, pixelData.normal ) * pixelData.normal -
 									pixelData.viewDir;

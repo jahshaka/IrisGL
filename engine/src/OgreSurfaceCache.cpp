@@ -296,8 +296,7 @@ bool SurfaceCache::makeAtlas(std::string &err) {
         // dereference). Vulkan gives every texture TRANSFER_SRC|TRANSFER_DST
         // unconditionally, so a manual texture is a valid copy destination.
         // THE ALBEDO AND NORMAL LAYERS ARE ALSO UAVs (PHOTON-CARDS-5): the
-        // relight writes the texel's mean light direction into their alpha
-        // (JahCardView), which the capture writes as 1 and nothing read.
+        // relight binds them as images (it reads them; the capture's copy writes them).
         // ...AND SO IS SHADOWROUGH (ATOM-S3-CARDCAP): the still world's sun term
         // is TRACED into its x (rq_card_movers.comp, still mode), the capture's y
         // (the GGX alpha) kept.
@@ -2264,12 +2263,10 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
             const unsigned idx = want[w];
             const unsigned cost = mCards[idx].size * mCards[idx].size;
             // THIS FRAME'S CAPTURES ARE NEVER CUT BY THE BUDGET (PHOTON-CARDS-5 audit
-            // F3): the capture's copy rewrote the texels whole — the Albedo and
-            // Normal alphas included, which hold the mean light direction the ray
-            // read restores the view term with (JahCardView) — while the card's
+            // F3): the capture's copy rewrote the texels whole while the card's
             // `indirectValid` (the read's lit flag) stands. A captured card that
             // waited for a later frame's budget would be read with the capture's
-            // alpha (1, 1), the world -Z direction, and its stale radiance: the
+            // new layers and its stale radiance: the
             // physics is that a capture and its relight are ONE update of the
             // card, so the relight rides the capture's frame (its cost was
             // budgeted with the capture: at most kCaptureBatch cards).
@@ -2562,6 +2559,7 @@ void SurfaceCache::relightCards() {
             job.count = unsigned(mRelight.size());
             job.depth = mAtlas[unsigned(CardLayer::Depth)];
             job.normal = mAtlas[unsigned(CardLayer::Normal)];
+            job.specular = mAtlas[unsigned(CardLayer::Specular)];
             job.vis = mMoverVis;
             job.shadowRough = mAtlas[unsigned(CardLayer::ShadowRough)];
             job.lights = mLightBuffer;
@@ -3874,6 +3872,7 @@ void SurfaceCache::traceSun() {
             job.count = unsigned(still.size());
             job.depth = mAtlas[unsigned(CardLayer::Depth)];
             job.normal = mAtlas[unsigned(CardLayer::Normal)];
+            job.specular = mAtlas[unsigned(CardLayer::Specular)];
             job.vis = mMoverVis;
             job.shadowRough = mAtlas[unsigned(CardLayer::ShadowRough)];
             job.lights = ensureLightBuffer();   // bound, not read, in this mode
@@ -4101,6 +4100,7 @@ void SurfaceCache::traceSun() {
     job.count = unsigned(now.size());
     job.depth = mAtlas[unsigned(CardLayer::Depth)];
     job.normal = mAtlas[unsigned(CardLayer::Normal)];
+    job.specular = mAtlas[unsigned(CardLayer::Specular)];
     job.vis = mMoverVis;
     job.shadowRough = mAtlas[unsigned(CardLayer::ShadowRough)];   // bound, not written, in this mode
     job.lights = ensureLightBuffer();   // bound, not read, in this mode

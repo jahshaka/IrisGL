@@ -4,110 +4,54 @@
 // writes what the read needs, and every ray job's card read (jah_rq_card.glsl,
 // through glslang) applies it.
 //
-// WHY. HlmsPbs's diffuse is the normalised Disney lobe (the fork's JahBrdf):
-//   kD x E x NdotL x energy x lightScatter( fd90 ) x viewScatter( fd90 ),
-//   fd90 = 0.5 r + 2 r ( V.H )^2,  scatter( x ) = 1 + ( fd90 - 1 )( 1 - x )^5.
-// It is VIEW-DEPENDENT: at a grazing eye with the light behind it the pixel is
-// up to 1.6-1.8x its head-on value (measured, PHOTON-CARDS-5: 1.581 for the
-// gi.hit_shade (d) sun at N.V = 0.15, the lobe's closed form 1.581). A card texel
-// is read from every direction, so it STORES the head-on value (V = N: the view
-// scatter is 1, fd90 takes H = normalize( L + N )) and the READ restores the
-// view term for the ray that reads it. The environment half is the same story
-// with a closed form: the card stores the lobe's hemispherical-mean albedo
-// jahDiffuseAlbedoHemi( r ), the pixel reflects jahDiffuseAlbedo( N.V, r ).
+// WHY. HlmsPbs's diffuse is the COUPLED lobe (the fork's JahBrdf jahCoupledDiffuse, MATERIAL-ENERGY-1: the
+// owner's Form B), per channel relative to kD
+//   g( mu_l, mu_v ) = ( 1 - Es( mu_l ) ) ( 1 - Es( mu_v ) ) / ( 1 - Es-bar ),
+// Es the specular lobe's directional albedo (JahSpecularAlbedo's table: Es = F0 kS A + kS B in the store's
+// encoding) and Es-bar its hemispherical mean. It is VIEW-DEPENDENT, and it is SEPARABLE: the light's factor and
+// the view's multiply. A card texel is read from every direction, so it STORES the lobe at THE MEAN VIEW - the
+// cosine-weighted mean of the view factor ( 1 - Es( mu_v ) ) / ( 1 - Es-bar ) is exactly 1 (the table's
+// hemispherical rows are the moment of its own read) - the direct half as kD E mu_l ( 1 - Es( mu_l ) ) summed over
+// the lights, the environment half as envColourD kD pi ( 1 - Es-bar ) (the lobe's integral over a uniform field at
+// the mean view); and THE READ multiplies both halves by ONE FACTOR, ( 1 - Es( N.V ) ) / ( 1 - Es-bar ) at its own
+// ray. Exact for every light and every mix of them: no light direction is stored (the Albedo and Normal layers'
+// alpha keep the capture's 1).
 //
-// WHAT THE READ NEEDS, per texel: the three stored terms apart (the Radiance
-// layer = direct + indirect + flat, the indirect diffuse half - the Indirect
-// layer where the channel has a diffuse albedo - and the FLAT layer, the emissive plus
-// the specular lobe's re-emission of the GATHERED light, which this restore leaves as
-// it is (ENGINE-POLISH-PHOTON-1 stage 3; the lights' lobe is evaluated toward the ray
-// beside it, PHOTON-3: jah_rq_card_lights.glsl); the direct half is the difference), the stored normal
-// and roughness, and ONE
-// LIGHT DIRECTION — the light-weighted mean of the lights' directions, the
-// weight each light's share of the direct half's luminance. The relight writes
-// it octahedrally into the two alpha channels no reader used (the Albedo and
-// Normal layers' alpha, both RGBA8, 8 bits a component: 65,536 cells over the
-// sphere, a cell 0.79 degree, half a cell 0.4 degree — fd90 = 1.5 r + r L.V moves
-// by at most 0.007 r, 0.5 % of the direct half at a mirror's N.V = 0.08): NO
-// NEW LAYER, NO VRAM. (V.H)^2 = ( 1 + L.V ) / 2 is LINEAR in L, so the mean of
-// fd90 over the lights is fd90 of the MEAN direction exactly — and the view
-// scatter, linear in fd90, with it. What is stored is that mean NORMALISED (two
-// channels hold a direction, not its length), so the reconstruction is EXACT for
-// one light and, for several, off by the spread of their directions: the
-// error is r x ( 1 - N.V )^5 x ( L_mean - normalize( L_mean ) ).V of the direct
-// half at most, plus the light scatter's cross term (1 - N.L)^5, which the one
-// direction also stands in for. THE NAMED RESIDUAL (the lead's decision): a
-// grazing mirror of a floor under differently coloured lights is off per channel
-// by up to ~10 % (the weight is the luminance, not the channel's share); head-on
-// and moderate angles within 3 %; per-channel directions would need a new layer.
-// THE NORMAL both halves take is the plane-snapped one (the relight's direct
-// half and the read's ratio alike), so the ratio is exact by text.
+// WHAT THE READ NEEDS, per texel: the Radiance layer (direct + indirect + flat) and the FLAT layer (the emissive plus
+// the specular lobe's re-emission of the GATHERED light, which the factor leaves as it is - ENGINE-POLISH-PHOTON-1
+// stage 3; the lights' lobe is evaluated toward the ray beside it, PHOTON-3: jah_rq_card_lights.glsl): the lit part
+// is their difference; the Indirect layer for the cut of a reader that traces the lobe; the stored normal, the
+// roughness and the specular texel (F0 kS, kS) for the table's read at N.V. THE NORMAL both sides take is the
+// plane-snapped one (the relight's and the read's alike).
 //
 // No Hlms directive mark anywhere in this file (it is wrapped into a piece).
-// Needs jahDisneyDiffuse (JahBrdf) and jahDiffuseAlbedo / jahDiffuseAlbedoHemi
-// (JahDiffuseAlbedo) defined first: the fork's text, inserted as pieces by the
-// relight and unwrapped for glslang by the build (jah_fork_brdf.glsl).
+// Needs jahCoupledDiffuse (JahBrdf) defined first: the fork's text, inserted as a piece by the relight and
+// unwrapped for glslang by the build (jah_fork_brdf.glsl).
 
 #ifndef JAH_CARD_VIEW_GLSL
 #define JAH_CARD_VIEW_GLSL
 
-/// A unit direction to two numbers in [0, 1] (the octahedral map).
-vec2 jahCardOctEncode( vec3 n )
+/// THE LOBE'S ALBEDO PER CHANNEL FROM A CARD's SPECULAR TEXEL: Es = F0 kS A + kS B at the table's `ab` = ( A, B ) - the
+/// directional read at a cosine, or ( A-bar, B-bar ) the hemispherical - `specF0` = F0 kS (the store's 0.04 w + 0.96
+/// rgb), `specW` = kS. 0 where the texel has no specular lobe (kS 0: Lambert exactly).
+vec3 jahCardEs( vec2 ab, vec3 specF0, float specW )
 {
-	n /= max( abs( n.x ) + abs( n.y ) + abs( n.z ), 1e-8 );
-	vec2 e = n.xy;
-	if( n.z < 0.0 )
-	{
-		const vec2 s = vec2( e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0 );
-		e = ( 1.0 - abs( e.yx ) ) * s;
-	}
-	return e * 0.5 + 0.5;
+	return specF0 * ab.x + specW * ab.y;
 }
 
-/// ...and back.
-vec3 jahCardOctDecode( vec2 f )
+/// THE RADIANCE A CARD TEXEL SENDS TOWARDS ITS READER: the lit part of the stored radiance (`radiance` less the flat
+/// term `flatTerm`: the direct and indirect halves, stored at the mean view) times the coupled lobe's ONE view factor
+/// ( 1 - Es( N.V ) ) / ( 1 - Es-bar ) per channel (JahBrdf's jahCoupledDiffuse with the light's factor 1: the same
+/// floor), plus the flat term as stored.
+vec3 jahCardViewRadiance( vec3 radiance, vec3 flatTerm, vec3 oneMinusEsV, vec3 oneMinusEsBar )
 {
-	const vec2 e = f * 2.0 - 1.0;
-	vec3 n = vec3( e.x, e.y, 1.0 - abs( e.x ) - abs( e.y ) );
-	if( n.z < 0.0 )
-	{
-		const vec2 s = vec2( n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0 );
-		n.xy = ( 1.0 - abs( n.yx ) ) * s;
-	}
-	return normalize( n );
-}
-
-/// THE RADIANCE A CARD TEXEL SENDS TOWARDS `V` (unit, from the surface to the
-/// viewer). `radiance`, `indirect`, `emissive` = the three stored terms (`emissive`
-/// is the Flat layer: the emissive and the specular lobe's re-emission); `N` =
-/// the stored (shading) normal, world; `L` = the stored mean light direction,
-/// world, unit; `r` = the perceptual roughness. The direct half takes the lobe
-/// at V over the lobe the relight stored (V = N) — the energy factor cancels,
-/// the rest is JahBrdf's own function; the environment half takes the
-/// directional albedo at N.V over the hemispherical mean the relight stored.
-/// At V = N the direct half is returned as stored.
-vec3 jahCardViewRadiance( vec3 radiance, vec3 indirect, vec3 emissive, vec3 N, vec3 L, float r,
-						  vec3 V )
-{
-	const vec3 direct = max( radiance - indirect - emissive, vec3( 0.0 ) );
-	const float NdotV = clamp( dot( N, V ), 1e-4, 1.0 );
-	const float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
-	float viewFactor = 1.0;
-	if( NdotL > 0.0 )
-	{
-		const float VdotH = clamp( dot( V, normalize( L + V ) ), 0.0, 1.0 );
-		const float NdotHn = clamp( dot( N, normalize( L + N ) ), 0.0, 1.0 );
-		const float atV = jahDisneyDiffuse( NdotL, NdotV, VdotH, r );
-		const float atN = jahDisneyDiffuse( NdotL, 1.0, NdotHn, r );
-		viewFactor = atN > 0.0 ? atV / atN : 1.0;
-	}
-	const float envFactor = jahDiffuseAlbedo( NdotV, r ) / max( jahDiffuseAlbedoHemi( r ), 1e-4 );
-	return direct * viewFactor + indirect * envFactor + emissive;
+	const vec3 lit = max( radiance - flatTerm, vec3( 0.0 ) );
+	return lit * jahCoupledDiffuse( vec3( 1.0 ), oneMinusEsV, oneMinusEsBar ) + flatTerm;
 }
 
 /// THE LOBE SHARE OF A CACHED INDIRECT TEXEL (BISTRO-REST-1): the specular lobe's re-emission of the gathered light,
 /// recovered from the Indirect layer's texel `cached` - where the channel has a diffuse albedo the layer holds the diffuse
-/// half and the share is it times the lobes' ratio specLobe / diffuseLobe ( F0 A-bar + w B-bar ) / ( kD pi Dd-bar ),
+/// half and the share is it times the lobes' ratio specLobe / diffuseLobe ( F0 A-bar + w B-bar ) / ( kD pi ( 1 - Es-bar ) ),
 /// where it has none the layer IS the share. ONE TEXT for the relight (its flat term) and the read (its cut).
 vec3 jahCardLobeShare( vec3 cached, vec3 diffuseLobe, vec3 specLobe, bvec3 hasDiffuse )
 {
@@ -146,30 +90,31 @@ void jahCardStoreTerms( uint mode, vec3 irradiance, vec3 cachedIn, vec3 direct, 
 
 /// THE READ OF A CARD TEXEL TOWARD V (jah_rq_card.glsl jahCardRadiance; gi.card_law drives the same text): the stored
 /// RADIANCE `R`, INDIRECT `stored` and FLAT `F` layers (F.w the texel's open fraction, the factor the relight's terms
-/// carry: jahCardStoreTerms), the albedo, the specular texel `spec` (F0's encoding, w), the roughness (alpha and r), the
-/// lobe's integrals ( A-bar `sa`, B-bar `sb` ) and the stored normal and light direction. The indirect diffuse half the
-/// view restore weighs is the layer's times F.w, as the radiance holds it. `traced`: the reader traces the hit's lobe
+/// carry: jahCardStoreTerms), the albedo, the specular texel `spec` (F0's encoding, w), the GGX alpha and THE TABLE's
+/// `lobe` = ( A( N.V ), B( N.V ), A-bar, B-bar ) at the texel's roughness (the caller reads it: every read takes it).
+/// The lit part takes the coupled lobe's view factor (jahCardViewRadiance). `traced`: the reader traces the hit's lobe
 /// itself (jahHitTracedLobe, C2) - the lobe's INDIRECT share is left out (`cutLobe`, handed back) from the radiance and
 /// the flat term alike, so the direct half is untouched: F.w x jahCardLobeShare( the layer ), THE FLAT TERM'S OWN LOBE
 /// PART (the same layer, the same factor, the same function) - so F - cut = E F.w plus F's one rounding. THE CLAMP
 /// BELOW TAKES ONLY THAT ROUNDING: F's store is to nearest, so F - cut >= -1/2 a half-float step of F (a whole 2^-24
 /// among the denormals, where the store truncates) - gi.card_law (i) measures the residual before it. The lights' lobe
 /// toward V is the caller's (not a cache).
-vec3 jahCardReadView( vec3 R, vec3 stored, vec4 F, vec3 albedo, vec4 spec, float alpha, float r, float sa, float sb,
-					  bool traced, float nearMirrorAlpha, vec3 N, vec3 L, vec3 V, out vec3 cutLobe )
+vec3 jahCardReadView( vec3 R, vec3 stored, vec4 F, vec3 albedo, vec4 spec, float alpha, vec4 lobe, bool traced,
+					  float nearMirrorAlpha, out vec3 cutLobe )
 {
 	const bvec3 hasDiffuse = greaterThan( albedo, vec3( 0.0 ) );
-	const vec3 indirect = mix( vec3( 0.0 ), stored, hasDiffuse ) * F.w;
+	const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
+	const vec3 esBar = jahCardEs( lobe.zw, specF0, spec.w );
 	cutLobe = vec3( 0.0 );
 	if( traced && alpha > nearMirrorAlpha && spec.w > 0.0 )
 	{
-		const vec3 specLobe = ( spec.www * 0.04 + spec.xyz * 0.96 ) * sa + spec.w * sb;
-		const vec3 diffuseLobe = albedo * 3.141592654 * jahDiffuseAlbedoHemi( r );
-		cutLobe = F.w * jahCardLobeShare( stored, diffuseLobe, specLobe, hasDiffuse );
+		const vec3 diffuseLobe = albedo * 3.141592654 * ( vec3( 1.0 ) - esBar );
+		cutLobe = F.w * jahCardLobeShare( stored, diffuseLobe, esBar, hasDiffuse );
 	}
 	// (the flat term less its lobe part: E F.w, the clamp F's one rounding's - above)
 	const vec3 flatLeft = max( F.xyz - cutLobe, vec3( 0.0 ) );
-	return jahCardViewRadiance( R - cutLobe, indirect, flatLeft, N, L, r, V );
+	return jahCardViewRadiance( R - cutLobe, flatLeft, vec3( 1.0 ) - jahCardEs( lobe.xy, specF0, spec.w ),
+								vec3( 1.0 ) - esBar );
 }
 
 /// THE RELIGHT'S MOVE (JahCardLight_cs.glsl, 10-2c; gi.card_law drives the same text): the texel's stored radiance's

@@ -70,8 +70,8 @@
 #ifndef JAH_RQ_CARD_GLSL
 #define JAH_RQ_CARD_GLSL
 
-// The fork's diffuse lobe (JahBrdf, JahDiffuseAlbedo — unwrapped from its Pbs
-// media by the build) and the view term built on it.
+// The fork's diffuse lobe (JahBrdf — unwrapped from its Pbs media by the build)
+// and the view term built on it.
 #include "jah_fork_brdf.glsl"
 #include "jah_half_round.glsl"
 #include "jah_card_view.glsl"
@@ -240,9 +240,10 @@ void jahCardDemand( uint slot, JahCardPick pick, vec3 facing )
 bool jahHitTracedLobe = false;
 #endif
 
-/// THE LOBE'S HEMISPHERICAL INTEGRALS ( A-bar, B-bar ) at roughness r - the store's table. The
-/// INCLUDER defines it after this file (the ray jobs: jahSpecularAlbedoHemi through the hit table).
-void jahCardLobeHemi( float r, out float a, out float b );
+/// THE LOBE'S INTEGRALS at roughness r - the store's table: ( A( v ), B( v ), A-bar, B-bar ), v the read's N.V (the
+/// coupled lobe's view factor and the cut). The INCLUDER defines it after this file (the ray jobs: jahSpecularAlbedo /
+/// jahSpecularAlbedoHemi through the hit table; zero where none is bound: the factor is then 1).
+vec4 jahCardLobe( float v, float r );
 /// THE LIGHTS' SPECULAR LOBE AT A CARD TEXEL TOWARD V (PHOTON-3 stage 2): E mu vis f_s( L, V ) summed over
 /// the lights the relight shades, the sun weighted by the texel's stored visibility `sunVis`, each lamp by its own bit
 /// of the texel's lamp mask (`lampBits`: the SunVis texel; `lampIds` the card's lamp table - PHOTON-7 stage 5, 5-3).
@@ -275,8 +276,7 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 		return vec3( 0.0 );
 	// THE VIEW TERM (jah_card_view.glsl): the stored normal in the card's own
 	// frame (u, v, the outward axis — the relight's decode), the roughness
-	// through fork 16d8e29d4 (was 0043)'s range (the relight's), the mean light direction from
-	// the two alphas.
+	// through fork 16d8e29d4 (was 0043)'s range (the relight's).
 	const JahCardRecordGpu c = jahCards[pick.card];
 	const vec4 albedo = JAH_CARD_ALBEDO( pick.texel );
 	const vec4 normal = JAH_CARD_NORMAL( pick.texel );
@@ -290,7 +290,6 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	const vec3 N = dot( Nstored, c.axis.xyz ) > 0.99985 ? c.axis.xyz : Nstored;
 	const float alpha = JAH_CARD_SHADOW_ROUGH( pick.texel ).y / 1.001001 + 0.001;
 	const float r = sqrt( max( alpha, 0.0 ) );
-	const vec3 L = jahCardOctDecode( vec2( albedo.w, normal.w ) );
 	// THE INDIRECT LAYER (ENGINE-POLISH-PHOTON-1 stage 3) holds the diffuse half where the channel has a
 	// diffuse albedo and the specular lobe's share where it has none (JahCardLight_cs.glsl's cache): the
 	// diffuse half is the layer where kD > 0, else 0. The EMISSIVE binding is the relight's FLAT layer
@@ -299,29 +298,27 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	const vec4 spec = JAH_CARD_SPECULAR( pick.texel );
 	// THE LOBE'S INDIRECT SHARE, LEFT OUT WHERE THE READER TRACES THE LOBE ITSELF (C2: the traced lobe replaces the
 	// integral): where kD = 0 the cached texel IS that share; where kD > 0 it is the cached diffuse half times the lobes'
-	// ratio ( F0 A-bar + w B-bar ) / ( kD pi Dd-bar ), the relight's own recovery. Cut from the radiance and the flat term
+	// ratio ( F0 A-bar + w B-bar ) / ( kD pi ( 1 - Es-bar ) ), the relight's own recovery. Cut from the radiance and the flat term
 	// alike, so the direct half is untouched. (The movers' gate's half of this cut is deleted: PHOTON-7 8A A3.)
 	// (A NEAR-MIRROR's texel holds no lobe share - JahCardLight_cs.glsl, PHOTON-7 11-2 (7): nothing to cut. The lights'
 	// lobe below is not a cache: it is evaluated toward this ray, a near-mirror's glint included.)
 	// (jah_card_view.glsl jahCardReadView - gi.card_law drives the same text)
-	float sa = 0.0, sb = 0.0;
 	const bool cut = jahHitTracedLobe && alpha > kJahCardNearMirrorAlpha && spec.w > 0.0;
-	if( cut )
-		jahCardLobeHemi( r, sa, sb );
 	// THE LIGHTS' SPECULAR LOBE TOWARD THIS RAY (PHOTON-3 stage 2): where the relight re-emitted the lobe's
 	// integral the same way to every direction, the read evaluates BRDF_Default's own lobe toward viewDir for
 	// every light it knows, E mu vis f_s( L, V ) with the texel's F0 and w (jahCardLightsLobe) - exact per light,
 	// the sun's visibility the texel's own (the SunVis layer). Its V-integral is what the store re-emits: the
 	// energy is unchanged, the direction is the surface's.
 	const vec3 V = normalize( viewDir );
+	// THE TABLE ON EVERY READ (MATERIAL-ENERGY-1 stage 4): the coupled lobe's view factor at this ray's N.V
+	const vec4 lobeAB = jahCardLobe( clamp( dot( N, V ), 0.0, 1.0 ), r );
 	vec3 lobe = vec3( 0.0 );
 	if( spec.w > 0.0 )
 		lobe = jahCardLightsLobe( hitPos, N, V, r, spec.www * 0.04 + spec.xyz * 0.96, spec.w, JAH_CARD_SUN_VIS( pick.texel ),
 								  JAH_CARD_LAMP_BITS( pick.texel ), c.lamps );
 	vec3 cutLobe;
 	const vec3 viewed = jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), stored, JAH_CARD_FLAT( pick.texel ),
-										 albedo.xyz, spec, alpha, r, sa, sb, cut, kJahCardNearMirrorAlpha, N, L, V,
-										 cutLobe );
+										 albedo.xyz, spec, alpha, lobeAB, cut, kJahCardNearMirrorAlpha, cutLobe );
 	jahCardPickCut = cutLobe;
 	return viewed + lobe;
 }

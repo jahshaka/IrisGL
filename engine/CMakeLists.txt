@@ -220,18 +220,16 @@ endif()
 if(JAH_RAY_QUERY_OK)
     set(JAH_RQ_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/rayquery")
     file(MAKE_DIRECTORY "${JAH_RQ_GEN_DIR}")
-    # THE FORK'S DIFFUSE LOBE FOR GLSLANG (PHOTON-CARDS-5): the card read restores
-    # the lobe's view term with JahBrdf's and JahDiffuseAlbedo's own functions,
-    # unwrapped from the fork's Pbs media at build time (never a copy).
+    # THE FORK'S DIFFUSE LOBE FOR GLSLANG (PHOTON-CARDS-5): the card read and the ray
+    # hit take the coupled lobe with JahBrdf's own functions, unwrapped from the
+    # fork's Pbs media at build time (never a copy).
     set(JAH_RQ_FORK_BRDF "${JAH_RQ_GEN_DIR}/jah_fork_brdf.glsl")
     add_custom_command(
         OUTPUT "${JAH_RQ_FORK_BRDF}"
         COMMAND ${CMAKE_COMMAND} -DUNWRAP=1 -DOUT=${JAH_RQ_FORK_BRDF}
                 -DIN0=${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahBrdf_piece_all.any
-                -DIN1=${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahDiffuseAlbedo_piece_all.any
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/WrapHlmsPiece.cmake"
         DEPENDS "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahBrdf_piece_all.any"
-                "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahDiffuseAlbedo_piece_all.any"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/WrapHlmsPiece.cmake"
         COMMENT "Unwrapping the fork's diffuse lobe for the ray jobs' card read"
         VERBATIM)
@@ -311,8 +309,23 @@ if(JAH_RAY_QUERY_OK)
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_card_law.comp"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_card_law.comp"
                 "${JAH_RQ_FORK_BRDF}"
+                "${JAH_RQ_SPEC_ALBEDO}"
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_card_law_spv.h.d"
         COMMENT "Compiling the card texel law compute shader at SPIR-V 1.4"
+        VERBATIM)
+    # gi.lobe_parity's harness (MATERIAL-ENERGY-1 stage 4): the coupled lobe as the ray jobs compile it (the unwrapped
+    # fork text, jah_card_view.glsl) over a list of questions - a test-only job, same rule.
+    add_custom_command(
+        OUTPUT "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
+        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h.d" --target-env spirv1.4 -S comp -x
+                "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include" "-I${JAH_RQ_GEN_DIR}"
+                --vn krq_lobeLawSpv -o "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_lobe_law.comp"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_lobe_law.comp"
+                "${JAH_RQ_FORK_BRDF}"
+                "${JAH_RQ_SPEC_ALBEDO}"
+        DEPFILE "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h.d"
+        COMMENT "Compiling the coupled lobe law compute shader at SPIR-V 1.4"
         VERBATIM)
     # REFLECT-MOVERS-1's object motion for the screen march's resolve, same rule.
     add_custom_command(
@@ -689,6 +702,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_card_parity_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_share_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_card_law_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"

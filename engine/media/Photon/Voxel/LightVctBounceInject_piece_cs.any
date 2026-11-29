@@ -66,7 +66,6 @@
 	#define JAH_ENV_SH_C8 p_envSh[8].xyz
 	@insertpiece( JahEnvironment )
 	// Jahshaka (PHOTON-WRITER-1): the diffuse lobe's albedo (jah_diffuse_albedo.glsl).
-	@insertpiece( JahDiffuseAlbedo )
 	// Jahshaka (METAL-BOUNCE-1): THE METAL'S LOBE INTEGRALS - PhotonSpecularAlbedo.h's table, two floats
 	// an entry and four to a float4 (slot 0, the job's one constant buffer: PhotonVoxelLighting::setupBounceTextures binds it).
 	@property( syntax != metal )
@@ -226,30 +225,28 @@
 			gJahRayHiddenTest = false;
 		}
 	@end
-		// THE BOUNCE RE-EMITS WHAT THE SURFACE RENDERS (PHOTON-WRITER-1): a voxel lit
-		// by the diffuse gather of its surroundings reflects the normalised Disney
-		// lobe's HEMISPHERICAL albedo of it (jahDiffuseAlbedoHemi, the lobe's
-		// directional albedo averaged over a uniform incoming hemisphere), at the
-		// voxel's own roughness (the emissive volume's alpha).
+		// THE BOUNCE RE-EMITS WHAT THE SURFACE RENDERS (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): a voxel lit by
+		// the gather of its surroundings reflects the lobes' HEMISPHERICAL albedos of it, at the voxel's own roughness
+		// (the emissive volume's alpha): the SPECULAR lobe (METAL-BOUNCE-1, ENGINE-POLISH-PHOTON-1 stage 2) its
+		// Es-bar = F0 A-bar( r ) + w B-bar( r ) (JahSpecularAlbedo) - a surface of F0 and Fresnel-90 weight w, a metal's
+		// F0 = b kS, a dielectric's 0.04 kS, w = kS: a white rough metal ~ its reflectance, a dielectric its 4 % layer's
+		// share - and the COUPLED diffuse lobe what the specular does not take, rho ( 1 - Es-bar ) (JahBrdf's
+		// jahCoupledDiffuse over a uniform field at the mean view): rho ( 1 - Es-bar ) + Es-bar per channel.
+		// (The volume holds F0 relative to the dielectric's, Voxelizer_piece_cs.any: F0 kS = 0.04 w + 0.96 rgb.)
 		const float voxelRoughness =
 			OGRE_Load3D( voxelEmissiveTex, jahCell, 0 ).w;
-		// (per unit of the surfaces' radiance: a half's store is premultiplied by its own coverage k below; the voxel's
-		// opacity c multiplies the sensitivity's re-emission, jahReemit, as the store did)
-		float3 reemit = albedoVal.xyz * p_iterationDampening * jahDiffuseAlbedoHemi( voxelRoughness );
-		// ...AND THE SPECULAR LOBE (METAL-BOUNCE-1, ENGINE-POLISH-PHOTON-1 stage 2): of what it gathers,
-		// a surface of F0 and Fresnel-90 weight w - a metal's F0 = b kS, a dielectric's 0.04 kS, w = kS -
-		// re-emits its lobe's HEMISPHERICAL albedo F0 A-bar( r ) + w B-bar( r ) (JahSpecularAlbedo): a
-		// white rough metal ~ its reflectance, a dielectric its 4 % layer's share, where the diffuse-only
-		// store had both re-emit 0.
-		// (The volume holds F0 relative to the dielectric's, Voxelizer_piece_cs.any: F0 kS = 0.04 w + 0.96 rgb.)
 		const float4 metalVal = OGRE_Load3D( voxelMetalTex, jahCell, 0 );
+		float3 esBar = float3( 0.0f, 0.0f, 0.0f );
 		if( metalVal.w > 0.0f )
 		{
 			float sa, sb;
 			jahSpecularAlbedoHemi( voxelRoughness, sa, sb );
 			const float3 specF0 = metalVal.www * 0.04f + metalVal.xyz * 0.96f;
-			reemit += ( specF0 * sa + metalVal.w * sb ) * p_iterationDampening;
+			esBar = specF0 * sa + metalVal.w * sb;
 		}
+		// (per unit of the surfaces' radiance: a half's store is premultiplied by its own coverage k below; the voxel's
+		// opacity c multiplies the sensitivity's re-emission, jahReemit, as the store did)
+		const float3 reemit = ( albedoVal.xyz * ( float3( 1.0f, 1.0f, 1.0f ) - esBar ) + esBar ) * p_iterationDampening;
 		// each half its own fixed point (a half without coverage holds nothing)
 		for( int q = 0; q < 6; ++q )
 		{

@@ -4779,7 +4779,7 @@ void OgreEngine::registerCommonMaterials() {
                                "2.0/scripts/materials/Common/Metal",
                                "Hlms/Common/Any", "Hlms/Common/GLSL", "Hlms/Common/HLSL", "Hlms/Common/Metal",
                                // The voxel LightInjection compute job includes PBS pieces (area-light
-                               // LTC, JahDiffuseAlbedo) by bare file name through the resource system.
+                               // LTC, JahSpecularAlbedo) by bare file name through the resource system.
                                "Hlms/Pbs/Any",
                                // PHOTON'S OWN MEDIA (OWN-GI-1; irisgl engine/media/Photon, staged
                                // beside the binary): the voxeliser/lighting compute jobs

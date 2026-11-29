@@ -120,7 +120,9 @@ struct CardSample {
 /// its read rad = T / k; mode 1 THE LOOP - q = (S, F, rho, k): two halves of one cell reading each other under the
 /// Jacobi door from out of phase, u[1] steps, each rounded to the store's half float.
 /// Card - A CARD TEXEL's STORED TERMS, ITS READ AND ITS MOVE (gi.card_law, rq_card_law.comp says the modes).
-enum class GiLaw : unsigned { Share = 0u, Card = 1u };
+/// Lobe - THE COUPLED DIFFUSE LOBE AS THE RAY JOBS COMPILE IT (gi.lobe_parity, rq_lobe_law.comp says the question):
+/// q = (mu_l, mu_v, r, kS), u[1..3] F0 as float bits; a.xyz the pixel's lobe, b.xyz the card store's and read's.
+enum class GiLaw : unsigned { Share = 0u, Card = 1u, Lobe = 2u };
 struct GiLawQuestion {
     float q[4] = { 0.f, 0.f, 0.f, 0.f };
     unsigned u[4] = { 0u, 0u, 0u, 0u };   ///< u[0] the mode; the rest the law's (its job's head)
