@@ -11853,8 +11853,9 @@ void RayQueryTier::foldCardGatherCounts(CardGatherView &v) {
 }
 
 CardGatherResult RayQueryTier::gatherCards(OgreScene *scene, const CardGatherTrace &job) {
-    // THE TIER: a scene that does not trace (the project's rays off, or no device) gathers by the voxel rays.
-    if (!isOpen() || !scene || !scene->rayTracingResolved() || mCgFailed) return CardGatherResult::NoRays;
+    // THE TIER: a scene not traced this frame, or a gather that failed to build (published below), WAITS - the card
+    // keeps its cached indirect (no voxel-ray fallback: NO-RAY-CUT-1 stage 3)
+    if (!isOpen() || !scene || !scene->rayTracingResolved() || mCgFailed) return CardGatherResult::Wait;
     if (!job.count || !job.records || !job.gather || !job.reads) return CardGatherResult::Wait;
     // THE NEED's DOOR (ORPHAN-REDS-1), before its members are read: in flight in a scene that compiles in the
     // background, Wait - the answer for a traced scene whose structure is not there this frame
@@ -11867,9 +11868,9 @@ CardGatherResult RayQueryTier::gatherCards(OgreScene *scene, const CardGatherTra
         std::string err;
         if (!makeCardGatherPipeline(err)) {
             mCgFailed = true;
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka: the cards' TLAS gather is off: " + err + " (the cards gather by the voxel rays)");
-            return CardGatherResult::NoRays;
+            Ogre::LogManager::getSingleton().logMessage("Jahshaka: the cards' TLAS gather failed to build: " + err);
+            scene->noteRayFault("the cards' TLAS gather failed to build: " + err);
+            return CardGatherResult::Wait;
         }
     }
     // ---- THE HIT SET (the one collection) with no hit list (a cache ray appends nothing) but the GPU scene's
@@ -12209,11 +12210,12 @@ void RayQueryTier::foldVoxelSideCounts(VoxelSideView &v) {
 }
 
 int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSideTrace &job, unsigned cascade) {
-    // THE TIER: a scene that does not trace keeps the voxel rays (the no-ray route); one whose structure is not there
-    // this pass WAITS (counted: the pass writes nothing and the store keeps its last value)
-    if (!isOpen() || !scene || !scene->rayTracingResolved() || mVsFailed) return 0;
+    // THE TIER: a pass whose structure is not there - the scene not traced this frame, a gather that failed to build
+    // (published below) - WAITS (counted: the pass writes nothing and the store keeps its last value)
+    if (!scene) return 2;
     VoxelSideView &v = mVoxelSides[scene];
     const auto wait = [&v]() { ++v.total.waits; return 2; };
+    if (!isOpen() || !scene->rayTracingResolved() || mVsFailed) return wait();
     if (!job.list || !job.args || !job.scratch) return wait();
     // THE NEED's DOOR (ORPHAN-REDS-1), before its members are read: in flight in a scene that compiles in the
     // background, the pass WAITS (counted)
@@ -12225,9 +12227,9 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
         std::string err;
         if (!makeVoxelSidePipeline(err)) {
             mVsFailed = true;
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka: the voxel sides' TLAS gather is off: " + err + " (the bounce gathers by the voxel rays)");
-            return 0;
+            Ogre::LogManager::getSingleton().logMessage("Jahshaka: the voxel sides' TLAS gather failed to build: " + err);
+            scene->noteRayFault("the voxel sides' TLAS gather failed to build: " + err);
+            return wait();
         }
     }
     // ---- THE HIT SET (the one collection; no hit list, the GPU scene's instance table: the cards' gather's rule)
@@ -12479,7 +12481,7 @@ void RayQueryTier::forgetVoxelSides(OgreScene *scene) {
 }
 
 int OgreScene::gatherVoxelSides(const Ogre::PhotonVoxelSideTrace &job, unsigned cascade) {
-    return mEngine && mEngine->mRayTier ? mEngine->mRayTier->gatherVoxelSides(this, job, cascade) : 0;
+    return mEngine && mEngine->mRayTier ? mEngine->mRayTier->gatherVoxelSides(this, job, cascade) : 2;
 }
 bool OgreScene::giVoxelSideShares(GiVoxelSideShares &out) {
     out = GiVoxelSideShares();
@@ -12491,7 +12493,7 @@ void OgreScene::voxelSideCounts(GiStatus::VoxelSideCounts &out) const {
 }
 
 CardGatherResult OgreScene::gatherCards(const CardGatherTrace &job) {
-    return mEngine && mEngine->mRayTier ? mEngine->mRayTier->gatherCards(this, job) : CardGatherResult::NoRays;
+    return mEngine && mEngine->mRayTier ? mEngine->mRayTier->gatherCards(this, job) : CardGatherResult::Wait;
 }
 void OgreScene::cardGatherCounts(CardCacheStatus::GatherCounts &out) const {
     out = CardCacheStatus::GatherCounts();
@@ -14243,7 +14245,8 @@ void OgreEngine::ensureRayTier() {
     mRayTier->setArms(&mArms);
     std::string err;
     if (!mRayTier->open(mRoot->getRenderSystem(), err)) {
-        Ogre::LogManager::getSingleton().logMessage("Jahshaka: ray-query tier off — " + err);
+        Ogre::LogManager::getSingleton().logMessage("Jahshaka: the ray-query tier failed to open — " + err);
+        mLastError = "the ray-query tier failed to open: " + err;   // the refusal's hard error (no route without it)
         delete mRayTier;
         mRayTier = nullptr;
     }

@@ -238,7 +238,7 @@ struct CardCacheStatus {
     /// could shade the hit), the sky (a miss out to the reach) - and the texels gathered, those with no sample at all.
     /// THE e = 0 COUNTER: inside a watertight room `sky` stays 0 (the sealed box, gi.sealed_sky law (6)).
     /// `gatherWaits` = relights whose indirect waited for the ray tier's structure (re-listed: never the voxel rays at
-    /// the ray tier); `gatherByRays` = the last relight that gathered read the TLAS (false: the voxel chain's rays).
+    /// the ray tier).
     struct GatherCounts {
         unsigned long long dispatches = 0ull, rays = 0ull, card = 0ull, voxel = 0ull, backFaces = 0ull,
                            noSample = 0ull, sky = 0ull, texels = 0ull, emptyTexels = 0ull;
@@ -250,7 +250,6 @@ struct CardCacheStatus {
         unsigned long long buried = 0ull;
     } gather;
     unsigned long long gatherWaits = 0ull;
-    bool gatherByRays = false;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an
     /// overflowed read list's geometric bound took part in (both inside indirectReported).
     unsigned long long indirectByCards = 0ull, indirectByBound = 0ull;

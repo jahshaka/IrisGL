@@ -941,8 +941,6 @@ GiStatus PhotonComponent::giStatus() const {
     mScene.voxelSideCounts(st.voxelSides);   // (10-2b: the ray tier's counts; zero elsewhere)
     for (const VctCascade &c : mVctCascades)
         if (c.lighting) {
-            st.voxelSides.routeChanges += c.lighting->sideRouteChanges();
-            st.voxelSides.fallbacks += c.lighting->sideFallbacks();
         }
     // THE CHANGED-REGION LIST as it last closed (PHOTON-7 stage 3): counters the component holds, no Ogre object.
     st.regionFrame = mRegionsClosed.frame;
@@ -7505,7 +7503,7 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         for (size_t i = 0; i < n; ++i) {
             VctCascade &c = mVctCascades[i];
             if (!c.lighting || !c.built) continue;
-            if (!ran[i] && innerRan && c.lighting->sideRoute() == 1) ran[i] = 1;
+            if (!ran[i] && innerRan && c.lighting->sidesTraced()) ran[i] = 1;
             innerRan = innerRan || ran[i] != 0;
         }
     }
@@ -7567,7 +7565,7 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
     // spent outermost first the pool went to them before the near field (gi.cascades_asan: a mover lit at a pose it had
     // left, motion against rest max 40/255, was 6 before the inward rule)
     bool tlasRoute = false;
-    for (const VctCascade &c : mVctCascades) tlasRoute = tlasRoute || (c.lighting && c.built && c.lighting->sideRoute() == 1);
+    for (const VctCascade &c : mVctCascades) tlasRoute = tlasRoute || (c.lighting && c.built && c.lighting->sidesTraced());
     bool first = true;
     for (size_t k = 0; k < n; ++k) {
         const size_t i = tlasRoute ? k : n - 1 - k;
@@ -7593,9 +7591,8 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
             // the cascade is not run this frame - no accumulation from it, no POST (its zero move would stop its bricks)
             if (!c.lighting->feedbackRun()) { ran[i] = 0; continue; }
         }
-        // (a pass on another route than the last - the TLAS rays or the voxel rays, 10-2b - is another input: the next
-        // pass runs the whole cascade)
-        c.fbForce = c.lighting->takeSideRouteChange();
+        // (the pass ran: a force it carried is spent)
+        c.fbForce = false;
         ++c.fbPasses;
     }
     for (size_t i = n; i-- > 0;) {
@@ -7604,7 +7601,7 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         c.lighting->feedbackAccumulate(c.lighting);
         for (size_t s = i + 1; s < n; ++s)
             if (ran[s]) c.lighting->feedbackAccumulate(mVctCascades[s].lighting);
-        if (c.lighting->sideRoute() == 1)   // (a'): the TLAS route's hits read the inner cascades too
+        if (c.lighting->sidesTraced())   // (a'): the TLAS rays' hits read the inner cascades too
             for (size_t s = 0; s < i; ++s)
                 if (ran[s]) c.lighting->feedbackAccumulate(mVctCascades[s].lighting);
     }

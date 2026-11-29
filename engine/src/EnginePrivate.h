@@ -5058,6 +5058,9 @@ public:
     /// IBL convolutions deferred because a permutation was building (ASYNC-SHADERS-1).
     unsigned long long mIblDeferrals = 0;
     bool probeGatherWanted() const { return mPhoton.probeGatherWanted(); }
+    /// A ray consumer that failed to build (NO-RAY-CUT-1 stage 3: no fallback behind it) publishes its error here: the
+    /// engine's error sink (takeLastError), the scene's consumer waiting.
+    void noteRayFault(const std::string &text) { mError = text; }
     bool probeGridByRays() const { return mPhoton.probeGridByRays(); }
     bool probeGridWanted() const { return mPhoton.probeGridWanted(); }
     unsigned long long probeShadowBytes() const { return mPhoton.probeShadowBytes(); }

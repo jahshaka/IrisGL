@@ -461,7 +461,6 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, areaStrata),
         JAH_FIELD(CardCacheStatus, gather),
         JAH_FIELD(CardCacheStatus, gatherWaits),
-        JAH_FIELD(CardCacheStatus, gatherByRays),
         JAH_FIELD(CardCacheStatus, indirectByCards),
         JAH_FIELD(CardCacheStatus, indirectByBound),
         JAH_FIELD(CardCacheStatus, visibleRelights),
@@ -586,8 +585,6 @@ const Table<GiStatus::VoxelSideCounts> &Record<GiStatus::VoxelSideCounts>::table
         JAH_FIELD(GiStatus::VoxelSideCounts, sides),
         JAH_FIELD(GiStatus::VoxelSideCounts, emptySides),
         JAH_FIELD(GiStatus::VoxelSideCounts, waits),
-        JAH_FIELD(GiStatus::VoxelSideCounts, routeChanges),
-        JAH_FIELD(GiStatus::VoxelSideCounts, fallbacks),
         JAH_FIELD(GiStatus::VoxelSideCounts, buried),
     });
     return t;

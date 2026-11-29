@@ -1249,23 +1249,16 @@ namespace Ogre
             if( !traced )
             {
                 // A WAITING SIDE KEEPS ITS LAST VALUE (NO-RAY-CUT-1 stage 3): the pass has no estimator - no voxel-ray
-                // fallback - so it writes nothing (no inject, no copy-back, no mips, no scratch bound), the route stays
-                // the last traced one and a later pass traces (the tracer counted the wait: voxelSides.waits)
+                // fallback - so it writes nothing (no inject, no copy-back, no mips, no scratch bound) and a later pass
+                // traces (the tracer counted the wait: voxelSides.waits)
                 mBounceShaderParams->mParams.swap( mLocalBounceShaderParams );
                 renderSystem->debugAnnotationPop();
                 return false;
             }
-            const int32 want = traced ? 1 : 0;
-            if( mSideRoute >= 0 && int32( mSideRoute ) != want )
-            {
-                mSideRouteChanged = true;   // another estimator: every brick resumes (takeSideRouteChange)
-                ++mSideRouteChanges;
-            }
-            mSideRoute = int8( want );
-            if( mLightVctBounceInject->getProperty( "jah_vct_tlas" ) != want )
-                mLightVctBounceInject->setProperty( "jah_vct_tlas", want );
-            mLightVctBounceInject->setNumUavUnits( traced ? 5u : 4u );
-            if( traced )
+            mSidesTraced = true;
+            if( mLightVctBounceInject->getProperty( "jah_vct_tlas" ) != 1 )
+                mLightVctBounceInject->setProperty( "jah_vct_tlas", 1 );
+            mLightVctBounceInject->setNumUavUnits( 5u );
             {
                 DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
                 bufSlot.offset = 0u;
@@ -1277,8 +1270,6 @@ namespace Ogre
         }
 
         // THE ACTIVE BRICKS: the arguments' words 0..2 (8 x the bricks the PRE mode listed).
-        if( mLightVctBounceInject->getProperty( "jah_vct_tlas" ) == 0 )
-            ++mSideFallbacks;   // the no-ray fallback dispatched (GiStatus::voxelSides.fallbacks: 0 by the carry above)
         HlmsCompute *hlmsCompute = mVoxelizer->getHlmsManager()->getComputeHlms();
         mLightVctBounceInject->setIndirectDispatchBuffer( mBrickArgs, 0u );
         jahshaka::engine::detail::photonDispatch( hlmsCompute, mLightVctBounceInject, renderSystem );
@@ -1377,7 +1368,7 @@ namespace Ogre
         // a finer one inside its own - so the rule the skip rests on is false there and every brick of every source
         // counts. MEASURED with the skip kept on the TLAS route: gi.field_oracle_shells (6b) unchanged - the skip is off for
         // the rule, not for a number.)
-        flags[2] = outer && mSideRoute != 1 &&
+        flags[2] = outer && !mSidesTraced &&
                            source->mVoxelizer->getVoxelCellSize().x > mVoxelizer->getVoxelCellSize().x
                        ? 1u
                        : 0u;

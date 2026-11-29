@@ -2648,15 +2648,16 @@ void SurfaceCache::relightCards() {
     // ---- THE INDIRECT HALF BY TLAS RAYS (PHOTON-7 stage 10, 10-2a; rq_card_gather.comp): at the ray tier the cards
     // this relight re-gathers (mode 1) are traced through the scene's TLAS - their own pass, BEFORE the relight in the
     // same frame (no lag; nothing of a view's held state gates it, L2) - into the Gather layer, which the relight reads
-    // in place of its voxel rays (mode bit 4). A scene that does not trace gathers by the voxel rays (the no-ray
-    // route); a scene that traces but whose structure is not there this frame WAITS: the cards' indirect stays owed and
+    // in place of its voxel rays (mode bit 4). A scene whose structure is not there this frame - or whose gather
+    // failed to build (the scene's published error) - WAITS: the cards' indirect stays owed and
     // their direct half is relit alone (never the voxel rays at the ray tier: one estimator a tier, L5). GI off (no
     // chain) keeps the environment's SH.
-    if (numCascades && mMoverHooks.gather) {
+    if (numCascades) {
         std::vector<size_t> marched;
         for (size_t i = 0; i < mRelight.size(); ++i)
             if (mRelightMode[i] == 1u) marched.push_back(i);
-        if (!marched.empty() && ensureGatherLayer()) {
+        CardGatherResult res = CardGatherResult::Wait;
+        if (!marched.empty() && mMoverHooks.gather && ensureGatherLayer()) {
             mGatherCpu.assign(marched.size() * kRelightFloats, 0.0f);
             for (size_t k = 0; k < marched.size(); ++k) {
                 std::memcpy(&mGatherCpu[k * kRelightFloats], &mRelightCpu[marched[k] * kRelightFloats],
@@ -2672,12 +2673,13 @@ void SurfaceCache::relightCards() {
             job.gather = mGather;
             job.reads = mCardReads;
             job.open = mOpen;
-            const CardGatherResult res = mMoverHooks.gather(job);
+            res = mMoverHooks.gather(job);
+        }
+        if (!marched.empty()) {
             if (res == CardGatherResult::Traced) {
                 for (size_t i : marched)
                     mRelightCpu[i * kRelightFloats + 3u] = float(unsigned(mRelightCpu[i * kRelightFloats + 3u]) | 4u);
-                mGatherByRays = true;
-            } else if (res == CardGatherResult::Wait) {
+            } else {
                 // the direct half alone (its cached indirect, or none yet); the card stays owed (relightIndirect)
                 for (size_t i : marched) {
                     mRelightMode[i] = mCards[mRelight[i]].indirectValid ? 0u : 2u;
@@ -2685,11 +2687,8 @@ void SurfaceCache::relightCards() {
                         float(mRelightMode[i] | (unsigned(mRelightCpu[i * kRelightFloats + 3u]) & 8u));
                 }
                 ++mGatherWaits;
-            } else {
-                mGatherByRays = false;
             }
-            if (res != CardGatherResult::NoRays)
-                mRelightBuffer->upload(mRelightCpu.data(), 0, mRelight.size() * kRelightFloats / 4u);
+            mRelightBuffer->upload(mRelightCpu.data(), 0, mRelight.size() * kRelightFloats / 4u);
         }
     }
 
@@ -4614,7 +4613,6 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
         if (mPlanRoots & (1ull << k)) out.workRoots.push_back(CardCacheStatus::WorkRoot{ mRoots[k].kind, mRoots[k].frame });
     out.workRound = mPlanRound;
     out.indirectByBound = mIndirectByBound;
-    out.gatherByRays = mGatherByRays;
     out.areaStrata = mAreaStrata;
     for (unsigned k = 0; k < 4u; ++k) out.demandHits[k] = mDemandHits[k];
     out.queueLength = 0u;

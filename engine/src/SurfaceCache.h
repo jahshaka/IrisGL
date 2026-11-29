@@ -466,7 +466,7 @@ struct CardGatherTrace {
     /// ...and THE OPEN FRACTION (PHOTON-7 11-2 (5)): the gather starts at each texel's open centroid
     Ogre::TextureGpu *open = nullptr;
 };
-enum class CardGatherResult : unsigned { Traced, Wait, NoRays };
+enum class CardGatherResult : unsigned { Traced, Wait };
 
 struct CardMoverHooks {
     std::function<bool(CardMoverFrame &)> frame;
@@ -929,7 +929,6 @@ private:
     FrameRoots mFrameRoots[512];
     unsigned long long mPlanRoots = 0ull;
     unsigned mPlanRound = 0u;
-    bool mGatherByRays = false;
     CardMoverHooks mMoverHooks;
     /// Each mover's footprint box as last traced (its OLD footprint when it
     /// moves), by node.
