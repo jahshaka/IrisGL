@@ -1,7 +1,7 @@
 #pragma once
 // THE SETS' COUNTS (SHADER-SYSTEM-1 stage 7.4a; the notice's ONE engine fact): while shaders, ray pipelines or textures
 // build in the background the product SAYS SO - "n of m" a set - and every host reads the same numbers from the engine's
-// publish (AsyncShaderStats::sets; Shaders.h names the four sets and the rules). ONE BuildBatches per set, fed once a
+// publish (AsyncShaderStats::sets; Shaders.h names the five sets and the rules). ONE BuildBatches per set, fed once a
 // publish with its class's running totals (requests, landings) and what is in flight now:
 //   * a request while the newest batch's intake is open joins it (its total rises); the intake CLOSES after
 //     kQuietFramesToClose publishes with no new request, and the total is then FIXED; a request after the close opens
@@ -63,6 +63,19 @@ private:
     Open mBatch[2];   // [0] the newest
     unsigned long long mRequests = 0ull, mLanded = 0ull;
     unsigned mInFlight = 0u, mQuiet = 0u;
+};
+
+/// A SET FED FROM A LEVEL (the Textures set: materials awaiting a texture; "Lighting the world": the first lighting
+/// arm's stages left): the level's rises are its requests and its falls its landings, as running totals.
+struct LevelTotals {
+    unsigned long long requests = 0ull, landed = 0ull;
+    unsigned level = 0u;
+    void feed(unsigned now)
+    {
+        if (now > level) requests += now - level;
+        else landed += level - now;
+        level = now;
+    }
 };
 
 /// The "Ray tracing" set's feed (RayQueryTier::aheadPipelines, OgreRayQuery.cpp): the pipelines of the ahead builds

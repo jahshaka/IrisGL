@@ -9984,11 +9984,10 @@ private:
     /// What the next frames may put off (OPEN_COVER_SPEC §2.1). `Complete` is the default; IN FORCE UNTIL SET AGAIN.
     FramePace  mFramePace = FramePace::Complete;   ///< Engine::setFramePace (the driver's, in force until set again)
     /// THE SETS' BATCHES (SHADER-SYSTEM-1 stage 7.4a; BuildSets.h): fed at each publish (fillPublished, the render
-    /// thread: AsyncShaderStats::sets, in its order); the Textures set's running totals are made here from the level
-    /// StreamingWork::materialsAwaitingTexture (a rise is that many requests, a fall that many landings)
-    mutable BuildBatches mSetBatches[4];
-    mutable unsigned long long mTextureRequests = 0, mTextureLandings = 0;
-    mutable unsigned mTexturesAwaiting = 0;
+    /// thread: AsyncShaderStats::sets, in its order); the Textures and the "Lighting the world" sets' running totals
+    /// are made from a LEVEL (BuildSets.h LevelTotals): StreamingWork::materialsAwaitingTexture, ::giStagesLeft
+    mutable BuildBatches mSetBatches[5];
+    mutable LevelTotals mTextureLevel, mGiLevel;
     unsigned long long mStreamingFrames = 0;      ///< the frames rendered on Streaming (PublishedEngineFrame::streamingFrames)
     unsigned long long mCapturesTakenIncomplete = 0;   ///< AsyncShaderStats::capturesTakenIncomplete (7.1)
 

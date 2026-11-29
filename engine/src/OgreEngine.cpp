@@ -3589,13 +3589,14 @@ void OgreEngine::fillPublished(PublishedEngineFrame &out) const {
                             outstanding(s.frameComputeRequests, s.frameComputeResolved));
         const RayPipelineCounts rays = rayAheadPipelines();
         mSetBatches[2].feed(rays.requested, rays.landed, rays.inFlight);
-        const unsigned awaiting = out.streaming.materialsAwaitingTexture;
-        if (awaiting > mTexturesAwaiting) mTextureRequests += awaiting - mTexturesAwaiting;
-        else mTextureLandings += mTexturesAwaiting - awaiting;
-        mTexturesAwaiting = awaiting;
-        mSetBatches[3].feed(mTextureRequests, mTextureLandings, awaiting);
-        static const char *const kSetNames[4] = { "Materials", "Lighting", "Ray tracing", "Textures" };
-        for (unsigned i = 0; i < 4u; ++i) {
+        mTextureLevel.feed(out.streaming.materialsAwaitingTexture);
+        mSetBatches[3].feed(mTextureLevel.requests, mTextureLevel.landed, mTextureLevel.level);
+        // THE FIRST LIGHTING ARM's STAGES (SHADER-SYSTEM-1 7.4b-2, the wave's ruling: the toast replaces the toolbar's
+        // "Lighting the world", so the GI stages are a set of their own)
+        mGiLevel.feed(out.streaming.giStagesLeft);
+        mSetBatches[4].feed(mGiLevel.requests, mGiLevel.landed, mGiLevel.level);
+        static const char *const kSetNames[5] = { "Materials", "Lighting", "Ray tracing", "Textures", "Lighting the world" };
+        for (unsigned i = 0; i < 5u; ++i) {
             s.sets[i].name = kSetNames[i];
             mSetBatches[i].publish(s.sets[i]);
         }

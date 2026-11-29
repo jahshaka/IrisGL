@@ -140,16 +140,16 @@ struct AsyncShaderStats {
     unsigned long long boosted = 0;
     unsigned           replayRunningMax = 0;
     /// THE SETS' COUNTS, "n of m" (SHADER-SYSTEM-1 stage 7.4a; the notice's ONE fact, every host reads it - the app's
-    /// toolbar indicator, jahlab's overlay and LAB BUILDING lines, the headset's surround; engine/src/BuildSets.h). FOUR
-    /// sets, in this order: "Materials" (the frame-graphics class's jobs), "Lighting" (the frame-compute class's jobs),
-    /// "Ray tracing" (the ray pipelines the ahead builds create) and "Textures" (materials awaiting a texture, summed over
-    /// the scenes: a request is one newly awaiting, a landing one that stops). The ahead class is in NO set (a job moved
-    /// to a frame class counts there). A BATCH takes in its set's requests while its intake is open; kQuietFramesToClose
-    /// publishes with no new request close it and FIX its total; a later request opens the NEXT batch. `landed` counts
-    /// its landings (a failure is one; the set's landings fill its batches oldest first) and NEVER FALLS, nor does
-    /// `total`. `inFlight` = the set's work not landed yet - queued, running or awaiting its publish (a ray build's
-    /// pipelines until its join) - so THE BAR NEVER READS ZERO WHILE WORK REMAINS: a batch's remaining is
-    /// max(total - landed, inFlight, 1 if inFlight), and it is DONE only with its intake closed and that number 0.
+    /// toast, jahlab's overlay and LAB BUILDING lines, the headset's surround; engine/src/BuildSets.h). FIVE sets, in this
+    /// order: "Materials" (the frame-graphics class's jobs), "Lighting" (the frame-compute class's jobs), "Ray tracing"
+    /// (the ray pipelines the ahead builds create), "Textures" (materials awaiting a texture, summed over the scenes) and
+    /// "Lighting the world" (the first lighting arm's stages left; the last two from a level: a rise requests, a fall
+    /// lands). The ahead class is in NO set (a job moved to a frame class counts there). A BATCH takes in its set's
+    /// requests while its intake is open; kQuietFramesToClose publishes with no new request close it and FIX its total;
+    /// a later request opens the NEXT batch. `landed` counts its landings (a failure is one; the set's landings fill its
+    /// batches oldest first) and NEVER FALLS, nor does `total`. `inFlight` = the set's work not landed yet - queued,
+    /// running or awaiting its publish (a ray build's pipelines until its join) - so THE BAR NEVER READS ZERO WHILE WORK
+    /// REMAINS: a batch's remaining is max(total - landed, inFlight), DONE only with its intake closed and that 0.
     /// `batches[0]` is the newest, `batches[1]` the one before. `building`: the ray set's longest-running driver
     /// create, by name ("" when none runs; the other sets name none).
     struct BuildSet {
@@ -163,7 +163,7 @@ struct AsyncShaderStats {
         Batch       batches[2];
         std::string building;
     };
-    BuildSet sets[4];
+    BuildSet sets[5];
     /// THE RAY TABLE's PROOF (SHADER-SYSTEM-1 stage 7.4a): ahead builds whose pipelines at their join differed from
     /// their kAheadPipelines entry (the engine logs "FAIL: kAheadPipelines[<id>] = n, the build created m"; a running
     /// total, 0 on a sound build).
