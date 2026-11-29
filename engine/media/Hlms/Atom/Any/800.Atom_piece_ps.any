@@ -918,10 +918,11 @@
 // HIT MODE'S PIECES (see the header): the eye vector and the world's lights, the
 // sun, and the record's "shaded" mark.
 @property( atom_hit_mode )
-	// THE GATHER RECORD'S METAL LOBE inside the BRDF (decision 22.1): declared before the BRDF (Atom's template inserts
+	// THE GATHER RECORD'S METAL LOBE AND ITS COUPLING inside the BRDF (decision 22.1; MATERIAL-ENERGY-1 stage 4): declared before the BRDF (Atom's template inserts
 	// AtomPreBrdf before DefaultHeaderPS), defined with the decode's declarations.
 	@piece( AtomPreBrdf )
 		midf3 atomGatherMetalLobe( midf NdotL, midf perceptualRoughness );
+		midf3 atomGatherCoupling( midf NdotL );
 	@end
 	@piece( custom_ps_brdfDiffuse )
 		Rd = Rd * atomGatherCoupling( NdotL ) + atomGatherMetalLobe( NdotL, pixelData.perceptualRoughness );
