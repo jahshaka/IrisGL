@@ -737,6 +737,10 @@ View *OgreEngine::createView(const std::string &name,
         OgreView *view = mViews.back().get();
         view->mEngine = this;
         view->mRequestedSamples = born;
+        // A PRESENTED VIEW IS BORN ON ITS CLEAR-ONLY CHAIN (SHADER-SYSTEM-1 7.2; STALE-VIEW-1's detach law at birth): the
+        // seam's own call (attachWorkspace, no scene: attachBlankWorkspace), so a never-bound window presents its clear
+        // and its overlay - unbound it had no workspace and drew nothing until its first bind.
+        view->attachWorkspace();
 #ifdef __APPLE__
         // No mCreateWindow on macOS (D2): VulkanMetalWindow implements
         // requestResolution/setFsaa by resizing its layer and rebuilding its own
@@ -881,6 +885,7 @@ bool OgreEngine::adoptOffscreenView(std::unique_ptr<OgreView> view) {
         Ogre::TextureGpu *rtt = OgreView::createRtt(mRoot, processUniqueName("rtt"), view->width(), view->height(), 1u, 1u,
                                                     view->mTargetFormat);
         view->adoptTarget(rtt);
+        if (view->presentsAsWindow()) view->attachWorkspace();   // a presented stand-in: born on its clear-only chain
         mViews.emplace_back(std::move(view));
         syncHostViews();
         return true;
@@ -931,6 +936,7 @@ OgreView *OgreEngine::createOffscreen(const std::string &name, unsigned width, u
         // (the engine's own thread: no frame runs between these lines; the contract's graph shape, applied at once)
         mViews.back()->declareStandIn(contract);   // the identity first: the setter refuses a stand-in it was not born
         mViews.back()->setOffscreenContract(contract);
+        if (mViews.back()->presentsAsWindow()) mViews.back()->attachWorkspace();   // a presented stand-in: the same birth
         return mViews.back().get();
     } JAH_CATCH(mLastError, nullptr);
 }
