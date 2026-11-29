@@ -102,7 +102,8 @@ vulkan( layout( ogre_P0 ) uniform Params { )
 	// sky's gain itself, PHOTON-7 10-3 R5); and the nine-band SH in world axes.
 	uniform float4 envMips;
 	uniform float4 envSh[9];
-	// PHOTON-7 stage 3: yz = the bricks along x and y (the mask's and the state's index).
+	// PHOTON-7 stage 3: yz = the bricks along x and y (the mask's and the state's index); w = the Jacobi door (GATHER-TRUTH-1
+	// stage 0: 1 lifts the write hold, the measuring door gi.bounceJacobi's cascades).
 	uniform uint4 brickMark;
 	// PHOTON-7 stage 10, 10-1: THE CACHE RAYS - xyz this cascade's volume origin (world: a voxel's world key), w the
 	// last world shell (this cascade's normalised units); and x the rays a side, y the start bias (the finest cascade's

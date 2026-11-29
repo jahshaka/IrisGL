@@ -1159,7 +1159,7 @@ namespace Ogre
             mBounceEnvShBlock.set( mBounceEnvSh, sh, 36u );   // (D2: nine float4, past setManualValue's 16)
         }
         {
-            const uint32 mark[4] = { 1u, mBrickDims[0], mBrickDims[1], 0u };
+            const uint32 mark[4] = { 1u, mBrickDims[0], mBrickDims[1], mJacobiDoor ? 1u : 0u };   // (w: the Jacobi door)
             mBounceBrickMark->setManualValue( mark, 4u );
         }
         // THE CACHE RAYS (PHOTON-7 stage 10, 10-1): this cascade's world origin (a voxel's world key) and the last

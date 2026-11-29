@@ -235,6 +235,12 @@
 							 : jahOperator;
 	const float jahOrbitSteps = 0.5 / ( 1.0 - jahRho );
 	const float3 jahFloor = float3( 6.1035156e-5, 6.1035156e-5, 6.1035156e-5 );   // the half float's smallest normal
+	// THE JACOBI DOOR LIFTS THE HOLD (GATHER-TRUTH-1 stage 0, its ruling 2: law (i) is judged AT THE OPERATOR): inside the
+	// measuring door gi.bounceJacobi (the brick mark's word 3, set by the host for the cascades the door forces) every half
+	// writes its target as the store rounds it - no write hold (a) - so the passes iterate the operator itself and rest
+	// within the rounding orbit's own floor, 0.5 / (1 - r) steps; the scheduler's no-move (ii) below reads the brick's
+	// move alone (the door passes every brick every frame), never the store. Outside the door the word is 0.
+	const bool jahJacobiDoor = p_brickMark.w != 0u;
 	// THE HALVES: held (a) against the store, written into the pass's TARGET (never in place: the voxel rays of this pass
 	// read other cells' halves - the copy-back moves the listed bricks' after it), read back (the store's own rounding),
 	// their move under (ii)'s no-move rule. A CLEARED half (its brick's bit 10 - the shift brought it in, a whole injection
@@ -258,7 +264,7 @@
 		const float3 hold = step * max( float3( 1.0 ), min( float3( jahOrbitSteps ), 0.8 * code / step ) );
 		for( int k = 0; k < 3; ++k )
 		{
-			if( abs( target[k] - stored[k] ) < hold[k] )
+			if( !jahJacobiDoor && abs( target[k] - stored[k] ) < hold[k] )
 				target[k] = stored[k];
 		}
 		imageStore( lightVoxel, t, jahStoreLight( target ) );

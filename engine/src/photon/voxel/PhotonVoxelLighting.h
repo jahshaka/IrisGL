@@ -240,6 +240,7 @@ namespace Ogre
         uint32            mFeedbackNextIssue = 0u, mFeedbackNextTake = 0u;
         uint64            mBrickClearFrame = ~0ull;
         bool              mCarriedRouteDoor = false;
+        bool              mJacobiDoor = false;
         /// THE HOST'S FRAME (setLightFrame): the frame the CLEAR and the readings' lag are counted in.
         uint64            mLightFrame = 0u;
         bool              mFeedbackOn = true;
@@ -618,6 +619,10 @@ namespace Ogre
         /// THE TEST DOOR gi.feedbackCarriedRoute (PHOTON-7 stage 5's read A2 (i)): while set, the selection never passes a
         /// brick its injection moved this frame and the accumulation reads the selection's carried section alone.
         void setCarriedRouteDoor( bool on ) { mCarriedRouteDoor = on; }
+        /// THE MEASURING DOOR gi.bounceJacobi on this cascade (GATHER-TRUTH-1 stage 0): while set, the bounce writes every
+        /// half's target as the store rounds it - the write hold lifted (LightVctBounceInject_piece_cs.any) - so the
+        /// door's passes iterate the operator itself.
+        void setJacobiDoor( bool on ) { mJacobiDoor = on; }
         /// THE FEEDBACK'S BRICK STATE as it stands (kFbWords a brick, PhotonBrickFeedback_cs.glsl) and its bricks per axis -
         /// the cards' indirect accumulation reads it (PHOTON-7 stage 5); null before the volume's first light work.
         UavBufferPacked *feedbackBrickState( unsigned dims[3] ) const

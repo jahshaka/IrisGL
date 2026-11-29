@@ -7403,6 +7403,9 @@ void PhotonComponent::relightAndFeedback() {
                 if (mVctCascades[i].lighting && mVctCascades[i].built && !injectedThisFrame(i)) injectCascade(i, nullptr);
         }
         mJacobiOn = jacobi;
+        // (the door's cascades pass with the write hold lifted: law (i) is judged at the operator - GATHER-TRUTH-1 stage 0)
+        for (size_t i = 0; i < n; ++i)
+            if (mVctCascades[i].lighting) mVctCascades[i].lighting->setJacobiDoor(i < jacobiInner);
         // (3) THE FEEDBACK (and with it the cards' indirect accumulation; with no bounces, the injections' alone)
         if (mGi.bounces) {
             if (sky || mGiFeedbackForceAll) runFeedback(true, frame);
