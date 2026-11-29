@@ -1430,16 +1430,11 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         if (cand.itemSlot != size_t(-1) && (cand.itemSlot + 1u) * kFaceMarkStride <= mFaceMarks.size())
             for (unsigned r = 0; r < kDemandReaders; ++r)
                 for (unsigned b = 0; b < 6u; ++b) {
-                    // (the window reads each reader's own block; the decision ranks the rest masks, below: this loop
-                    // never runs on a decision's frame)
+                    // (the window rules here: each reader's own block within S of its clock - this loop never runs on
+                    // a decision's frame, whose set is 4c's, kept and arriving alike)
                     const size_t k = cand.itemSlot * kFaceMarkStride + 8u * r + b;
                     const unsigned long long m = mFaceMarks[k];
-                    // KEPT AND ARRIVED JUDGED ALIKE AT THE DECISION (PHOTON-7 stage 10, gi.card_residency (6)): a face
-                    // the readers marked anywhere in their demand span is a candidate - as a resident card read anywhere
-                    // in it is kept - never only one marked within the window S of its reader's clock: a face read once
-                    // early in the span was admitted in one run and not the other (the walk's resident from its history,
-                    // the teleport's filtered out). Outside the decision the window rules, as before.
-                    if (m && (decide ? inRest(r, m) : m + mDemandWindow >= mDemandNewest[r])) {
+                    if (m && m + mDemandWindow >= mDemandNewest[r]) {
                         marks[r][b] = m;
                         any = true;
                         twice[b] = twice[b] || (mFacePrev[k] && mFacePrev[k] + mDemandWindow >= mDemandNewest[r]);
@@ -1448,19 +1443,9 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         // (THE TEST DOOR cards.force: a card held resident arrives whatever its demand; its instance's other cards keep the
         // rules)
         const bool forcedNode = view.forcedCardMode > 0 && cand.node == view.forcedCardNode;
-        bool eligible = any;
-        if (!any && !forcedNode) continue;
-        // CLOSED (CardSceneView::demandChanged): a moved instance's own cards come back - and AT THE REST'S ONE DECISION
-        // (R3 (b)) a face the readers marked AT THIS POSE (since the demand's last change: the whole rest's demand) takes
-        // FREE room, never displacing one: what the decision's drain freed goes to the pose's own demand, so the
-        // resident set at rest is the pose's
-        if (eligible && !demandOpen && mv == moved.end()) {
-            // closed: nothing arrives but at the rest's one decision (R3 (b))
-            bool here = false;
-            for (unsigned r = 0; r < kDemandReaders && !here; ++r)
-                for (unsigned b = 0; b < 6u && !here; ++b) here = inRest(r, marks[r][b]);
-            eligible = decide && here;
-        }
+        // CLOSED (CardSceneView::demandChanged): nothing arrives here but a moved instance's own cards - the rest's one
+        // decision admits its set in 4c (R3 (b))
+        const bool eligible = any && (demandOpen || mv != moved.end());
         if (!eligible && !forcedNode) continue;
         layoutCards(cand, layout);
         auto it = mByNode.find(cand.node);
