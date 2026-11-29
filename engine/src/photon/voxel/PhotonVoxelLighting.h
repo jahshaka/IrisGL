@@ -213,6 +213,10 @@ namespace Ogre
         int8             mSideRoute = -1;
         bool             mSideRouteChanged = false;
         uint32           mSideRouteChanges = 0u;
+        /// THE NO-RAY FALLBACK's DISPATCHES: bounce injections dispatched on sides the TLAS rays did not trace (the voxel
+        /// rays). A waiting side keeps its last value (NO-RAY-CUT-1 stage 3), so it stays 0. Counted:
+        /// GiStatus::voxelSides.fallbacks.
+        uint32           mSideFallbacks = 0u;
         /// the chain's innermost cascade, as the frame's selection named it (feedbackSelect): its scratch is the one bound
         PhotonVoxelLighting *mFeedbackChain = nullptr;
 
@@ -465,7 +469,9 @@ namespace Ogre
         /// CURRENT total, written into mLightBounce and copied back over the same bricks (in place would race: the
         /// hashes would stop being reproducible), the directional levels regenerated over them. JAHSHAKA fork
         /// ae2ed529f+155a56bf8 (was 0076): every pass is the same operator - no pass index, no dampening.
-        void runFeedbackPass();
+        /// FALSE when the sides' TLAS gather did not trace this pass (it WAITED): A WAITING SIDE KEEPS ITS LAST VALUE
+        /// (NO-RAY-CUT-1 stage 3) - nothing is dispatched (no inject, no copy-back, no mips), the store is untouched.
+        bool runFeedbackPass();
         /// The injection job's UAV slots, its slot count and its two properties, as update() dispatches it - the
         /// delta's (a scroll's commit: four slots read-write, the counter last) or a whole injection's.
         void bindInjectionUavs( bool delta );
@@ -532,6 +538,7 @@ namespace Ogre
             return changed;
         }
         uint32 sideRouteChanges() const { return mSideRouteChanges; }
+        uint32 sideFallbacks() const { return mSideFallbacks; }
         /// the route the last pass gathered by: -1 none yet, 0 the voxel rays, 1 the TLAS rays (whose hits read the
         /// finest cascade at their point - an INNER one inside this box: PhotonGi accumulates the inner cascades' moves)
         int sideRoute() const { return mSideRoute; }
@@ -596,7 +603,9 @@ namespace Ogre
             set the environment the pass's escapes read (setEnvironment). */
         void feedbackSelect( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain, uint32 chainIndex,
                              bool first, uint32 budget, uint32 floor );
-        void feedbackRun();
+        /// false: the pass WAITED (runFeedbackPass) - the caller treats the cascade as not run this frame (no accumulation
+        /// from it, no POST: its bricks neither stop nor advance their series on a move the pass never made)
+        bool feedbackRun();
         /** A REGION REBUILD'S OWN PASSES (PHOTON-7 stage 8A, A2): `passes` bounce passes over every brick inside `boxes`
             (their bricks, active or not), in the frame the region was re-voxelised and injected - a moving object's
             bounce belongs to the frame of its geometry - the last one's moves folded into the frame's injection words so

@@ -790,12 +790,15 @@ struct GiStatus {
     /// THE VOXEL SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b; rq_voxel_sides.comp): the life of the scene's
     /// counts, read back a fixed number of frames after each dispatch - the dispatches (a cascade's pass each), the rays
     /// and what answered each (a card, a cascade, a back face, no sample, the sky), the sides gathered and those with no
-    /// sample; `waits` = passes whose structure was not there (the voxel rays that pass); `routeChanges` = passes on
+    /// sample; `waits` = passes whose structure was not there (each wrote nothing: the store keeps its last value); `routeChanges` = passes on
     /// another route than their cascade's last (each resumes the whole cascade). THE e = 0 COUNTER at the ray tier:
     /// inside a watertight room `sky` stays 0.
     struct VoxelSideCounts {
         unsigned long long dispatches = 0ull, rays = 0ull, card = 0ull, voxel = 0ull, backFaces = 0ull,
                            noSample = 0ull, sky = 0ull, sides = 0ull, emptySides = 0ull, waits = 0ull, routeChanges = 0ull;
+        /// THE NO-RAY FALLBACK's DISPATCHES: bounce injections on sides the TLAS rays did not trace. A waiting side keeps
+        /// its last value (NO-RAY-CUT-1 stage 3: the waited pass dispatches nothing), so this stays 0
+        unsigned long long fallbacks = 0ull;
         /// THE BURIED SIDES (PHOTON-7 stage 10-3: jahRayOriginBuried - the side's lift crosses a front face, its origin
         /// inside a solid, a two-sided cell's back at a wall's corner or a contact face): they gather nothing
         unsigned long long buried = 0ull;

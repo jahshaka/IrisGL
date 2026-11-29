@@ -940,7 +940,10 @@ GiStatus PhotonComponent::giStatus() const {
     if (mSurfaceCache) mSurfaceCache->fillStatus(st.cards);
     mScene.voxelSideCounts(st.voxelSides);   // (10-2b: the ray tier's counts; zero elsewhere)
     for (const VctCascade &c : mVctCascades)
-        if (c.lighting) st.voxelSides.routeChanges += c.lighting->sideRouteChanges();
+        if (c.lighting) {
+            st.voxelSides.routeChanges += c.lighting->sideRouteChanges();
+            st.voxelSides.fallbacks += c.lighting->sideFallbacks();
+        }
     // THE CHANGED-REGION LIST as it last closed (PHOTON-7 stage 3): counters the component holds, no Ogre object.
     st.regionFrame = mRegionsClosed.frame;
     st.regionCount = unsigned(mRegionsClosed.regions.size());
@@ -7586,7 +7589,9 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
             // door files its own row by its job's name - the bounce's injection, the copy-back, the anisotropic mips -
             // beside the sides' TLAS gather (voxel.sides), so the pass's own time is its barriers' alone
             row.markAggregate();
-            c.lighting->feedbackRun();
+            // A WAITED PASS IS NO PASS (NO-RAY-CUT-1 stage 3: a waiting side keeps its last value): it moved nothing, so
+            // the cascade is not run this frame - no accumulation from it, no POST (its zero move would stop its bricks)
+            if (!c.lighting->feedbackRun()) { ran[i] = 0; continue; }
         }
         // (a pass on another route than the last - the TLAS rays or the voxel rays, 10-2b - is another input: the next
         // pass runs the whole cascade)

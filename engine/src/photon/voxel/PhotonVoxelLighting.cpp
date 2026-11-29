@@ -1094,7 +1094,7 @@ namespace Ogre
     // mode listed: the bounce job reads the CURRENT total and writes its target, the target is copied back over the same
     // bricks and the directional levels regenerated over them - three indirect dispatches sized by the list's count, so
     // a frame with nothing active costs their launches and no texel.
-    void PhotonVoxelLighting::runFeedbackPass()
+    bool PhotonVoxelLighting::runFeedbackPass()
     {
         RenderSystem *renderSystem = mVoxelizer->getRenderSystem();
         renderSystem->debugAnnotationPush( "VctLighting Feedback" );
@@ -1222,7 +1222,7 @@ namespace Ogre
 
         // THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): at the ray tier the listed bricks' sides are traced
         // through the TLAS first (rq_voxel_sides.comp, the same list and arguments), and the bounce reads them (U5) in
-        // place of its voxel rays; elsewhere (or the tracer declining) the voxel rays
+        // place of its voxel rays; the tracer declining (a wait) is no pass at all (below)
         {
             bool traced = false;
             UavBufferPacked *scratch = sideGather();
@@ -1246,6 +1246,15 @@ namespace Ogre
                 }
                 traced = mSideTracer( job ) == 1;
             }
+            if( !traced )
+            {
+                // A WAITING SIDE KEEPS ITS LAST VALUE (NO-RAY-CUT-1 stage 3): the pass has no estimator - no voxel-ray
+                // fallback - so it writes nothing (no inject, no copy-back, no mips, no scratch bound), the route stays
+                // the last traced one and a later pass traces (the tracer counted the wait: voxelSides.waits)
+                mBounceShaderParams->mParams.swap( mLocalBounceShaderParams );
+                renderSystem->debugAnnotationPop();
+                return false;
+            }
             const int32 want = traced ? 1 : 0;
             if( mSideRoute >= 0 && int32( mSideRoute ) != want )
             {
@@ -1268,6 +1277,8 @@ namespace Ogre
         }
 
         // THE ACTIVE BRICKS: the arguments' words 0..2 (8 x the bricks the PRE mode listed).
+        if( mLightVctBounceInject->getProperty( "jah_vct_tlas" ) == 0 )
+            ++mSideFallbacks;   // the no-ray fallback dispatched (GiStatus::voxelSides.fallbacks: 0 by the carry above)
         HlmsCompute *hlmsCompute = mVoxelizer->getHlmsManager()->getComputeHlms();
         mLightVctBounceInject->setIndirectDispatchBuffer( mBrickArgs, 0u );
         jahshaka::engine::detail::photonDispatch( hlmsCompute, mLightVctBounceInject, renderSystem );
@@ -1301,6 +1312,7 @@ namespace Ogre
         mBounceShaderParams->mParams.swap( mLocalBounceShaderParams );
 
         renderSystem->debugAnnotationPop();
+        return true;
     }
     //-------------------------------------------------------------------------
     void PhotonVoxelLighting::dispatchFeedback( uint32 mode, const PhotonVoxelLighting *source,
@@ -1449,9 +1461,9 @@ namespace Ogre
         dispatchFeedback( 5u, nullptr, nullptr, nullptr, select, owner->mFbChain );   // SELECT: the list, budgeted
     }
     //-------------------------------------------------------------------------
-    void PhotonVoxelLighting::feedbackRun()
+    bool PhotonVoxelLighting::feedbackRun()
     {
-        runFeedbackPass();
+        return runFeedbackPass();
     }
     //-------------------------------------------------------------------------
     void PhotonVoxelLighting::feedbackRegionPasses( const PhotonFeedbackActivation &boxes, uint32 passes,
@@ -1464,14 +1476,20 @@ namespace Ogre
         mFeedbackChain = owner;   // the sides' gather this frame's passes write
         owner->ensureBrickMask();
         const uint32 first[4] = { 1u, 1u, 0u, 0u }, list[4] = { 1u, 0u, 0u, 0u }, fold[4] = { 0u, 0u, 0u, 0u };
+        bool traced = true;
         for( uint32 p = 0u; p < passes; ++p )
         {
             // REGION: the last pass folded, the bricks listed - none once the last pass moved the region by under a
-            // code (its own convergence, on the device: the remaining passes are indirect over no brick)
-            dispatchFeedback( 6u, nullptr, &boxes, nullptr, p == 0u ? first : list );
-            runFeedbackPass();
+            // code (its own convergence, on the device: the remaining passes are indirect over no brick). A pass that
+            // WAITED wrote no move (it keeps the store's last value), so REGION is not called after it: its zero move
+            // would read as converged and stop the region before a traced pass (NO-RAY-CUT-1 stage 3) - the next pass
+            // runs over the same list.
+            if( traced )
+                dispatchFeedback( 6u, nullptr, &boxes, nullptr, p == 0u ? first : list );
+            traced = runFeedbackPass();
         }
-        dispatchFeedback( 6u, nullptr, &boxes, nullptr, fold );   // REGION: the last pass folded
+        if( traced )
+            dispatchFeedback( 6u, nullptr, &boxes, nullptr, fold );   // REGION: the last pass folded
     }
     //-------------------------------------------------------------------------
     void PhotonVoxelLighting::ensureSideGather( uint32 bricks )

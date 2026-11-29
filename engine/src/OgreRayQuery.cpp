@@ -12222,13 +12222,13 @@ void RayQueryTier::foldVoxelSideCounts(VoxelSideView &v) {
 
 int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSideTrace &job, unsigned cascade) {
     // THE TIER: a scene that does not trace keeps the voxel rays (the no-ray route); one whose structure is not there
-    // this pass WAITS (the voxel rays this pass, counted)
+    // this pass WAITS (counted: the pass writes nothing and the store keeps its last value)
     if (!isOpen() || !scene || !scene->rayTracingResolved() || mVsFailed) return 0;
     VoxelSideView &v = mVoxelSides[scene];
     const auto wait = [&v]() { ++v.total.waits; return 2; };
     if (!job.list || !job.args || !job.scratch) return wait();
     // THE NEED's DOOR (ORPHAN-REDS-1), before its members are read: in flight in a scene that compiles in the
-    // background, the pass WAITS (the voxel rays this pass, counted)
+    // background, the pass WAITS (counted)
     if (!aheadReady(kAheadVoxelSides, scene)) return wait();
     SceneAs *saP = asOf(scene);
     if (!saP || !saP->tlas || !saP->live || saP->instanceCount == 0u) return wait();
