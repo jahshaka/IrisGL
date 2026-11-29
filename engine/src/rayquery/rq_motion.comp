@@ -1,7 +1,7 @@
 #version 460
 // THE SCREEN MARCH'S OBJECT MOTION (REFLECT-MOVERS-1, fix round F1).
 //
-// The march's resolve (JahSsrResolve_ps.glsl) fetches the reflected colour from
+// The screen trace (rq_reflect.comp) fetches the reflected colour from
 // the PREVIOUS frame's picture — there is no other picture yet when HlmsPbs needs
 // the reflection — and it finds where the hit's world point WAS through the
 // camera only. A hit on a MOVING object was somewhere else in that picture, so a

@@ -209,8 +209,7 @@ layout( set = 0, binding = 47 ) uniform sampler2D ssrPrevColour;
 layout( set = 0, binding = 48 ) uniform sampler2D ssrPrevDepth;
 layout( set = 0, binding = 49 ) uniform sampler2D ssrVelocity;
 
-/// The same ceiling JahSsrResolve_ps.glsl and JahSsrHistory_ps.glsl hold the
-/// SSR loop to, and for the same reason: about twelve stops above white, six
+/// The one radiance ceiling (jah_rq_finite.glsl), and for the same reason: about twelve stops above white, six
 /// below the half-float format's own ceiling. A reflection clamped here is
 /// still white after any exposure the tonemapper arrives at.
 /// ...and it is the ONE copy now (jah_rq_finite.glsl, which the shared hit
@@ -499,7 +498,7 @@ bool hitPrevPoint( uint slot, uint geomIdx, uint prim, vec2 bary, vec3 hitNow, o
 }
 
 /// Metres along the camera's forward axis, with and without reverse Z — the
-/// same line JahSsrRayMarch_ps.glsl uses, from Camera::getProjectionParamsAB().
+/// line from Camera::getProjectionParamsAB().
 float viewDistance( float rawDepth )
 {
 	if( p.camPos.w < 0.5 )				// orthographic: depth is linear in distance
@@ -525,8 +524,7 @@ vec3 worldAt( EyeImage e, vec2 uv, float dist )
 #define JAH_SSR_SCENE_DEPTH( uv ) textureLod( sceneDepth, vec3( ( uv ), float( gEye ) ), 0.0 ).x
 #define JAH_SSR_VIEW_DISTANCE( d ) viewDistance( d )
 #include "jah_ssr_march.glsl"
-/// THE SAME SURFACE IN THE PREVIOUS PICTURE (the no-ray resolve's test, JahSsrResolve_ps.glsl "THE SAME SURFACE", in
-/// view distance): a texel of the previous picture shows the hit only if the depth it was drawn at is the hit's, within
+/// THE SAME SURFACE IN THE PREVIOUS PICTURE (in view distance): a texel of the previous picture shows the hit only if the depth it was drawn at is the hit's, within
 /// twice the hit's local depth slope plus 0.2 % of its distance, never more than 3 %.
 const float kSsrSameSurfaceRel = 2e-3;
 const float kSsrSameSurfaceCeil = 3e-2;
@@ -1697,7 +1695,7 @@ void main()
 	const float dist = viewDistance( rawDepth );
 	const vec3 world = worldAt( thisEye, localUv, dist );
 	// The G-buffer normal is in Ogre's RIGHT-HANDED view space (HlmsPbs writes
-	// `pixelData.normal` straight out — JahSsrRayMarch_ps.glsl's own note, which
+	// `pixelData.normal` straight out — which
 	// is why the march negates z to march in a left-handed one). viewAxis* are
 	// that space's three axes expressed in world space, so this is the plain
 	// rotation back and nothing here has to know the handedness at all.

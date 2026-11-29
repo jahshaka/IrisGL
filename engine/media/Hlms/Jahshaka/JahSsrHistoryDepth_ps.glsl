@@ -1,8 +1,8 @@
 // Jahshaka SSR, the HISTORY'S DEPTH (REFLECT-FIX-1).
 //
-// The depth the colour history was drawn at, copied beside it as an R32F value so the
-// resolve can ask whether the history texel it reads showed the SURFACE its march hit
-// (JahSsrResolve_ps.glsl, "THE SAME SURFACE"). One thing is added to a plain copy:
+// The depth this view's picture was drawn at, copied as an R32F value so the screen
+// trace can ask whether the previous picture's texel showed the SURFACE it hit
+// (rq_reflect.comp, "THE SAME SURFACE IN THE PREVIOUS PICTURE"). One thing is added to a plain copy:
 // where an EDITOR HELPER shows in the picture (the outline shells, depth-tested wires
 // and markers, the grid — drawn alone into `helperMask` over the scene's depth) the
 // texel shows no surface, and it is written as -1, which no depth buffer holds: the

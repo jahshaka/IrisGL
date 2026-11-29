@@ -11,7 +11,7 @@
 // text): the ratio of the light's visible form factor over n x n strata of its rectangle, S = sum( V f ) over
 // U = sum( f ) (Heitz et al. 2018), which the shading pass multiplies the analytic LTC terms by (the fork's hook
 // custom_ps_areaLtcVisibility) - the unshadowed energy exact, only the visibility sampled.
-// THE LAW IS jah_area_vis_law.glsl's (one text with the no-ray route's Jahshaka/ScreenAreaVis, 7-6): this job binds
+// THE LAW IS jah_area_vis_law.glsl's: this job binds
 // it - a stratum seen by ONE RAY against the TLAS (jahAreaStratum's ray, under the shadow casters' mask), its images
 // the ray tier's (two rgba16f sums a set, ping-ponged, the surface words, the rest means).
 // THE SPATIAL HALF - the joint-bilateral upsample to the full target and the ratios - is job 2 (rq_area_vis_resolve.comp).

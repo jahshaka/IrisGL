@@ -2,9 +2,7 @@
 // (PHOTON-I-1). The colour pass applies it along the eye's ray (the JahFog piece
 // inserts this file, wrapped into the piece JahFogAlong, and maps its pass
 // buffer onto the parameters below); the ray jobs apply it along a REFLECTION's
-// ray (rq_reflect.comp, rq_hit_composite.comp include it), and the screen
-// reflection's resolve re-fogs a screen hit with it (JahSsrResolve_ps.glsl, the
-// raw copy). Nobody restates it.
+// ray (rq_reflect.comp, rq_hit_composite.comp include it). Nobody restates it.
 //
 // A reflection's light crossed the medium twice: from what it reflects to the
 // reflecting surface (the reflection ray's length), then from the surface to the

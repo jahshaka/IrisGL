@@ -2140,8 +2140,8 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             if (velocityJob) td->textureFlags |= Ogre::TextureFlags::Uav;
         }
         // ...AND THE DEPTH THAT PICTURE WAS DRAWN AT (REFLECT-FIX-1), copied beside the
-        // colour: the resolve's surface test (JahSsrResolve_ps.glsl, "THE SAME
-        // SURFACE", and the trace's). 4 bytes a pixel — 8.3 MB at 1920x1080 — per chain. A
+        // colour: the screen trace's surface test (rq_reflect.comp, "THE SAME SURFACE IN
+        // THE PREVIOUS PICTURE"). 4 bytes a pixel — 8.3 MB at 1920x1080 — per chain. A
         // COLOUR texture holding the depth value, not a depth texture: a depth-format
         // node texture read by the resolve was MEASURED to put the frame's Atom items a
         // frame late (the dragged box drawn at its previous pose — gi.reflect_uncover's

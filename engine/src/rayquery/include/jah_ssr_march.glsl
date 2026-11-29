@@ -2,12 +2,10 @@
 //
 // The reflection's screen trace walks a reflected ray through the DEPTH BUFFER: its range on screen solved exactly,
 // fixed steps with a phase jitter, the crossing test against the surface's front, the bisection that refines a
-// crossing, and the fades that say how much the screen can vouch for what it found. Two hosts run it:
+// crossing, and the fades that say how much the screen can vouch for what it found. One host runs it:
 //   * the RAY TIER's trace (rq_reflect.comp, glslang): along the pixel's ONE reflection direction (the VNDF sample or
 //     the lobe's centre), the first source of the one estimator - a crossing the screen vouches for is answered from
 //     the previous frame's picture, everything else continues as a ray (the TLAS, the far copies, the sky);
-//   * the NO-RAY chain's raster march (JahSsrRayMarch_ps.glsl, staged raw into media as JahSsrMarch.glsl by
-//     engine/CMakeLists.txt, the fog law's pattern), which marches the mirror direction for its resolve.
 // Extracted VERBATIM from the raster march (SSR-1, SSR-EDGE-1, SSR-RINGS-1: every rule's reasoning is in that file's
 // history and in the comments kept below); only the projection became an argument and the depth read a macro.
 //

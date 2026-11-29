@@ -1,9 +1,6 @@
-// THE PIXEL'S AREA LIGHT VISIBILITY, ITS LAW - ONE TEXT FOR BOTH PRODUCERS (PHOTON-7 stage 7: 7-A wrote it for the ray
-// tier, 7-6 moved it here for the no-ray route): the ray tier's two jobs (rq_area_vis.comp, rq_area_vis_resolve.comp,
-// through glslang) and the no-ray route's (Jahshaka/ScreenAreaVis and Jahshaka/ScreenAreaVisResolve, the Hlms piece
-// JahAreaVisLaw) call the two functions below; what differs is only HOW A STRATUM IS SEEN - one ray against the TLAS,
-// or the voxel chain's own shadow march (LightInjection's jahInjectVisibility, on the world shells) - and how the
-// images are bound, both through the includer's macros.
+// THE PIXEL'S AREA LIGHT VISIBILITY, ITS LAW (PHOTON-7 stage 7, 7-A): the ray tier's two jobs (rq_area_vis.comp,
+// rq_area_vis_resolve.comp, through glslang) call the two functions below; a stratum is seen by one ray against the
+// TLAS, and the images are bound through the includer's macros.
 //
 // THE TRACE (jahAreaVisTrace, one thread a trace texel): ONE STRATUM A FRAME a light a texel (the trace grid is the
 // target over p.knobs.w, rounded up; a texel's ray leaves the top-left pixel of its block - a real surface the prepass

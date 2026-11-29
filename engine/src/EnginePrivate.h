@@ -1221,10 +1221,6 @@ constexpr size_t kPbrTextureSlotCount = size_t(PbrTextureSlot::Count);
 ///     to zero at `cutoff + kRayReflectFeather` (OgreRayQuery.cpp pushes it as
 ///     `projParams.w`), because a ray may be spent above the cutoff and its
 ///     answer crossfaded;
-///   * the MARCHED half runs from full at `cutoff - kRayReflectFeather` to zero
-///     AT the cutoff (OgreChain::updateSsr pushes it as `resolveParams.z`,
-///     JahSsrResolve_ps.glsl reads it), because the march is SKIPPED above the
-///     cutoff — there is nothing there to crossfade.
 ///
 /// THE CONSTANT ITSELF LIVES IN THE PUBLIC HEADER (Types.h) since DRAG-1's
 /// second round: a suite that reasons about the band has to read the shipped

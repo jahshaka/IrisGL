@@ -11,12 +11,11 @@
 // THE VOXEL SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b; the lead's ruling: TLAS rays over the GPU brick list
 // by indirect dispatch - e = 0 at the ray tier, which closes c2 / c3's coarse-cell mixing).
 //
-// WHAT IT IS: the bounce's per-side gather (LightVctBounceInject_piece_cs.any's jahBounceRays: the side's diffuse GI, the
+// WHAT IT IS: the bounce's per-side gather (the side's diffuse GI, the
 // cosine-weighted mean radiance over its hemisphere as the mean of N fixed cosine-distributed rays - the one set,
-// jah_ray_set.glsl) traced through the scene's TLAS instead of the voxel chain, for every voxel of the bricks the
+// jah_ray_set.glsl) traced through the scene's TLAS, for every voxel of the bricks the
 // feedback LISTED this pass (its list and its indirect arguments: 8 groups of 4^3 a brick, group y the list slot, x the
-// octant - the bounce's own dispatch shape), into the chain's SIDE-GATHER scratch the bounce then reads (its property
-// jah_vct_tlas) - per listed slot, per voxel (x + 8 y + 64 z inside the brick), per HALF (VOXEL-R13 stage 1: the six half
+// octant - the bounce's own dispatch shape), into the chain's SIDE-GATHER scratch the bounce then reads - per listed slot, per voxel (x + 8 y + 64 z inside the brick), per HALF (VOXEL-R13 stage 1: the six half
 // lights, jah_voxel_halves.glsl), two packHalf2x16 words.
 // THE HALF'S START: its own faces' point - along its axis their surface position over its coverage, across it their
 // centroid - in world metres, lifted along THEIR OWN mean normal by the surface bound, the finest cascade's cell (the ONE

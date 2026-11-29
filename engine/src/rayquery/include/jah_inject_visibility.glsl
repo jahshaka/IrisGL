@@ -1,7 +1,6 @@
 // THE VOXEL CHAIN'S SHADOW MARCH TO A LAMP - ONE TEXT for every reader of the voxels' lamp visibility (PHOTON-7 10-4 R9,
-// the lead's ruling 2026-10-27): the light injection's own direct term (LightInjection_piece_cs.any, where it was born),
-// the no-ray route's area light strata (JahScreenAreaVis_cs.glsl) and the colour passes' Forward+ lamps at the no-ray
-// tier (JahLampRay_piece_ps.any's voxel arm). Moved here from the injection's piece JahInjectionReader word for word (its
+// the lead's ruling 2026-10-27): the light injection's own direct term (LightInjection_piece_cs.any, where it was born).
+// Moved here from the injection's piece JahInjectionReader word for word (its
 // types spelled in GLSL); the build wraps it as the piece JahInjectVisibility.
 //
 // THE CONSUMER'S NAMES (macros or declarations before it): p_chainSelf (the march's own entry), p_chainOrigin[j] (entry

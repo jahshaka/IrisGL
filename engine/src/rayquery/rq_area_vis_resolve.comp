@@ -4,7 +4,7 @@
 // THE PIXEL'S AREA LIGHT VISIBILITY, JOB 2 OF 2: THE RESOLVE (PHOTON-7 stage 7, 7-A; rq_area_vis.comp is job 1). One
 // thread a FULL-RESOLUTION pixel: the joint-bilateral upsample of the trace's two sums and their ratio into `jahAreaVis`
 // (RG32_UINT: x the diffuse visibility of light i in byte i, y the specular's) - jah_area_vis_law.glsl's
-// jahAreaVisResolve, one text with the no-ray route's Jahshaka/ScreenAreaVisResolve (7-6); this job binds it.
+// jahAreaVisResolve; this job binds it.
 // THE PASS'S READ: the fork's hook in DoAreaLtcLights (custom_ps_areaLtcVisibility, JahAreaVis_piece_ps.any).
 
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;

@@ -320,7 +320,7 @@ ChainDesc OgreView::chainDesc() const {
     // camera even though the projection did not, and the reflections and the
     // contact shadowing SLID while panning — the owner report.
     //
-    // Both shaders now BRANCH on the projection instead (JahSsrRayMarch_ps.glsl
+    // Both shaders now BRANCH on the projection instead (rq_reflect.comp's viewDistance
     // and fork 3f1ad1110 (was 0019) for SSAO), so the effects are correct under an
     // orthographic camera and stay on. THIS IS THE FALLBACK: one environment
     // variable puts the plain gate back, for a driver on which the branch ever

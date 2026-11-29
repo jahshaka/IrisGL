@@ -79,8 +79,7 @@ layout( r8, set = 0, binding = 4 ) uniform writeonly image2D sunVis;
 #define JAH_ALPHA_TABLE floatBitsToUint( p.alpha.xy )
 #include "jah_rq_sun_ray.glsl"
 
-/// Metres along the camera's forward axis — rq_reflect.comp's line, the one
-/// JahSsrRayMarch_ps.glsl uses too.
+/// Metres along the camera's forward axis — rq_reflect.comp's line.
 float viewDistance( float rawDepth )
 {
 	if( p.camPos.w < 0.5 )				// orthographic: depth is linear in distance

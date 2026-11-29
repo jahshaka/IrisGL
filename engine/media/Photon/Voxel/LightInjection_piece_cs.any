@@ -163,8 +163,8 @@
 
 @piece( JahInjectionHalfDirect )
 	// THE CLEARED VOXELS' REFERENCE, cascade c's half store direct terms by a literal index (NONDET-1 F1): the injection's
-	// own (chainHalfDirect is its binding alone), so never in the shared reader above - JahScreenAreaVis inserts that one
-	// and declares no chainHalfDirect (a compile failure there when it was, gi.screen_bind and mirror.document_to_engine)
+	// own (chainHalfDirect is its binding alone), so never in the shared reader above (a reader that
+	// declares no chainHalfDirect failed to compile when it was: mirror.document_to_engine)
 	INLINE float4 jahInjHalfDirect( uint c, int3 t )
 	{
 #if JAH_INJ_CHAIN > 7

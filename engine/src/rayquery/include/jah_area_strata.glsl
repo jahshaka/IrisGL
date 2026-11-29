@@ -15,10 +15,9 @@
 // along its normal by the clearance, and the ray AIMED FROM THERE at the stratum's point - so the segment tested ends
 // on the light whatever the lift, and no start runs past an occluder at a grazing angle.
 // THE STRATUM'S GEOMETRY (jahAreaStratumAt: its point, form factor, ray start and reach) is plain GLSL, read by every
-// producer - the ray tier through glslang, the no-ray route's screen job (Jahshaka/ScreenAreaVis, PHOTON-7 stage 7,
-// 7-6) as the Hlms piece JahAreaStrata - and its VISIBILITY is the producer's: the ray below (jahAreaStratum, compiled
-// only for an includer that defines JAH_AREA_STRATA_RAY - glslang predefines every extension's macro it SUPPORTS, so
-// GL_EXT_ray_query cannot tell), the voxel chain's march on the no-ray route.
+// producer - the ray tier through glslang - and its VISIBILITY is the ray below (jahAreaStratum, compiled only for an
+// includer that defines JAH_AREA_STRATA_RAY - glslang predefines every extension's macro it SUPPORTS, so
+// GL_EXT_ray_query cannot tell).
 // Needs of the ray's includer: `tlas` (a JahTlas), jahAlphaRayFlags() and JAH_RQ_PROCEED_TRANSMIT
 // (jah_rq_alpha.glsl, which brings the seam's names: jah_rq.glsl).
 #ifndef JAH_AREA_STRATA_GLSL

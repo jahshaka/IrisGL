@@ -1,7 +1,6 @@
-// THE PIXEL'S AREA LIGHT VISIBILITY'S PARAMETERS (PHOTON-7 stage 7, 7-A) - one block for its two jobs on both
-// producers (the ray tier's rq_area_vis.comp / rq_area_vis_resolve.comp, a uniform block; the no-ray route's
-// Jahshaka/ScreenAreaVis and its resolve, 7-6, a read-only storage block: the includer defines
-// JAH_AREA_VIS_PARAMS_BLOCK first), mirrored member for member by AreaVisShared.h's AreaVisParams. Every member a vec4
+// THE PIXEL'S AREA LIGHT VISIBILITY'S PARAMETERS (PHOTON-7 stage 7, 7-A) - one block for its two jobs (the ray
+// tier's rq_area_vis.comp / rq_area_vis_resolve.comp, a uniform block; a read-only storage block where the includer
+// defines JAH_AREA_VIS_PARAMS_BLOCK first), mirrored member for member by AreaVisShared.h's AreaVisParams. Every member a vec4
 // (std140 and std430 lay them out alike).
 #ifndef JAH_AREA_VIS_PARAMS_GLSL
 #define JAH_AREA_VIS_PARAMS_GLSL
