@@ -1256,8 +1256,6 @@ namespace Ogre
                 return false;
             }
             mSidesTraced = true;
-            if( mLightVctBounceInject->getProperty( "jah_vct_tlas" ) != 1 )
-                mLightVctBounceInject->setProperty( "jah_vct_tlas", 1 );
             mLightVctBounceInject->setNumUavUnits( 5u );
             {
                 DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
