@@ -86,10 +86,12 @@
 			for( int e = 0; e < 2; ++e )
 			{
 				const int n = e == 0 ? jahDirFront[dir * 4 + p] : jahDirBack[dir * 4 + p];
-				const float k = min( plusHalf ? coveragesP[n][axis] : coveragesN[n][axis], 1.0f );
 				const int3 t = jahHalfTexel( iSourceUvw + jahDirOffsets[n], plusHalf ? 0 : 1, axis, jahHalfW );
-				const float3 b = max( OGRE_Load3D( inHalfLight, t, 0 ).xyz - OGRE_Load3D( inHalfDirect, t, 0 ).xyz,
-									  float3( 0, 0, 0 ) );
+				// (a HIDDEN half - GATHER-TRUTH-1 stage 1: its light (0, 0, 0, 0), no surface - weighs nothing, as in the
+				// level-0 read; a covered half otherwise by its coverage)
+				const float4 hl = OGRE_Load3D( inHalfLight, t, 0 );
+				const float k = hl.w > 0.0f ? min( plusHalf ? coveragesP[n][axis] : coveragesN[n][axis], 1.0f ) : 0.0f;
+				const float3 b = max( hl.xyz - OGRE_Load3D( inHalfDirect, t, 0 ).xyz, float3( 0, 0, 0 ) );
 				pair[e] = k > 0.0f ? float4( b, k ) : float4( 0, 0, 0, 0 );
 			}
 			accumVal += compositeAlongAxis( pair[0], pair[1] );

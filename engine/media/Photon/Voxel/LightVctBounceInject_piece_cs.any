@@ -101,12 +101,12 @@
 	@else
 		#define jahStoreLight( x ) jahRoundHalf( x )
 	@end
-	// VOXEL-R13: THE HALF STORE's direct terms (read; the store itself is the gather's own vctProbes[0], the pass writes
-	// its target lightVoxel)
+	// VOXEL-R13: THE HALF STORE's direct terms (read, and zeroed for a hidden half; the store itself is the gather's own
+	// vctProbes[0], the pass writes its target lightVoxel)
 	@insertpiece( JahVoxelHalves )
 	INLINE float4 jahHalfDirectLoad( int3 t )
 	{
-		return OGRE_Load3D( halfStoreDirect, t, 0 );
+		return imageLoad( halfStoreDirect, t );
 	}
 @end
 
@@ -223,8 +223,8 @@
 	// within the rounding orbit's own floor, 0.5 / (1 - r) steps; the scheduler's no-move (ii) below reads the brick's
 	// move alone (the door passes every brick every frame), never the store. Outside the door the word is 0.
 	const bool jahJacobiDoor = p_brickMark.w != 0u;
-	// THE HALVES: held (a) against the store, written into the pass's TARGET (never in place: the voxel rays of this pass
-	// read other cells' halves - the copy-back moves the listed bricks' after it), read back (the store's own rounding),
+	// THE HALVES: held (a) against the store, written into the pass's TARGET (the copy-back moves the listed bricks' into
+	// the store after it; a hidden half's direct term alone is zeroed in place, its own texel), read back (the store's own rounding),
 	// their move under (ii)'s no-move rule. A CLEARED half (its brick's bit 10 - the shift brought it in, a whole injection
 	// wrote it - and still its direct term alone, bit for bit: no pass has reached it) moves by its whole new light: what a
 	// reader read there before was another cascade's (the absolute move's reference, PHOTON-7 stage 5's 5-4), a bound.
@@ -240,13 +240,24 @@
 		// point (a half without coverage holds nothing)
 		const float4 direct = jahHalfDirectLoad( t );
 		float4 target = direct;
+		// A HIDDEN HALF (GATHER-TRUTH-1 stage 1, rq_voxel_sides.comp jahSideInside: its origin inside closed geometry, the
+		// scratch's second word's high half): no surface anything sees - its light AND its direct term (0, 0, 0, 0), so
+		// every reader's filter takes it at weight 0 in both stores; no hold (a held half would keep xyz with no weight)
+		bool hiddenHalf = false;
 		if( jahGathers )
 		{
 			const float2 jahRg = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q )] ) : float2( 0, 0 );
 			const float2 jahB = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q ) + 1u] ) : float2( 0, 0 );
+			hiddenHalf = jahB.y > 0.5f;
 			const float k = min( q < 3 ? jahCovP[q % 3] : jahCovN[q % 3], 1.0f );
 			if( k > 0.0f )
 				target.xyz += reemit * float3( jahRg.x, jahRg.y, jahB.x ) * k;
+		}
+		if( hiddenHalf )
+		{
+			target = float4( 0.0f, 0.0f, 0.0f, 0.0f );
+			if( any( notEqual( floatBitsToUint( direct ), uint4( 0u, 0u, 0u, 0u ) ) ) )
+				imageStore( halfStoreDirect, t, target );
 		}
 		const float4 stored = OGRE_Load3D( vctProbes[0], t, 0 );
 		const float3 step = exp2( floor( log2( max( max( abs( target.xyz ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
@@ -257,7 +268,7 @@
 		const float3 hold = step * max( float3( 1.0 ), min( float3( jahOrbitSteps ), 0.8 * code / step ) );
 		for( int k = 0; k < 3; ++k )
 		{
-			if( !jahJacobiDoor && abs( target[k] - stored[k] ) < hold[k] )
+			if( !jahJacobiDoor && !hiddenHalf && abs( target[k] - stored[k] ) < hold[k] )
 				target[k] = stored[k];
 		}
 		imageStore( lightVoxel, t, jahStoreLight( target ) );
@@ -270,7 +281,9 @@
 			if( abs( moved[k] - stored[k] ) <= jahOrbitSteps * stepN[k] )
 				moved[k] = stored[k];
 		}
-		const float invK = now.w > 0.0 ? 1.0 / now.w : 0.0;
+		// (the weight the move is read over: the larger of the old and the new - a half that becomes hidden moves from
+		// (D k, k) to 0, a move the new weight alone would not see)
+		const float invK = max( now.w, stored.w ) > 0.0 ? 1.0 / max( now.w, stored.w ) : 0.0;
 		jahHalfMoved = max( jahHalfMoved, jahBrickChange( stored.xyz * invK, moved * invK ) );
 		const bool cleared =
 			jahBrickCleared && all( equal( floatBitsToUint( stored ), floatBitsToUint( direct ) ) );

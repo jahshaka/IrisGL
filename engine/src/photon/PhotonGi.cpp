@@ -820,15 +820,11 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
     lighting->setFeedbackOn(mGi.bounces);
     // THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the bounce's rays a side and the world shell they read to
     {
-        // the world's shell end of THIS cascade: eight cells of every cascade up to it (jah_voxel_ray.glsl)
-        float shellEnd = 0.0f;
-        for (size_t k = 0; k <= i && k < mVctCascades.size(); ++k) shellEnd += 8.0f * mVctCascades[k].cell();
         unsigned bounceRays =
             giQualityFacts(mGi.quality, mGiDriverStereo ? GiViewProfile::Vr : GiViewProfile::Desktop).voxelBounceRays;
         if (mEngine && mEngine->armRegistry().on(ArmId::GiTruthRays))   // THE TRUTH DOOR (gi.card_truth): the estimators' high-sample limit
             bounceRays = unsigned(std::max(1.0, mEngine->armRegistry().value(ArmId::GiTruthRays)));
-        lighting->setCacheRays(rayLastShellMetres(), bounceRays,
-                               mVctCascades.empty() ? 0.0f : mVctCascades.front().cell(), shellEnd, i == 0);
+        lighting->setCacheRays(rayLastShellMetres(), bounceRays, mVctCascades.empty() ? 0.0f : mVctCascades.front().cell());
     }
     // THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): the ray tier traces a pass's listed bricks first; the
     // cascade's place in the hit set's chain is found from the lighting (PhotonComponent::volumes' order, innermost first)

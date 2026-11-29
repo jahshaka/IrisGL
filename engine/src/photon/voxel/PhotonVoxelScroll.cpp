@@ -52,7 +52,7 @@ namespace Ogre
         }
 
         /// The live store's volumes, in one fixed order: the shift, the copy-in and the clear walk it.
-        constexpr size_t kVolumes = 16u;
+        constexpr size_t kVolumes = 17u;
         void volumeList( const PhotonVoxelizer::VolumeSet &v, TextureGpu *out[kVolumes] )
         {
             out[0] = v.albedo;
@@ -70,11 +70,13 @@ namespace Ogre
                 out[10u + a] = v.halfSide[a];
                 out[13u + a] = v.halfNrm[a];
             }
+            out[16] = v.halfMark;   // GATHER-TRUTH-1 stage 1: the hidden halves' mark (an integer volume)
         }
         const char *const kVolumeNames[kVolumes] = { "Albedo",    "Emissive",  "AccumVal",  "CoverageP",
                                                       "CoverageN", "PositionP", "PositionN", "Metal",
                                                       "EmitP",     "EmitN",     "HalfSideX", "HalfSideY",
-                                                      "HalfSideZ", "HalfNrmX",  "HalfNrmY",  "HalfNrmZ" };
+                                                      "HalfSideZ", "HalfNrmX",  "HalfNrmY",  "HalfNrmZ",
+                                                      "HalfMark" };
         /// What a whole build clears each volume to (PhotonVoxelizer::clearVoxels): zero, the halves' normals 0.5
         /// (a half's own axis, VOXEL-R13).
         const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -170,6 +172,7 @@ namespace Ogre
             mVolumes.halfSide[a] = dst[10u + a];
             mVolumes.halfNrm[a] = dst[13u + a];
         }
+        mVolumes.halfMark = dst[16];
 
         // THE SCROLL'S JOBS ARE BUILT HERE, AT THE CHAIN'S BUILD (vr.warmup: no shader is compiled on a frame a headset
         // is shown, and a scroll is what the first head movement does): every format's shift and copy dispatched once

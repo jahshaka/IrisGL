@@ -330,8 +330,6 @@ namespace Ogre
         mBounceEnvMips = addLocalBounceShaderParam( "envMips" );
         mBounceEnvSh = addLocalBounceShaderParam( "envSh" );
         mBounceBrickMark = addLocalBounceShaderParam( "brickMark" );
-        mBounceRayParams = addLocalBounceShaderParam( "rayParams" );
-        mBounceRayCounts = addLocalBounceShaderParam( "rayCounts" );
         if( mLocalBounceShaderParams.size() > kBounceParams )
         {
             OGRE_EXCEPT( Exception::ERR_INVALIDPARAMS,
@@ -732,9 +730,9 @@ namespace Ogre
 
         // THE BOUNCE JOB's TEXTURES (VOXEL-R13 stage 2): the albedo; per cascade the readers' eight - the half store, the
         // three directional volumes, the coverage and the position per half (LightVctBounceInject_cs.glsl's arrays, this
-        // cascade's first); then this cascade's emissive (the roughness in its alpha), metal and the half store's direct
-        // terms; and the environment cube last, while one is set.
-        uint8 numNeededTexUnits = static_cast<uint8>( 1u + 8u * ( 1u + numExtraCascades ) + 3u );
+        // cascade's first); then this cascade's emissive (the roughness in its alpha) and metal (the half store's direct
+        // terms are the UAV u1); and the environment cube last, while one is set.
+        uint8 numNeededTexUnits = static_cast<uint8>( 1u + 8u * ( 1u + numExtraCascades ) + 2u );
         if( mEnvCube )
             ++numNeededTexUnits;
 
@@ -831,13 +829,11 @@ namespace Ogre
             }
         }
 
-        // Jahshaka (PHOTON-WRITER-1): the voxeliser's emissive volume (roughness in .w); (METAL-BOUNCE-1) the metal; the
-        // half store's direct terms (VOXEL-R13: each half's fixed point) - all Load3Ds, no sampler.
+        // Jahshaka (PHOTON-WRITER-1): the voxeliser's emissive volume (roughness in .w); (METAL-BOUNCE-1) the metal - both
+        // Load3Ds, no sampler. (The half store's direct terms are u5: the pass zeroes a hidden half's, GATHER-TRUTH-1.)
         texSlot.texture = mVoxelizer->getEmissiveVox();
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         texSlot.texture = mVoxelizer->getMetalVox();
-        mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
-        texSlot.texture = mHalfDirect;
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         // The engine's one table (PhotonSpecularAlbedoBuffer.h), never a copy of it.
         mLightVctBounceInject->setConstBuffer(
@@ -856,10 +852,11 @@ namespace Ogre
             mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         }
 
-        // VOXEL-R13 stage 2: u0 the pass's target in the half store's layout (the buffers follow it: u1 the mask, u2
-        // the list, u3 the state, u4 the TLAS gather's scratch at the ray tier).
-        if( mLightVctBounceInject->getNumUavUnits() != 4u )
-            mLightVctBounceInject->setNumUavUnits( 4u );
+        // VOXEL-R13 stage 2: u0 the pass's target in the half store's layout, u1 the half store's direct terms (read, and
+        // zeroed for a hidden half: GATHER-TRUTH-1 stage 1); the buffers follow them: u2 the mask, u3 the list, u4 the
+        // state, u5 the TLAS gather's scratch at the ray tier.
+        if( mLightVctBounceInject->getNumUavUnits() != 5u )
+            mLightVctBounceInject->setNumUavUnits( 5u );
 
         DescriptorSetUav::TextureSlot uavSlot( DescriptorSetUav::TextureSlot::makeEmpty() );
         // (READ-WRITE: the pass reads back what it wrote - its move is the store's own, PHOTON-7 stage 4)
@@ -867,6 +864,8 @@ namespace Ogre
         uavSlot.texture = mLightBounce;
         uavSlot.pixelFormat = jahLightVoxelUavFormat();  // JAHSHAKA fork ae2ed529f+155a56bf8 (was 0080)
         mLightVctBounceInject->_setUavTexture( 0, uavSlot );
+        uavSlot.texture = mHalfDirect;
+        mLightVctBounceInject->_setUavTexture( 1, uavSlot );
     }
     //-------------------------------------------------------------------------
     void PhotonVoxelLighting::setupGlslTextureUnits()
@@ -875,10 +874,10 @@ namespace Ogre
         // THE LIST'S LENGTH IS PARAMETERS, NOT UNITS (Jahshaka, PHOTON-VOXEL-5; the VOXEL-4 audit's F1): the two fixed
         // entries (the albedo, the target), then ONE array parameter per texture variable (the half store, the three
         // axes, the coverage and the position per half - each an array over every cascade), then the singles in
-        // setupBounceTextures' order (VOXEL-R13 stage 2: the emissive, the metal, the half store's direct terms).
+        // setupBounceTextures' order (VOXEL-R13 stage 2: the emissive, the metal; the half store's direct terms are a UAV).
         const size_t numTextureVariables = 8u;
-        const char *singles[3] = { "voxelEmissiveTex", "voxelMetalTex", "halfStoreDirect" };
-        const size_t numNeededParams = 2u + numTextureVariables + 3u;
+        const char *singles[2] = { "voxelEmissiveTex", "voxelMetalTex" };
+        const size_t numNeededParams = 2u + numTextureVariables + 2u;
 
         ShaderParams &glslShaderParams = mLightVctBounceInject->getShaderParams( "glsl" );
         if( glslShaderParams.mParams.size() != numNeededParams ||
@@ -899,7 +898,7 @@ namespace Ogre
                 param.setManualValue( textureUnitsTmp, static_cast<uint32>( numExtraCascades + 1u ) );
                 glslShaderParams.mParams.push_back( param );
             }
-            for( size_t i = 0u; i < 3u; ++i )
+            for( size_t i = 0u; i < 2u; ++i )
             {
                 param.name = singles[i];
                 param.setManualValue( texSlotIdx++ );
@@ -1162,19 +1161,6 @@ namespace Ogre
             const uint32 mark[4] = { 1u, mBrickDims[0], mBrickDims[1], mJacobiDoor ? 1u : 0u };   // (w: the Jacobi door)
             mBounceBrickMark->setManualValue( mark, 4u );
         }
-        // THE CACHE RAYS (PHOTON-7 stage 10, 10-1): this cascade's world origin (a voxel's world key) and the last
-        // world shell in its normalised units (a cube: one size), the rays a side
-        {
-            const Vector3 o = mVoxelizer->getVoxelOrigin();
-            const Vector3 size = mVoxelizer->getVoxelSize();
-            const float rayParams[4] = { o.x, o.y, o.z, size.x > 0.0f ? mCacheRayShell / size.x : 0.0f };
-            mBounceRayParams->setManualValue( rayParams, 4u );
-            const float rayCounts[4] = { float( std::max( mCacheRays, 1u ) ),
-                                         size.x > 0.0f ? mCacheRayBias / size.x : 0.0f,
-                                         size.x > 0.0f ? mCacheRayFirstShell / size.x : 0.0f,
-                                         mCacheRayFinest ? 1.0f : 0.0f };
-            mBounceRayCounts->setManualValue( rayCounts, 4u );
-        }
 
         mBounceShaderParams->mParams.swap( mLocalBounceShaderParams );
         mBounceShaderParams->setDirty();
@@ -1194,15 +1180,15 @@ namespace Ogre
             bufSlot.access = ResourceAccess::ReadWrite;
             bufSlot.buffer = mBrickBuffer;
             bufSlot.sizeBytes = mBrickBuffer->getTotalSizeBytes();
-            mLightVctBounceInject->_setUavBuffer( 1u, bufSlot );
+            mLightVctBounceInject->_setUavBuffer( 2u, bufSlot );
             bufSlot.access = ResourceAccess::Read;
             bufSlot.buffer = mBrickList;
             bufSlot.sizeBytes = mBrickList->getTotalSizeBytes();
-            mLightVctBounceInject->_setUavBuffer( 2u, bufSlot );
+            mLightVctBounceInject->_setUavBuffer( 3u, bufSlot );
             bufSlot.access = ResourceAccess::ReadWrite;
             bufSlot.buffer = mBrickState[mBrickStateCur];
             bufSlot.sizeBytes = mBrickState[mBrickStateCur]->getTotalSizeBytes();
-            mLightVctBounceInject->_setUavBuffer( 3u, bufSlot );
+            mLightVctBounceInject->_setUavBuffer( 4u, bufSlot );
         }
 
         // THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): at the ray tier the listed bricks' sides are traced
@@ -1229,6 +1215,7 @@ namespace Ogre
                     job.halfSide[a] = mVoxelizer->getHalfSideVox( a );
                     job.halfNrm[a] = mVoxelizer->getHalfNrmVox( a );
                 }
+                job.halfMark = mVoxelizer->getHalfMarkVox();
                 traced = mSideTracer( job ) == 1;
             }
             if( !traced )
@@ -1241,14 +1228,14 @@ namespace Ogre
                 return false;
             }
             mSidesTraced = true;
-            mLightVctBounceInject->setNumUavUnits( 5u );
+            mLightVctBounceInject->setNumUavUnits( 6u );
             {
                 DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
                 bufSlot.offset = 0u;
                 bufSlot.access = ResourceAccess::Read;
                 bufSlot.buffer = scratch;
                 bufSlot.sizeBytes = scratch->getTotalSizeBytes();
-                mLightVctBounceInject->_setUavBuffer( 4u, bufSlot );
+                mLightVctBounceInject->_setUavBuffer( 5u, bufSlot );
             }
         }
 
@@ -1796,6 +1783,9 @@ namespace Ogre
             texSlot.texture = mVoxelizer->getHalfNrmVox( a );
             mLightInjectionJob->setTexture( uint8( 8u + a ), texSlot );
         }
+        // GATHER-TRUTH-1 stage 1: the hidden halves' mark (11) - a marked half's two stores stay zero through the relight
+        texSlot.texture = mVoxelizer->getHalfMarkVox();
+        mLightInjectionJob->setTexture( 11u, texSlot );
         float chainOrigin[4u * c_maxCascades] = {};
         float chainRes[4u * c_maxCascades] = {};
         {

@@ -88,6 +88,12 @@ namespace Ogre
         /// its lamp march start on its own faces with its own normal from them (the light injection, the bounce).
         TextureGpu *mHalfSideVox[3] = {};
         TextureGpu *mHalfNrmVox[3] = {};
+        /// GATHER-TRUTH-1 stage 1: THE HIDDEN HALVES' MARK (R8_UINT, level 0, a voxel's bit q = 3 h + a set where that
+        /// half's ray origin lies INSIDE closed geometry - rq_voxel_sides.comp's winding test). Written by the side job
+        /// (the one judge, it traces), read by the light injection (a marked half's two stores stay zero through every
+        /// relight). A volume of the voxeliser's set, so it lives with the geometry it judges: cleared by every build
+        /// and region clear, shifted by a scroll, an entering slab unmarked until the side job passes it.
+        TextureGpu *mHalfMarkVox = nullptr;
 
         RenderSystem      *mRenderSystem = nullptr;
         VaoManager        *mVaoManager = nullptr;
@@ -129,6 +135,7 @@ namespace Ogre
         /// VOXEL-R13: `axis` 0..2 - both halves of that axis (mHalfSideVox / mHalfNrmVox).
         TextureGpu *getHalfSideVox( size_t axis ) { return mHalfSideVox[axis]; }
         TextureGpu *getHalfNrmVox( size_t axis ) { return mHalfNrmVox[axis]; }
+        TextureGpu *getHalfMarkVox() { return mHalfMarkVox; }
 
         TextureGpuManager *getTextureGpuManager();
         RenderSystem      *getRenderSystem();

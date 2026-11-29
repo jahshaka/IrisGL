@@ -66,6 +66,8 @@ namespace Ogre
         /// starts on its faces along their normal
         TextureGpu *halfSide[3] = { nullptr, nullptr, nullptr };
         TextureGpu *halfNrm[3] = { nullptr, nullptr, nullptr };
+        /// GATHER-TRUTH-1 stage 1: the cascade's hidden halves' mark (PhotonVoxelizerSourceBase.h), the job writes it
+        TextureGpu *halfMark = nullptr;
     };
 
     class PhotonVoxelizerSourceBase;
@@ -247,8 +249,6 @@ namespace Ogre
         /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1; setCacheRays): the last world shell, metres, and the rays a side.
         float             mCacheRayShell = 0.0f;
         float             mCacheRayBias = 0.0f;
-        float             mCacheRayFirstShell = 0.0f;
-        bool              mCacheRayFinest = true;
         uint32            mCacheRays = 16u;
         /// One dispatch of the feedback job in `mode` (PhotonBrickFeedback_cs.glsl), one thread per brick unless the
         /// mode says otherwise; `source` and `activation` for ACCUM and PRE, `shift` for SHIFT.
@@ -324,8 +324,6 @@ namespace Ogre
         uint64 mBrickUpdates = 0u, mBrickReadingsSkipped = 0u;
         ShaderParams::Param *mInjectBrickDims = nullptr;
         ShaderParams::Param *mBounceBrickMark = nullptr;
-        ShaderParams::Param *mBounceRayParams = nullptr;
-        ShaderParams::Param *mBounceRayCounts = nullptr;
         void ensureBrickMask();
         void requestBrickReading();
         ShaderParams::Param *mInjectKeepLo = nullptr;
@@ -499,18 +497,15 @@ namespace Ogre
         /// document's bounces off - THE DIRECT STORE ALONE: the lamps' direct light and nothing a surface re-emits of
         /// the sky or of another surface (no pass ever runs, and update() reads the brick mask back itself).
         void setFeedbackOn( bool on ) { mFeedbackOn = on; }
-        /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the bounce gathers each voxel side by `rays` occupancy rays
-        /// (jah_voxel_ray.glsl), the last cascade read to the world shell `lastShellMetres` (the outermost cascade's
-        /// guaranteed radius: PhotonComponent::rayLastShellMetres), each started `biasMetres` off its surface (the
-        /// finest cascade's cell, at every cascade), this cascade's own rays reading it to the WORLD's shell end
-        /// `firstShellMetres` (the sum of eight cells of every cascade up to this one).
-        void setCacheRays( float lastShellMetres, uint32 rays, float biasMetres, float firstShellMetres, bool finest )
+        /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the side job gathers each half by `rays` TLAS rays
+        /// (rq_voxel_sides.comp), read to the world shell `lastShellMetres` (the outermost cascade's guaranteed radius:
+        /// PhotonComponent::rayLastShellMetres), each started `biasMetres` off its surface (the finest cascade's cell,
+        /// at every cascade).
+        void setCacheRays( float lastShellMetres, uint32 rays, float biasMetres )
         {
-            mCacheRayFinest = finest;
             mCacheRayShell = lastShellMetres;
             mCacheRays = rays;
             mCacheRayBias = biasMetres;
-            mCacheRayFirstShell = firstShellMetres;
         }
         bool getFeedbackOn() const { return mFeedbackOn; }
         /// THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): the ray tier's trace of a pass's listed bricks
@@ -712,9 +707,9 @@ namespace Ogre
         void chainMarchParams( float *chainOrigin, float *chainRes ) const;
         /// The injection job's texture units before the cloud field's (OgreScene::bindCloudInjection binds that
         /// one at this unit): the albedo, emissive, metal and emissive factor per half (0..4), the halves' own faces
-        /// (VOXEL-R13: 5..10, LightInjection_cs.glsl), then from kInjectChainUnit the chain's coverage and position per
+        /// (VOXEL-R13: 5..10, LightInjection_cs.glsl), the hidden halves' mark (11), then from kInjectChainUnit the chain's coverage and position per
         /// half and its half store's direct terms - five arrays of getChainLength().
-        static constexpr uint32 kInjectChainUnit = 11u;
+        static constexpr uint32 kInjectChainUnit = 12u;   // (t11: the hidden halves' mark, GATHER-TRUTH-1 stage 1)
         uint8 injectionTexUnits() const { return static_cast<uint8>( kInjectChainUnit + 5u * getChainLength() ); }
 
         /** THE CASCADE CHAIN'S PARAMETERS, the one definition every reader of the chain

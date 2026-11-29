@@ -561,6 +561,10 @@ namespace Ogre
                     "VctVoxelizer" + StringConverter::toString( getId() ) + "/HalfNrm" + axisName[a],
                     GpuPageOutStrategy::Discard, TextureFlags::Uav, TextureTypes::Type3D );
             }
+            // GATHER-TRUTH-1 stage 1: the hidden halves' mark (PhotonVoxelizerSourceBase.h) - level 0 only
+            mHalfMarkVox = mTextureGpuManager->createTexture(
+                "VctVoxelizer" + StringConverter::toString( getId() ) + "/HalfMark", GpuPageOutStrategy::Discard,
+                TextureFlags::ManualTexture | TextureFlags::Uav, TextureTypes::Type3D );
 
         }
 
@@ -679,6 +683,12 @@ namespace Ogre
             mHalfNrmVox[a]->setNumMipmaps( 1u );
             mHalfNrmVox[a]->scheduleTransitionTo( GpuResidency::Resident );
         }
+        // (the mark: 1 B a voxel - 2 MiB at 128^3)
+        mHalfMarkVox->scheduleTransitionTo( GpuResidency::OnStorage );
+        mHalfMarkVox->setPixelFormat( PFG_R8_UINT );
+        mHalfMarkVox->setResolution( mWidth, mHeight, mDepth );
+        mHalfMarkVox->setNumMipmaps( 1u );
+        mHalfMarkVox->scheduleTransitionTo( GpuResidency::Resident );
 
         for( size_t i = 0; i < sizeof( textures ) / sizeof( textures[0] ); ++i )
         {
@@ -788,6 +798,7 @@ namespace Ogre
             mComputeTools->prepareForUavClear( mResourceTransitions, mHalfSideVox[a] );
             mComputeTools->prepareForUavClear( mResourceTransitions, mHalfNrmVox[a] );
         }
+        mComputeTools->prepareForUavClear( mResourceTransitions, mHalfMarkVox );
         mRenderSystem->executeResourceTransition( mResourceTransitions );
 
         jahshaka::engine::detail::photonClearUavFloat( mComputeTools, mAlbedoVox, fClearValue );
@@ -808,6 +819,7 @@ namespace Ogre
             jahshaka::engine::detail::photonClearUavFloat( mComputeTools, mHalfSideVox[a], fClearValue );
             jahshaka::engine::detail::photonClearUavFloat( mComputeTools, mHalfNrmVox[a], fClearHalfNrm );
         }
+        jahshaka::engine::detail::photonClearUavUint( mComputeTools, mHalfMarkVox, uClearValue );   // (nothing marked)
         OgreProfileGpuEnd( "VCT Voxelization Clear" );
     }
     //-------------------------------------------------------------------------
@@ -900,6 +912,7 @@ namespace Ogre
             v.halfSide[a] = mHalfSideVox[a];
             v.halfNrm[a] = mHalfNrmVox[a];
         }
+        v.halfMark = mHalfMarkVox;
         return v;
     }
     //-------------------------------------------------------------------------

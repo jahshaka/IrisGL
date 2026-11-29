@@ -46,12 +46,8 @@ vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelEmissiveTex;
 // dielectric's 0.04 too), re-emitted by the lobe's hemispherical integral. A plain Load3D, no sampler.
 vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelMetalTex;
 @add( vctTexUnit, 1 )
-// VOXEL-R13: THE HALF STORE's DIRECT TERMS: each half's fixed point L_q = D_q + rho G_q (plain Load3Ds at the voxel
-// written).
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D halfStoreDirect;
-@add( vctTexUnit, 1 )
 
-// JAHSHAKA (PHOTON-ENV-1): THE ONE ENVIRONMENT, at the unit after the half store's direct terms
+// JAHSHAKA (PHOTON-ENV-1): THE ONE ENVIRONMENT, at the unit after the metal
 // (VctLighting::setupBounceTextures binds it last, and only while the host set a
 // cube - the job property jah_env). Sampled with vctProbeSampler.
 @property( jah_env )
@@ -66,18 +62,23 @@ vulkan( layout( ogre_s2 ) uniform sampler vctProbeSampler );
 // THE PASS'S TARGET is the half store's layout (six halves side by side), copied back over the listed bricks.
 layout( vulkan( ogre_u0 ) vk_comma @insertpiece(uav0_pf_type) )
 uniform restrict image3D lightVoxel;
+// VOXEL-R13: THE HALF STORE's DIRECT TERMS: each half's fixed point L_q = D_q + rho G_q, read at the voxel written; and
+// (GATHER-TRUTH-1 stage 1) WRITTEN where the side job marks a half hidden: its direct term zeroed with its light, so no
+// reader's filtered direct twin keeps it (READ-WRITE, each invocation its own voxel's texels; the texture UAVs first).
+layout( vulkan( ogre_u1 ) vk_comma @insertpiece(uav1_pf_type) )
+uniform restrict image3D halfStoreDirect;
 // PHOTON-7 stage 3, THE BRICK MASK (LightInjection_cs.glsl's buffer, word [1] of a brick): the most this frame's pass
 // moved a voxel's total (relative), max-reduced per 8^3 brick - the feedback's per-brick change (stage 4).
-layout( std430, ogre_U1 ) restrict coherent buffer jahBrickLayout { uint jahBrickMask[]; };
+layout( std430, ogre_U2 ) restrict coherent buffer jahBrickLayout { uint jahBrickMask[]; };
 // PHOTON-7 stage 4, THE FEEDBACK (PhotonBrickFeedback_cs.glsl): the ACTIVE bricks this pass covers (8 groups of 4^3 a
 // brick, an indirect dispatch), and their state - words 4 (the most a voxel's total moved, absolute) and 5 (the brick's
 // sensitivity: its voxels' re-emission over their own code) written here.
-layout( std430, ogre_U2 ) restrict readonly buffer jahFbListLayout { uint jahFbList[]; };
-layout( std430, ogre_U3 ) restrict coherent buffer jahFbStateLayout { uint jahFbState[]; };
+layout( std430, ogre_U3 ) restrict readonly buffer jahFbListLayout { uint jahFbList[]; };
+layout( std430, ogre_U4 ) restrict coherent buffer jahFbStateLayout { uint jahFbState[]; };
 // PHOTON-7 stage 10, 10-2b: THE SIDES' GATHER BY TLAS RAYS (rayquery/rq_voxel_sides.comp, dispatched before this job over the
 // same list): per listed brick slot, per voxel of it (x + 8 y + 64 z), per side, the gathered radiance as two
 // packHalf2x16 words.
-layout( std430, ogre_U4 ) restrict readonly buffer jahSideGatherLayout { uint jahSideGather[]; };
+layout( std430, ogre_U5 ) restrict readonly buffer jahSideGatherLayout { uint jahSideGather[]; };
 
 layout( local_size_x = @value( threads_per_group_x ),
         local_size_y = @value( threads_per_group_y ),
@@ -105,12 +106,6 @@ vulkan( layout( ogre_P0 ) uniform Params { )
 	// PHOTON-7 stage 3: yz = the bricks along x and y (the mask's and the state's index); w = the Jacobi door (GATHER-TRUTH-1
 	// stage 0: 1 lifts the write hold, the measuring door gi.bounceJacobi's cascades).
 	uniform uint4 brickMark;
-	// PHOTON-7 stage 10, 10-1: THE CACHE RAYS - xyz this cascade's volume origin (world: a voxel's world key), w the
-	// last world shell (this cascade's normalised units); and x the rays a side, y the start bias (the finest cascade's
-	// cell, in this cascade's normalised units), z this cascade's own world shell end D (the same units), w 1 when this
-	// cascade is the finest (its planar cells take the ray's plane test)
-	uniform float4 rayParams;
-	uniform float4 rayCounts;
 vulkan( }; )
 
 #define p_voxelCellSize voxelCellSize
@@ -120,8 +115,6 @@ vulkan( }; )
 #define p_vctFromPreviousProbeToNext fromPreviousProbeToNext
 #define p_envMips envMips
 #define p_envSh envSh
-#define p_rayParams rayParams
-#define p_rayCounts rayCounts
 #define p_brickMark brickMark
 
 @insertpiece( HeaderCS )

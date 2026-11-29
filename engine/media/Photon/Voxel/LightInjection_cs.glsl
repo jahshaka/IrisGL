@@ -72,12 +72,15 @@ vulkan_layout( ogre_t7 ) uniform texture3D voxelHalfSideZ;
 vulkan_layout( ogre_t8 ) uniform texture3D voxelHalfNrmX;
 vulkan_layout( ogre_t9 ) uniform texture3D voxelHalfNrmY;
 vulkan_layout( ogre_t10 ) uniform texture3D voxelHalfNrmZ;
+// GATHER-TRUTH-1 stage 1: THE HIDDEN HALVES' MARK at t11 (PhotonVoxelizerSourceBase.h; rq_voxel_sides.comp writes it): bit
+// q = 3 h + a where that half's ray origin lies inside closed geometry - its two stores written (0, 0, 0, 0).
+vulkan_layout( ogre_t11 ) uniform utexture3D voxelHalfMark;
 
 // Jahshaka (PHOTON-7 stage 1, L1: LIGHT IS A WORLD FUNCTION): THE CHAIN'S GEOMETRY - every cascade's coverage per
 // half-axis (the faces looking +a, -a) and surface position per half, level 0, as four arrays over the WHOLE tier
 // chain (one permutation per chain length; this cascade is entry chainSelf, the ones inside it bound but never read):
 // the shadow march runs through the chain on fixed shells (JahInjectionReader's jahInjectVisibility).
-@pset( jahInjTex, 11 )
+@pset( jahInjTex, 12 )
 vulkan_layout( ogre_t@value(jahInjTex) ) uniform texture3D chainCovP[@value( hlms_num_vct_cascades )];
 @add( jahInjTex, hlms_num_vct_cascades )
 vulkan_layout( ogre_t@value(jahInjTex) ) uniform texture3D chainCovN[@value( hlms_num_vct_cascades )];

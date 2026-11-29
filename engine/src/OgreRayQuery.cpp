@@ -12139,13 +12139,15 @@ struct VoxelSideParams {
 };
 /// The job's own four (the params, the list, the scratch, the counts), the hit set at 0 and 5..36 (the cards'
 /// gather's slots) and the escape shares at 37 (PHOTON-7 11-2 (6)).
-constexpr unsigned kVoxelSideBindings = 44u;
+constexpr unsigned kVoxelSideBindings = 45u;
 constexpr unsigned kVoxelSideShareBinding = 37u;
 /// VOXEL-R13 stage 1: THE CASCADE'S HALVES' OWN FACES (38..40 their centroids across the axis, 41..43 their normals, per
 /// axis): each half's gather starts on its own faces (rq_voxel_sides.comp)
 constexpr unsigned kVoxelSideHalfBinding = 38u;
-static_assert(kVoxelSideBindings == kHitSetBindings + 5u + 6u,
-              "the sides' gather set is the hit set, its own four, the shares and the halves' six");
+/// GATHER-TRUTH-1 stage 1: THE HIDDEN HALVES' MARK (44, a storage image the job writes: PhotonVoxelizerSourceBase.h)
+constexpr unsigned kVoxelSideMarkBinding = 44u;
+static_assert(kVoxelSideBindings == kHitSetBindings + 5u + 6u + 1u,
+              "the sides' gather set is the hit set, its own four, the shares, the halves' six and the mark");
 constexpr unsigned kVoxelSideCounts = 9u;
 }   // namespace
 
@@ -12175,6 +12177,10 @@ bool RayQueryTier::makeVoxelSidePipelineNow(std::string &err) {
         b[kVoxelSideHalfBinding + i].descriptorCount = 1u;
         b[kVoxelSideHalfBinding + i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
+    b[kVoxelSideMarkBinding].binding = kVoxelSideMarkBinding;
+    b[kVoxelSideMarkBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    b[kVoxelSideMarkBinding].descriptorCount = 1u;
+    b[kVoxelSideMarkBinding].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     DescriptorPoolPlan plan;
     if (!plan.makeLayout(mVk, b, kVoxelSideBindings, kMaxTimedScenes * kVoxelSideRing, mVsSetLayout, err,
                          "rayquery/voxel-sides"))
@@ -12280,7 +12286,9 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
         if (!t) return wait();
         halfViews[i] = textureView(t, RayViewKind::Sampled);
     }
-    if (!inputsMade("the voxel sides", halfViews, 6u) || !hitSetInputsMade(*this, "the voxel sides (its hit set)", hs))
+    if (!job.halfMark) return wait();
+    const VkImageView markView = textureView(job.halfMark, RayViewKind::Storage);
+    if (!inputsMade("the voxel sides", halfViews, 6u) || !inputsMade("the voxel sides (the mark)", &markView, 1u) || !hitSetInputsMade(*this, "the voxel sides (its hit set)", hs))
         return wait();
     foldVoxelSideCounts(v);
     const unsigned slot = v.call % kVoxelSideRing;
@@ -12401,6 +12409,11 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
         halfImg[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         own(kVoxelSideHalfBinding + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo = &halfImg[i];
     }
+    // GATHER-TRUTH-1 stage 1: the hidden halves' mark, written (made with the guard)
+    VkDescriptorImageInfo markImg{};
+    markImg.imageView = markView;
+    markImg.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    own(kVoxelSideMarkBinding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &markImg;
     vkUpdateDescriptorSets(mVk, kVoxelSideBindings, w, 0, nullptr);
 
     // ---- THE LAYOUTS through Ogre's solver, before the command buffer is taken: the hit set read, the list and the
@@ -12423,6 +12436,9 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
                 solver.resolveTransition(trans, job.halfNrm[i], Ogre::ResourceLayout::Texture,
                                          Ogre::ResourceAccess::Read, computeStage);
         }
+        // (the mark: each voxel's word written whole by its own invocation - the light injection reads it later)
+        solver.resolveTransition(trans, job.halfMark, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
+                                 computeStage);
         mRs->executeResourceTransition(trans);
     }
     VkCommandBuffer cmd = frameCmd();

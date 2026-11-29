@@ -107,6 +107,7 @@ namespace Ogre
             TextureGpu *emit[2] = {};   ///< JUNCTION-NORMAL-1: the emissive factor per half-axis
             TextureGpu *halfSide[3] = {};   ///< VOXEL-R13: the halves' faces across their axis, per axis
             TextureGpu *halfNrm[3] = {};    ///< VOXEL-R13: the halves' faces' mean normal, per axis
+            TextureGpu *halfMark = nullptr;   ///< GATHER-TRUTH-1 stage 1: the hidden halves' mark (R8_UINT)
         };
         /// A box of the volume's cells: [x, x + w) x [y, y + h) x [z, z + d) - and where its voxels are STORED
         /// (PHOTON-7 stage 2): the cell permuted by `storeAxis` (0: (x, y, z); 1: (y, x, z); 2: (z, x, y)) plus

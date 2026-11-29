@@ -242,6 +242,27 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
 	JAH_RQ_LOOP_END_
 
+/// THE CROSSINGS LOOP (GATHER-TRUTH-1 stage 1: a line's winding number, rq_voxel_sides.comp jahSideInside) - a query
+/// started with JAH_RQ_FLAGS_NO_OPAQUE hands back EVERY triangle on the ray as a candidate, each once (every bottom-level
+/// structure carries NO_DUPLICATE_ANY_HIT), none confirmed: each one counted into the int `w` by its wound facing along
+/// the ray's direction `d` - a back face +1 (the ray leaves a solid), a front face -1 (it enters one), a two-sided sheet
+/// 0 (it bounds none); bounded like every other, `cut` a bool the caller declares and reads (a cut count judges nothing).
+#define JAH_RQ_PROCEED_CROSSINGS( q, d, w, cut )                                                  \
+	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
+		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE )                                     \
+		{                                                                                         \
+			const uint jahXSlot_ = uint( jahRqCustomIndex( q, false ) );                             \
+			vec3 jahXWound_;                                                                      \
+			if( ( jahHitFlags( jahXSlot_ ) & kJahHitGpuTwoSided ) == 0u &&                           \
+				jahHitWoundNormal( jahXSlot_, uint( jahRqGeometry( q, false ) ),                       \
+								   uint( jahRqPrimitive( q, false ) ), jahRqObjectToWorld( q, false ), jahXWound_ ) ) \
+			{                                                                                     \
+				const float jahXF_ = dot( jahXWound_, ( d ) );                                     \
+				( w ) += jahXF_ > 0.0 ? 1 : ( jahXF_ < 0.0 ? -1 : 0 );                             \
+			}                                                                                     \
+		}                                                                                         \
+	JAH_RQ_LOOP_END_
+
 /// THE LOOP every ray query runs in place of `while( jahRqProceed( q ) ) {}`:
 /// a triangle candidate (only an alpha-tested instance makes one) is confirmed
 /// where its mask is solid. `cut` a bool the caller declares and reads first (a cut ray answers as occluded).

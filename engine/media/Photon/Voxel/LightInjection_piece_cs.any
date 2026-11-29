@@ -640,6 +640,10 @@
 	// (radiance x k, k) with k the half's coverage capped at 1: the half store's texel (and with a bounce its direct
 	// term's), and the fused step 0's input below (the directional level 0 is composited from the same values). Level 0
 	// holds nothing else: the two sides the store held are deleted (VOXEL-R13 stage 2).
+	// A HIDDEN HALF (GATHER-TRUTH-1 stage 1: its bit in the mark, rq_voxel_sides.comp's winding test - its origin inside
+	// closed geometry) holds nothing in either store: written (0, 0, 0, 0) by every injection, whole or delta, so no
+	// relight restores what the bounce zeroed (the mark lives with the voxeliser's geometry: a build clears it)
+	const uint jahHiddenMask = texelFetch( voxelHalfMark, int3( voxelId ), 0 ).x;
 	float4 jahHalfVal[6];
 	@foreach( 2, jh )
 	@foreach( 3, ja )
@@ -647,7 +651,7 @@
 		const int h = @jh;
 		const int a = @ja;
 		const float k = min( h == 0 ? covP0[a] : covN0[a], 1.0f );
-		jahHalfVal[h * 3 + a] = k > 0.0f && c > 0.0f
+		jahHalfVal[h * 3 + a] = k > 0.0f && c > 0.0f && ( ( jahHiddenMask >> uint( h * 3 + a ) ) & 1u ) == 0u
 									? float4( ( halfLight[h * 3 + a] +
 												emissive * ( emitU[h][a] / ( 1.0f - emitU[h][a] ) ) ) * k, k )
 									: float4( 0.0f, 0.0f, 0.0f, 0.0f );

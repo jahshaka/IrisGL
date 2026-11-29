@@ -129,6 +129,9 @@ namespace Ogre
                 mHalfSideVox[a] = 0;
                 mHalfNrmVox[a] = 0;
             }
+            if( mHalfMarkVox )
+                mTextureGpuManager->destroyTexture( mHalfMarkVox );
+            mHalfMarkVox = nullptr;
 
             mAlbedoVox = 0;
             mEmissiveVox = 0;

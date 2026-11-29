@@ -39,5 +39,6 @@
 #define JAH_RQ_FLAGS_NONE gl_RayFlagsNoneEXT
 #define JAH_RQ_FLAGS_FIRST_HIT gl_RayFlagsTerminateOnFirstHitEXT
 #define JAH_RQ_FLAGS_OPAQUE gl_RayFlagsOpaqueEXT
+#define JAH_RQ_FLAGS_NO_OPAQUE gl_RayFlagsNoOpaqueEXT   // (every triangle a candidate: a line's crossings counted)
 
 #endif

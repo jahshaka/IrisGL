@@ -65,6 +65,9 @@ layout( set = 0, binding = 40 ) uniform sampler3D halfSideZ;
 layout( set = 0, binding = 41 ) uniform sampler3D halfNrmX;
 layout( set = 0, binding = 42 ) uniform sampler3D halfNrmY;
 layout( set = 0, binding = 43 ) uniform sampler3D halfNrmZ;
+/// GATHER-TRUTH-1 stage 1: THIS CASCADE's HIDDEN HALVES' MARK (PhotonVoxelizerSourceBase.h): a voxel's bit q set where half q's
+/// origin lies inside closed geometry (jahSideHidden); every listed voxel's word written whole, the light injection reads it
+layout( r8ui, set = 0, binding = 44 ) uniform writeonly uimage3D jahHalfMark;
 
 // ---- THE HIT SET (ScreenProbeGather.h HitSetSources; RayQueryTier::gatherCards' kCardGatherHitSlots) ----------------
 layout( set = 0, binding = 5 ) uniform sampler3D voxelHalf[kMaxCascades];   // VOXEL-R13: the half store
@@ -137,12 +140,42 @@ vec4 jahCardLobe( float v, float r )
 const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, kCountNoSample = 4u, kCountSky = 5u,
 		   kCountTexels = 6u, kCountEmpty = 7u, kCountBuried = 8u;
 
+/// A HIDDEN HALF (GATHER-TRUTH-1 stage 1; CODING_RULES 1, what blocks blocks - the lead's ruling on spikes/m1d/DIAGNOSTIC-4.md):
+/// its ray ORIGIN lies INSIDE CLOSED GEOMETRY - no light reaches a point inside a solid, so the half is no surface anything
+/// sees. THE TEST IS THE WINDING NUMBER along the line through the origin o on the half's own normal: on each half-line
+/// (+n, then -n) to the world's exit, every triangle it crosses counted by its wound facing - a back face (the ray leaves
+/// a solid) +1, a front face (it enters one) -1, a two-sided sheet 0 (it bounds no solid) - each candidate once (a forced
+/// non-opaque query; every bottom-level structure carries NO_DUPLICATE_ANY_HIT, OgreRayQuery.cpp). Through a union of
+/// closed solids the count is the number of them o lies in, however they overlap (the box's slabs: a point inside a
+/// wall below the ceiling slab's overlap crosses that slab's underside, a front face, first - the closest hit's facing
+/// alone misses it). INSIDE where BOTH half-lines count > 0: an open one-sided surface counts on one side of it only (the
+/// floor under an open quad sees its back: +1 up, 0 down - visible, gi.feedback_closed_box.open). A cut traversal (the
+/// seam's bound) judges nothing: the half is kept. ONE call site; the two half-lines its own loop.
+bool jahSideInside( vec3 o, vec3 n )
+{
+	bool inside = true;
+	for( int s = 0; s < 2 && inside; ++s )
+	{
+		const vec3 d = s == 0 ? n : -n;
+		JahRq q;
+		JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, uint( p.knobs.w ), o, 0.0, d, jahWorldExitT( o, d, p.knobs.y ) );
+		int w = 0;
+		bool cut;
+		JAH_RQ_PROCEED_CROSSINGS( q, d, w, cut )
+		inside = !cut && w > 0;
+	}
+	return inside;
+}
+
 /// THE SIDE'S GATHER (the head of this file): the mean of the N rays' answers from world point P along the side's
 /// world normal n; `sky` counts the misses. A BURIED side (jahRayOriginBuried: its lift crosses a front face - its
 /// origin behind a surface, inside a solid) gathers nothing; `pointError` its stored position's quantum along n.
-vec3 jahSideGatherTlas( vec3 P, vec3 n, float pointError, inout uint c[9], out float share )
+/// `hidden`: the half is HIDDEN (jahSideInside, or buried - the lift's own form of the same law: its origin behind a
+/// surface) - it gathers nothing and the bounce writes it out of both stores.
+vec3 jahSideGatherTlas( vec3 P, vec3 n, float pointError, inout uint c[9], out float share, out bool hidden )
 {
 	share = 0.0;
+	hidden = false;
 	// THE RAYS AT THEIR LAW (GATHER-HANG-1 stage 2; CODING_RULES section 2): each ray a trip, each tracing one - the host
 	// writes max( rays, 1 ), the tier's count or the door gi.truthRays' at most 4096 (OgreFrameMonitor.cpp); the float
 	// tested by its bits before it steers
@@ -151,6 +184,12 @@ vec3 jahSideGatherTlas( vec3 P, vec3 n, float pointError, inout uint c[9], out f
 	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ) ) )
 	{
 		++c[kCountBuried];
+		hidden = true;
+		return vec3( 0.0 );
+	}
+	if( jahSideInside( origin, n ) )
+	{
+		hidden = true;
 		return vec3( 0.0 );
 	}
 	const mat3 basis = jahConeBasisWorld( n );
@@ -251,6 +290,7 @@ void main()
 	vec3 gathered[6] = vec3[6]( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) );
 	float shares[6] = float[6]( 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 );
 	float halfK[6] = float[6]( 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 );
+	uint hiddenMask = 0u;   // (bit q: half q hidden - a bitmask, never a local array indexed by data)
 	const ivec3 ic = ivec3( cell );
 	const vec4 covP = texelFetch( voxelCovP[cc], ic, 0 ), covN = texelFetch( voxelCovN[cc], ic, 0 );
 	const float coverage = max( max( max( covP.x, covP.y ), covP.z ), max( max( covN.x, covN.y ), covN.z ) );
@@ -282,7 +322,10 @@ void main()
 			const float posQ = cellW * ( 0.5 / 65535.0 + 0.5 / 1023.0 * clamp( pO / o, 0.0, 1.0 ) ) / o +
 							   cellW * ( 0.5 / 512.0 ) / max( o, 1.0 / 512.0 ) *
 								   ( 1.0 - abs( nWorld[a] ) );
-			gathered[q] = jahSideGatherTlas( P, nWorld, posQ, c, shares[q] );
+			bool hidden;
+			gathered[q] = jahSideGatherTlas( P, nWorld, posQ, c, shares[q], hidden );
+			if( hidden )
+				hiddenMask |= 1u << uint( q );
 		}
 	}
 	if( p.cascade.w == 1u && coverage > 0.0 )
@@ -308,8 +351,11 @@ void main()
 	for( int q = 0; q < 6; ++q )
 	{
 		jahSideGather[base + 2u * uint( q )] = packHalf2x16( gathered[q].xy );
-		jahSideGather[base + 2u * uint( q ) + 1u] = packHalf2x16( vec2( gathered[q].z, 0.0 ) );
+		// (the second word's high half: the half's HIDDEN mark for the bounce that follows - 1 or 0)
+		jahSideGather[base + 2u * uint( q ) + 1u] =
+			packHalf2x16( vec2( gathered[q].z, ( ( hiddenMask >> uint( q ) ) & 1u ) != 0u ? 1.0 : 0.0 ) );
 	}
+	imageStore( jahHalfMark, ic, uvec4( hiddenMask, 0u, 0u, 0u ) );
 	for( uint k = 0u; k < 9u; ++k )
 	{
 		const uint s = subgroupAdd( c[k] );
