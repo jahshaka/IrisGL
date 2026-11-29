@@ -1341,6 +1341,8 @@ GiStatus PhotonComponent::giStatus() const {
         // rest like any other (scripting.e2e.paused_shot).
         if (st.giAtRest && !mScene.reflectRestPastHandOver()) st.giAtRest = false;
         if (st.giAtRest && !mScene.gatherRestPastHandOver()) st.giAtRest = false;
+        // ...AND THE READERS' HOLD, beside it and never in it (HISTORY-1 stage 3: the still picture waits for both)
+        st.readersHeld = mScene.reflectReadersHeld();
         // ...AND THE FRAME IS COMPLETE (COLD-BOOT-1 item 3, PublishedFrame::Completeness): a scene that drew a placeholder,
         // skipped a pending draw, had a ray consumer refused by its build or wore a fallback texture is not at rest
         if (st.giAtRest && mScene.frameIncomplete()) st.giAtRest = false;

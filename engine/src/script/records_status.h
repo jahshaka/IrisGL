@@ -39,7 +39,7 @@ JAH_RECORD_COUNT(PublishedFrame::Facts::Share, 2);
 JAH_RECORD_COUNT(PublishedFrame::Facts::NodeClips, 2);
 JAH_RECORD_COUNT(PublishedFrame::Facts::Clip, 2);
 JAH_RECORD_COUNT(PublishedFrame::Completion, 5);
-JAH_RECORD_COUNT(GiStatus, 106);
+JAH_RECORD_COUNT(GiStatus, 107);
 JAH_RECORD_COUNT(GiStatus::CascadeStatus, 84);
 JAH_RECORD_COUNT(GatherStatus, 60);
 JAH_RECORD_COUNT(GatherRestRecord, 10);

@@ -5087,6 +5087,9 @@ public:
     bool reflectRestPastHandOver() const;
     /// ...and the gather's (RayQueryTier::gatherRestPastHandOver: N rest frames). True without a ray tier.
     bool gatherRestPastHandOver() const;
+    /// ...and every reflection reader of the scene HELD (RayQueryTier::reflectReadersHeld; GiStatus::readersHeld, the
+    /// still picture's wait). True without a ray tier.
+    bool reflectReadersHeld() const;
     /// The test-and-tool knobs (Engine.h's `setGatherTuning`): every zero means
     /// "what the tier derives", so the default is the shipped configuration.
     void setGatherTuning(const GatherTuning &t) override {

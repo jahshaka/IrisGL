@@ -1690,6 +1690,10 @@ public:
     /// last restart - every texel's composite is then its rest mean, a function of the pose and the rest index alone. A
     /// view that no longer records makes no demand (ScreenProbeGather::kReaderStaleFrames), nor one that cannot rest.
     bool reflectRestPastHandOver(const OgreScene *scene) const;
+    /// EVERY READER HELD (HISTORY-1 stage 3; GiStatus::readersHeld): every reflection view of the scene that records and
+    /// can rest - the same views as above - held its last frame. RayQueryStatus::reflectHeld is ONE view's (the last in
+    /// the map's order), never the scene's.
+    bool reflectReadersHeld(const OgreScene *scene) const;
     /// ...and the gather's (N rest frames: every view that drew the scene's latest frame and can rest, or none).
     bool gatherRestPastHandOver(const OgreScene *scene) const;
     /// The readers' demand span L = N + the due, as cardReadersRestComplete last derived it (0: none yet - stamp always):
@@ -9973,6 +9977,17 @@ bool RayQueryTier::reflectRestPastHandOver(const OgreScene *scene) const {
     return true;
 }
 
+bool RayQueryTier::reflectReadersHeld(const OgreScene *scene) const {
+    for (const auto &kv : mReflects) {
+        const ReflectView &rv = kv.second;
+        if (rv.sceneId != scene->historyId()) continue;
+        if (uint32_t(scene->drawSerial() - rv.recordedDraw) > ScreenProbeGather::kReaderStaleFrames) continue;
+        if (!rv.restableLast) continue;
+        if (!rv.held) return false;
+    }
+    return true;
+}
+
 void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
                                 Ogre::CompositorPass *pass, const HitListBinding &hit) {
     if (!isOpen() || !view || !pass) return;
@@ -14511,6 +14526,10 @@ bool OgreScene::reflectRestPastHandOver() const {
 
 bool OgreScene::gatherRestPastHandOver() const {
     return !mEngine || !mEngine->mRayTier || mEngine->mRayTier->gatherRestPastHandOver(this);
+}
+
+bool OgreScene::reflectReadersHeld() const {
+    return !mEngine || !mEngine->mRayTier || mEngine->mRayTier->reflectReadersHeld(this);
 }
 
 /// HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the row, held inside its band.

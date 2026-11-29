@@ -381,6 +381,11 @@ struct GiStatus {
     /// "the picture has stopped moving" check wait on it, in frames. True with
     /// GI off. (Reflection-probe captures are `staleProbes`, separately.)
     bool giAtRest = true;
+    /// EVERY READER VIEW OF THE SCENE HELD (HISTORY-1 stage 3, the owner's screenshot rule: hold still, settle, capture):
+    /// each reflection view that records this scene and can rest held its last frame (traced nothing: every texel
+    /// stopped). The still picture waits for it after giAtRest (src/bridge/stableoffscreenrender.h); giAtRest does not
+    /// (its waiters would take the holds' frames). True with no such view.
+    bool readersHeld = true;
     /// THE CHAIN STILL OWES VOXEL WORK (PHOTON-7 stage 1's voxel door): a rebuild, a re-voxelisation, a cascade step or an
     /// injection (a light tick, a settle step, a bounce series being measured) - giAtRest's predicate without the
     /// irradiance field's integration. A readback of the voxels (giVoxelVolume, giVoxelStats) taken while it is false
