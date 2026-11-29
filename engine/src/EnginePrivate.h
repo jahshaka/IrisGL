@@ -3199,8 +3199,15 @@ public:
     ~ShaderCache();
 
 private:
-    /// `key` is the hex of the file's LAYER key when it was written (CS-1).
-    struct Entry { std::string name; unsigned long long bytes = 0; std::string hash; std::string key; };
+    /// `key` is the hex of the file's LAYER key when it was written (CS-1); `bytes` and `hash` the file AS STORED, `raw` its
+    /// size before its stored form (7.10: the manifest's sixth column).
+    struct Entry {
+        std::string name;
+        unsigned long long bytes = 0;
+        std::string hash;
+        std::string key;
+        unsigned long long raw = 0;
+    };
     /// One dispatched save: the layers' copies, waiting for the writer
     /// thread; `compileCount` is the counter reading this write makes true
     /// once it lands.

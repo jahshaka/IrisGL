@@ -64,6 +64,7 @@
 
 #include "core/threadbudget.h"   // the boot apply's width (THREADING-1)
 #include "core/files.h"          // the caches' file I/O (NOQT-CORE-1)
+#include <zstd.h>                // the stored layers (7.10; irisgl/thirdparty/zstd, PRIVATE to the engine)
 
 namespace jahshaka { namespace engine {
 namespace detail {
@@ -83,7 +84,9 @@ std::string shortKey(const std::string &hex) { return hex.substr(0, 16); }
 /// every machine is discarded — the escape hatch for a change in THIS file that
 /// none of the other fingerprint terms would notice. 2 = one key PER LAYER
 /// (SPEED-CPU, perf audit CS-1): the manifest names each file's layer key.
-constexpr int kCacheFormat = 2;
+/// 3 = THE STORED FORM (SHADER-SYSTEM-1 7.10): the hlms, microcode and compute
+/// layers stored zstd-compressed, the manifest's sixth column each file's raw size.
+constexpr int kCacheFormat = 3;
 
 /// The four layers, by file name: each is kept or dropped on its own key.
 enum class Layer { Pipeline, Microcode, Hlms, Compute, Unknown };
@@ -93,6 +96,32 @@ Layer layerOf(const std::string &name) {
     if (name == "compute.bin") return Layer::Compute;
     if (name.compare(0, 5, "hlms.") == 0) return Layer::Hlms;
     return Layer::Unknown;
+}
+
+/// THE STORED FORM (SHADER-SYSTEM-1 7.10), ONE RULE BY LAYER: the hlms, microcode and compute layers are stored as ONE
+/// zstd frame each (level 3, the frame's XXH64 content checksum on, its content size in the frame header); pipeline.cache
+/// (the driver's blob: ~1.02x, and the fork reads it raw) and entry-uses.bin stay raw. The manifest's length and hash are
+/// of the STORED bytes (verified before a byte reaches zstd: readVerifiedAt), its sixth column the raw size; the size cap
+/// counts stored bytes. Compressed on the writer thread, decompressed by the load's.
+constexpr int kZstdLevel = 3;
+bool storedCompressed(const std::string &name) {
+    const Layer l = layerOf(name);
+    return l == Layer::Microcode || l == Layer::Hlms || l == Layer::Compute;
+}
+/// `bytes` (a layer's raw bytes) made its stored form, in place: unchanged for a raw layer; false and zstd's error.
+bool packLayer(const std::string &name, std::vector<char> &bytes, std::string &err) {
+    if (!storedCompressed(name)) return true;
+    std::vector<char> z(ZSTD_compressBound(bytes.size()));
+    ZSTD_CCtx *c = ZSTD_createCCtx();
+    if (!c) { err = "no compression context"; return false; }
+    size_t n = ZSTD_CCtx_setParameter(c, ZSTD_c_compressionLevel, kZstdLevel);
+    if (!ZSTD_isError(n)) n = ZSTD_CCtx_setParameter(c, ZSTD_c_checksumFlag, 1);
+    if (!ZSTD_isError(n)) n = ZSTD_compress2(c, z.data(), z.size(), bytes.data(), bytes.size());
+    ZSTD_freeCCtx(c);
+    if (ZSTD_isError(n)) { err = ZSTD_getErrorName(n); return false; }
+    z.resize(n);
+    bytes.swap(z);
+    return true;
 }
 
 /// The SPIR-V compiler the fork's Vulkan render system links (statically, from
@@ -593,10 +622,12 @@ void ShaderCache::releaseLock() {
 //   jahshaka-shader-cache <format>
 //   saved <unix-ms>
 //   shaders <count>
-//   file <name> <bytes> <hash128> <layer key>
+//   file <name> <bytes> <hash128> <layer key> <raw bytes>
 //
 // Each file carries the hex of its LAYER's key (see configure): readManifest
 // hands every entry back and the caller keeps the ones whose key is current.
+// <bytes> and <hash128> are the file's AS STORED; <raw bytes> its size before
+// its stored form (storedCompressed; equal to <bytes> for a raw layer).
 bool ShaderCache::readManifest(std::vector<Entry> &filesOut, bool adopt) const {
     long long saved = 0;
     unsigned shaders = 0;
@@ -625,8 +656,8 @@ bool ShaderCache::readManifestAt(const std::string &dir, std::vector<Entry> &fil
         else if (tag == "shaders")  ls >> shaders;
         else if (tag == "file") {
             Entry e{};
-            ls >> e.name >> e.bytes >> e.hash >> e.key;
-            if (e.name.empty() || e.hash.size() != 32 || e.key.empty()) return false;
+            ls >> e.name >> e.bytes >> e.hash >> e.key >> e.raw;
+            if (!ls || e.name.empty() || e.hash.size() != 32 || e.key.empty()) return false;
             // A name that could escape the directory is a corrupt manifest, not
             // a file to open.
             if (e.name.find('/') != std::string::npos || e.name.find("..") != std::string::npos)
@@ -646,7 +677,7 @@ bool ShaderCache::writeManifestAt(const std::string &dir, const std::vector<Entr
       << "saved " << nowUnixMs() << "\n"
       << "shaders " << shaders << "\n";
     for (const Entry &e : files)
-        o << "file " << e.name << " " << e.bytes << " " << e.hash << " " << e.key << "\n";
+        o << "file " << e.name << " " << e.bytes << " " << e.hash << " " << e.key << " " << e.raw << "\n";
     const std::string s = o.str();
     return iris::files::writeAtomic(iris::files::path(dir + "/" + kManifest), s);
 }
@@ -655,6 +686,7 @@ bool ShaderCache::readVerified(const Entry &e, std::string &out) const { return 
 
 // ONE COPY OF THE BLOB, the read itself (the owner's fast start: a pipeline blob is tens of MB): readAll's string is
 // MOVED into `out`, verified in place, swapped into its layer by load() and wrapped by a MemoryDataStream that owns nothing.
+// A layer stored compressed (storedCompressed) is decoded into its raw bytes after the verify: `out` is the raw layer.
 bool ShaderCache::readVerifiedAt(const std::string &dir, const Entry &e, std::string &out) {
     std::optional<std::string> bytes = iris::files::readAll(iris::files::path(dir + "/" + e.name));
     if (!bytes) return false;
@@ -668,6 +700,26 @@ bool ShaderCache::readVerifiedAt(const std::string &dir, const Entry &e, std::st
         logLine(dir + "/" + e.name + ": checksum mismatch");
         return false;
     }
+    if (!storedCompressed(e.name)) return true;
+    // THE STORED FORM (7.10), verified above, decompressed here: the frame must declare the manifest's raw size (which
+    // bounds the allocation) and decode to exactly it; zstd checks the frame's own XXH64 over the content.
+    const unsigned long long declared = ZSTD_getFrameContentSize(out.data(), out.size());
+    if (declared != e.raw) {
+        logLine(dir + "/" + e.name + ": zstd: its frame declares " +
+                (declared == ZSTD_CONTENTSIZE_ERROR ? std::string("no zstd frame") :
+                 declared == ZSTD_CONTENTSIZE_UNKNOWN ? std::string("no content size") : std::to_string(declared) + " bytes") +
+                ", the manifest's raw size " + std::to_string(e.raw));
+        return false;
+    }
+    std::string raw(e.raw, '\0');
+    const size_t n = ZSTD_decompress(raw.data(), raw.size(), out.data(), out.size());
+    if (ZSTD_isError(n) || n != e.raw) {
+        logLine(dir + "/" + e.name + ": zstd: " +
+                (ZSTD_isError(n) ? std::string(ZSTD_getErrorName(n)) : std::to_string(n) + " bytes decoded of " +
+                                                                           std::to_string(e.raw)));
+        return false;
+    }
+    out.swap(raw);
     return true;
 }
 
@@ -953,7 +1005,16 @@ void ShaderCache::load(Ogre::Root *root) {
     Ogre::GpuProgramManager::getSingleton().setSaveMicrocodesToCache(true);
 
     std::vector<Entry> files;
-    if (!readManifest(files)) { if (mayWipe()) wipe(); loadSeed(); return; }
+    if (!readManifest(files)) {
+        // (an old directory - another kCacheFormat - is simply cold once: forward-only, no reader of an older format)
+        struct stat st {};
+        if (::stat(path(kManifest).c_str(), &st) == 0)
+            logLine(std::string(kManifest) + ": malformed or of another cache format (this build's is " +
+                    std::to_string(kCacheFormat) + ") - starting cold");
+        if (mayWipe()) wipe();
+        loadSeed();
+        return;
+    }
 
     // THE CRASH GUARD (SHADER-SYSTEM-1 7.9): a marker left from the last launch means the driver died loading the blob.
     // The pipeline layer is dropped ALONE, before any file is verified (its absence never sends the whole generation
@@ -1008,7 +1069,7 @@ void ShaderCache::load(Ogre::Root *root) {
         const int layer = e.name == "pipeline.cache" ? 0 : e.name == "microcode.cache" ? 1
                         : e.name.compare(0, 5, "hlms.") == 0 ? 2 : e.name == "compute.bin" ? 3 : -1;
         if (layer >= 0) {
-            mLayerReads[size_t(layer)].bytes += bytes.size();
+            mLayerReads[size_t(layer)].bytes += e.bytes;   // as stored on disk (7.10: the raw layer is `bytes`)
             mLayerReads[size_t(layer)].readMs += msSince(readStart);
         }
         if      (e.name == "pipeline.cache")  pipeline.swap(bytes);
@@ -1467,7 +1528,19 @@ bool ShaderCache::runWrite(PendingWrite &job) {
     // The manifest this write replaces: its files are carried forward, and an unchanged pipeline blob is not rewritten.
     std::vector<Entry> previous;
     readManifest(previous, /*adopt*/ false);   // the writer thread: never publish
-    std::map<std::string, std::vector<char>> out;   // the files this write rewrites, by name
+    std::map<std::string, std::vector<char>> out;   // the files this write rewrites, by name, AS STORED (7.10)
+    std::map<std::string, unsigned long long> rawOf;   // ...and each one's raw size (the manifest's sixth column)
+    auto store = [&](const std::string &name, std::vector<char> bytes) {
+        const unsigned long long raw = bytes.size();
+        std::string err;
+        if (!packLayer(name, bytes, err)) {
+            logLine(name + ": zstd could not compress it (" + err + ") - not written");
+            out.erase(name);
+            return;
+        }
+        out[name] = std::move(bytes);
+        rawOf[name] = raw;
+    };
     auto serialize = [&](const std::string &name, const std::function<void(Ogre::DataStreamPtr &)> &writer) {
         // Named for the file these bytes END UP IN (F11): a log line from inside Ogre's writer names something
         // that exists.
@@ -1476,7 +1549,7 @@ bool ShaderCache::runWrite(PendingWrite &job) {
         writer(s);
         s->close();
         std::vector<char> bytes = mem->take();
-        if (!bytes.empty()) out[name] = std::move(bytes);
+        if (!bytes.empty()) store(name, std::move(bytes));
     };
     // THE STAMPS (EntryUses.h): every entry of every layer the job carries, used this launch or kept at its last use,
     // into `next` (the table written); `held` names each (layer, stamp) that holds an entry - the eviction's index.
@@ -1522,7 +1595,7 @@ bool ShaderCache::runWrite(PendingWrite &job) {
         std::vector<ComputeRecordPtr> records;
         for (const ComputeRecordPtr &r : job.compute)
             if (kept(UseKey{ kUsesCompute, r->inputKey[0], r->inputKey[1] }, below)) records.push_back(r);
-        out["compute.bin"] = writeComputeLayer(records);
+        store("compute.bin", writeComputeLayer(records));
     };
     // A file of the manifest this write carries forward: not rewritten, its layer's key current, still on disk.
     auto carried = [&](const Entry &p) {
@@ -1620,7 +1693,8 @@ bool ShaderCache::runWrite(PendingWrite &job) {
             logLine("could not write " + o.first);
             continue;
         }
-        files.push_back({ o.first, o.second.size(), hex128(o.second.data(), o.second.size()), layerKeyFor(o.first) });
+        files.push_back({ o.first, o.second.size(), hex128(o.second.data(), o.second.size()), layerKeyFor(o.first),
+                          rawOf[o.first] });
     }
 
     // Files we did not rewrite this time are still valid IF THEIR LAYER'S KEY IS
@@ -1979,7 +2053,8 @@ ShaderCacheMerge ShaderCache::merge(const std::string &into, const std::string &
             if (layerOf(e.name) == Layer::Unknown)
                 return refused(s->dir + ": CORRUPT - its manifest names " + e.name + ", no layer of the cache");
             if (!readVerifiedAt(s->dir, e, s->bytes[e.name]))
-                return refused(s->dir + ": CORRUPT - " + e.name + " fails its manifest (missing, its length or its checksum)");
+                return refused(s->dir + ": CORRUPT - " + e.name + " fails its manifest (missing, its length, its checksum or "
+                               "its zstd frame)");
         }
     }
     // FOREIGN IDENTITY: a layer both hold, at another key (another build, GPU, driver or render system) - never merged.
@@ -2100,11 +2175,22 @@ ShaderCacheMerge ShaderCache::merge(const std::string &into, const std::string &
 
     // THE WRITE: the layers, the stamps (a table ahead of its generation only stamps an entry later, never evicts one
     // sooner), then the manifest - the publication: until it is written a reader sees the previous generation.
-    std::vector<Entry> files;
+    // (each layer in its STORED form first, as the writer stores it: a refusal there leaves `into` as it was)
+    std::map<std::string, std::vector<char>> stored;
     for (const auto &o : out) {
-        if (!iris::files::writeAtomic(iris::files::path(into + "/" + o.first), o.second))
+        std::vector<char> &b = stored[o.first];
+        b.assign(o.second.begin(), o.second.end());
+        std::string err;
+        if (!packLayer(o.first, b, err))
+            return refused(into + ": zstd could not compress the merged " + o.first + " (" + err + ")");
+    }
+    std::vector<Entry> files;
+    for (const auto &o : stored) {
+        if (!iris::files::writeAtomic(iris::files::path(into + "/" + o.first),
+                                      std::string_view(o.second.data(), o.second.size())))
             return refused(into + ": could not write " + o.first + " - its manifest was not rewritten");
-        files.push_back({ o.first, o.second.size(), hex128(o.second.data(), o.second.size()), outKey[o.first] });
+        files.push_back({ o.first, o.second.size(), hex128(o.second.data(), o.second.size()), outKey[o.first],
+                          out[o.first].size() });
     }
     if (stamped) {
         const std::vector<char> table = writeUseTable(uses, launch);

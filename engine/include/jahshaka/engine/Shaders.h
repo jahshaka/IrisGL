@@ -351,8 +351,8 @@ struct CompileEntry {
 /// One cache layer's read at boot (ShaderCache::load): 0 bytes = nothing on disk
 struct CompileLayerRead {
     std::string layer;                 ///< "pipeline" | "microcode" | "hlms" | "compute"
-    unsigned long long bytes = 0;      ///< bytes read from disk (verified)
-    double readMs = 0.0;               ///< the read + verify
+    unsigned long long bytes = 0;      ///< bytes read from disk (verified), as stored (7.10: compressed)
+    double readMs = 0.0;               ///< the read + verify + decompress
     double loadMs = 0.0;               ///< Ogre's load / the hlms apply / the compute records' parse
     bool   loaded = false;             ///< the layer stood (ShaderCacheStats::layersNotLoaded's complement)
 };

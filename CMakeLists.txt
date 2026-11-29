@@ -259,7 +259,10 @@ set_target_properties(qjs PROPERTIES POSITION_INDEPENDENT_CODE ON FOLDER "Depend
 # shared library OFF; LEGACY OFF (forward-only: no reader of an older zstd frame format); MULTITHREAD OFF (no thread
 # outside the engine's thread budget). Its static library is position-independent by upstream's own property (it links
 # into the shared libraries that link the engine). Its options honour these variables: its directory sets policy 3.13
-# (CMP0077 NEW).
+# (CMP0077 NEW). BUILD_SHARED_LIBS off around it (the cache holds it ON: its lib/CMakeLists.txt warns at a static-only
+# build under ON), restored after.
+set(_jah_shared_libs ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
 set(ZSTD_BUILD_PROGRAMS OFF)
 set(ZSTD_BUILD_TESTS OFF)
 set(ZSTD_BUILD_SHARED OFF)
@@ -267,6 +270,7 @@ set(ZSTD_BUILD_STATIC ON)
 set(ZSTD_LEGACY_SUPPORT OFF)
 set(ZSTD_MULTITHREAD_SUPPORT OFF)
 add_subdirectory(thirdparty/zstd/build/cmake EXCLUDE_FROM_ALL)
+set(BUILD_SHARED_LIBS ${_jah_shared_libs})
 set_target_properties(libzstd_static PROPERTIES FOLDER "Dependencies/zstd")
 # ...AT -O2 IN DEBUG (the zip library's reason above; source.debug_hot_loops holds it): a layer's compress on the writer
 # thread and its decompress on the boot's load are zstd's own loops.
