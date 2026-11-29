@@ -15,7 +15,7 @@
 // and B-bar likewise. The voxel store re-emits the metal's share of the lobe with them, a ray's hit
 // shades a metal with the directional term, and the pixel's environment term reads it.
 //
-// THE NODES ARE THE INTEGRAL: entry ( i, j ) by a converged quadrature (Studio's tests/support/ggx_albedo.h:
+// THE NODES ARE THE INTEGRAL: entry ( i, j ) by a converged quadrature (Studio's src/lab/ggx_albedo.h:
 // the visibility's edge solved, globally adaptive Gauss-Kronrod) at tolerance 1e-10 - it moves by 4e-09
 // against 1e-12. THE HEMISPHERICAL ROWS ARE THE EXACT MOMENT OF THE BILINEAR DIRECTIONAL TABLE: what
 // jahSpecularAlbedo returns, integrated (2 h^2 [ a_i ( i / 2 + 1 / 6 ) + a_( i+1 ) ( i / 2 + 1 / 3 ) ] per cell,
