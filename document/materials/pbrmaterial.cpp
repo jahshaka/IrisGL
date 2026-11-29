@@ -64,7 +64,6 @@ PbrMaterial::PbrMaterial()
     separateFresnel     = false;
     clearCoat           = 0.0f;
     clearCoatRoughness  = 0.0f;
-    brdf                = 0;      // Default
     receiveShadows      = true;
     emissiveAsLightmap  = false;
 
@@ -212,49 +211,11 @@ void PbrMaterial::setUseFresnelColor(bool use)          { useFresnelColor = use;
 void PbrMaterial::setSeparateFresnel(bool separate)     { separateFresnel = separate; touch(); }
 void PbrMaterial::setClearCoat(float coat)              { clearCoat = coat; touch(); }
 void PbrMaterial::setClearCoatRoughness(float r)        { clearCoatRoughness = r; touch(); }
-void PbrMaterial::setBrdf(int index)                    { brdf = index; touch(); }
 void PbrMaterial::setReceiveShadows(bool receive)       { receiveShadows = receive; touch(); }
 void PbrMaterial::setEmissiveAsLightmap(bool asLightmap){ emissiveAsLightmap = asLightmap; touch(); }
-// The BRDF vocabulary. Six of the renderer's twelve named values: the three
-// families, plain and with SEPARATE diffuse fresnel (the variant that exists
-// for glass, transparent plastics, fur and marbles — surfaces with complex
-// re-scattering). The other six are uncorrelated/legacy-math combinations of
-// these; twelve rows of jargon is worse product than six.
-//
-// INDEX IS THE STORED VALUE AND IT IS PERMANENT: appending is safe, reordering
-// or removing a row silently re-points every saved material.
-const std::vector<PbrMaterial::BrdfName> &PbrMaterial::brdfNames()
-{
-    static const std::vector<BrdfName> kNames = {
-        { "Default",                            "Default" },
-        { "CookTorrance",                       "Cook-Torrance" },
-        { "BlinnPhong",                         "Blinn-Phong" },
-        { "DefaultSeparateDiffuseFresnel",      "Default (Diffuse Fresnel)" },
-        { "CookTorranceSeparateDiffuseFresnel", "Cook-Torrance (Diffuse Fresnel)" },
-        { "BlinnPhongSeparateDiffuseFresnel",   "Blinn-Phong (Diffuse Fresnel)" },
-    };
-    return kNames;
-}
-
-std::string PbrMaterial::brdfEngineName(int index)
-{
-    const auto &names = brdfNames();
-    if (index < 0 || index >= names.size()) return "Default";
-    return names[index].engineName;
-}
-
-bool PbrMaterial::brdfSupportsClearCoat(int index)
-{
-    // The renderer's BRDF value is (family | modifier bits); the clear-coat
-    // path is gated on the FAMILY being Default, so the diffuse-fresnel
-    // variants of Default qualify and Cook-Torrance / Blinn-Phong do not.
-    // Expressed on the names because the bit layout is the renderer's, not
-    // the document's.
-    return iris::text::startsWith(brdfEngineName(index), "Default");
-}
 
 // The shading-model vocabulary. Two values today; the index is the stored value
-// and is permanent, exactly like brdfNames().
+// and is permanent.
 const std::vector<const char *> &PbrMaterial::shadingModelNames()
 {
     static const std::vector<const char *> kNames = { "Lit", "Unlit", "Distortion" };
@@ -262,7 +223,7 @@ const std::vector<const char *> &PbrMaterial::shadingModelNames()
 }
 
 // The workflow vocabulary. Index is the stored value and is permanent, exactly
-// like brdfNames(). "Specular (Fresnel)" is what most PBRs simply call
+// like shadingModelNames(). "Specular (Fresnel)" is what most PBRs simply call
 // "specular" — the renderer's own header says so — so it is worth the longer
 // label rather than shipping two rows a user cannot tell apart.
 const std::vector<const char *> &PbrMaterial::workflowNames()
@@ -313,7 +274,7 @@ const std::vector<std::string> &PbrMaterial::rowsUnusedWhenSpecular()
 //                                                    them; the Unlit family has
 //                                                    no such inputs at all
 //   roughness bounds                                 remap of a value nothing reads
-//   brdf, clearCoat, clearCoatRoughness              a BRDF is the lighting model
+//   clearCoat, clearCoatRoughness                    a coat is a second specular lobe
 //   receiveShadows                                   nothing to receive INTO (an
 //                                                    unlit item still occludes
 //                                                    the shadow map — it casts)
@@ -332,7 +293,7 @@ const std::vector<std::string> &PbrMaterial::rowsUnusedWhenUnlit()
         "roughnessLowerBound", "roughnessUpperBound",
         "normalFactor",
         "emissiveColor", "emissiveIntensity",
-        "brdf", "clearCoat", "clearCoatRoughness",
+        "clearCoat", "clearCoatRoughness",
         "receiveShadows", "emissiveAsLightmap",
         "textureScale", "textureScaleV",
         "textureOffsetU", "textureOffsetV",
@@ -532,7 +493,6 @@ bool PbrMaterial::setValue(std::string_view name, const Value &in)
         take(I(mode));
         if (field == 1) mapAddress[std::string(name.substr(0, name.size() - 7))] = mode;
     }
-    else if (name == "brdf")               take(I(brdf));
     else if (name == "receiveShadows")     take(B(receiveShadows));
     else if (name == "emissiveAsLightmap") take(B(emissiveAsLightmap));
     else if (name == "customPiecePixel")   take(S(customPiecePixel));
@@ -859,18 +819,8 @@ void PbrMaterial::createProperties()
     addProperty(std::move(shadingProp));
 
     // ---- HLMS_ADOPTION P1: the cheap PBS knobs ----
-    // The BRDF picker comes FIRST because it constrains the two coat rows: the
-    // renderer can only carry a clear coat on the Default family, so the panel
-    // disables them on any other pick (D-P1b) and the coat values are kept, not
-    // destroyed.
-    auto brdfProp         = std::make_unique<ListProperty>();
-    brdfProp->id          = id++;
-    brdfProp->displayName = "Shading BRDF";
-    brdfProp->name        = "brdf";
-    for (const auto &n : brdfNames()) brdfProp->labels.push_back(n.displayName);
-    brdfProp->value       = brdf;
-    addProperty(std::move(brdfProp));
-
+    // No lighting-model row: a material has ONE lighting model, the engine's
+    // (MATERIAL-ENERGY-1 stage 2: the per-material BRDF picker deleted).
     auto coatProp         = std::make_unique<FloatProperty>();
     coatProp->id          = id++;
     coatProp->displayName = "Clear Coat";

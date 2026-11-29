@@ -28,6 +28,6 @@ JAH_ENUM_NAMES(PbrTextureSlot, {JAH_ENUMERATOR(PbrTextureSlot, Albedo), JAH_ENUM
 JAH_ENUM_NAMES(DecalMap, {JAH_ENUMERATOR(DecalMap, Diffuse), JAH_ENUMERATOR(DecalMap, Normal), JAH_ENUMERATOR(DecalMap, Emissive)});
 
 JAH_RECORD_COUNT(PbrParams::DetailLayer, 7);
-JAH_RECORD_COUNT(PbrParams, 28);
+JAH_RECORD_COUNT(PbrParams, 27);
 
 }}}  // namespace jahshaka::engine::script

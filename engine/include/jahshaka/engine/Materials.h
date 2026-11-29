@@ -242,27 +242,10 @@ struct PbrParams {
     /// A second specular lobe over the surface — car paint, lacquer, wet
     /// plastic. 0 is INERT: at zero the backend removes the clear-coat shader
     /// blocks entirely rather than multiplying by zero, so a scene that never
-    /// touches these two produces byte-identical pixels.
-    /// Only honoured on the Default BRDF family — see `brdf`.
+    /// touches these two produces byte-identical pixels. A material has ONE
+    /// lighting model, the engine's (MATERIAL-ENERGY-1 stage 2): no BRDF member.
     float  clearCoat          = 0.0f;   ///< 0 none .. 1 full coat
     float  clearCoatRoughness = 0.0f;   ///< the coat's own roughness (0 = mirror)
-
-    /// The shading BRDF, BY NAME. Deliberately not a number: the backend's own
-    /// enumeration is a bitfield whose values are backend-private, and a
-    /// document that stored them would pin us to one renderer's bit layout.
-    /// The six accepted names (anything else falls back to "Default" and is
-    /// reported):
-    ///   "Default"                             physically accurate GGX + Disney diffuse
-    ///   "CookTorrance"                        Beckmann + Cook-Torrance; silk, synthetic fabric
-    ///   "BlinnPhong"                          normalized Blinn-Phong; cheaper
-    ///   "DefaultSeparateDiffuseFresnel"       + separate diffuse fresnel: glass,
-    ///   "CookTorranceSeparateDiffuseFresnel"    transparent plastics, fur, marbles —
-    ///   "BlinnPhongSeparateDiffuseFresnel"      surfaces with complex re-scattering
-    /// CLEAR COAT IS ONLY AVAILABLE ON "Default": the backend gates the whole
-    /// clear-coat shader path on the Default BRDF family. A non-Default BRDF
-    /// therefore IGNORES clearCoat/clearCoatRoughness (the backend reports it);
-    /// the values are not destroyed, so switching back restores them.
-    std::string brdf = "Default";
 
     /// Whether shadow maps darken this surface. `false` is the flat-lit look
     /// used for overlays and signage.
@@ -421,7 +404,7 @@ struct PbrParams {
                uvVelocity[0] == o.uvVelocity[0] && uvVelocity[1] == o.uvVelocity[1] &&
                refractionStrength == o.refractionStrength &&
                clearCoat == o.clearCoat && clearCoatRoughness == o.clearCoatRoughness &&
-               brdf == o.brdf && receiveShadows == o.receiveShadows &&
+               receiveShadows == o.receiveShadows &&
                emissiveAsLightmap == o.emissiveAsLightmap &&
                shadingModel == o.shadingModel &&
                workflow == o.workflow && specularColour == o.specularColour &&

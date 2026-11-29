@@ -5197,7 +5197,7 @@ quint64 SceneMirror::materialFingerprint(iris::Material *material, iris::PbrMate
           << pbr->textureScale << pbr->textureScaleV
           << pbr->textureOffsetU << pbr->textureOffsetV << pbr->textureRotation
           << pbr->textureVelocityU << pbr->textureVelocityV
-          << pbr->shadingModel << pbr->brdf
+          << pbr->shadingModel
           << pbr->clearCoat << pbr->clearCoatRoughness
           << pbr->receiveShadows << pbr->emissiveAsLightmap
           << pbr->workflow
@@ -5474,10 +5474,6 @@ bool SceneMirror::toPbrParams(iris::Material *material, PbrParams &out)
         out.uvVelocity[1]   = pbr->textureVelocityV;
         // No cull here: a document material has none of its own — the NODE's face
         // cull is the authority (CULL-MODE-2).
-        // HLMS_ADOPTION P1. The BRDF crosses as a NAME, never as the document's
-        // index and never as the renderer's enum value: the index is a document
-        // convention and the enum is a renderer bitfield, and the boundary
-        // should carry neither. PbrMaterial::brdfEngineName is the one table.
         // HLMS_ADOPTION P4a. The model term rides PbrParams so the change-guard
         // NOTICES a switch; applying it is a separate, atomic engine call (see
         // the visit() branch) because the two families are different backend
@@ -5485,7 +5481,6 @@ bool SceneMirror::toPbrParams(iris::Material *material, PbrParams &out)
         out.shadingModel = pbr->shadingModel == 2 ? ShadingModel::Distortion
                          : pbr->shadingModel == 1 ? ShadingModel::Unlit
                                                   : ShadingModel::Lit;
-        out.brdf               = iris::PbrMaterial::brdfEngineName(pbr->brdf);
         out.clearCoat          = pbr->clearCoat;
         out.clearCoatRoughness = pbr->clearCoatRoughness;
         out.receiveShadows     = pbr->receiveShadows;

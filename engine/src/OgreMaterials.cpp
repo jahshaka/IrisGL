@@ -70,42 +70,6 @@ void OgreScene::setRefractionsActive(bool active) {
     } JAH_CATCH(mError, );
 }
 
-// The six BRDFs we expose, by NAME (PbrParams::brdf). Ogre's PbsBrdf values are
-// a bitfield — BRDF_MASK selects the family, the high bits are modifiers — and
-// nothing outside this file should ever see one. Six of the pin's twelve named
-// values: the three families, plain and with SEPARATE diffuse fresnel (the
-// variant Ogre documents for glass, transparent plastics, fur and marbles).
-// The remaining six are uncorrelated/legacy-math combinations; offering twelve
-// rows of jargon is worse product than six (HLMS_ADOPTION_SPEC D-P1a).
-//
-// An unknown name is Default, NOT an error: a document written by a newer build
-// must still open, and a material silently falling back to the physically
-// accurate BRDF is the safe direction.
-static Ogre::PbsBrdf::PbsBrdf brdfFromName(const std::string &name, bool *known = nullptr) {
-    struct Row { const char *name = nullptr;
-                 Ogre::PbsBrdf::PbsBrdf value = Ogre::PbsBrdf::Default; };
-    static const Row kRows[] = {
-        { "Default",                            Ogre::PbsBrdf::Default },
-        { "CookTorrance",                       Ogre::PbsBrdf::CookTorrance },
-        { "BlinnPhong",                         Ogre::PbsBrdf::BlinnPhong },
-        { "DefaultSeparateDiffuseFresnel",      Ogre::PbsBrdf::DefaultSeparateDiffuseFresnel },
-        { "CookTorranceSeparateDiffuseFresnel", Ogre::PbsBrdf::CookTorranceSeparateDiffuseFresnel },
-        { "BlinnPhongSeparateDiffuseFresnel",   Ogre::PbsBrdf::BlinnPhongSeparateDiffuseFresnel },
-    };
-    for (const Row &r : kRows)
-        if (name == r.name) { if (known) *known = true; return r.value; }
-    if (known) *known = false;
-    return Ogre::PbsBrdf::Default;
-}
-
-static void warnUnknownBrdfOnce(const std::string &name) {
-    static std::set<std::string> warned;
-    if (!warned.insert(name).second) return;
-    Ogre::LogManager::getSingleton().logMessage(
-        "Jahshaka: unknown material brdf '" + name + "' — falling back to Default",
-        Ogre::LML_CRITICAL);
-}
-
 Ogre::CullingMode OgreScene::ogreCullOf(FaceCull c) {
     switch (c) {
     case FaceCull::TwoSided: return Ogre::CULL_NONE;
@@ -254,35 +218,20 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
     // NOTE HlmsPbs has NO ambient-occlusion slot and no roughness remap:
     // roughness bounds are clamped by the caller before they reach here.
     //
-    // ---- BRDF + clear coat (HLMS_ADOPTION P1) ----
-    // ORDER IS LOAD-BEARING, in both directions:
-    //  * setClearCoat asserts the datablock's BRDF family is Default
-    //    (OgreHlmsPbsDatablock.cpp:887). Our Ogre is built RelWithDebInfo, so
-    //    NDEBUG compiles that assert out and the failure would be SILENT —
-    //    exactly the class of defect this program exists to remove. So the coat
-    //    is cleared BEFORE the family changes and set only AFTER it is Default.
-    //  * BRDF WINS over the coat. A non-Default BRDF does not merely ignore the
-    //    coat, it cannot carry one at all: PbsProperty::ClearCoat is set only
-    //    inside the Default branch (OgreHlmsPbs.cpp:796-804). The panel disables
-    //    the coat rows on a non-Default BRDF (D-P1b) so the two agree; the
-    //    document keeps the authored values, so switching back restores them.
-    //    (HLMS_ADOPTION_SPEC §3.3 sketched the opposite rule — force Default
-    //    when coat > 0 — which contradicts D-P1b: the picker would say
-    //    Cook-Torrance while the surface rendered Default. Reported to the lead.)
+    // ---- ONE LIGHTING MODEL + the clear coat (HLMS_ADOPTION P1) ----
+    // EVERY DATABLOCK IS PbsBrdf::Default (MATERIAL-ENERGY-1 stage 2: the
+    // per-material BRDF setting deleted; the fork's JahBrdf lobe is the one
+    // model). Set EXPLICITLY, never left to the datablock's constructor, whose
+    // default can be DefaultHasDiffuseFresnel (OgreHlmsPbsDatablock.cpp:100);
+    // Ogre's setter compares first (:1069), so the per-frame push costs nothing.
+    // ORDER IS LOAD-BEARING: setClearCoat asserts the Default family (:968), and
+    // our RelWithDebInfo Ogre compiles that assert out - so the family is set
+    // BEFORE the coat. source.one_lighting_model holds this call the only one.
     {
-        bool knownBrdf = false;
-        const Ogre::PbsBrdf::PbsBrdf want = brdfFromName(p.brdf, &knownBrdf);
-        // applyPbr is static (no mError) and runs per changed material per
-        // frame, so an unknown name is logged ONCE per distinct spelling.
-        if (!knownBrdf) warnUnknownBrdfOnce(p.brdf);
-        const bool defaultFamily = (want & Ogre::PbsBrdf::BRDF_MASK) == Ogre::PbsBrdf::Default;
-        const bool coatWanted    = defaultFamily && p.clearCoat > 0.0f;
-
-        if (!coatWanted && db->getClearCoat() != 0.0f &&
-            (db->getBrdf() & Ogre::PbsBrdf::BRDF_MASK) == Ogre::PbsBrdf::Default)
+        db->setBrdf(Ogre::PbsBrdf::Default);
+        if (p.clearCoat <= 0.0f && db->getClearCoat() != 0.0f)
             db->setClearCoat(0.0f);   // flushes only on the non-zero -> zero edge
-        if (db->getBrdf() != static_cast<Ogre::uint32>(want)) db->setBrdf(want);
-        if (coatWanted) {
+        if (p.clearCoat > 0.0f) {
             db->setClearCoat(p.clearCoat);
             // Clamped for the same reason as roughness above, and for a second
             // one: setClearCoatRoughness LOGS A WARNING at <= 1e-6 on EVERY
