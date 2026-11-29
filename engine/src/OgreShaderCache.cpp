@@ -1246,7 +1246,11 @@ bool ShaderCache::saveWhole(Ogre::Root *root) { return saveStep(root, std::numer
 // and, when caught up, the microcode map's snapshot. Everything that turns a copy into bytes runs on the writer.
 // A copy that is not caught up returns and is continued once a frame by the render loop (OgreEngine::runFrame).
 bool ShaderCache::saveStep(Ogre::Root *root, size_t entryBudget) {
-    if (!mEnabled || !root) return false;
+    // A CACHE THAT WAS NEVER LOADED NEVER SAVES (the lead's law, 2026-11-29; batch 4's feature end): its keys lack the GPU
+    // terms load() adds, so every layer on disk would read as "its key moved" - unlinked, and a manifest of nothing
+    // published (runWrite) - and a refused device's teardown (prepareDevice refuses before ensureHlms's load) emptied the
+    // box's shared engine cache for every row after it. No lock, no manifest, no unlink: the directory stays as it was.
+    if (!mEnabled || !root || !mKeyInputs.haveGpu) return false;
     // NOT RE-ENTRANT, AND IT IS CHEAP TO SAY SO. Reachable from the host's watchdog, the `app.saveShaderCache()`
     // verb and the clean-quit save — all as engine MESSAGES now, so every caller is the render thread's drain (and
     // the loop's continuation, and a teardown save); two at once would mean two jobs. One bool closes that; it is
