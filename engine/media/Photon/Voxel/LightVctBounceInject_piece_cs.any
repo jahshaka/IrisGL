@@ -84,26 +84,6 @@
 	#define JAH_CONES_TO_WORLD( d ) ( d )
 	@insertpiece( JahVoxelCones )
 
-	/// THE BOUNCE GATHERED AT ONE HALF OF A VOXEL, BY RAYS (PHOTON-7 stage 10, 10-1; L9: no light passes a wall) - the
-	/// card relight's estimator, ONE TEXT of it (jah_voxel_cones.glsl's jahRayDiffuse): the cosine-weighted mean radiance
-	/// over the half's hemisphere as the mean of N fixed cosine-distributed occupancy rays (jah_voxel_ray.glsl), N =
-	/// p_rayCounts.x. A HIT reads the half of the voxel facing the ray; an ESCAPE (out of the last cascade: its world shell
-	/// p_rayParams.w, or its box in the band) the sky over the ray's bin; an EXHAUSTED ray is no sample. THE HALF STARTS
-	/// FROM ITS OWN FACES (VOXEL-R13): `surfaceLS` their point (this cascade's normalised space: along the half's axis
-	/// where they lie, across it their centroid), `nWorld` their unit mean normal - then the finest cell off along it;
-	/// the surface's tangent plane and the voxel's own cell are the ray's (jah_voxel_ray.glsl). Radiance, the store's
-	/// units.
-	INLINE float3 jahBounceRays( float3 surfaceLS, int3 cell, float3 nWorld )
-	{
-		const float3 normalLS = jahConeBiasDir( nWorld * ( p_invVoxelResolution / p_voxelCellSize ) );
-		// THE START: the finest cascade's cell off the surface (p_rayCounts.y, this cascade's units) - never this cascade's
-		// own cell, which would jump a slab thinner than it (the roof's top 0.4 m above a contact face in a 0.47 m cell:
-		// gi.sealed_sky)
-		const float eps = p_rayCounts.y;
-		return jahRayDiffuse( surfaceLS, normalLS, jahConeBasisWorld( nWorld ), int( p_rayCounts.x ), eps,
-							  int4( cell, 1 ), p_rayCounts.z, p_rayParams.w, p_rayCounts.w > 0.5 );
-	}
-
 	@insertpiece( DeclSRgbFuncs )
 	// JAHSHAKA fork ae2ed529f+155a56bf8 (was 0080): THE STORE'S ENCODING FOLLOWS ITS FORMAT.
 	// `uav0_orig_pf_srgb` is the property HlmsComputeJob derives from the pixel
@@ -179,8 +159,7 @@
 	if( anyInvocationARB( albedoVal.a > 0 ) )
 	{
 		float3 gatheredHalf[6];
-	@property( jah_vct_tlas )
-		// AT THE RAY TIER each half's gather is the TLAS's (rq_voxel_sides.comp): its slot's voxel, its half
+		// each half's gather is the TLAS's (rq_voxel_sides.comp): its slot's voxel, its half
 		{
 			const uint3 jahIn = jahCell - jahBrick * 8u;
 			const uint jahBase = ( gl_WorkGroupID.y * 512u + jahIn.x + 8u * jahIn.y + 64u * jahIn.z ) * 12u;
@@ -194,37 +173,6 @@
 				gatheredHalf[q] = float3( jahRg.x, jahRg.y, jahB.x );
 			}
 		}
-	@else
-		// THE NO-RAY TIER: each half's gather by the voxel rays FROM ITS OWN FACES (VOXEL-R13 stage 2: the side gathered
-		// from the canonical normal at the cell's centre across its axis is deleted with the two-side store) - along its
-		// axis where they lie, across it their centroid, along their mean normal. ONE call site in a loop over the halves
-		// (the gather is the whole ray set, inlined per call: a second call doubled the job's compile time).
-		const float4 jahPosP = OGRE_Load3D( vctProbePosP[0], jahCell, 0 );
-		const float4 jahPosN = OGRE_Load3D( vctProbePosN[0], jahCell, 0 );
-		float4 jahSide[3], jahNrm[3];
-		jahSide[0] = OGRE_Load3D( voxelHalfSideX, jahCell, 0 );
-		jahSide[1] = OGRE_Load3D( voxelHalfSideY, jahCell, 0 );
-		jahSide[2] = OGRE_Load3D( voxelHalfSideZ, jahCell, 0 );
-		jahNrm[0] = OGRE_Load3D( voxelHalfNrmX, jahCell, 0 );
-		jahNrm[1] = OGRE_Load3D( voxelHalfNrmY, jahCell, 0 );
-		jahNrm[2] = OGRE_Load3D( voxelHalfNrmZ, jahCell, 0 );
-		for( int q = 0; q < 6; ++q )
-		{
-			gatheredHalf[q] = float3( 0, 0, 0 );
-			const int a = q % 3, h = q / 3;
-			const float o = h == 0 ? jahCovP[a] : jahCovN[a];
-			if( !( o > 0.0f ) )
-				continue;
-			const float3 local = jahHalfFacePoint( a, o, h == 0 ? jahPosP[a] : jahPosN[a], jahHalfNrmPick( jahSide[a], h ) );
-			// (VOXEL-R13 stage 3: a one-sided half - its two-sided bit, the low bit of its first centroid channel, clear -
-			// pressed against another surface gathers nothing: jahRayDiffuse's hidden-face test)
-			const float jahSideFirst = h == 0 ? jahSide[a].x : jahSide[a].z;
-			gJahRayHiddenTest = ( uint( jahSideFirst * 65535.0f + 0.5f ) & 1u ) == 0u;
-			gatheredHalf[q] = jahBounceRays( ( float3( jahCell ) + local ) * p_invVoxelResolution, int3( jahCell ),
-											 jahHalfNormalDecode( jahHalfNrmPick( jahNrm[a], h ), a, h ) );
-			gJahRayHiddenTest = false;
-		}
-	@end
 		// THE BOUNCE RE-EMITS WHAT THE SURFACE RENDERS (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): a voxel lit by
 		// the gather of its surroundings reflects the lobes' HEMISPHERICAL albedos of it, at the voxel's own roughness
 		// (the emissive volume's alpha): the SPECULAR lobe (METAL-BOUNCE-1, ENGINE-POLISH-PHOTON-1 stage 2) its

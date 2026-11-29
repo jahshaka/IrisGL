@@ -81,9 +81,6 @@ const int kJahPixelDiffuseRays = 8;
 /// THE LAST CALL'S OPEN SHARE (PHOTON-7 10-4 R11): the cosine-weighted share of its rays that left the chain, each by
 /// what the panes it crossed passed (1 with no ray taken) - the no-ray integrate's measured sky visibility (jahSkyVis).
 float gJahRayDiffuseOpen = 1.0;
-/// THE HIDDEN-FACE TEST (VOXEL-R13 stage 3): set by a caller gathering at a ONE-SIDED voxel half (the bounce) - a face
-/// pressed against another surface there gathers nothing (jahRayDiffuse)
-bool gJahRayHiddenTest = false;
 
 vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, ivec4 ownCell,
 					float firstShellC0, float lastShellC0, bool planeTest0 )
@@ -92,14 +89,8 @@ vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, iv
 	epsC0 = jahVoxelFreeLift( surfLS, nLS, epsC0 );
 	if( epsC0 < 0.0 )
 	{
-		// a face looking back on the surface's own plane: a ONE-SIDED face pressed against another surface is HIDDEN and
-		// gathers no light (the caller says it is one: gJahRayHiddenTest); a two-sided sheet's is its own back, and it
-		// lifts a sixty-fourth of the cell
-		if( gJahRayHiddenTest )
-		{
-			gJahRayDiffuseOpen = 0.0;
-			return vec3( 0.0, 0.0, 0.0 );
-		}
+		// a face looking back on the surface's own plane: a two-sided sheet's is its own back, and it lifts a sixty-fourth
+		// of the cell
 		epsC0 = JAH_VOX_INVRES( 0 ).x * ( 1.0 / 64.0 );
 	}
 	const vec3 startLS = surfLS + nLS * epsC0;
@@ -131,9 +122,8 @@ vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, iv
 	return taken > 0.0 ? sum * ( 1.0 / taken ) : vec3( 0.0, 0.0, 0.0 );
 }
 
-/// THE SPECULAR LOBE, GATHERED BY RAYS (PHOTON-7 stage 10-3; L9 is physics: a ray does not pass a wall). The no-ray
-/// route's screen integrate (Jahshaka/ScreenIntegrate) and the pixel's blended and refractive passes
-/// (PhotonVct_piece_ps.any) read the reflection's lobe by the world caches' one occupancy ray (jah_voxel_ray.glsl): `rays`
+/// THE SPECULAR LOBE, GATHERED BY RAYS (PHOTON-7 stage 10-3; L9 is physics: a ray does not pass a wall). The pixel's
+/// blended and refractive passes (PhotonVct_piece_ps.any) read the reflection's lobe by the world caches' one occupancy ray (jah_voxel_ray.glsl): `rays`
 /// fixed GGX directions about the reflection R (Hammersley strata, each reflected about its half vector, weighted by
 /// R . L), one ray (`rays` 1) the mirror direction alone. A HIT reads the side of the voxel facing the ray; a ray that
 /// leaves the chain (escaped, or no cascade held it) is the lobe's OPEN share - the caller lights it from the environment
