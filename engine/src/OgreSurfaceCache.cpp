@@ -2121,11 +2121,9 @@ unsigned lampIdOf(const Ogre::Light *l) {
     const unsigned long long d = SceneLightList::documentId(l);
     return d ? unsigned(d & 0x7FFFFFFFull) : unsigned(0x80000000u | (l->getId() & 0x7FFFFFFFu));
 }
-/// The chain's parameter block (CardGiParams in the shader): chainInvRes[8],
-/// chainFromPrev[14], the volume's origin and inverse size, the counts, the
-/// environment's gain and mips, its nine SH coefficients — 35 vec4.
-constexpr unsigned kGiParamFloats = 37u * 4u;   // ... + the cloud shadow's map and sun (CLOUDS-2D-2)
-constexpr unsigned kMaxCardCascades = 8u;
+/// The relight's parameter block (CardGiParams in the shader): the environment's nine SH coefficients, then the cloud
+/// shadow's map and sun (CLOUDS-2D-2) - 11 vec4.
+constexpr unsigned kGiParamFloats = 11u * 4u;
 /// A light's record: position, diffuse, attenuation, spot direction, spot parameters, and an AREA light's rectangle
 /// (its four corners, the first's w its double-sidedness: PHOTON-7 stage 5, 5-3).
 constexpr unsigned kLightFloats = 36u;
@@ -2588,56 +2586,27 @@ void SurfaceCache::relightCards() {
         }
     }
 
-    // ---- THE CHAIN AND THE ENVIRONMENT, from the one PhotonVoxelLighting every reader
-    // takes them from (the pixel's pass buffer is filled from the same calls).
+    // ---- THE ENVIRONMENT, from the one PhotonVoxelLighting every reader takes it from (the pixel's pass buffer is
+    // filled from the same call). GI OFF (PHOTON-CARDS-5): no chain hands it over, and the pixel's ambient is the scene's
+    // SH alone - the same coefficients, from the scene (the job's GI-off branch reads them at the texel's normal).
     Ogre::PhotonVoxelLighting *vct = mVct;
     unsigned numCascades = 0u;
-    Ogre::TextureGpu *envCube = nullptr;
+    const float *sh = mAmbientSh;
     mGiCpu.assign(kGiParamFloats, 0.0f);
     if (vct && vct->getLightVoxelTextures() && vct->getLightVoxelTextures()[0]) {
-        const size_t chainLen = vct->getNumCascades();
-        numCascades = unsigned(std::min<size_t>(chainLen, kMaxCardCascades));
-        std::vector<float> invRes(4u * chainLen, 0.0f);
-        std::vector<float> fromPrev(8u * std::max<size_t>(chainLen, 1u), 0.0f);
-        vct->getCascadeChainParams(invRes.data(), fromPrev.data());
-        float *g = mGiCpu.data();
-        std::memcpy(g, invRes.data(), 4u * numCascades * sizeof(float));            // chainInvRes[8]
-        std::memcpy(g + 32u, fromPrev.data(),
-                    8u * (numCascades ? numCascades - 1u : 0u) * sizeof(float));    // chainFromPrev[14]
-        const Ogre::Vector3 origin = vct->getVoxelizer()->getVoxelOrigin();
-        const Ogre::Vector3 size = vct->getVoxelizer()->getVoxelSize();
-        g[88] = origin.x; g[89] = origin.y; g[90] = origin.z;
-        g[92] = 1.0f / size.x; g[93] = 1.0f / size.y; g[94] = 1.0f / size.z;
-        g[96] = float(numCascades);
-        // THE RAYS (PHOTON-7 stage 10, 10-1): the last cascade's world shell in cascade 0's normalised units (a cube),
-        // and the rays a texel
-        g[97] = mRayLastShell / size.x;
-        g[98] = float(std::max(mIndirectRays, 1u));
-        envCube = vct->getEnvironmentCube();
-        g[100] = g[101] = g[102] = 0.0f;   // the pad: the cube holds the sky's gain (R5)
-        g[103] = envCube ? float(envCube->getNumMipmaps()) : 1.0f;
-        const float *sh = vct->getEnvironmentSh();
-        for (unsigned k = 0; k < 9u; ++k) {
-            g[104u + 4u * k] = sh[3u * k];
-            g[105u + 4u * k] = sh[3u * k + 1u];
-            g[106u + 4u * k] = sh[3u * k + 2u];
-        }
-    } else {
-        // GI OFF (PHOTON-CARDS-5): no chain hands the environment over, and the
-        // pixel's ambient is the scene's SH alone — the same coefficients, from
-        // the scene (the job's GI-off branch reads them at the texel's normal).
-        float *g = mGiCpu.data();
-        for (unsigned k = 0; k < 9u; ++k) {
-            g[104u + 4u * k] = mAmbientSh[3u * k];
-            g[105u + 4u * k] = mAmbientSh[3u * k + 1u];
-            g[106u + 4u * k] = mAmbientSh[3u * k + 2u];
-        }
+        numCascades = unsigned(vct->getNumCascades());
+        sh = vct->getEnvironmentSh();
+    }
+    for (unsigned k = 0; k < 9u; ++k) {   // envSh[9]
+        mGiCpu[4u * k] = sh[3u * k];
+        mGiCpu[4u * k + 1u] = sh[3u * k + 1u];
+        mGiCpu[4u * k + 2u] = sh[3u * k + 2u];
     }
     // THE CLOUD SHADOW (CLOUDS-2D-2): the pixel's own map and throw, the last
     // two vec4s of the block (JahCardLight_cs.glsl's CardGiParams).
     for (int k = 0; k < 4; ++k) {
-        mGiCpu[140u + unsigned(k)] = mCloudMap[k];
-        mGiCpu[144u + unsigned(k)] = mCloudSun[k];
+        mGiCpu[36u + unsigned(k)] = mCloudMap[k];
+        mGiCpu[40u + unsigned(k)] = mCloudSun[k];
     }
     mIndirectOnLastRelight = numCascades > 0u;
     if (!mGiBuffer)
@@ -2696,20 +2665,12 @@ void SurfaceCache::relightCards() {
     // binding is set here and released after the dispatch is recorded.
     if (mLightJob->getProperty("hlms_num_vct_cascades") != Ogre::int32(numCascades))
         mLightJob->setProperty("hlms_num_vct_cascades", Ogre::int32(numCascades));
-    if (mLightJob->getProperty("jah_env") != (envCube ? 1 : 0))
-        mLightJob->setProperty("jah_env", envCube ? 1 : 0);
     // THE GATHER LAYER (10-2a): bound wherever the ray tier made it (its UAV 10, read by the mode bit 4)
     const bool gatherBound = mGather != nullptr;
     if (mLightJob->getProperty("jah_card_gather") != (gatherBound ? 1 : 0))
         mLightJob->setProperty("jah_card_gather", gatherBound ? 1 : 0);
     mLightJob->setNumUavUnits(gatherBound ? 13u : 12u);   // (11: the open fraction, 12: the gather layer)
-    // Every light volume a reader binds per cascade: the total, the directional
-    // axes, the per-axis coverage (PHOTON-VOXEL-3), the surface position
-    // (PHOTON-VOXEL-4), the back side and the normal - PhotonVoxelLighting's list.
-    const unsigned kinds = numCascades ? unsigned(vct->getNumVoxelTextures()) : 0u;
-    const unsigned vctUnits = numCascades ? kinds * numCascades + (envCube ? 1u : 0u) : 0u;
-    // THE CLOUD FIELD, the LAST texture unit (after the chain and the
-    // environment), with the field's own wrapped sampler.
+    // THE CLOUD FIELD, the LAST texture unit (after the four layers), with the field's own wrapped sampler.
     const Ogre::HlmsSamplerblock *cloudWrap = mCloudField
         ? detail::FogHlmsListener::acquireWrapSampler(root.getHlmsManager()) : nullptr;
     const bool cloud = mCloudField && cloudWrap;
@@ -2720,40 +2681,18 @@ void SurfaceCache::relightCards() {
     constexpr unsigned kRelightTexLayers = 4u;
     const unsigned order[kRelightTexLayers] = { unsigned(CardLayer::Depth), unsigned(CardLayer::Emissive),
                                                 unsigned(CardLayer::ShadowRough), unsigned(CardLayer::Specular) };
-    mLightJob->setNumTexUnits(Ogre::uint8(kRelightTexLayers + vctUnits + (cloud ? 1u : 0u)));
+    mLightJob->setNumTexUnits(Ogre::uint8(kRelightTexLayers + (cloud ? 1u : 0u)));
     if (cloud) {
         Ogre::DescriptorSetTexture2::TextureSlot slot(
             Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());
         slot.texture = mCloudField;
-        mLightJob->setTexture(Ogre::uint8(kRelightTexLayers + vctUnits), slot, cloudWrap);
+        mLightJob->setTexture(Ogre::uint8(kRelightTexLayers), slot, cloudWrap);
     }
     for (unsigned i = 0; i < kRelightTexLayers; ++i) {
         Ogre::DescriptorSetTexture2::TextureSlot slot(
             Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());
         slot.texture = mAtlas[order[i]];
         mLightJob->setTexture(Ogre::uint8(i), slot, nullptr, false);
-    }
-    if (numCascades) {
-        // The chain's volumes, per kind then per cascade (the pixel's and the
-        // parity harness's order), the trilinear sampler on the first — the
-        // shader's `vSmp` — and the environment cube last.
-        Ogre::uint8 unit = Ogre::uint8(kRelightTexLayers);
-        for (unsigned kind = 0; kind < kinds; ++kind)
-            for (unsigned c = 0; c < numCascades; ++c, ++unit) {
-                Ogre::DescriptorSetTexture2::TextureSlot slot(
-                    Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());
-                slot.texture = vct->getLightVoxelTextures(c)[kind];
-                if (unit == kRelightTexLayers)
-                    mLightJob->setTexture(unit, slot, vct->getBindTrilinearSamplerblock());
-                else
-                    mLightJob->setTexture(unit, slot, nullptr, false);
-            }
-        if (envCube) {
-            Ogre::DescriptorSetTexture2::TextureSlot slot(
-                Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());
-            slot.texture = envCube;
-            mLightJob->setTexture(unit, slot, nullptr, false);
-        }
     }
     const auto bufSlot = [](Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess a) {
         Ogre::DescriptorSetUav::BufferSlot slot(Ogre::DescriptorSetUav::BufferSlot::makeEmpty());

@@ -13,14 +13,14 @@
 //
 // RADIANCE = DIRECT + INDIRECT + EMISSIVE, and the two lit halves have two
 // budgets (OgreSurfaceCache.cpp, planRelights): the direct half is a light
-// loop and is recomputed at every relight; the INDIRECT half is the voxel
-// rays' gather and is cached in its own layer (`cardIndirect`), recomputed only when
+// loop and is recomputed at every relight; the INDIRECT half is the TLAS's
+// gather and is cached in its own layer (`cardIndirect`), recomputed only when
 // the card asks for it (mode bit 1: a fresh capture, or the chain re-injected)
 // and otherwise read back (mode 0) — or zero (mode bit 2: a card captured
-// this frame whose march did not fit the indirect budget yet). AT THE RAY TIER
-// (mode bit 4, PHOTON-7 stage 10, 10-2a) the gather is the TLAS's, traced before
-// this job into the Gather layer (rq_card_gather.comp): the voxel rays are the
-// no-ray route's estimator.
+// this frame whose gather did not fit the indirect budget yet). The gather is
+// traced before this job into the Gather layer (mode bit 4, PHOTON-7 stage 10,
+// 10-2a; rq_card_gather.comp); a card the host could not trace this frame waits
+// (its mode bit 1 is cleared: OgreSurfaceCache.cpp), so bit 1 always carries bit 4.
 //
 // DIRECT = the sum over the scene's lights of HlmsPbs's own BRDF_Default
 // diffuse lobe — the coupled lobe of the fork's JahBrdf piece
@@ -66,11 +66,8 @@
 // INDIRECT = THE PIXEL'S OWN DIFFUSE ENVIRONMENT TERM, from the texel. With GI
 // OFF it is the SH ambient at the texel's normal (the engine's SH x gain, the
 // pixel's envColourD); with the chain it is the cosine-weighted mean radiance over
-// the hemisphere, GATHERED BY OCCUPANCY RAYS through the chain (PHOTON-7 stage 10,
-// jahCardEnvColourD below: jah_voxel_ray.glsl, the piece JahVoxelRay; the frame and
-// the start bias are the cone integrator's, JahVoxelCones), the sky only at an
-// earned miss through the ONE environment (JahEnvironment) - radiance, as the
-// store holds it - and turned into
+// the hemisphere, GATHERED BY TLAS RAYS (rq_card_gather.comp, the Gather layer's
+// rgb), the sky only at an earned miss - radiance, as the store holds it - and turned into
 // outgoing radiance as BRDF_EnvMap does, envColourD x diffuse x pi x the lobe's
 // albedo, with the albedo taken at the mean view, 1 - Es-bar, where the pixel
 // takes 1 - Es( N.V ) at its own view angle (the read's factor restores that). THE CACHE (the Indirect layer) holds, per channel, that diffuse
@@ -111,34 +108,6 @@ vulkan_layout( ogre_t2 ) uniform texture2D cardShadowRough;
 vulkan_layout( ogre_t3 ) uniform texture2D cardSpecular;
 
 @set( jahCloudUnit, 4 )
-@property( hlms_num_vct_cascades )
-	@pset( vctTexUnit, 4 )
-	@psub( uses_array_bindings, hlms_num_vct_cascades, 1 )
-	vulkan( layout( ogre_s4 ) uniform sampler vSmp );
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbes[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbeX[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbeY[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbeZ[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	// PHOTON-VOXEL-3: the per-axis coverage, the light-volume list's last kind.
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbeCovP[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbeCovN[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	// PHOTON-VOXEL-4: the per-axis surface position, the light-volume list's last kind.
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbePosP[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D vctProbePosN[@value( hlms_num_vct_cascades )];
-	@add( vctTexUnit, hlms_num_vct_cascades )
-	@property( jah_env )
-		vulkan_layout( ogre_t@value(vctTexUnit) ) uniform textureCube envCube;
-		@add( vctTexUnit, 1 )
-	@end
-	@set( jahCloudUnit, vctTexUnit )
-@end
 // THE CLOUD LAYER'S FIELD (CLOUDS-2D-2), the last unit: the host binds it, with
 // its wrapped sampler, only while a 2D cloud layer shades the sun.
 @property( jah_cloud_shadow )
@@ -239,17 +208,10 @@ CONST_BUFFER( JahSpecularAlbedoBuf, 0 )
 };
 #define JAH_SPEC_ALBEDO( k ) jahSpecularAlbedoTable[( k ) >> 2][( k ) & 3]
 
-// THE CHAIN AND THE ENVIRONMENT, as VctLighting hands them to every reader
-// (getCascadeChainParams, the cascade-0 volume's box,
-// getEnvironmentCube / Gain / Sh).
+// THE ENVIRONMENT, as VctLighting hands it to every reader (getEnvironmentSh; the scene's own SH with GI off), and the
+// cloud shadow.
 struct CardGiParams
 {
-	vec4 chainInvRes[8];
-	vec4 chainFromPrev[14];
-	vec4 volumeOrigin;		// xyz = cascade 0's volume origin, world
-	vec4 volumeInvSize;		// xyz = 1 / its size, world
-	vec4 counts;			// x = cascades, y = the rays' last world shell (cascade 0's units), z = the rays a texel, w padding
-	vec4 envMips;			// w = the environment cube's mips (xyz the pad: the cube holds the sky's gain, R5)
 	vec4 envSh[9];			// the environment's nine SH coefficients, world axes
 	vec4 cloudMap;			// the cloud shadow: 1 / tile, strength, scroll xz (CLOUDS-2D-2)
 	vec4 cloudSun;			// ...and the sun's throw xz, the altitude, 1 / mu_s
@@ -270,18 +232,13 @@ layout( local_size_x = @value( threads_per_group_x ),
 		local_size_y = @value( threads_per_group_y ),
 		local_size_z = @value( threads_per_group_z ) ) in;
 
-// THE ONE ENVIRONMENT (JahEnvironment), bound with or without the chain: with
+// THE ONE ENVIRONMENT (JahEnvironment), its SH alone (no cube is bound: the job reads only jahEnvIrradiance): with
 // GI OFF its SH is the pixel's whole ambient (PHOTON-CARDS-5), and the host
 // fills envSh from the scene's own coefficients (the sky's SH x the Sky Light's
 // gain, what the engine pushes to HlmsPbs) when no chain hands them over.
-@property( hlms_num_vct_cascades && jah_env )
-	#define JAH_ENV_CUBE_ON true
-	#define JAH_ENV_SAMPLE( d, l ) textureLod( samplerCube( envCube, vSmp ), d, l ).xyz
-@else
-	#define JAH_ENV_CUBE_ON false
-	#define JAH_ENV_SAMPLE( d, l ) vec3( 0.0, 0.0, 0.0 )
-@end
-#define JAH_ENV_MIPS gp.envMips.w
+#define JAH_ENV_CUBE_ON false
+#define JAH_ENV_SAMPLE( d, l ) vec3( 0.0, 0.0, 0.0 )
+#define JAH_ENV_MIPS 1.0
 #define JAH_ENV_SH_C0 gp.envSh[0].xyz
 #define JAH_ENV_SH_C1 gp.envSh[1].xyz
 #define JAH_ENV_SH_C2 gp.envSh[2].xyz
@@ -292,54 +249,6 @@ layout( local_size_x = @value( threads_per_group_x ),
 #define JAH_ENV_SH_C7 gp.envSh[7].xyz
 #define JAH_ENV_SH_C8 gp.envSh[8].xyz
 @insertpiece( JahEnvironment )
-
-@property( hlms_num_vct_cascades )
-	#define JAH_VOX_MAX_CASCADES @value( hlms_num_vct_cascades )
-	#define JAH_VOX_COUNT int( gp.counts.x )
-	#define JAH_VOX_SAMPLE_ISO( c, u, l ) textureLod( sampler3D( vctProbes[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_COVP( c, u, l ) textureLod( sampler3D( vctProbeCovP[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_COVN( c, u, l ) textureLod( sampler3D( vctProbeCovN[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_POSP( c, u, l ) textureLod( sampler3D( vctProbePosP[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_POSN( c, u, l ) textureLod( sampler3D( vctProbePosN[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_X( c, u, l ) textureLod( sampler3D( vctProbeX[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_Y( c, u, l ) textureLod( sampler3D( vctProbeY[c], vSmp ), u, l )
-	#define JAH_VOX_SAMPLE_Z( c, u, l ) textureLod( sampler3D( vctProbeZ[c], vSmp ), u, l )
-	#define JAH_VOX_INVRES( c ) gp.chainInvRes[c].xyz
-	#define JAH_VOX_MAXLOD( c ) gp.chainInvRes[c].w
-	#define JAH_VOX_FROM_PREV_SCALE( c ) gp.chainFromPrev[( (c) - 1 ) * 2]
-	#define JAH_VOX_FROM_PREV_OFFSET( c ) gp.chainFromPrev[( (c) - 1 ) * 2 + 1]
-	@insertpiece( JahVoxelSample )
-	@insertpiece( JahVoxelMarch )
-	@insertpiece( JahVoxelRay )
-
-	// THE ONE DIFFUSE CONE INTEGRATOR (JahVoxelCones), for its frame and its start: the frame is built from
-	// the texel's WORLD normal (jahConeBasisWorld: the pixel's cubemap-frame
-	// construction, brought back to world axes), a world direction reaches the
-	// volume's normalised space through the box, and the environment is read in
-	// world axes as it is.
-	#define JAH_CONES_TO_LS( d ) normalize( ( d ) * gp.volumeInvSize.xyz )
-	#define JAH_CONES_TO_WORLD( d ) ( d )
-	@insertpiece( JahVoxelCones )
-
-	// THE TEXEL'S DIFFUSE GI at world point P with normal N, GATHERED BY RAYS (PHOTON-7 stage 10, 10-1; L9: no light
-	// passes a wall): envColourD - the cosine-weighted mean radiance over the hemisphere - as the mean of N fixed,
-	// cosine-distributed occupancy rays through the chain (jah_voxel_cones.glsl's jahRayDiffuse, the one
-	// text the bounce and the pixel run too), N = counts.z. A HIT reads
-	// the side of the voxel facing the ray; an ESCAPE (out of the last cascade: its world shell, counts.y, or its box in
-	// the band) reads the sky over the ray's bin (a cone of the bin's solid angle, 2 pi / N); an EXHAUSTED ray is no
-	// sample (the mean is over the rays that are). The sky enters ONLY at an earned miss: the four-cone set's escape
-	// and the sixteen-cone sky share (jahSkyShareFine) it replaces let the sky through a sealed room's walls (10-0's
-	// P1: the gather's peak 16.26 % of an open roof). The set is the world normal's own (jahRayCosineDir), so a texel
-	// relit at any placement, after a walk or a teleport, traces the same rays.
-	vec3 jahCardEnvColourD( vec3 P, vec3 N )
-	{
-		const vec3 surfLS = ( P - gp.volumeOrigin.xyz ) * gp.volumeInvSize.xyz;
-		const vec3 biasDirLS = jahConeBiasDir( N * gp.volumeInvSize.xyz );
-		// one cell of cascade 0 off the surface (the chain's cascades are cubes: one cell length), the one integrator
-		return jahRayDiffuse( surfLS, biasDirLS, jahConeBasisWorld( N ), int( gp.counts.z ),
-							  JAH_VOX_INVRES( 0 ).x, ivec4( 0 ), 0.0, gp.counts.y, true );
-	}
-@end
 
 // THE STORES ROUND TO NEAREST (REDS-1): the device converts a float into a half-float (and an R11G11B10F) texel by
 // TRUNCATION (measured: R11G11B10F 0.50829 stored as 0.5; RGBA16F every value half a step low), so every half-float
@@ -546,12 +455,11 @@ void main()
 		if( ( mode & 1u ) != 0u )
 		{
 @property( hlms_num_vct_cascades )
-			// BRDF_EnvMap's envColourD (the voxels' share plus the environment's share;
-			// the header says why) - the TLAS gather's at the ray tier (mode bit 4).
+			// BRDF_EnvMap's envColourD (the header says why): the TLAS gather's. With the chain, mode bit 1 always
+			// carries bit 4 (a card the host did not trace this frame waits, its bit 1 cleared), and without the Gather
+			// layer no card carries bit 1.
 	@property( jah_card_gather )
-			irradiance = ( mode & 4u ) != 0u ? imageLoad( cardGather, at ).xyz : jahCardEnvColourD( P, Ncone );
-	@else
-			irradiance = jahCardEnvColourD( P, Ncone );
+			irradiance = imageLoad( cardGather, at ).xyz;
 	@end
 @else
 			// GI OFF (PHOTON-CARDS-5): the pixel's envColourD is the SH irradiance
