@@ -863,7 +863,7 @@ void OgreScene::reapRetiredReflections(bool force) {
         ++r.frames;
         // A COMPUTE JOB is a holder only until its next dispatch, which binds
         // whatever cube its owner holds THEN (PhotonVoxelLighting::update binds
-        // mEnvCube per dispatch, environmentCones per call) — an idle job keeps
+        // mEnvCube per dispatch) — an idle job keeps
         // its last binding indefinitely without reading it. So it is waited
         // on for kRetiredJobFrames, never for the cap.
         bool held = false;

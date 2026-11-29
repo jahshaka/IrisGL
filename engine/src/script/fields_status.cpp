@@ -952,7 +952,6 @@ const Table<ViewFrames> &Record<ViewFrames>::table()
         JAH_FIELD(ViewFrames, globalsPushes),
         JAH_FIELD(ViewFrames, postFx),
         JAH_FIELD(ViewFrames, routeGather),
-        JAH_FIELD(ViewFrames, routeIntegrate),
         JAH_FIELD(ViewFrames, routeReflect),
     });
     return t;

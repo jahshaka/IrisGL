@@ -44,7 +44,6 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreCompute.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVideoReadback.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVoxelReaderParity.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreEnvironmentCones.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonGi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
@@ -64,7 +63,6 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQueryHitSet.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreSurfaceCache.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreScreenIntegrate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVrSession.cpp

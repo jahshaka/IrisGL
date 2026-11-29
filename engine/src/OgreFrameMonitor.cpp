@@ -1671,10 +1671,6 @@ constexpr ArmDef kArms[] = {
     { ArmId::GatherIrradianceReadback, 0.0, 0.0, 1.0,
       "THE GATHER'S E/PI TO THE HOST (an instrument): GatherTuning::readback for every scene - the verb "
       "world.gatherIrradiance reads it. One image copy a frame while on." },
-    { ArmId::GiScreenIntegrateOff, 0.0, 0.0, 1.0,
-      "THE NO-RAY ROUTE'S A/B (PHOTON-7 stage 7, 7-6; a measuring door): 1 = a chain that does not gather shades its "
-      "opaque passes with the pixel's own cones and field cage (the voxel route) instead of the screen integrate's "
-      "products - the picture the producer is held against. 0 = shipped." },
     { ArmId::AreaVisReadback, 0.0, 0.0, 1.0,
       "THE PIXEL'S AREA LIGHT VISIBILITY READ BACK (PHOTON-7 stage 7, 7-A; a test door, gi.card_lamp_shadow's pixel arms): "
       "1 = every frame the ray tier copies its jahAreaVis (RG32_UINT: x the forward LTC light i's diffuse visible share in "
@@ -1685,22 +1681,6 @@ constexpr ArmDef kArms[] = {
       "no escape list for the blended pass and the refractives (the same permutation: a zero address), so a blended "
       "fragment lights its specular lobe's open share by the environment, as before the escapes followed the ray - the "
       "row's reference for the record's weight and its red. 0 = shipped." },
-    { ArmId::GiScreenBindMissing, 0.0, 0.0, 1.0,
-      "THE NO-RAY SCREEN PASSES WITH THEIR INPUTS MISSING (PHOTON-7 stage 7; a test door, gi.screen_bind): 1 = the screen "
-      "integrate and the area visibility's two passes read their inputs as missing and STAND DOWN - their shared jobs "
-      "marked stood down (the fork's HlmsComputeJob::setStoodDown: nothing bound, transitioned or dispatched), the "
-      "products the last ones written - "
-      "and the ray tier's gather declines its frame as for a missing input (the last gather registered, F3). "
-      "0 = shipped." },
-    { ArmId::GiScreenZeroUnmarked, 0.0, 0.0, 1.0,
-      "THE ZERO-GROUP GUARD'S NEGATIVE CONTROL (PHOTON-7 stage 7, the fork's stand-down; a test door, gi.screen_bind): "
-      "1 = the screen integrate's job is set to dispatch no group WITHOUT the stood-down mark - the fork's BUGS-6 guard "
-      "(HlmsCompute::dispatch) must throw, the frame's error naming it. 0 = shipped." },
-    { ArmId::GiScreenShaderCold, 0.0, 0.0, 1.0,
-      "THE NO-RAY SCREEN PASSES' SHADERS COLD (PHOTON-7 stage 7's read, F2; a test door, gi.screen_bind): each time it "
-      "comes on, the screen integrate's and the area visibility's two jobs take a permutation never built (a property "
-      "no text reads, a new value) - in a view that compiles in the background their dispatches wait for the compiler, "
-      "as for any new permutation. 0 = shipped." },
     { ArmId::GatherRoughQuadrature, 0.0, 0.0, 2.0,
       "THE ROUGH SPECULAR'S QUADRATURE DOOR (PHOTON-7 stage 7, 7-3; gi.rough_lobe_quadrature): the split sum's own error. "
       "1 or 2 = the prefiltered image holds one more layer (switching the door re-makes the view's targets), the probes' FILTERED "

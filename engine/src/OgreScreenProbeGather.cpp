@@ -1189,7 +1189,7 @@ bool ScreenProbeGather::rebindThisFrame(const void *key) {
     if (it == mViews.end()) return false;
     const View &v = it->second;
     if (!v.sceneMgr || !v.irradiance || v.recordedFrame != mHost.gatherFrameNow()) return false;
-    detail::FogHlmsListener::setProbeGather(v.sceneMgr, { v.irradiance, v.roughSpec, nullptr, v.skyVis });
+    detail::FogHlmsListener::setProbeGather(v.sceneMgr, { v.irradiance, v.roughSpec, v.skyVis });
     return true;
 }
 
@@ -1211,7 +1211,7 @@ bool ScreenProbeGather::holdLast(const void *key, unsigned w, unsigned h, unsign
                                  1u << Ogre::GPT_FRAGMENT_PROGRAM);
         rs->executeResourceTransition(trans);
     }
-    detail::FogHlmsListener::setProbeGather(v.sceneMgr, { v.irradiance, v.roughSpec, nullptr, v.skyVis });
+    detail::FogHlmsListener::setProbeGather(v.sceneMgr, { v.irradiance, v.roughSpec, v.skyVis });
     return true;
 }
 
@@ -1630,7 +1630,7 @@ void ScreenProbeGather::hold(View &v, const GatherInputs &in, bool temporal) {
                                  1u << Ogre::GPT_FRAGMENT_PROGRAM);
         rs->executeResourceTransition(trans);
     }
-    detail::FogHlmsListener::setProbeGather(in.sceneMgr, { v.irradiance, v.roughSpec, nullptr, v.skyVis });
+    detail::FogHlmsListener::setProbeGather(in.sceneMgr, { v.irradiance, v.roughSpec, v.skyVis });
     ++v.age;
     v.lastTemporal = temporal;
     v.recordedFrame = mHost.gatherFrameNow();
@@ -3028,7 +3028,7 @@ void ScreenProbeGather::finish(const void *key) {
     // rule the sky's env slot states: a slot claimed by getNumExtraPassTextures
     // and left unbound is an undefined descriptor. The registration is
     // PASS-SCOPED and `releaseBinding` takes it away when the pass ends.
-    detail::FogHlmsListener::setProbeGather(in.sceneMgr, { v.irradiance, v.roughSpec, nullptr, v.skyVis });
+    detail::FogHlmsListener::setProbeGather(in.sceneMgr, { v.irradiance, v.roughSpec, v.skyVis });
     // ...AND THIS FRAME BECOMES THE PREVIOUS ONE: its camera, its half of each
     // pair, one more frame of age.
     std::memcpy(v.prevCamPos, in.camPos, sizeof(v.prevCamPos));

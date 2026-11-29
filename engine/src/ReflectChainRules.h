@@ -7,16 +7,10 @@
 namespace jahshaka::engine::detail {
 
 /// THE SCREEN SOURCES. THE HYBRID IS THE ONE SHAPE (PHOTON-7-9A's amendment, the owner's ruling): a MONO chain with the
-/// SSR row on reads the screen first - this view's previous picture, where it vouches for the hit - then the rays (a ray
-/// chain), or marches the screen alone (a chain without rays, until NO-RAY-CUT-1). A STEREO chain reads no screen: its
-/// sources are not per layer - VR's one explicit difference here (VR on par: no other).
+/// SSR row on reads the screen first - this view's previous picture, where it vouches for the hit - then the rays. A
+/// STEREO chain reads no screen: its sources are not per layer - VR's one explicit difference here (VR on par: no
+/// other).
 constexpr bool reflectScreenSources(int ssr, bool stereo) { return ssr > 0 && !stereo; }
-
-/// THE RASTER MARCH: the screen sources on a chain that traces no reflection rays.
-constexpr bool reflectRasterMarch(int ssr, bool stereo, bool rayReflect)
-{
-    return reflectScreenSources(ssr, stereo) && !rayReflect;
-}
 
 /// The chain's images the two reads below name (OgreChain.cpp's chain::kRt0 / kRefractOut / kDistorted / kAoApplied).
 enum class ReflectChainImage { Rt0, RefractOut, Distorted, AoApplied };

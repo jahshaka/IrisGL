@@ -191,8 +191,8 @@ public:
 const SceneEcho *scene(const Scene *s);
 
 /// The view's record of the host's pushes (setters and the record's view part, as applied).
-/// THE ROUTES THE VIEW'S LAST BUILT CHAIN CARRIES (URGENT #146): ChainDesc's decided flags as the chain was built (OgreView mChainProbeGather / mChainScreenIntegrate / mChainRayReflect) - a fixture asserts the route it measures.
-struct ViewRoutes { bool probeGather = false; bool screenIntegrate = false; bool rayReflect = false; };
+/// THE ROUTES THE VIEW'S LAST BUILT CHAIN CARRIES (URGENT #146): ChainDesc's decided flags as the chain was built (OgreView mChainProbeGather / mChainRayReflect) - a fixture asserts the route it measures.
+struct ViewRoutes { bool probeGather = false; bool rayReflect = false; };
 class ViewEcho {
 public:
     virtual ~ViewEcho() = default;

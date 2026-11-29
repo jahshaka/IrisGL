@@ -274,9 +274,9 @@ struct ViewFrames {
     unsigned long long globalsPushes = 0;
     PostFxDesc         postFx;              ///< the EFFECTIVE chain the view drew with (a VR policy applied)
     /// THE CHAIN's ROUTES AS BUILT (PHOTON-7-9A; the engine's decision, published for a host - the lab's `routes`
-    /// verb): the screen-probe gather, the no-ray route's screen integrate, the ray reflection. The fixtures' door
-    /// (inspect::ViewEcho::routes) answers the same three on the same frame (engine.published_routes holds them equal).
-    bool               routeGather = false, routeIntegrate = false, routeReflect = false;
+    /// verb): the screen-probe gather and the ray reflection. The fixtures' door (inspect::ViewEcho::routes) answers
+    /// the same two on the same frame (engine.published_routes holds them equal).
+    bool               routeGather = false, routeReflect = false;
 };
 
 /// WHAT THE ENGINE PUBLISHED FOR THE FRAME IT LAST CLOSED (ENGINE-UPGRADE-U3 stage 1; Engine::published()): the

@@ -195,8 +195,6 @@ struct EngineSnapshot;
 struct GpuSceneEntry;
 struct VoxelReaderCone;
 struct VoxelReaderAnswer;
-struct EnvironmentConeQuery;
-struct EnvironmentConeAnswer;
 struct ViewFrames;
 
 enum class TargetFormat;

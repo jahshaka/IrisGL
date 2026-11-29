@@ -302,9 +302,7 @@ constexpr const char *kPhotonRtv        = "jahPhotonRtv";
 /// reads. See the SSR block in build() for the whole shape and why.
 constexpr const char *kSsrShadowRough = "jahSsrShadowRough";
 constexpr const char *kSsrPrepassRtv  = "jahSsrPrepassRtv";
-constexpr const char *kSsrRays        = "jahSsrRays";
 constexpr const char *kSsrReflection  = "jahSsrReflection";
-constexpr const char *kSsrPrev        = "jahSsrPrev";
 constexpr const char *kSsrVelocity    = "jahSsrVelocity";
 /// THE HISTORY'S OWN DEPTH (REFLECT-FIX-1): the scene depth copied at the same point
 /// the colour history is, so the resolve can ask whether the texel it reads held the
@@ -622,13 +620,6 @@ Ogre::CompositorPassQuadDef *addDisplayEncodeQuad(Ogre::CompositorNodeDef *n, co
     return q;
 }
 
-/// DOES THIS CHAIN SHAPE CARRY THE RASTER MARCH? One predicate (ChainDesc::rasterMarch), read by `build` (which
-/// passes and textures exist) and by the per-frame update (whose material parameters to push) — two answers that must
-/// never disagree. @see PostFxDesc::ssr for why a stereo chain never marches.
-bool marchesInScreenSpace(const ChainDesc &d) {
-    return d.rasterMarch();
-}
-
 /// DOES THIS CHAIN BUILD THE BLOOM LADDER? Read by `build` (the textures and the
 /// passes) and by the per-frame update (the threshold and the amount).
 ///
@@ -657,7 +648,7 @@ bool ChainDesc::anyEffect() const {
     // the description has to be on for that to be true.
     // ...and so is a RADIANCE READBACK (HDR-READBACK-1): the float scene
     // target it downloads exists only in the chain's shape.
-    return hdr || ssao || smaaPreset >= 0 || ssr > 0 || probeGather || screenIntegrate || sunContact || refractions ||
+    return hdr || ssao || smaaPreset >= 0 || ssr > 0 || probeGather || sunContact || refractions ||
            distortion || hzb || !looks.empty() || hdrReadback;
 }
 
@@ -683,16 +674,10 @@ const char *ChainDesc::composedTexture() const {
     return reflectChainImageName(reflectComposedImage(ssao, distortion, refractions));
 }
 
-bool ChainDesc::rasterMarch() const { return reflectRasterMarch(ssr, stereo, rayReflect); }
-
 bool ChainDesc::prepass() const {
-    // The SSR stage runs for the march or for the rays; the TRAVERSAL runs for it,
-    // for the gather and for the sun contact (build's `prepass`, the one text).
-    return tracedPrepass() || screenIntegrate;
-}
-
-bool ChainDesc::tracedPrepass() const {
-    const bool ssrStage = ssr > 0 && (chain::marchesInScreenSpace(*this) || rayReflect);
+    // The SSR stage runs for the rays; the TRAVERSAL runs for it, for the gather and for the sun contact (build's
+    // `prepass`, the one text).
+    const bool ssrStage = ssr > 0 && rayReflect;
     return ssrStage || probeGather || sunContact;
 }
 
@@ -728,10 +713,9 @@ bool ChainDesc::sameShape(const ChainDesc &a, const ChainDesc &b) {
            // already runs (the SSR row, or the other one) is not a new graph —
            // it used to rebuild the whole workspace, dropping every history.
            a.prepass() == b.prepass() &&
-           // ...but WHO PRODUCES THE OPAQUE PASSES' GI IS (PHOTON-7 7-5 / 7-6): a gathering chain's and the no-ray
-           // producer's opaque passes bind no world cache and draw the blended queues in a pass of their own, and the
-           // no-ray producer adds its compute pass and targets.
-           a.probeGather == b.probeGather && a.screenIntegrate == b.screenIntegrate &&
+           // ...but WHETHER THE GATHER PRODUCES THE OPAQUE PASSES' GI IS (PHOTON-7 7-5): a gathering chain's opaque
+           // passes bind no world cache and draw the blended queues in a pass of their own.
+           a.probeGather == b.probeGather &&
            a.refractions == b.refractions && a.hdrReadback == b.hdrReadback && a.photonTerm == b.photonTerm &&
            a.displayEncode == b.displayEncode &&
            a.overlays == b.overlays && a.helpers == b.helpers &&
@@ -1891,26 +1875,20 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // SSR (POST_CHAIN_SPEC §4.1 row "SSR", §8 phase 6). Named
     // once here because half the shape below reads it.
     //
-    // THREE NAMES (lane REFLECT-VR-1; PHOTON-7 stage 6's one estimator). `screen` is the SCREEN SOURCES — this view's
+    // TWO NAMES (lane REFLECT-VR-1; PHOTON-7 stage 6's one estimator). `screen` is the SCREEN SOURCES — this view's
     // previous picture, the depth it was drawn at, the helpers' mask and the object motion — which the ray tier's trace
-    // reads for its screen trace (rq_reflect.comp) and the raster march's resolve reads. `ssrMarch` is the RASTER MARCH
-    // — the prepass' G-buffers walked in texture space by a quad, then resolved by another — and it runs only on a
-    // chain that traces NO rays: a ray chain answers its screen hits in the trace, one estimator, so it builds neither
-    // quad nor the march's ray buffer. `ssr` is the whole reflection STAGE: the prepass, its two G-buffers and the
-    // texture HlmsPbs composites (`jahSsrReflection`), which the rays or the resolve write.
+    // reads for its screen trace (rq_reflect.comp): the screen hits are answered in the trace, one estimator. `ssr` is
+    // the whole reflection STAGE: the prepass, its two G-buffers and the texture HlmsPbs composites
+    // (`jahSsrReflection`), which the rays write.
     //
     // A STEREO CHAIN HAS NO SCREEN SOURCE, whatever a host asked for, and it is structural rather than a default: the
-    // copies and the march's passes are not per layer, and every term of a screen-space trace (the neighbourhood it
+    // copies are not per layer, and every term of a screen-space trace (the neighbourhood it
     // walks, the colour history it reprojects) belongs to one picture. The rays are traced in the WORLD from the eye
     // that owns the pixel, so they are the stereo answer — see PostFxDesc::ssr.
     const bool screen = desc.screenSources();
-    const bool ssrMarch = marchesInScreenSpace(desc);
-    // ...AND WITHOUT THE MARCH THE STAGE IS ONLY WORTH BUILDING FOR THE RAYS.
-    // The prepass is a second full scene traversal; spending it to declare a
-    // reflection texture that will be cleared and never written is a cost with
-    // no picture at the end of it (a machine with no ray queries, or a project
-    // whose ray row is Off, renders exactly what it renders today).
-    const bool ssr = desc.ssr > 0 && (ssrMarch || desc.rayReflect);
+    // ...AND THE STAGE IS ONLY WORTH BUILDING FOR THE RAYS: the prepass is a second full scene traversal, and a
+    // reflection texture nothing writes is a cost with no picture at the end of it.
+    const bool ssr = desc.ssr > 0 && desc.rayReflect;
     // ...AND THE PREPASS IS NOT THE SSR ROW'S ALONE SINCE THE SCREEN-PROBE
     // GATHER (GATHER-1a). Everything the prepass produces — the normals
     // G-buffer, the packed shadow/roughness, the shared depth, and the
@@ -2079,19 +2057,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         syncRtvDepth(n, kGBufNormals, td);
     }
 
-    // THE NO-RAY ROUTE'S SCREEN PRODUCTS (PHOTON-7 stage 7, 7-6): the screen integrate's three targets at the scene's
-    // size - the diffuse E/pi, the cone's specular and its hit distance - written by its compute pass (UAVs) and read by
-    // the opaque passes as the gather's are.
-    if (desc.screenIntegrate) {
-        for (const auto &t : { std::make_pair(kScreenGiIrradiance, Ogre::PFG_RGBA16_FLOAT),
-                               std::make_pair(kScreenGiSpecular, Ogre::PFG_RGBA16_FLOAT),
-                               std::make_pair(kScreenGiConeHit, Ogre::PFG_R16_FLOAT),
-                               std::make_pair(kScreenGiSkyVis, Ogre::PFG_R8_UNORM) }) {
-            auto *td = addTex(n, t.first, t.second);
-            td->textureFlags = Ogre::TextureFlags::Uav | Ogre::TextureFlags::RenderToTexture;
-        }
-    }
-
     if (prepass) {
         // The prepass' SECOND G-buffer: HlmsPbs writes the shadow term in x and
         // roughness in y, packed as (r - 0.02) * 1.02040816. RG16_UNORM is the
@@ -2127,10 +2092,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // changes, which is why the row is a scale factor and not a shape.
         // (The RAYS read the same row for their own trace resolution, in
         // OgreRayQuery.cpp, so a rays-only chain keeps the row's meaning.)
-        if (ssrMarch) {
-            const float s = desc.ssr >= 2 ? 1.0f : 0.5f;
-            addTex(n, kSsrRays, Ogre::PFG_RGBA16_UNORM, 0u, 0u, s, s);
-        }
         // What HlmsPbs actually samples. FULL resolution, always: the Pbs
         // shader does OGRE_Load2D( ssrTexture, iFragCoord, 0 ), i.e. an
         // unfiltered fetch at the fragment's own pixel, so a smaller texture
@@ -2177,13 +2138,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
                                    : addTex(n, kSsrVelocity, Ogre::PFG_RGBA16_FLOAT, 1u, 1u);
             td->textureFlags = Ogre::TextureFlags::RenderToTexture;
             if (velocityJob) td->textureFlags |= Ogre::TextureFlags::Uav;
-        }
-        // (THE MARCH's COPY ONLY since PHOTON-7-9A: a ray chain's screen trace reads ChainDesc::screenTraceSource, kept
-        // across frames, with no copy - 16.6 MB at 1080p and the history quad freed)
-        if (ssrMarch) {
-            auto *td = addTex(n, kSsrPrev,
-                              floatScene ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM);
-            td->textureFlags = Ogre::TextureFlags::RenderToTexture;
         }
         // ...AND THE DEPTH THAT PICTURE WAS DRAWN AT (REFLECT-FIX-1), copied beside the
         // colour: the resolve's surface test (JahSsrResolve_ps.glsl, "THE SAME
@@ -2442,17 +2396,9 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // The colour history, seeded ONCE. Without this the first frame's
         // screen trace (or resolve) samples an Undefined texture; with it, the
         // first frame simply finds no screen answer and the second is correct.
-        if (ssrMarch) {
-            Ogre::CompositorTargetDef *t = n->addTargetPass(kSsrPrev);
-            t->setNumPasses(1);
-            auto *c = static_cast<Ogre::CompositorPassClearDef *>(t->addPass(Ogre::PASS_CLEAR));
-            c->mNumInitialPasses = 1;
-            c->setAllClearColours(Ogre::ColourValue(0.0f, 0.0f, 0.0f, 1.0f));
-            c->mProfilingId = "Jahshaka SSR history seed";
-        }
-        // ...and its depth, seeded once with -1, a value no depth buffer holds
+        // The depth the screen sources' picture was drawn at, seeded once with -1, a value no depth buffer holds
         // (REFLECT-FIX-1): no first-frame texel matches a surface, so the first frame's
-        // screen trace hands every pixel to the ray (the march's, to the fallback).
+        // screen trace hands every pixel to the ray.
         if (screen) {
             Ogre::CompositorTargetDef *t = n->addTargetPass(kSsrPrevDepth);
             t->setNumPasses(1);
@@ -2461,12 +2407,9 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             c->setAllClearColours(Ogre::ColourValue(-1.0f, -1.0f, -1.0f, -1.0f));
             c->mProfilingId = "Jahshaka SSR history depth seed";
         }
-        // WITHOUT THE RASTER MARCH, SOMETHING STILL HAS TO WRITE THE REFLECTION
-        // TEXTURE EVERY FRAME, and it is a clear (lane REFLECT-VR-1). The
-        // resolve is what wrote every texel of `jahSsrReflection` in a marching
-        // chain — including the texels where it found nothing, as a zero
-        // confidence — and the ray tier's filter writes only the texels the trace
-        // ANSWERED. Without the clear "the rest" would be an undefined texture
+        // SOMETHING HAS TO WRITE THE REFLECTION TEXTURE EVERY FRAME, and it is a
+        // clear (lane REFLECT-VR-1): the ray tier's filter writes only the texels
+        // the trace ANSWERED. Without the clear "the rest" would be an undefined texture
         // composited at an undefined weight: a discardable texture nothing wrote
         // this frame is Undefined to the barrier solver, and HlmsPbs would lerp
         // the probe answer towards recycled VRAM.
@@ -2479,7 +2422,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // ...and a GATHER-ONLY chain (the SSR row off, GATHER-1a) declares no
         // reflection texture at all, so there is nothing to clear: `ssr` here
         // and not `prepass`.
-        if (ssr && !ssrMarch) {
+        if (ssr) {
             Ogre::CompositorTargetDef *t = n->addTargetPass(kSsrReflection);
             t->setNumPasses(1);
             auto *c = static_cast<Ogre::CompositorPassClearDef *>(t->addPass(Ogre::PASS_CLEAR));
@@ -2533,42 +2476,15 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             if (desc.letterbox) inset(handlesOut, p);
             if (decode) finishAtomDecodePass(handlesOut, decode, p);
         }
-        // THE MARCH. Half or full resolution per the quality row; the frustum
-        // corners are what let the shader rebuild a view-space position from
-        // one depth fetch instead of an inverse projection per pixel.
-        if (ssrMarch) {
-            auto *q = addQuad(n, kSsrRays, "Jahshaka/SsrRayMarch", "Jahshaka SSR rays");
-            q->addQuadTextureSource(0, kDepth);
-            q->addQuadTextureSource(1, kGBufNormals);
-            q->addQuadTextureSource(2, kSsrShadowRough);
-            q->mFrustumCorners = Ogre::CompositorPassQuadDef::VIEW_SPACE_CORNERS_NORMALIZED_LH;
-            q->mStoreActionColour[0] = Ogre::StoreAction::Store;
-        }
         // THE OBJECT MOTION'S CLEAR (w = 0: "the camera path"), every frame, in front of
         // its job (the ray tier's rq_motion.comp, recorded ahead of the trace in the
-        // photon trace pass) and of its readers (the trace's screen hits; the resolve).
+        // photon trace pass) and of its reader (the trace's screen hits).
         if (screen) {
             Ogre::CompositorTargetDef *t = n->addTargetPass(kSsrVelocity);
             t->setNumPasses(1);
             auto *c = static_cast<Ogre::CompositorPassClearDef *>(t->addPass(Ogre::PASS_CLEAR));
             c->setAllClearColours(Ogre::ColourValue(0.0f, 0.0f, 0.0f, 0.0f));
             c->mProfilingId = "Jahshaka SSR velocity clear";
-        }
-        // THE RESOLVE, always full resolution — HlmsPbs fetches this one at the
-        // fragment's own pixel.
-        if (ssrMarch) {
-            auto *q = addQuad(n, kSsrReflection, "Jahshaka/SsrResolve", "Jahshaka SSR resolve");
-            q->addQuadTextureSource(4, kSsrVelocity);
-            q->addQuadTextureSource(0, kSsrRays);
-            q->addQuadTextureSource(1, kSsrShadowRough);
-            q->addQuadTextureSource(2, kSsrPrev);
-            // The hit's own depth: what turns a hit coordinate back into a world
-            // point, so the history is read where that point WAS (PAN-SMEAR-1).
-            q->addQuadTextureSource(3, kDepth);
-            // ...and the depth the history was drawn at: the same-surface test
-            // (REFLECT-FIX-1).
-            q->addQuadTextureSource(6, kSsrPrevDepth);
-            q->mStoreActionColour[0] = Ogre::StoreAction::Store;
         }
     }
 
@@ -2626,66 +2542,16 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
                 addPhotonPass(n, sceneTarget, PhotonComponent::kTracePass, "Jahshaka photon trace");
             addPhotonPass(n, sceneTarget, PhotonComponent::kResolvePass, "Jahshaka photon resolve");
         }
-        // THE NO-RAY ROUTE'S SCREEN INTEGRATE (PHOTON-7 stage 7, 7-6), in front of the first pass that reads its
-        // products: the prepass's depth, normals and roughness in, the three screen products out. Its job's world caches
-        // and parameters are the view's screen-GI listener's (OgreScreenIntegrate.cpp), set in the pass's pre-execute.
-        if (desc.screenIntegrate) {
-            // ...ITS TARGETS SEEDED ONCE, ZERO, when the chain makes them (the stage 7 read's F2): a dispatch deferred
-            // while the integrate's permutation builds in the background writes nothing, and the opaque passes read its
-            // targets as they are - no indirect light for those frames, never undefined VRAM (a NaN there poisons the
-            // exposure meter, trap 5)
-            for (const char *seed : { kScreenGiIrradiance, kScreenGiSpecular, kScreenGiConeHit, kScreenGiSkyVis }) {
-                Ogre::CompositorTargetDef *st = n->addTargetPass(seed);
-                st->setNumPasses(1);
-                auto *c = static_cast<Ogre::CompositorPassClearDef *>(st->addPass(Ogre::PASS_CLEAR));
-                c->mNumInitialPasses = 1;
-                c->setAllClearColours(Ogre::ColourValue(0.0f, 0.0f, 0.0f, 0.0f));
-                c->mProfilingId = "Jahshaka screen integrate seed";
-            }
-            Ogre::CompositorTargetDef *ct = n->addTargetPass("");
-            ct->setNumPasses(1);
-            auto *c = static_cast<Ogre::CompositorPassComputeDef *>(ct->addPass(Ogre::PASS_COMPUTE));
-            c->mJobName = kScreenIntegrateJob;
-            c->mProfilingId = "Jahshaka screen integrate";
-            c->mIdentifier = kScreenIntegratePassIdentifier;
-            c->addTextureSource(0, kDepth);
-            c->addTextureSource(1, kGBufNormals);
-            c->addTextureSource(2, kSsrShadowRough);
-            c->addUavSource(0, kScreenGiIrradiance, Ogre::ResourceAccess::Write, 0, 0, Ogre::PFG_UNKNOWN, false);
-            c->addUavSource(1, kScreenGiSpecular, Ogre::ResourceAccess::Write, 0, 0, Ogre::PFG_UNKNOWN, false);
-            c->addUavSource(2, kScreenGiConeHit, Ogre::ResourceAccess::Write, 0, 0, Ogre::PFG_UNKNOWN, false);
-            c->addUavSource(3, kScreenGiSkyVis, Ogre::ResourceAccess::Write, 0, 0, Ogre::PFG_UNKNOWN, false);   // (4: the parameters)
-            // ...AND THE ROUTE'S AREA LIGHT VISIBILITY (7-6; OgreAreaVis.cpp): the trace and the resolve, their jobs
-            // bound whole by the listener (the images its own, made only while an LTC light is in the forward set)
-            Ogre::CompositorTargetDef *at = n->addTargetPass("");
-            at->setNumPasses(2);
-            auto *av = static_cast<Ogre::CompositorPassComputeDef *>(at->addPass(Ogre::PASS_COMPUTE));
-            av->mJobName = kScreenAreaVisJob;
-            av->mProfilingId = "Jahshaka screen area visibility";
-            av->mIdentifier = kScreenAreaVisPassIdentifier;
-            auto *ar = static_cast<Ogre::CompositorPassComputeDef *>(at->addPass(Ogre::PASS_COMPUTE));
-            ar->mJobName = kScreenAreaVisResolveJob;
-            ar->mProfilingId = "Jahshaka screen area visibility resolve";
-            ar->mIdentifier = kScreenAreaVisResolvePassIdentifier;
-        }
-        // THE OPAQUE PASSES READ ONLY SCREEN-SPACE GI (PHOTON-7 stage 7, 7-5 and 7-6; L4). On a GATHER chain the
+        // THE OPAQUE PASSES READ ONLY SCREEN-SPACE GI (PHOTON-7 stage 7, 7-5; L4). On a GATHER chain the
         // screen decode and the opaque pass shade from the four Photon screen products alone (the gather's diffuse and
         // its rough specular, the reflection, the sun contact) and the area lights' visibility - the world caches (the
         // voxel cascades, the irradiance field) are not theirs to bind (PhotonPassBinding::passReadsGi: no
         // mJahReadsGi, nothing prepared): the gather IS the diffuse and the integrate composes the field where no
-        // probe answered (7-2). On a NO-RAY chain the screen integrate and the area visibility's two passes (above)
-        // write the same products from the world caches (7-6: the field's diffuse and the cones' beyond it, the
-        // cone's specular, the visibility through the voxel chain's shadow march), so the opaque passes bind none
-        // there either. A BLENDED fragment has no screen product (no probe sits on it: the prepass holds
+        // probe answered (7-2). A BLENDED fragment has no screen product (no probe sits on it: the prepass holds
         // opaque surfaces only), so the blended queues leave the opaque pass for their OWN pass right after it,
         // "Jahshaka blended", which reads the world caches as the refractives pass does (the field's irradiance and
         // the cone, Lumen's translucency reading its own volume) - the spec's "blended and refractive fragments" rule.
-        // L4's ONE EXCEPTION (PHOTON-7 10-4 R9, the lead's ruling 2026-10-27): L4's reason is the LIGHT - the opaque
-        // pixel never reads the chain's radiance, so the picture stays the screen products' - and a lamp's visibility
-        // reads the chain's GEOMETRY alone. In a scene that does not trace, the opaque pass and the screen decode bind
-        // the chain's coverage and surface position per half (`jah_lamp_chain`: PhotonPassBinding::lampChainOf; never
-        // a lighting volume) and see each Forward+ lamp through the voxels' own shadow march (jah_inject_visibility.glsl).
-        const bool screenGi = desc.screenGi();
+        const bool screenGi = desc.probeGather;
         // THE SCREEN DECODE PASS (ATOM-DECODE-CLASS-1) in front: it classifies unless
         // the prepass's decode pass already did this frame.
         Ogre::CompositorPassSceneDef *decode =
@@ -2943,38 +2809,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     }
     sceneResult = reflectChainImageName(reflectComposedImage(false, desc.distortion, desc.refractions));
 
-    // SSR's colour history for the NEXT frame — copied here, deliberately, and
-    // not at the end of the chain: what a reflection needs is the scene's
-    // LINEAR RADIANCE, which is what HlmsPbs' `envColourS` is measured in. The
-    // tonemapped, bloomed, SMAA'd image further down is a picture, not a
-    // radiance field, and lerping one into a specular term double-grades every
-    // reflection. Refraction is already folded in at this point (glass reflects
-    // what is behind it, correctly); ambient occlusion is not, which is the
-    // right way round — AO is a shading term of the RECEIVING surface.
-    //
-    // THE COPY SANITIZES (SMOKE-ENGINE-1 item 1): Jahshaka/SsrHistory is
-    // Ogre/Copy/4xFP32 with a finite, bounded result. This texture is the
-    // STORAGE of the renderer's one closed loop — its own output comes back to
-    // it through HlmsPbs — and a half-float history that has once held +Inf
-    // hands the resolve a NaN it then circulates for the life of the workspace
-    // (the owner's black holes, and the stuck exposure that follows when the
-    // HDR luminance reduction averages one in). Bounding what is WRITTEN is the
-    // half of that the resolve's own guard cannot do.
-    //
-    // ONLY THE SCREEN SOURCES' CHAIN HAS IT (lane REFLECT-VR-1; PHOTON-7 stage 6): the
-    // screen trace and the raster march read it; a rays-only chain's temporal mean
-    // lives in the trace's ping-ponged storage images, so it neither declares this
-    // texture nor copies into it.
-    // THE MARCH's COLOUR COPY ONLY (PHOTON-7-9A): a ray chain's screen trace reads its source in place (screenTraceSource,
-    // kept across frames: below) - the copy here sat AFTER the distortion's warp (a camera-side pass, read by a reflection
-    // at the wrong place: the Both-era trace's latent defect) and before the AO apply. The depth copy and the helpers'
-    // mask stay every screen-traced chain's.
-    if (ssrMarch) {
-        auto *q = addQuad(n, kSsrPrev, "Jahshaka/SsrHistory", "Jahshaka SSR history");
-        q->addQuadTextureSource(0, sceneResult);
-        q->mStoreActionColour[0] = Ogre::StoreAction::Store;
-        if (desc.letterbox) scissor(handlesOut, q);
-    }
     if (screen) {
         // THE DEPTH THE PICTURE WAS DRAWN AT, copied at the same point (REFLECT-FIX-1).
         // The colour alone cannot say WHAT a texel shows: a floor point the teapot
@@ -3722,7 +3556,6 @@ Ogre::ColourValue fixedExposureColour(float exposureScale, float exposure) {
 
 const char *exposureHistoryTextureName() { return kOldLum; }
 const char *reflectionTextureName() { return kSsrReflection; }
-const char *ssrHistoryTextureName() { return kSsrPrev; }
 const char *ssrHistoryDepthTextureName() { return kSsrPrevDepth; }
 
 void destroyPip(Ogre::Root *root, const std::string &workspaceDef,
@@ -4396,174 +4229,6 @@ void createSmaaPresets(Ogre::Root *root) {
     }
 }
 
-// ---- SSR ------------------------------------------------------------------
-// The march needs two things per frame that no auto-param provides: the depth
-// linearization constants, and a matrix that takes a LEFT-HANDED view-space
-// point straight to texture space.
-//
-// THE MATRIX SURGERY IS VERBATIM FROM OGRE'S OWN HELPER
-// (Samples/2.0/Common/src/Utils/ScreenSpaceReflections.cpp:55-72) and every
-// line of it earns its place:
-//   1. row 2 is averaged with row 3 — the API-independent projection matrix
-//      Camera::getProjectionMatrix() returns maps depth to [-1,1]; this maps it
-//      to [0,1]. Our shader only reads xy/w, so this is fidelity to the source
-//      rather than necessity, and keeping it means the matrix is reusable if a
-//      later phase does want depth out of it.
-//   2. column 2 is negated — right-handed to left-handed. THIS one is
-//      load-bearing: it is what makes w come out as +z for a point in front of
-//      the camera, which is the convention the frustum corners
-//      (VIEW_SPACE_CORNERS_NORMALIZED_LH) and therefore the whole march use.
-//   3. left-multiply by the clip→image matrix — the *0.5+0.5 and the y flip, so
-//      the shader divides by w and has a texture coordinate, full stop.
-void updateSsr(Ogre::Camera *camera, const ChainDesc &desc, const float shot[4],
-               SsrReprojection &reprojection, OgreScene *scene) {
-    if (!camera || desc.ssr <= 0) return;
-    Ogre::Pass *march = materialPass("Jahshaka/SsrRayMarch");
-    if (!march) return;
-
-    // THE SHOT'S UV MAP (SSR-LETTERBOX-1). Under a constrained-aspect camera the
-    // prepass draws the shot into the letterbox's inner rectangle, while every
-    // quad here covers the whole target: so the march, the resolve and the
-    // reprojection work in the SHOT's uv — where the camera's projection lands,
-    // [0,1] over the rectangle — and convert to the target's uv only to read a
-    // texture. Pushed as an INSET, (x, y, 1 - w, 1 - h), so the constant
-    // buffer's zeros are the identity rectangle: a frame drawn before this runs
-    // is the unletterboxed map, not a division by zero. Without a letterbox the
-    // map is (0, 0, 1, 1) and every conversion is exact in float (x - 0, x / 1,
-    // 0 + x * 1), so an unletterboxed frame is bit-for-bit what it was.
-    const Ogre::Vector4 shotInset(shot[0], shot[1], 1.0f - shot[2], 1.0f - shot[3]);
-    // THE FRUSTUM'S SPAN over the shot, for the march's view vector: the quad
-    // interpolates the camera's far corners (VIEW_SPACE_CORNERS_NORMALIZED_LH)
-    // over the WHOLE target, so under a letterbox the interpolated direction at
-    // a pixel is the one for the wrong uv. It is affine in uv — the corners lie
-    // on the plane z = 1 and view space has no roll — so the march corrects it
-    // by (shotUv - targetUv) times this span: the corners computed exactly as
-    // CompositorPassQuad computes them (OgreCompositorPassQuad.cpp:237-259).
-    Ogre::Vector4 cameraSpan(0.0f, 0.0f, 0.0f, 0.0f);
-    {
-        const Ogre::Matrix4 &viewMat = camera->getViewMatrix(true);
-        const Ogre::Vector3 *corners = camera->getWorldSpaceCorners();
-        const Ogre::Real farPlane = camera->getFarClipDistance();
-        const Ogre::Vector3 upperLeft = (viewMat * corners[5]) / farPlane;
-        const Ogre::Vector3 bottomLeft = (viewMat * corners[6]) / farPlane;
-        const Ogre::Vector3 upperRight = (viewMat * corners[4]) / farPlane;
-        cameraSpan = Ogre::Vector4(upperRight.x - upperLeft.x, bottomLeft.y - upperLeft.y, 0.0f, 0.0f);
-    }
-
-    static const Ogre::Matrix4 kClipToImage(0.5,  0.0, 0.0, 0.5,
-                                            0.0, -0.5, 0.0, 0.5,
-                                            0.0,  0.0, 1.0, 0.0,
-                                            0.0,  0.0, 0.0, 1.0);
-    Ogre::Matrix4 m = camera->getProjectionMatrix();
-    for (int i = 0; i < 4; ++i) m[2][i] = (m[2][i] + m[3][i]) * 0.5f;   // depth [-1,1] -> [0,1]
-    for (int i = 0; i < 4; ++i) m[i][2] = -m[i][2];                     // RH -> LH
-    m = kClipToImage * m;
-
-    Ogre::GpuProgramParametersSharedPtr ps = march->getFragmentProgramParameters();
-    ps->setNamedConstant("projectionParams", camera->getProjectionParamsAB());
-    ps->setNamedConstant("viewToTextureSpaceMatrix", m);
-    ps->setNamedConstant("shotInset", shotInset);
-    ps->setNamedConstant("cameraSpan", cameraSpan);
-    // THE PROJECTION TYPE, because the march's whole reconstruction depends on
-    // it (JahSsrRayMarch_ps.glsl's ORTHOGRAPHIC note). The far plane rides
-    // along as the scale that turns the normalized corner back into view-space
-    // xy — the one number the shader cannot derive from what it already has.
-    // Deliberately a UNIFORM and not a shader property: it is uniform-coherent
-    // over the whole quad, costs nothing, and a permutation would recompile the
-    // marcher every time a viewport switched between an axis view and the
-    // perspective one.
-    ps->setNamedConstant(
-        "orthoParams",
-        Ogre::Vector4(camera->getProjectionType() == Ogre::PT_ORTHOGRAPHIC ? 1.0f : 0.0f,
-                      camera->getFarClipDistance(), 0.0f, 0.0f));
-    // The step budget IS the quality row's other half: half-resolution rays get
-    // 48 steps, full-resolution rays 96. Both are inside the shader's
-    // compile-time loop bound of 128.
-    //
-    // THE ROUGHNESS CUTOFF IS THE PROJECT'S, and it is the SAME number the
-    // traced half gates on (lane SSR-3). The World panel's "Roughness Cutoff"
-    // row reaches here as `reflectionRoughnessCutoff`, in PERCEPTUAL roughness; the
-    // march decodes the G-buffer's GGX alpha and square-roots it to compare
-    // (JahSsrRayMarch_ps.glsl). There used to be a second cutoff here
-    // (`ssrRoughnessCutoff`, 0.35) that nothing in the document could write and
-    // that the shader compared against an un-square-rooted alpha, so the band
-    // the frame applied was perceptual 0.581 — deleted, not re-plumbed.
-    ps->setNamedConstant("rayParams",
-                         Ogre::Vector4(desc.ssrMaxDistance, desc.ssrThickness,
-                                       desc.ssrSteps > 0
-                                           ? float(std::min(std::max(desc.ssrSteps, 8), 128))
-                                           : (desc.ssr >= 2 ? 96.0f : 48.0f),
-                                       desc.reflectionRoughnessCutoff));
-    // THE MARCH'S PHASE RULE (SSR-RINGS-1), a uniform like the four above: the
-    // crossing test and the trust either read the coarse sample (0, the shipped
-    // march) or the refined crossing (1), with an optional sixteen-phase dither
-    // (2). The default is 0 and nothing that ships moves until a project asks.
-    ps->setNamedConstant("marchParams",
-                         Ogre::Vector4(float(desc.ssrMarchPhase), 0.0f, 0.0f, 0.0f));
-
-    // ...AND THE FEATHER TRAVELS WITH IT (lane SSR-3 round 2, lead's call). The
-    // resolve's roughness ramp is `cutoff - feather -> cutoff`, the same 0.1 the
-    // traced half fades over, so a surface more than a feather below the cutoff
-    // keeps its screen reflection whole and the two halves of one reflection
-    // hand over on one number. The value is `kRayReflectFeather` in
-    // EnginePrivate.h - a shared constant rather than a literal here and another
-    // in OgreRayQuery.cpp, which is how two halves drift apart.
-    // THE REPROJECTION (PAN-SMEAR-1, the resolve's `reprojectMatrix`). World to
-    // image — (u, v, the depth buffer's own value) — is the render system's own
-    // projection (reverse-Z and its depth range included, so the number the
-    // resolve reads out of the depth buffer is the number this matrix produces)
-    // times the view, carried into texture space by the same clip-to-image map
-    // the march uses. The resolve is handed previous * inverse(current): ONE
-    // matrix, the identity while the camera is still, so a still frame is
-    // bit-for-bit the picture it was.
-    //
-    // (A stereo chain never reaches here: `marchesInScreenSpace` declines it, so
-    // there is no resolve to hand a matrix to.)
-    //
-    // EXACTLY the identity at rest, not the identity plus rounding: previous *
-    // inverse(current) of two equal float matrices is off by up to a fifth of a
-    // pixel a hundred metres from the origin, and a bilinear fetch moved by a
-    // ten-thousandth of a pixel can turn an 8-bit code.
-    Ogre::Matrix4 reproject = Ogre::Matrix4::IDENTITY;
-    Ogre::Matrix4 imageToWorld = Ogre::Matrix4::IDENTITY;
-    {
-        const Ogre::Matrix4 worldToImage =
-            kClipToImage * camera->getProjectionMatrixWithRSDepth() * camera->getViewMatrix(true);
-        imageToWorld = worldToImage.inverse();
-        if (reprojection.have && !(reprojection.prevWorldToImage == worldToImage)) {
-            const Ogre::Matrix4 candidate = reprojection.prevWorldToImage * worldToImage.inverse();
-            bool finite = true;
-            for (int r = 0; r < 4 && finite; ++r)
-                for (int c = 0; c < 4; ++c)
-                    if (!std::isfinite(candidate[r][c])) { finite = false; break; }
-            if (finite) reproject = candidate;
-        }
-        reprojection.prevWorldToImage = worldToImage;
-        reprojection.have = true;
-    }
-
-    if (Ogre::Pass *resolve = materialPass("Jahshaka/SsrResolve")) {
-        Ogre::GpuProgramParametersSharedPtr rp = resolve->getFragmentProgramParameters();
-        rp->setNamedConstant("resolveParams",
-                             Ogre::Vector4(desc.reflectionRoughnessCutoff, desc.ssrIntensity,
-                                           kRayReflectFeather, 0.0f));
-        rp->setNamedConstant("reprojectMatrix", reproject);
-        rp->setNamedConstant("shotInset", shotInset);
-        // THE FOG LAW ON A SCREEN HIT (PHOTON-I-1, JahSsrResolve_ps.glsl
-        // jahSsrRefog): the scene's media as its colour passes read them, where a
-        // screen point is in the world, and the eye; the air's table or no air.
-        float fog[8][4] = {};
-        Ogre::TextureGpu *aerial = nullptr;
-        if (scene) scene->fogAlong(fog, aerial);
-        rp->setNamedConstant("fogP", &fog[0][0], 8u, 4u);
-        rp->setNamedConstant("imageToWorld", imageToWorld);
-        const Ogre::Vector3 eye = camera->getDerivedPosition();
-        rp->setNamedConstant("eyePos", Ogre::Vector4(eye.x, eye.y, eye.z, 1.0f));
-        if (Ogre::TextureUnitState *tu = resolve->getTextureUnitState("fogAerial"))
-            if (Ogre::TextureGpu *t = aerial ? aerial : scene ? scene->noAirVolume() : nullptr) tu->setTexture(t);
-    }
-}
-
 // ---- DISTORTION -----------------------------------------------------------
 // One uniform: the world's global strength, multiplied into every material's
 // own (POST_LOOKS_SPEC.md §5.3). Per view, through the same listener as
@@ -4614,11 +4279,10 @@ void updateLooks(const ChainDesc &desc, double sceneSeconds) {
 // ---- The per-frame push, per view (EnginePrivate.h) --------------------------
 
 float applyViewGlobals(Ogre::Root *root, Ogre::Camera *camera, const ChainDesc &desc,
-                       unsigned viewWidth, unsigned viewHeight, SsrReprojection &reprojection,
-                       OgreScene *scene, float meterTime) {
+                       unsigned viewWidth, unsigned viewHeight, OgreScene *scene, float meterTime) {
     float meterSeconds = -1.0f;
     // THE ASPECT THE SCENE PASSES WILL DRAW AT (REFLECT-FIX-1), set FIRST — before
-    // updateSsao, updateSsr or anything else below reads the camera's projection. An
+    // updateSsao or anything else below reads the camera's projection. An
     // auto-aspect camera is re-aspected by every PASS_SCENE it renders (Viewport::
     // _setupAspectRatio), so here, before this view's passes, it still carries the aspect
     // of whichever view drew with it last: measured on the selftest's pose B, whose
@@ -4673,16 +4337,6 @@ float applyViewGlobals(Ogre::Root *root, Ogre::Camera *camera, const ChainDesc &
                    unsigned(float(viewHeight) * desc.ssaoScale),
                    desc.ssaoRadius, desc.ssaoPower);
     }
-    if (marchesInScreenSpace(desc)) {
-        // The letterbox's inner rectangle, derived exactly as
-        // OgreView::applyLetterbox derives the one it writes onto the passes.
-        float shot[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-        if (desc.letterbox && viewHeight)
-            letterboxRect(desc.letterboxAspect, float(viewWidth) / float(viewHeight), shot);
-        updateSsr(camera, desc, shot, reprojection, scene);
-    } else {
-        reprojection.have = false;
-    }
     if (!desc.looks.empty()) updateLooks(desc, scene ? scene->sceneSeconds() : 0.0);
     if (desc.distortion) updateDistortion(desc);
     return meterSeconds;
@@ -4698,15 +4352,10 @@ float exposureSeed(float exposure) {
 void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     if (!mRoot || !mView) return;
     // THE CAPTURE'S WORKSPACE (CLOSE-SHOT-2) pushes the same globals — it draws the
-    // same view — but steps nothing: no push counted, and the SSR reprojection's
-    // "previous frame" is not advanced a second time: a scratch copy of the state
-    // the view's own push STARTED from this frame carries it (the view's push has
-    // already advanced mSsrReprojection to this frame's matrix — a copy taken after it
-    // would hand the capture's resolve this frame as its "previous" one).
+    // same view — but steps nothing: no push counted.
     if (mView->isCaptureWorkspace(ws)) {
-        SsrReprojection scratch = mSsrReprojectionAtFrameStart;
         applyViewGlobals(mRoot, mView->camera(), mView->chainDesc(), mView->width(),
-                         mView->height(), scratch, mView->ogreScene(),
+                         mView->height(), mView->ogreScene(),
                          mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
         return;
     }
@@ -4723,9 +4372,8 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     // material parameters these writes land in are read at pass execute time —
     // so two workspaces in one frame can carry two different exposures even
     // though the materials themselves are process-wide singletons.
-    mSsrReprojectionAtFrameStart = mSsrReprojection;
     mView->mMeterSecondsPushed = applyViewGlobals(mRoot, mView->camera(), mView->chainDesc(),
-                                                  mView->width(), mView->height(), mSsrReprojection, mView->ogreScene(),
+                                                  mView->width(), mView->height(), mView->ogreScene(),
                                                   mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
 }
 

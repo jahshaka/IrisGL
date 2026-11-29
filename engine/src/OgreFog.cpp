@@ -79,7 +79,6 @@ constexpr ExtraPassSlot kExtraPassSlots[] = {
     { "jah_env",          "jahEnvCube" },
     { "jah_probe_gather", "jahProbeIrradiance" },
     { "jah_rough_spec",   "jahRoughSpec" },
-    { "jah_cone_hit",     "jahConeHit" },
     { "jah_cloud_shadow", "jahCloudField" },
     { "jah_sun_contact",  "jahSunVis" },
     { "jah_area_vis",     "jahAreaVis" },
@@ -328,7 +327,7 @@ void FogHlmsListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer *comm
                 Ogre::CbShaderBuffer(Ogre::PixelShader, Ogre::uint16(pb.specAlbedoSlot), table, 0, 0);
     }
     // kExtraPassSlots' order: the sky's environment, GATHER-0's irradiance and
-    // its rough specular (7-3), the no-ray route's cone hit (7-6), the cloud field, the sun contact visibility, the area
+    // its rough specular (7-3), the cloud field, the sun contact visibility, the area
     // lights' visibility (7-A), the atmosphere's volume.
     // Each pair was set together in preparePassHash with its property, or not
     // at all.
@@ -336,7 +335,6 @@ void FogHlmsListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer *comm
         { pb.skyCube, pb.skySampler },
         { pb.probeGather, pb.probeGatherSampler },
         { pb.roughSpec, pb.probeGatherSampler },
-        { pb.coneHit, pb.probeGatherSampler },
         { pb.cloudField, pb.cloudSampler },
         { pb.sunVis, pb.sunVisSampler },
         { pb.areaVis, pb.areaVisSampler },
@@ -505,10 +503,8 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
         static const Ogre::IdString kCubemapsAuto("hlms_enable_cubemaps_auto");
         static const Ogre::IdString kVctCascades("jah_vct_cascades");
         const SkyEnvState sky = skyEnv(sceneManager);
-        // ...and the no-ray route's screen-cone pass (7-6): its pixel composes the cone's escape share from it
         const bool reader = hlms->_getProperty(Ogre::Hlms::kNoTid, kCubemapsAuto) != 0 ||
-                            hlms->_getProperty(Ogre::Hlms::kNoTid, kVctCascades) > 0 ||
-                            (rec && rec->probeGather.irradiance && rec->probeGather.coneHit);
+                            hlms->_getProperty(Ogre::Hlms::kNoTid, kVctCascades) > 0;
         if (sky.cube && reader) {
             const Ogre::HlmsSamplerblock *envSampler =
                 acquireSampler(hlms->getHlmsManager(), true);
@@ -530,7 +526,6 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     pb.probeGather = nullptr;
     pb.probeGatherSampler = nullptr;
     pb.roughSpec = nullptr;
-    pb.coneHit = nullptr;
     pb.skyVis = nullptr;
     // THE CHAIN'S SCREEN-GI FLAG (PHOTON-7 stage 7's read, F3): a colour pass that shades with the prepass and reads
     // no world cache (OgreChain.cpp: mJahReadsGi false on a screen-GI chain's opaque pass and its decode, L4) compiles
@@ -575,14 +570,6 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
                 if (rec->probeGather.skyVis) {
                     pb.skyVis = rec->probeGather.skyVis;
                     hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_sky_vis", 1);
-                }
-                // ...OR THE NO-RAY ROUTE'S PRODUCTS (PHOTON-7 7-6, the screen integrate): the same diffuse texture,
-                // the cone's specular in the rough specular's slot and its hit distance - JahScreenCone_piece_ps.any
-                // composes them where the voxel route's cone stood (jah_screen_cone)
-                if (rec->probeGather.coneHit && rec->probeGather.roughSpec) {
-                    pb.coneHit = rec->probeGather.coneHit;
-                    hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_cone_hit", 1);
-                    hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_screen_cone", 1);
                 }
             }
         }
@@ -693,11 +680,6 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
         // records the picked pixel's fragments (JahColourPick_piece_ps.any; the pass buffer's last two uint4)
         if (rec->pickRing && !casterPass) hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_colour_pick", 1);
     }
-    // ...AND AT THE NO-RAY TIER, THE VOXEL CHAIN'S MARCH (the lead's ruling, 2026-10-27): every colour pass of a scene
-    // that does not trace and binds its voxel chain - the lamp seen through the voxels' own shadow march
-    // (jah_inject_visibility.glsl, JahLampRay_piece_ps.any's jahLampVoxelView); the chain rides the pass buffer
-    else if (hlms && !casterPass && PhotonPassBinding::lampVoxelsOf(casterPass, sceneManager))
-        hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_lamp_voxels", 1);
     // THE PHOTON VIEW'S ISOLATION (PHOTON-VIEW-1): a pass property whose VALUE is
     // the mode (1 the indirect diffuse alone, 2 the specular environment alone),
     // read by JahPhotonView_piece_ps.any. Empty in every scene whose view is not
@@ -720,7 +702,6 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
         size_t n = 0;
         if (pb.probeGather) screen[n++] = "jahProbeIrradiance";
         if (pb.roughSpec) screen[n++] = "jahRoughSpec";
-        if (pb.coneHit) screen[n++] = "jahConeHit";
         if (hlms->_getProperty(Ogre::Hlms::kNoTid, kUseSsr) != 0) screen[n++] = "ssrTexture";
         if (pb.sunVis) screen[n++] = "jahSunVis";
         if (pb.areaVis) screen[n++] = "jahAreaVis";
@@ -967,7 +948,7 @@ bool FogHlmsListener::beginAheadPass(SceneBinds &b, ProbeGatherBind &savedGather
     bool forced = false;
     // (the real registration, when there, IS the landed state: nothing to stand in for)
     if (b.aheadGather && !b.probeGather.irradiance) {
-        b.probeGather = ProbeGatherBind{ gAheadIrradiance, gAheadRoughSpec, nullptr, gAheadSkyVis };
+        b.probeGather = ProbeGatherBind{ gAheadIrradiance, gAheadRoughSpec, gAheadSkyVis };
         forced = true;
     }
     if (b.aheadFogSkyVis && !b.fogSkyVis) {
@@ -1154,14 +1135,12 @@ float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bo
     {
         const SceneBinds *b = bindsOf(sceneManager);
         const Ogre::Camera *cam = sceneManager->getCamerasInProgress().renderingCamera;
-        // (the no-ray tier's: the pass's voxel chain, as the hash's jah_lamp_voxels saw it bound)
-        Ogre::PhotonVoxelLighting *vct = PhotonPassBinding::lampVoxelsOf(casterPass, sceneManager);
         // (the rows always on a colour pass: the fog's in-scatter reads them too, R11)
         if (cam && !casterPass) {
             const Ogre::Matrix4 inv = cam->getVrViewMatrix(0).inverseAffine();
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 4; ++c) *passBufferPtr++ = float(inv[r][c]);
-            const bool rays = !vct && b && b->lampRaysOn;
+            const bool rays = b && b->lampRaysOn;
             const unsigned long long tlas = rays ? b->lampTlas : 0ull, alpha = rays ? b->lampAlpha : 0ull;
             const Ogre::uint32 words[4] = { Ogre::uint32(tlas & 0xFFFFFFFFull), Ogre::uint32(tlas >> 32u),
                                             Ogre::uint32(alpha & 0xFFFFFFFFull), Ogre::uint32(alpha >> 32u) };
@@ -1190,19 +1169,8 @@ float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bo
         } else {
             for (int i = 0; i < 20; ++i) *passBufferPtr++ = 0.0f;
         }
-        // THE CHAIN (jahLampChainOrigin[4], jahLampChainRes[4], jahLampChainCorner): zeros without one - a cell not
-        // positive is no chain, and the march answers 1
-        float chain[kLampChainFloats] = {};
-        if (vct && cam) {
-            float origin[4u * 8u] = {}, res[4u * 8u] = {};
-            vct->chainMarchParams(origin, res);
-            std::memcpy(chain, origin, 16u * sizeof(float));
-            std::memcpy(chain + 16u, res, 16u * sizeof(float));
-            const Ogre::Vector3 corner = vct->getVoxelizer()->getVoxelOrigin();
-            chain[32] = float(corner.x);
-            chain[33] = float(corner.y);
-            chain[34] = float(corner.z);
-        }
+        // THE CHAIN's place (the media's padding until its own commit removes it): zeros
+        const float chain[kLampChainFloats] = {};
         std::memcpy(passBufferPtr, chain, sizeof(chain));
         passBufferPtr += kLampChainFloats;
         // THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): s, the sun's share of the light an open point of an isotropic medium

@@ -9958,7 +9958,7 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     OgreScene *scene = view->ogreScene();
     Ogre::Camera *cam = view->camera();
     if (!scene || !cam) return;
-    // ...AND ONLY FOR A VIEW WHOSE CHAIN GATHERS (ChainDesc::probeGather, detail::chainGiRoutes: every view of a scene
+    // ...AND ONLY FOR A VIEW WHOSE CHAIN GATHERS (ChainDesc::probeGather, OgreView::chainDesc: every view of a scene
     // whose GI is on and traces - ROUTE-ROWS-1 stage 0: no offscreen contract enters it). Recorded for any view with the prepass,
     // the gather bound its texture into a chain that is not a gathering chain - whose opaque pass reads the world
     // caches - and the pass read two diffuse terms and two speculars (measured, PHOTON-7 7-5: a 0.35-rough metal on
@@ -9970,9 +9970,6 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         if (mGather && mGather->holds(key)) mGather->forget(key);
         return;
     }
-    // (the test door gi.screenBindMissing: the frame declines as for a missing input - resolveRayJobs registers the
-    // last gather, F3)
-    if (arm(ArmId::GiScreenBindMissing, false)) return;
     SceneAs *saP = asOf(scene);
     if (!saP) return;
     SceneAs &sa = *saP;
@@ -10710,15 +10707,6 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
     OgreScene *scene = view->ogreScene();
     Ogre::Camera *cam = view->camera();
     if (!scene || !cam) return;
-    // ...AND NEVER FOR A CHAIN OF THE NO-RAY ROUTE (ChainDesc::screenIntegrate: a mono view of a scene that does not
-    // trace - detail::chainGiRoutes - whose ScreenGiListener traces the area visibility through the voxel chain): ONE
-    // PRODUCER A VIEW (the 7-5 recordGather rule). Recorded here too, both traced and registered
-    // every frame for the one view, the passes read whichever registered last (measured, gi.screen_bind (4): twice
-    // the producer's residency).
-    if (view->chainDesc().screenIntegrate) {
-        forgetAreaVis(key);
-        return;
-    }
     // THE FORWARD LTC SET - none: OFF IS FREE AND CLEAN (the view gives its images back and binds nothing)
     const std::vector<const Ogre::Light *> lights = forwardLtcLights(scene->sceneManager());
     if (lights.empty() || !scene->rayTracingResolved()) {

@@ -164,7 +164,6 @@
 namespace Ogre { class HlmsCompute; class PhotonVoxelMaterial; struct PhotonVoxelSideTrace;   // A5b §2: the one store a chain shares
                  class CompositorPassSceneDef; class CompositorPassClearDef;
                  class CompositorPassQuadDef; class CompositorPassDef;
-                 class CompositorPassCompute;   // the no-ray screen integrate's listener (PHOTON-7 7-6)
                  // Bone attachments (AVATAR_RIG_PERF_SPEC §4): a Node record
                  // holds a TagPoint*, and only OgreSockets.cpp does anything
                  // with one.
@@ -1277,11 +1276,6 @@ constexpr Ogre::uint32 kHitDecodePassIdentifier = 25002u;
 /// them; the ray tier's finishes its jobs in front of the first one that shades with
 /// the prepass. Stamped on exactly those passes.
 constexpr Ogre::uint32 kScreenDecodePassIdentifier = 25003u;
-/// THE NO-RAY ROUTE'S SCREEN INTEGRATE (PHOTON-7 stage 7, 7-6; ChainDesc::screenIntegrate): the compute pass between
-/// the prepass and the opaque passes - its job's parameters and world caches are bound in the view's screen-GI listener
-/// (OgreScreenIntegrate.cpp), which also registers the pass's three targets for the opaque passes. Stamped on exactly
-/// that pass.
-constexpr Ogre::uint32 kScreenIntegratePassIdentifier = 25005u;
 /// THE BLENDED PASS ("Jahshaka blended", OgreChain.cpp: the blended queues after the opaque pass on a screen-GI chain) -
 /// the pass the measured sky visibility is registered for beside the opaque one (PHOTON-7 10-4 R11: its fog's sky share).
 constexpr Ogre::uint32 kBlendedPassIdentifier = 25004u;
@@ -1293,23 +1287,6 @@ constexpr Ogre::uint32 kRefractivesPassIdentifier = 25008u;
 inline bool chainGlassEscape(bool rayReflect, bool probeGather, bool floatScene) {
     return rayReflect && probeGather && floatScene;
 }
-/// ...its job and its three targets (the node's names; the pixel binds them as jahProbeIrradiance, jahRoughSpec and
-/// jahConeHit through the Hlms listener's registration).
-constexpr const char *kScreenIntegrateJob = "Jahshaka/ScreenIntegrate";
-constexpr const char *kScreenGiIrradiance = "jahScreenIrradiance";
-constexpr const char *kScreenGiSpecular = "jahScreenSpecular";
-constexpr const char *kScreenGiConeHit = "jahScreenConeHit";
-/// THE NO-RAY ROUTE'S SKY VISIBILITY (PHOTON-7 10-4 R11): the diffuse rays' open share, R8 - the fog's `jahSkyVis`
-constexpr const char *kScreenGiSkyVis = "jahScreenSkyVis";
-/// THE NO-RAY ROUTE'S AREA LIGHT VISIBILITY (PHOTON-7 stage 7, 7-6; OgreAreaVis.cpp): its two compute passes right
-/// after the screen integrate - the trace (one stratum of each forward LTC light a half-resolution texel a frame, seen
-/// through the voxel chain's shadow march) and the resolve (the joint-bilateral upsample into `jahAreaVis`) - whose jobs
-/// the view's screen-GI listener binds whole in their early pre-execute (its images exist only while an LTC light is in
-/// the forward set). Stamped on exactly those passes.
-constexpr Ogre::uint32 kScreenAreaVisPassIdentifier = 25006u;
-constexpr Ogre::uint32 kScreenAreaVisResolvePassIdentifier = 25007u;
-constexpr const char *kScreenAreaVisJob = "Jahshaka/ScreenAreaVis";
-constexpr const char *kScreenAreaVisResolveJob = "Jahshaka/ScreenAreaVisResolve";
 /// THE HIT LIST (PHOTON-7 stage 0, the clean form of PHOTON-2's demand-sized list; ChainDesc::hitDecode,
 /// OgreView::sizeHitList). Its records are a LIST, not a picture: kHitListWidth records a row (a layout choice, fixed).
 /// It is CREATED at kHitListCreateShare x W x H x the eyes records (the old fixed list's capacity for the target, which
@@ -1463,16 +1440,6 @@ struct ChainDesc {
     /// does not). Set by the VIEW from the scene's resolved row, exactly as
     /// `rayReflect` is.
     bool  probeGather = false;
-    /// THE NO-RAY ROUTE'S SCREEN INTEGRATE (PHOTON-7 stage 7, 7-6; L4 on every chain): a view whose scene's GI is on and
-    /// which does NOT gather - its scene does not trace: no ray device, the project's ray row off (ROUTE-ROWS-1: never a view's kind) - carries
-    /// the prepass and the compute pass "Jahshaka screen integrate" (Jahshaka/ScreenIntegrate) between it and the
-    /// opaque passes, which writes the SAME screen products the gather does - the diffuse (the irradiance field and its
-    /// fallbacks, the cones beyond it) and the cone's specular with its hit distance - so the opaque passes bind no world
-    /// cache on any chain. GRAPH SHAPE (the opaque passes' range and binding flag, the producer and its targets). Mono
-    /// only: a stereo view keeps the pixel's own cones (stage 9's).
-    bool  screenIntegrate = false;
-    /// The opaque passes read the screen products (a gathering chain or the no-ray producer's).
-    bool screenGi() const { return probeGather || screenIntegrate; }
     /// THE PHOTON VIEW'S TERM TARGET (PHOTON-7-9A, the lead's ruling on the crease's cause (1)): while the scene's Photon
     /// view ISOLATES a term (Diffuse / Reflections) on a mono post chain, the two passes that shade the picture (the
     /// opaque pass and the opaque screen decode) write the FULL radiance to jahRt0 as every frame does - the screen
@@ -1678,22 +1645,16 @@ struct ChainDesc {
 
     /// Does this description need anything beyond the passthrough graph?
     bool anyEffect() const;
-    /// Does the chain carry the depth/normal PREPASS (the SSR stage's march or
-    /// rays, the gather, the sun contact)? `build` builds it on this answer and
-    /// `sameShape` compares it in place of the rows that ask for it. ...or the no-ray producer (screenIntegrate).
+    /// Does the chain carry the depth/normal PREPASS (the SSR stage's rays, the gather, the sun contact) - the prepass
+    /// a TRACE reads? `build` builds it on this answer, `sameShape` compares it in place of the rows that ask for it,
+    /// and it is the hit decode's condition.
     bool prepass() const;
-    /// ...the prepass a TRACE reads (the SSR stage, the gather, the sun contact) - the hit decode's condition: the
-    /// no-ray producer's prepass appends no hit.
-    bool tracedPrepass() const;
     /// THE SCREEN SOURCES (PHOTON-7 stage 6; PHOTON-7-9A's hybrid): does the chain carry this view's previous picture,
     /// the depth it was drawn at, the editor helpers' mask and the object motion - the screen trace's inputs (the
-    /// hybrid's screen half on a ray chain, rq_reflect.comp) and the raster march's? The SSR stage, never STEREO (the
-    /// copies are not per layer: a stereo chain's rays answer alone). The reflection has no mode (PostFxDesc::ssr).
-    /// `build` declares them on this answer and the ray tier binds them on it.
+    /// hybrid's screen half, rq_reflect.comp)? The SSR stage, never STEREO (the copies are not per layer: a stereo
+    /// chain's rays answer alone). The reflection has no mode (PostFxDesc::ssr). `build` declares them on this answer
+    /// and the ray tier binds them on it.
     bool screenSources() const;
-    /// THE RASTER MARCH (the no-ray chain's screen-space reflection: JahSsrRayMarch + JahSsrResolve): the screen
-    /// sources on a chain that traces NO rays. A ray chain answers its screen hits in the trace itself.
-    bool rasterMarch() const;
     /// THE COMPOSED SCENE (PHOTON-7-9A): the chain's last LINEAR picture before the tonemap - the opaque and blended
     /// composite (jahRt0), or the refraction, distortion or AO pass's copy over it, whichever runs last (`build`'s
     /// `sceneResult`, one rule). On a ray chain it is KEPT across frames (not DiscardableContent): the reflection
@@ -1917,22 +1878,9 @@ void updateSsao(Ogre::Camera *camera, unsigned aoWidth, unsigned aoHeight,
 void createSmaaPresets(Ogre::Root *root);
 /// The material of an SMAA pass (`base` = "SMAA/EdgeDetection", ...) in the set of `preset` (0-3).
 std::string smaaMaterial(const char *base, int preset);
-/// The SSR march's per-frame uniforms: the camera's linearization constants and
-/// the left-handed view→texture-space matrix the ray march projects with, plus
-/// the tuning the description carries. Built exactly like Ogre's own
-/// ScreenSpaceReflections::update — the matrix surgery there is not obvious and
-/// is not ours to reinvent. `reprojection` is the view's frame-to-frame state,
-/// declared below beside applyViewGlobals.
-struct SsrReprojection;
-/// `shot` is the letterbox's inner rectangle in the target's uv (x, y, w, h) —
-/// (0, 0, 1, 1) without a letterbox — the map between the SHOT's uv, which the
-/// march, the resolve and the reprojection work in, and the textures they read.
-/// `scene` is the view's (its fog law re-fogs a screen hit; null = no medium).
-void updateSsr(Ogre::Camera *camera, const ChainDesc &desc, const float shot[4],
-               SsrReprojection &reprojection, OgreScene *scene);
 // ---- The per-frame push, per VIEW (CAMERA_LENS_SPEC §4) ------------------------
 //
-// Exposure, the bloom threshold, the AO kernel's camera terms, the SSR march's matrices: a handful of setNamedConstant
+// Exposure, the bloom threshold, the AO kernel's camera terms: a handful of setNamedConstant
 // writes, every one a property of the view being drawn, run from a per-View CompositorWorkspaceListener's
 // workspacePreUpdate so it takes effect for THAT workspace's passes in the same frame (spike R1): two on-screen views
 // never fight over one exposure, and SSAO never marches the first view's projection in the second view's frame.
@@ -1959,21 +1907,10 @@ void forgetTonemapParams();
 /// constants this build pushes (a build error — FORWARD-ONLY-1). A pipeline
 /// with no tonemap quad passes.
 void verifyTonemapMedia();
-/// WHERE A VIEW'S PICTURE WAS ONE FRAME AGO (PAN-SMEAR-1): the world-to-image
-/// matrix the view's last frame was drawn with — image = (u, v, the depth
-/// buffer's own value). The screen-space reflection resolve reads the PREVIOUS
-/// frame's colour, and this is what lets it fetch that colour where the hit's
-/// world point WAS rather than where it is now. One per view, owned by the
-/// view's ViewGlobalsListener; `have` is false until a frame has been pushed.
-struct SsrReprojection {
-    Ogre::Matrix4 prevWorldToImage = Ogre::Matrix4::IDENTITY;
-    bool          have = false;
-};
 /// `meterSeconds` is the time the view's HDR meter adapts by this frame (OgreEngine::meterSecondsFor); returns what it
 /// handed the meter, -1 for a view whose chain runs no meter.
 float applyViewGlobals(Ogre::Root *root, Ogre::Camera *camera, const ChainDesc &desc,
-                       unsigned viewWidth, unsigned viewHeight, SsrReprojection &reprojection,
-                       OgreScene *scene, float meterSeconds);
+                       unsigned viewWidth, unsigned viewHeight, OgreScene *scene, float meterSeconds);
 
 /// The seed value the HDR adaptation history holds for a given exposure — the
 /// same `e^(E-2) / 0.18` grey-card constant the fixed tonemap uses, so a
@@ -1988,12 +1925,9 @@ const char *exposureHistoryTextureName();
 /// The texture HlmsPbs composites as the SSR/ray reflection (jahSsrReflection):
 /// rgb = the reflected radiance, a = the weight the composite lerps by.
 const char *reflectionTextureName();
-/// The SSR march's one-frame colour history (jahSsrPrev): read at the start of a
-/// frame, written at its end — with the exposure history, what a second workspace
-/// of the same chain must be handed to draw the frame the first one drew.
-const char *ssrHistoryTextureName();
-/// ...and the depth that picture was drawn at (jahSsrPrevDepth, REFLECT-FIX-1): the
-/// resolve's same-surface test reads it, so it is handed over with the colour.
+/// The depth the screen sources' picture was drawn at (jahSsrPrevDepth, REFLECT-FIX-1): read at the start of a frame,
+/// written at its end - with the exposure history, what a second workspace of the same chain must be handed to draw
+/// the frame the first one drew.
 const char *ssrHistoryDepthTextureName();
 
 /// One per View, owned by it, registered through OgreView::addWorkspaceListener
@@ -2005,16 +1939,12 @@ public:
     void workspacePreUpdate(Ogre::CompositorWorkspace *) override;
     Ogre::Root *mRoot = nullptr;
     OgreView   *mView = nullptr;
-    SsrReprojection mSsrReprojection;
-    /// mSsrReprojection as it stood before the view's push of this frame (CLOSE-SHOT-2:
-    /// the capture's workspace pushes from it, so its resolve reprojects as the view's did).
-    SsrReprojection mSsrReprojectionAtFrameStart;
 };
 }   // namespace chain
 
 /// THE CAMERA'S IMAGE as every screen job reads it (rq_sun_contact.comp's five numbers): the eye (w 1 perspective, 0
 /// orthographic), the image ray at the target's top-left, its steps across and down the whole target, and the view axis
-/// - the ray tier's (RayQueryTier::eyeBasis) and the no-ray screen integrate's one text (OgreScreenIntegrate.cpp).
+/// - the ray tier's one text (RayQueryTier::eyeBasis; OgreAreaVis.cpp).
 struct CameraImageF {
     float camPos[4] = { 0, 0, 0, 1 };
     float rayTL[4] = { 0, 0, 0, 0 };
@@ -2027,10 +1957,9 @@ CameraImageF cameraImage(bool ortho, const Ogre::Vector3 &pos, const Ogre::Quate
 /// ...widened from a letterbox's shot to the whole target (the bars hold cleared depth: every job declines them).
 void expandCameraImageToTarget(CameraImageF &e, const ChainDesc &cd, unsigned fullW, unsigned fullH);
 
-// ---- THE PIXEL'S AREA LIGHT VISIBILITY, BOTH PRODUCERS' ONE HOST TEXT (PHOTON-7 stage 7: 7-A's, shared at 7-6;
-// OgreAreaVis.cpp) - the ray tier (OgreRayQuery.cpp) and the no-ray route (the listener below) take the forward LTC
-// set, the parameter block, the view's history and rest state and its frame's numbers from here; only the images, the
-// jobs and the visibility differ.
+// ---- THE PIXEL'S AREA LIGHT VISIBILITY, THE HOST TEXT (PHOTON-7 stage 7, 7-A; OgreAreaVis.cpp) - the ray tier
+// (OgreRayQuery.cpp) takes the forward LTC set, the parameter block, the view's history and rest state and its frame's
+// numbers from here.
 /// The parameter block, member for member jah_area_vis_params.glsl's (every member a vec4: std140 and std430 alike).
 struct AreaVisLightParams {
     float c0[4] = {};
@@ -2068,13 +1997,13 @@ struct AreaVisParams {
 /// movers and edits, merged to fit (areaVisRegions) - never dropped, never a view-wide break.
 constexpr unsigned kAreaVisRegions = 32u;
 static_assert(sizeof(AreaVisParams) % 16u == 0u, "the area visibility's block is whole vec4s");
-/// The trace's grid: one texel a 2 x 2 block (the spec's half resolution), both producers.
+/// The trace's grid: one texel a 2 x 2 block (the spec's half resolution).
 constexpr unsigned kAreaVisDivisor = 2u;
 /// THE FORWARD LTC SET as HlmsPbs takes it for the pass (OgreHlms.cpp's light gathering, OgreHlmsPbs.cpp's
 /// fillBuffersFor walk): the scene manager's global light list's LT_AREA_LTC lights in its order, the first
 /// kAreaLtcLimit - so channel i of the product is the light the LTC loop reads at index i.
 std::vector<const Ogre::Light *> forwardLtcLights(const Ogre::SceneManager *sm);
-/// A VIEW'S AREA VISIBILITY STATE (either producer's): the history's age and ping-pong, the rest, the previous camera
+/// A VIEW'S AREA VISIBILITY STATE: the history's age and ping-pong, the rest, the previous camera
 /// (the five numbers) and the light set it traced.
 struct AreaVisState {
     unsigned frame = 0u, flip = 0u, age = 0u, restFrames = 0u, lights = 0u, strata = 0u;
@@ -2098,7 +2027,7 @@ struct AreaVisState {
 /// `freshImages` never holds), and - not holding - every member of `pp` but the ray tier's alpha table (the list's
 /// geometry boxes included, merged to kAreaVisRegions):
 /// the clearance's two terms, the producer's (`liftA`, `liftB`: the ray tier's drawn footprints and sub-pixel snap -
-/// the ray origin's one law; the no-ray route's 0 and the voxel cell), the mask word `mask`, the strata n (`strata`),
+/// the ray origin's one law), the mask word `mask`, the strata n (`strata`),
 /// the sequence and the rest. Returns whether the view holds.
 bool areaVisFrame(AreaVisState &st, AreaVisParams &pp, const std::vector<const Ogre::Light *> &lights,
                   const Ogre::Camera *cam, const ChainDesc &cd, unsigned w, unsigned h, unsigned fullW, unsigned fullH,
@@ -2107,78 +2036,8 @@ bool areaVisFrame(AreaVisState &st, AreaVisParams &pp, const std::vector<const O
 /// ...and after its dispatches: the camera kept, the pair flipped, the age and the frame advanced.
 void areaVisAdvance(AreaVisState &st, const CameraImageF &eye);
 /// The ray tier's views' part of a scene's area visibility status (OgreRayQuery.cpp; nothing where the tier is compiled
-/// out) - OgreScene::areaVisStatus adds the no-ray route's (OgreAreaVis.cpp).
+/// out) - OgreScene::areaVisStatus's whole.
 void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, AreaVisStatus &st);
-
-/// THE NO-RAY ROUTE'S SCREEN INTEGRATE, a view's half (PHOTON-7 stage 7, 7-6; OgreScreenIntegrate.cpp): binds the
-/// compute pass's world caches and parameters in its early pre-execute, and registers its three targets with the Hlms
-/// listener around every PrePassUse pass of the view (pass-scoped, as the gather's). One per view, through
-/// OgreView::addWorkspaceListener (the capture's workspace rides it too).
-/// ...AND THE ROUTE'S AREA LIGHT VISIBILITY (7-6; OgreAreaVis.cpp): binds its two passes' jobs whole (the images its
-/// own, made while an LTC light is in the forward set, given back when none is) and registers `jahAreaVis` beside the
-/// three targets.
-class ScreenGiListener final : public Ogre::CompositorWorkspaceListener {
-public:
-    ~ScreenGiListener();
-    void passEarlyPreExecute(Ogre::CompositorPass *pass) override;
-    void passPreExecute(Ogre::CompositorPass *pass) override;
-    void passPosExecute(Ogre::CompositorPass *pass) override;
-    /// The route's area visibility as the scene publishes it (ScenePublished::areaVis; the ray tier's when it ran).
-    void areaVisStatsInto(const OgreScene *scene, AreaVisStatus &st) const;
-    OgreView *mView = nullptr;
-private:
-    void bindJob(Ogre::CompositorPassCompute *pass);
-    /// THE STAND-DOWN (PHOTON-7 stage 7): a pass whose inputs are missing - or the frame capture's, for the area
-    /// visibility, or a held or deferred trace - RUNS NOTHING: its shared job is marked stood down (the fork's
-    /// HlmsComputeJob::setStoodDown), so the pass sets no binding, analyses and transitions no resource and dispatches
-    /// nothing - the job's slots may hold another view's resources, since destroyed or resized. Every pass that runs
-    /// marks it back (setStoodDown(false)) before it binds.
-    static void standDown(Ogre::HlmsComputeJob *job);
-    /// Is this pass the view's own workspace's (false: the frame capture's - it takes the view's area product, never
-    /// its history)?
-    bool ownPass(const Ogre::CompositorPass *pass) const;
-    /// The test door gi.screenBindMissing (the passes read their inputs as missing).
-    bool bindMissing() const;
-    /// DOES THIS PASS'S DISPATCH RUN THIS FRAME (the read's F2)? A pass of a workspace that compiles in the background
-    /// (CompositorWorkspace::setAsyncShaderCompile) is deferred while its job's permutation builds (the fork's
-    /// HlmsCompute::dispatch): nothing written, so nothing it writes may be registered or aged. The job's permutation is
-    /// set before the question (requestAsync asks about the permutation a dispatch would select).
-    bool dispatchRuns(const Ogre::CompositorPass *pass, Ogre::HlmsComputeJob *job);
-    /// The test door gi.screenShaderCold: while on, the three jobs take a permutation never built (a property no text
-    /// reads, a new value each time the door comes on) - a real background compile.
-    void coldKey(Ogre::HlmsComputeJob *job);
-    Ogre::int32 mColdKey = 0;
-    bool mColdOn = false;
-    Ogre::UavBufferPacked *mParams = nullptr;
-    // ---- the area visibility (OgreAreaVis.cpp) ----
-    void bindAreaVis(Ogre::CompositorPassCompute *pass);
-    void bindAreaVisResolve(Ogre::CompositorPassCompute *pass);
-    void afterAreaVisResolve(const Ogre::CompositorPass *pass);
-    void dropAreaVis();
-    AreaVisState mAreaState;
-    CameraImageF mAreaEye;
-    /// The images: the sums' pairs (a set a word of four halves: S U, S2 U2), the surface words' pair, the rest means -
-    /// at the trace's size - and the product.
-    Ogre::TextureGpu *mAreaSU[2] = {}, *mAreaS2U2[2] = {}, *mAreaG[2] = {}, *mAreaRestSU = nullptr,
-                     *mAreaRestS2U2 = nullptr, *mAreaVis = nullptr;
-    Ogre::UavBufferPacked *mAreaParams = nullptr, *mAreaChain = nullptr;
-    unsigned mAreaW = 0u, mAreaH = 0u, mAreaFullW = 0u, mAreaFullH = 0u;
-    /// mAreaRan: traced or held this frame (the status's `running`); mAreaRead: the opaque passes read the product this
-    /// frame (traced, held, or the last one written while the trace's shaders build or its inputs are missing).
-    bool mAreaFresh = false, mAreaRan = false, mAreaRead = false, mAreaDispatched = false;
-    /// The resolve ran this frame / has ever written the product since its images were made (F2: nothing registered
-    /// for a dispatch that never ran).
-    bool mAreaResolved = false, mAreaVisWritten = false;
-    unsigned long long mAreaMarches = 0ull, mAreaVramBytes = 0ull;
-    std::string mAreaReason;
-    /// THE READBACK (the arm area.visReadback): a ring of tickets over the product, decoded once a transfer is done.
-    static constexpr unsigned kAreaReadbacks = 4u;
-    Ogre::AsyncTextureTicket *mAreaTickets[kAreaReadbacks] = {};
-    bool mAreaTicketLive[kAreaReadbacks] = {};
-    unsigned mAreaTicketNext = 0u;
-    std::vector<unsigned char> mAreaVisHost;
-    unsigned mAreaVisHostW = 0u, mAreaVisHostH = 0u;
-};
 
 // ---------------------------------------------------------------------------
 // THE RENDER-LOOP MONITOR — engine half (SPECS/RENDER_LOOP_MONITOR_SPEC.md;
@@ -2302,12 +2161,8 @@ private:
     X(GatherJitter, "gather.jitter") /* the probes' jitter: 0 shipped (the grid's one offset a frame), 1 off (the centre) */ \
     X(GatherFilterOff, "gather.filterOff") /* the probe-space filter off (the measuring arm, decision 20) */ \
     X(GatherIrradianceReadback, "gather.irradianceReadback") /* the gather's E/pi copied to the host (world.gatherIrradiance) */ \
-    X(GiScreenIntegrateOff, "gi.screenIntegrateOff") /* a no-ray chain shades with the pixel's own cones (7-6's A/B: the voxel route) */ \
     X(AreaVisReadback, "area.visReadback") /* the pixel's area light visibility copied to the host (ScenePublished::areaVis, a test door; 7-A) */ \
     X(GlassEscapeOff, "rq.glassEscapeOff") /* the blended passes' escapes lit by the environment, no record (a test door, gi.glass_escape) */ \
-    X(GiScreenBindMissing, "gi.screenBindMissing") /* the no-ray screen passes read their inputs as missing: they stand down (a test door, gi.screen_bind) */ \
-    X(GiScreenZeroUnmarked, "gi.screenZeroUnmarked") /* the screen integrate dispatches no group WITHOUT the stood-down mark: the fork's BUGS-6 guard throws (a test door, gi.screen_bind) */ \
-    X(GiScreenShaderCold, "gi.screenShaderCold") /* each time it comes on, the no-ray screen passes' jobs take a permutation never built: a background compile (a test door, gi.screen_bind) */ \
     X(GatherRoughQuadrature, "gather.roughQuadrature") /* the rough specular's quadrature door: 1 the filtered map kept beside the levels, 2 the lobe by brute force over it (7-3) */ \
     X(ShadowReceiverBoxesOff, "shadow.receiverBoxesOff") /* the receiver grid without the stock route's boxes (the fixture's negative control, U5 decision 22.3) */ \
     X(TexturePumpFault, "textures.pumpFault") /* the host's texture wait: 1 never done, 2 and its step throws (a test door, U5 decision 22.5) */ \
@@ -3783,9 +3638,6 @@ public:
     struct ProbeGatherBind {
         Ogre::TextureGpu *irradiance = nullptr;
         Ogre::TextureGpu *roughSpec = nullptr;
-        /// THE NO-RAY ROUTE (PHOTON-7 7-6): the screen integrate's cone-hit distance - non-null says roughSpec holds
-        /// the CONE's specular (JahScreenCone_piece_ps.any), not the probes' lobe
-        Ogre::TextureGpu *coneHit = nullptr;
         /// THE SKY VISIBILITY (PHOTON-7 10-4 R11, `jahSkyVis`, R8): the pixel's measured sky share - the pass property
         /// `jah_sky_vis`: the fog's in-scatter of the sky (JahFog_piece_vs_piece_ps.any's jahFogLitAt)
         Ogre::TextureGpu *skyVis = nullptr;
@@ -3802,8 +3654,8 @@ public:
     /// the divisor), the fourth extra slot and one binding.
     static void setSunContact(const Ogre::SceneManager *sm, Ogre::TextureGpu *visibility,
                               unsigned divisor);
-    /// THE AREA LIGHTS' VISIBILITY (PHOTON-7 stage 7, 7-A) - the sun contact's route: the producer (the ray tier, or
-    /// the no-ray route's screen-GI listener) registers the full-resolution RG32_UINT `jahAreaVis` (x the diffuse-
+    /// THE AREA LIGHTS' VISIBILITY (PHOTON-7 stage 7, 7-A) - the sun contact's route: the producer (the ray tier)
+    /// registers the full-resolution RG32_UINT `jahAreaVis` (x the diffuse-
     /// weighted visible share of the pass's forward LTC light i in byte i, y the specular-weighted) in front of the
     /// opaque pass and takes it away as that pass ends; the listener's pass property `jah_area_vis`, its slot and its
     /// binding follow. Null = none.
@@ -3816,7 +3668,6 @@ public:
     static void setLampRays(const Ogre::SceneManager *sm, bool on, unsigned long long tlas, unsigned long long alpha,
                             float drawnTolerance, float drawnArm);
     /// ...whether the scene drawn through `sm` traces its lamps (setLampRays' `on`); false for a manager no scene holds.
-    /// A scene that does not trace sees its Forward+ lamps through the voxel chain (PhotonPassBinding::lampVoxelsOf).
     static bool lampRaysOn(const Ogre::SceneManager *sm);
     /// THE BLENDED PASS'S SKY VISIBILITY (PHOTON-7 10-4 R11; SceneBinds::fogSkyVis): pass-scoped, null to take it away.
     static void setFogSkyVis(const Ogre::SceneManager *sm, Ogre::TextureGpu *skyVis);
@@ -3888,7 +3739,6 @@ private:
         Ogre::TextureGpu             *probeGather = nullptr;
         const Ogre::HlmsSamplerblock *probeGatherSampler = nullptr;
         Ogre::TextureGpu             *roughSpec = nullptr;            // PHOTON-7 7-3 (the gather's sampler)
-        Ogre::TextureGpu             *coneHit = nullptr;              // PHOTON-7 7-6 (the gather's sampler)
         Ogre::TextureGpu             *cloudField = nullptr;           // CLOUDS-2D-1
         const Ogre::HlmsSamplerblock *cloudSampler = nullptr;
         Ogre::TextureGpu             *sunVis = nullptr;               // PHOTON-RAYS-1
@@ -5208,9 +5058,6 @@ public:
     /// IBL convolutions deferred because a permutation was building (ASYNC-SHADERS-1).
     unsigned long long mIblDeferrals = 0;
     bool probeGatherWanted() const { return mPhoton.probeGatherWanted(); }
-    /// The scene's GI is on (a voxel mode): a non-gathering view's opaque passes then take the screen integrate's
-    /// products (ChainDesc::screenIntegrate, PHOTON-7 7-6).
-    bool screenIntegrateWanted() const { return mPhoton.giParams().mode != GiMode::Off; }
     bool probeGridByRays() const { return mPhoton.probeGridByRays(); }
     bool probeGridWanted() const { return mPhoton.probeGridWanted(); }
     unsigned long long probeShadowBytes() const { return mPhoton.probeShadowBytes(); }
@@ -7980,8 +7827,6 @@ public:
     /// error sink, which the frame publishes as its error (RenderThread::finishPublish) - never a silent frame.
     void noteFrameFault(const std::string &text) { mError = text; }
     bool stereo() const { return mStereo; }
-    /// The no-ray route's screen-GI listener (PHOTON-7 stage 7, 7-6; null where the chain gathers or draws nothing).
-    const ScreenGiListener *screenGiListener() const { return mScreenGiListener.get(); }
     /// THE ONE-SESSION REFLECTION OVERRIDE (lane EYE-GRADE-1). The SSR row a
     /// stereo view renders with is the PROJECT's — the mirror pushes it here
     /// like it does into the desktop's view — and this is `vr.begin({
@@ -8174,7 +8019,7 @@ public:
     bool hiddenAreaMask() const { return mHiddenAreaMask; }
     void setLodHysteresisOffscreen(bool on) override;
     bool lodHysteresisOffscreen() const override { return mLodHysteresisOffscreen; }
-    inspect::ViewRoutes routes() const override { return inspect::ViewRoutes{ mChainProbeGather, mChainScreenIntegrate, mChainRayReflect }; }
+    inspect::ViewRoutes routes() const override { return inspect::ViewRoutes{ mChainProbeGather, mChainRayReflect }; }
     float meterSeconds() const override { return mMeterSecondsPushed; }
     /// The time the last globals push handed this view's HDR meter (applyViewGlobals' answer; -1 = no meter).
     float mMeterSecondsPushed = -1.0f;
@@ -8386,8 +8231,6 @@ public:
     /// view with no chain cost exactly nothing. Same idempotent once-a-frame
     /// contract as syncPlanarListener, and registered through the same seam.
     void syncGlobalsListener();
-    /// ...and the no-ray screen integrate's (ScreenGiListener), the same arming rule on ChainDesc::screenIntegrate.
-    void syncScreenGiListener();
     /// Arms or disarms this view's RAY-TRACED REFLECTION listener (PHOTON_SPEC
     /// §7 R5). Armed while the view is enabled, has a scene and a camera, and
     /// its chain carries `rayReflect` — which is the SSR row being on AND the
@@ -8612,8 +8455,6 @@ private:
     /// (CAMERA_LENS_SPEC §4). Null on a passthrough view — every thumbnail,
     /// preview and pixel suite, by construction.
     std::unique_ptr<chain::ViewGlobalsListener> mGlobalsListener;
-    /// THE NO-RAY ROUTE'S SCREEN INTEGRATE (ChainDesc::screenIntegrate, PHOTON-7 7-6): armed while the chain carries it.
-    std::unique_ptr<ScreenGiListener> mScreenGiListener;
     /// Owned; registered the same way while this view's chain traces
     /// reflections (PHOTON_SPEC §7 R5). Null everywhere else — on a machine
     /// without ray queries, with the preference off, or on any view whose chain
@@ -8717,10 +8558,9 @@ private:
     bool                       mChainPrepass = false;
     /// ...and ChainDesc::hitDecode (PHOTON-HIT-SHADE-1): the hit list + its pass.
     bool                       mChainHitDecode = false;
-    /// ...and who produces the opaque passes' GI (ChainDesc::probeGather / screenIntegrate, PHOTON-7 7-5 / 7-6):
-    /// re-checked once a frame with the scene's other shape terms (sceneShapeMoved).
+    /// ...and whether the gather produces the opaque passes' GI (ChainDesc::probeGather, PHOTON-7 7-5): re-checked once
+    /// a frame with the scene's other shape terms (sceneShapeMoved).
     bool                       mChainProbeGather = false;
-    bool                       mChainScreenIntegrate = false;
     bool                       mChainPhotonTerm = false;   ///< ChainDesc::photonTerm as the definition was built
     /// THE HIT LIST'S SIZE (sizeHitList, kHitListWidth): the rows the list holds (0 until the first sizeHitList reads the
     /// built list; a graph is built at max(this, hitListCreateRows())). Never decreases WITHIN A SCENE; 0 again at
@@ -9542,9 +9382,6 @@ public:
     bool voxelReaderParity(Scene *scene, const std::vector<VoxelReaderCone> &cones,
                            std::vector<VoxelReaderAnswer> &fragment,
                            std::vector<VoxelReaderAnswer> &compute) override;
-    // ---- The environment's cone lookup, measured (OgreEnvironmentCones.cpp) ----
-    bool environmentCones(Scene *scene, const std::vector<EnvironmentConeQuery> &queries,
-                          std::vector<EnvironmentConeAnswer> &out) override;
     // ---- The render-loop monitor (OgreFrameMonitor.cpp) ----
     void setFrameMonitor(MonitorLevel level) override;
     bool setArm(const std::string &name, double value) override;

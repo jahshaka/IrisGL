@@ -3188,18 +3188,6 @@ public:
     /// test-only compute job. A MEASUREMENT (dispatch, stall) - a suite, never a frame. False without a ray-query device
     /// (the reason in takeLastError()).
     virtual bool giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) = 0;
-
-    /// THE ENVIRONMENT'S CONE LOOKUP, MEASURED (PHOTON-ENV-1). Evaluates the one
-    /// environment's cone lookup (jah_environment.glsl's jahEnvCone) for every
-    /// query on `scene`'s environment cube — the disc-free sky capture,
-    /// GGX-prefiltered — beside a 64-direction integral of the cube's finest mip
-    /// over the same cone, in one compute job built from the shared file. At most
-    /// 64 queries. A MEASUREMENT (dispatch, flush, stall on a readback) — a
-    /// suite, never a frame. False when the scene has no environment cube yet
-    /// (a sky's capture and convolution land a frame or two after setSky) or the
-    /// harness media is missing (the reason in takeLastError()).
-    virtual bool environmentCones(Scene *scene, const std::vector<EnvironmentConeQuery> &queries,
-                                  std::vector<EnvironmentConeAnswer> &out) = 0;
 protected:
     MonitorLevel        mHostMonitorLevel = MonitorLevel::Off;
     bool                mHostVrSessionLive = false;

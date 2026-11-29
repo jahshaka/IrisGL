@@ -333,7 +333,7 @@ void registerViewCommands(Host &host, const Commands &k)
               return Value();
           });
     r.add({"engine.view.routes", {Access::Reads, {target(handle("view", kView))}, Kind::Object},
-           "What the view and its scene ran on the last frame: the view's chain as built (gather, integrate, "
+           "What the view and its scene ran on the last frame: the view's chain as built (gather, "
            "reflection: the published record), the scene's products (field, cards, store: live) and paused (GI's "
            "update budget 0)."},
           [k](Call &c) -> Value {
@@ -343,20 +343,20 @@ void registerViewCommands(Host &host, const Commands &k)
               if (!s) return c.refuse("the view draws no scene");
               const ViewFrames row = v->published();
               const GiStatus g = s->published().gi;
-              return Value(Value::Object{{"gather", Value(row.routeGather)}, {"integrate", Value(row.routeIntegrate)},
+              return Value(Value::Object{{"gather", Value(row.routeGather)},
                                          {"reflection", Value(row.routeReflect)}, {"field", Value(g.ifdBound)},
                                          {"cards", Value(g.cards.built)}, {"store", Value(!g.cascades.empty())},
                                          {"paused", Value(g.updateBudget == 0)}});
           });
     r.add({"engine.view.declareRoutes",
            {Access::Reads, {target(handle("view", kView)),
-             object("routes", {arg("gather", Kind::Bool, Value(false)), arg("integrate", Kind::Bool, Value(false)),
+             object("routes", {arg("gather", Kind::Bool, Value(false)),
                                arg("reflection", Kind::Bool, Value(false)), arg("field", Kind::Bool, Value(false)),
                                arg("cards", Kind::Bool, Value(false)), arg("store", Kind::Bool, Value(false)),
                                arg("paused", Kind::Bool, Value(false))})},
             Kind::Null},
            "THE ROW DECLARES THE ROUTE IT MEASURES (URGENT #146; source.testing_rules R16 reads this call): the view's "
-           "chain {gather, integrate, reflection} and paused (GI's update budget 0) EXACTLY, the scene's products {field, "
+           "chain {gather, reflection} and paused (GI's update budget 0) EXACTLY, the scene's products {field, "
            "cards, store} live if declared; an absent word is false. Judged after EVERY frame the host draws from here on "
            "(engine.frames, readPixels' frame) as the C++ fixtures' requireRoutes judges: the view's published route row "
            "must equal the engine's own (the two doors agree), the chain must hold on each frame judged, a declared product "
@@ -373,7 +373,6 @@ void registerViewCommands(Host &host, const Commands &k)
               d.viewId = v->id();   // (both live now: their identities, the guard's - commands.h DeclaredRoutes)
               d.sceneSerial = s->serial();
               d.words.gather = c[1]["gather"].asBool();
-              d.words.integrate = c[1]["integrate"].asBool();
               d.words.reflection = c[1]["reflection"].asBool();
               d.words.field = c[1]["field"].asBool();
               d.words.cards = c[1]["cards"].asBool();

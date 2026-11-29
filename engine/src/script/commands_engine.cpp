@@ -242,7 +242,7 @@ bool Commands::frame(Call &c) const
         RouteWords ran, pub;
         if (const inspect::ViewEcho *ve = inspect::view(d.view)) {
             const inspect::ViewRoutes vr = ve->routes();
-            ran.gather = vr.probeGather; ran.integrate = vr.screenIntegrate; ran.reflection = vr.rayReflect;
+            ran.gather = vr.probeGather; ran.reflection = vr.rayReflect;
         }
         const GiStatus g = d.scene->published().gi;
         ran.field = g.ifdBound;
@@ -250,7 +250,7 @@ bool Commands::frame(Call &c) const
         ran.store = !g.cascades.empty();
         ran.paused = g.updateBudget == 0;
         const ViewFrames row = d.view->published();
-        pub.gather = row.routeGather; pub.integrate = row.routeIntegrate; pub.reflection = row.routeReflect;
+        pub.gather = row.routeGather; pub.reflection = row.routeReflect;
         std::string line;
         const RouteJudgement j = judgeRoutes("view '" + d.view->name() + "'", d.words, ran, row.id != 0, pub,
                                              ++d.frames, line);

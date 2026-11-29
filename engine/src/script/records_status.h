@@ -68,7 +68,7 @@ JAH_RECORD_COUNT(PublishedFrame::NodeCount, 2);
 JAH_RECORD_COUNT(PublishedFrame::RigPoses, 2);
 JAH_RECORD_COUNT(BonePose, 3);
 JAH_RECORD_COUNT(PublishedFrame::NodePose, 3);
-JAH_RECORD_COUNT(ViewFrames, 14);
+JAH_RECORD_COUNT(ViewFrames, 13);
 JAH_RECORD_COUNT(PublishedEngineFrame, 33);
 JAH_RECORD_COUNT(FrameInputStatus, 23);
 JAH_RECORD_COUNT(VrStatus, 37);
