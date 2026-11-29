@@ -51,14 +51,15 @@
 //       are passed (injected) once a frame - under 2^31. Bit 31 marks a move past that - a non-finite one, OR a finite f32
 //       move over 65504 (the move is taken in f32 before the half store: a voxel beside a strong lamp): no flux bound
 //       for the brick, its largest move [4] / [7] alone (conservative).
-// THE ARGUMENTS, 16 words: [0..2] the bounce's and the copy's groups (8 x the bricks: group y is the brick), [4..6]
+// THE ARGUMENTS, 17 words: [0..2] the bounce's and the copy's groups (8 x the bricks: group y is the brick), [4..6]
 // the directional levels' (1 x the bricks), [8] the bricks listed (passed) this frame, [9] the bricks active at the
 // selection (passed or carried), [10] the bricks stopped on the operator's bound (r never measured: a door), [11] the
 // CARRIED-AND-INJECTED section's length (SELECT: the active bricks the budget carried whose injection moved them this
 // frame, listed from the list's END - fbList[numBricks - 1 - j] - for ACCUM alone: their move this frame is their
 // injection's [7], which no later pass sees), [12] the
 // bricks active after the frame, [13] stops, [14] resumes, [15] the bricks whose pass count saturated (a door, never a
-// condition).
+// condition), [16] the stopped bricks an activation met and left stopped - they cannot move (PRE: MATERIAL-SWAP-1 stage 1;
+// a door).
 // THE CHAIN'S WORDS (U8, the innermost cascade's buffer, bound by every cascade of the chain): [0] the brick-passes left
 // this frame, [1 + k] cascade k's selection cursor (the brick index its next selection starts from).
 // THE MODES (fbDims.w): 0 CLEAR (the frame's mask and arguments), 1 PRE (activation), 5 SELECT (the frame's list under
@@ -174,7 +175,7 @@ void main()
 		// CLEAR: the frame's brick mask (both words) and the arguments.
 		if( i == 0u )
 		{
-			for( uint k = 0u; k < 16u; ++k )
+			for( uint k = 0u; k < 17u; ++k )
 				fbArgs[k] = k == 0u ? 8u : ( ( k == 2u || k == 4u || k == 6u ) ? 1u : 0u );
 		}
 		if( i < numBricks )
@@ -406,10 +407,24 @@ void main()
 		// PRE: a brick whose direct term changed this frame (the mask's word 0, the store's own bits compared), or that a
 		// listed region meets, or every brick, (re)starts: its contraction is measured again from its next two passes.
 		// The active bricks are counted; SELECT lists the ones the budget passes.
-		bool start = fbFlags.x != 0u || fbMask[2u * i] != 0u;
+		// NEVER WAKE A BRICK THAT CANNOT MOVE (MATERIAL-SWAP-1 stage 1): a region or a whole activation starts a brick only
+		// if it re-emits - a brick whose last pass found no voxel re-emitting (word 5, the sensitivity, 0) writes its direct
+		// term alone, which its injection already wrote into the total (a change of it is the mask's word 0, which still
+		// starts it): a pass would move it by nothing, and its share of the budget went to bricks that can move. Word 5 is
+		// a PASS's only when no listing since cleared it unanswered (bit 9 clear: a listing whose pass WAITED wrote no word
+		// 5), the store's words are this world point's (bit 10 clear: a fresh or whole-injected brick has had no pass) and
+		// no real move was measured (bit 11 clear); else the brick starts as before. A stopped brick left so is counted
+		// (args [16], a door).
+		const bool direct = fbMask[2u * i] != 0u;
+		bool met = fbFlags.x != 0u;
 		// (the boxes' count at its law: the arrays hold 16, NONDET-1 D, R8-3)
-		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !start; ++k )
-			start = all( greaterThanEqual( b, fbBoxLo[k].xyz ) ) && all( lessThan( b, fbBoxHi[k].xyz ) );
+		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !met; ++k )
+			met = all( greaterThanEqual( b, fbBoxLo[k].xyz ) ) && all( lessThan( b, fbBoxHi[k].xyz ) );
+		const bool cannotMove =
+			fbState[s + 5u] == 0u && ( flags & ( FB_RAN | FB_CLEARED | FB_R_MEASURED ) ) == 0u;
+		const bool start = direct || ( met && !cannotMove );
+		if( met && !start && ( flags & 1u ) == 0u )
+			atomicAdd( fbArgs[16], 1u );
 		if( start )
 		{
 			if( ( flags & 1u ) == 0u )

@@ -1243,6 +1243,7 @@ GiStatus PhotonComponent::giStatus() const {
             cs.feedbackSaturated = c.fbSaturated;
             cs.feedbackReadings  = c.fbReadings;
             cs.feedbackCarried   = c.fbCarried;
+            cs.feedbackRefused   = c.fbRefused;
             cs.relightCarried    = c.relightCarried;
             cs.relightRounds     = c.relightRounds;
             cs.relightVoxels     = c.relightVoxels;
@@ -7788,6 +7789,7 @@ void PhotonComponent::harvestFeedback() {
             c.fbResumes += r.resumes;
             c.fbSaturated += r.saturated;
             c.fbCarried += r.carried;
+            c.fbRefused += r.refused;
             if (r.regionPasses) {   // (the passes the frame's region rebuilds took before their convergence stopped them)
                 c.regionBouncePasses += r.regionPasses;
                 c.regionBounceLast = r.regionPasses;

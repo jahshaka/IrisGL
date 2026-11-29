@@ -559,6 +559,9 @@ struct GiStatus {
         /// ...THE BUDGET'S CARRY (GiQualityFacts::lightWorkFrames): the active bricks the frames' budgets carried to a
         /// later frame (summed over the readings), and the frames this cascade's owed relight was carried unfinished.
         unsigned long long feedbackCarried = 0, relightCarried = 0;
+        /// ...THE WAKES REFUSED (MATERIAL-SWAP-1 stage 1): the stopped bricks a region or a whole activation met and left
+        /// stopped because they cannot move - no voxel re-emitted at their last pass (cumulative; a door).
+        unsigned long long feedbackRefused = 0;
         /// ...and the relight's rounds completed: its sweep went round the owed box once (cumulative).
         unsigned long long relightRounds = 0;
         /// ...THE RELIGHT'S SPEND (stage 5's read B1): the voxels the spread relit (cumulative), and the cap of its

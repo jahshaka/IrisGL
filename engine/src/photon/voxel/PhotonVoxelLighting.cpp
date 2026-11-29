@@ -1512,7 +1512,7 @@ namespace Ogre
         FeedbackTicket &r = mFeedbackReadings[mFeedbackNextIssue];
         if( !r.ticket.get() )
         {
-            r.ticket = mBrickArgs->readRequest( 0u, 16u, /*accurateTracking=*/false );
+            r.ticket = mBrickArgs->readRequest( 0u, kFbArgWords, /*accurateTracking=*/false );
             r.frame = frame;
             mFeedbackNextIssue = ( mFeedbackNextIssue + 1u ) % kFeedbackReadingSlots;
         }
@@ -1544,6 +1544,7 @@ namespace Ogre
         out.onPrior = w[10];
         out.carried = w[9] > w[8] ? w[9] - w[8] : 0u;
         out.regionPasses = w[3];   // (PHOTON-7 8A: the region rebuilds' own passes this frame, their convergence's count)
+        out.refused = w[16];
         r.ticket->unmap();
         r.ticket.reset();
         mFeedbackNextTake = ( mFeedbackNextTake + 1u ) % kFeedbackReadingSlots;
@@ -2114,8 +2115,8 @@ namespace Ogre
             mBrickState[k] = vaoManager->createUavBuffer( zeros.size(), sizeof( uint32 ), 0, zeros.data(), false );
         mBrickStateCur = 0u;
         mBrickList = vaoManager->createUavBuffer( std::max<size_t>( bricks, 1u ), sizeof( uint32 ), 0, zeros.data(), false );
-        const uint32 args[16] = { 8u, 0u, 1u, 0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-        mBrickArgs = vaoManager->createUavBuffer( 16u, sizeof( uint32 ), 0, const_cast<uint32 *>( args ), false );
+        const uint32 args[kFbArgWords] = { 8u, 0u, 1u, 0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+        mBrickArgs = vaoManager->createUavBuffer( kFbArgWords, sizeof( uint32 ), 0, const_cast<uint32 *>( args ), false );
         {
             uint32 chainZeros[kFbChainWords] = {};
             mFbChain = vaoManager->createUavBuffer( kFbChainWords, sizeof( uint32 ), 0, chainZeros, false );

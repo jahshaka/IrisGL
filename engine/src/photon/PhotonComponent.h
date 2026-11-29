@@ -509,7 +509,7 @@ public:
         unsigned long long fbActivatedFrame = 0, fbLastFrame = 0;
         unsigned fbLastActive = 0, fbLastOnPrior = 0;
         unsigned long long fbPasses = 0, fbBricksRan = 0, fbStops = 0, fbResumes = 0, fbSaturated = 0, fbReadings = 0,
-                           fbCarried = 0;
+                           fbCarried = 0, fbRefused = 0;
         float        lastCpuMs = -1.0f;
         /// The camera position this cascade was last BUILT for. The scroll test
         /// quantises BOTH on an absolute world lattice of `step * (1 -

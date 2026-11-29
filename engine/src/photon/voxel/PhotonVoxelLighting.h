@@ -132,6 +132,9 @@ namespace Ogre
         /// ...and the passes the frame's region rebuilds ran over their own bricks before their convergence stopped
         /// them (PHOTON-7 8A, A2: PhotonBrickFeedback_cs.glsl's REGION mode, args [3]).
         uint32 regionPasses = 0u;
+        /// ...and the STOPPED bricks the frame's activation met and left stopped: they cannot move - no voxel re-emitted
+        /// at their last pass (MATERIAL-SWAP-1 stage 1: PhotonBrickFeedback_cs.glsl's PRE, args [16]) - a door.
+        uint32 refused = 0u;
     };
 
     class PhotonVoxelLighting : public IdObject, public TextureGpuListener
@@ -220,7 +223,7 @@ namespace Ogre
 
         /// THE FEEDBACK (PHOTON-7 stage 4; PhotonBrickFeedback_cs.glsl): the bricks' solver state (kFbWords a brick, two
         /// buffers - a scroll commit's SHIFT reads one and writes the other), the frame's list of ACTIVE bricks, the
-        /// indirect arguments and counts (16 words), their read-backs (a ring, never waited on), the two jobs (shared by
+        /// indirect arguments and counts (kFbArgWords), their read-backs (a ring, never waited on), the two jobs (shared by
         /// name, their bindings asserted per dispatch) and the frame the mask and the arguments were last cleared in.
         HlmsComputeJob   *mFeedbackJob = nullptr;
         HlmsComputeJob   *mFeedbackCopyJob = nullptr;
@@ -235,6 +238,8 @@ namespace Ogre
         static constexpr uint32 kFbChainWords = 32u;
         /// The feedback's state words a brick (PhotonBrickFeedback_cs.glsl's FB_W: [0] .. [9]; every reader strides by it).
         static constexpr uint32 kFbWords = 10u;
+        /// The arguments' and counts' words (PhotonBrickFeedback_cs.glsl's THE ARGUMENTS: [0] .. [16]; CLEAR's loop).
+        static constexpr uint32 kFbArgWords = 17u;
         struct FeedbackTicket
         {
             AsyncTicketPtr ticket;
