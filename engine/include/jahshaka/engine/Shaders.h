@@ -167,6 +167,21 @@ struct AsyncShaderStats {
     unsigned long long capturesTakenIncomplete = 0;
 };
 
+/// THE NOTICE's ROWS: ONE RULE FOR EVERY READER (SHADER-SYSTEM-1 stage 7.4b-1) - app.buildProgress(), the open's dialog,
+/// the toast and jahlab's LAB BUILDING lines all call buildProgressRows() over the published sets. A row is one batch
+/// (`batch` 0 the set's newest; 1 the one before, shown only while not done); `remaining` = max(total - landed, inFlight),
+/// so it never reads 0 while the set's work is in flight; done = intake closed and remaining 0. A set with no work is
+/// hidden; a set with nothing open is shown done ONE more answer (when `prev`, the CALLER's previous answer, still showed
+/// it working), then omitted. Pure and stateless: each caller keeps its own `prev`.
+struct BuildProgressRow {
+    std::string name;
+    unsigned    batch = 0, landed = 0, total = 0, remaining = 0;
+    bool        intakeOpen = false;
+    std::string building;
+    bool done() const { return !intakeOpen && remaining == 0; }
+};
+std::vector<BuildProgressRow> buildProgressRows(const AsyncShaderStats &now, const std::vector<BuildProgressRow> &prev);
+
 /// THE ENGINE's SHADER IDENTITY, NO DEVICE (SHADER-SYSTEM-1 stage 6a; WARM-SHARE-1's one source, shaderIdentity() in
 /// Engine.h): what the shader cache keys on that THE BUILD decides - each layer's key over its build terms only (the GPU's
 /// join at the first view's load and are the cache's own: a layer they move is dropped there and named in

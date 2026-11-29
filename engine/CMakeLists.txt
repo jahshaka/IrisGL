@@ -12,6 +12,7 @@ endif()
 set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePrivate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreEngine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/BuildProgress.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/RenderThread.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SyncGetters.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/RenderThread.cpp
