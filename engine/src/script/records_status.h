@@ -78,7 +78,7 @@ JAH_RECORD_COUNT(VrProfileName, 1);
 JAH_RECORD_COUNT(VrInfo, 17);
 JAH_RECORD_COUNT(VrBindingBlock, 3);
 JAH_RECORD_COUNT(StreamingWork, 7);
-JAH_RECORD_COUNT(AsyncShaderStats, 47);
+JAH_RECORD_COUNT(AsyncShaderStats, 51);
 JAH_RECORD_COUNT(AsyncShaderStats::BuildSet, 3);
 JAH_RECORD_COUNT(AsyncShaderStats::BuildSet::Batch, 4);
 JAH_RECORD_COUNT(PublishedEngineFrame::FrameError, 3);

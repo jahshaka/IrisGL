@@ -1778,10 +1778,17 @@ constexpr ArmDef kArms[] = {
       "latches it as a pipeline that cannot be made (no reader). Read at each build's launch. 0 = shipped.",
       true },
     { ArmId::ShaderServiceSlow, 0.0, 0.0, 1000.0,
-      "A TEST DOOR (SHADER-SYSTEM-1 7a R2 (c), gi.complete_joins): N > 0 = every job a background compile thread takes "
+      "A TEST DOOR (SHADER-SYSTEM-1 7a R2 (c), gi.async_same_picture): N > 0 = every job a background compile thread takes "
       "is held N ms before it runs (the fork's HlmsAsyncCompiler::_jahServiceDelayMs): a slow service - a loaded box, a "
       "cold driver - made on demand, so a frame's dependence on WHEN a background build lands can be shown. Read at "
       "each frame's top. 0 = shipped.",
+      true },
+    { ArmId::ShaderReplayHold, 0.0, 0.0, 600.0,
+      "A TEST DOOR (SHADER-SYSTEM-1 7.5, engine.service_priority): N > 0 = the background compiler takes a REPLAY job (a "
+      "recorded compute program a warm boot replays) at most once every N publishes (the fork's "
+      "HlmsAsyncCompiler::_jahReplayHoldFrames: a count of frames, never a sleep), so the replay stays queued while a "
+      "frame's own jobs run and a dispatch that needs a record finds it queued. Read at the replay's submit and at each "
+      "frame's top. 0 = shipped.",
       true },
     { ArmId::ShaderAsyncFail, 0.0, 0.0, 1.0,
       "A TEST DOOR (COLD-BOOT-1 item 3, gi.card_build_late's failure case): 1 = every object's OWN graphics permutation "

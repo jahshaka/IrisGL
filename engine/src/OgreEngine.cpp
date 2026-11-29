@@ -1186,6 +1186,9 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // THE SLOW-SERVICE DOOR (SHADER-SYSTEM-1 7a R2 (c); the arm shaders.serviceSlow): every background compile held
         mRoot->getHlmsManager()->getAsyncCompiler()->_jahServiceDelayMs(
             Ogre::uint32(mArms.value(ArmId::ShaderServiceSlow)));
+        // THE REPLAY-HOLD DOOR (SHADER-SYSTEM-1 7.5; the arm shaders.replayHold): a REPLAY job at most once every N publishes
+        mRoot->getHlmsManager()->getAsyncCompiler()->_jahReplayHoldFrames(
+            Ogre::uint32(mArms.value(ArmId::ShaderReplayHold)));
         // WHAT THIS FRAME MAY PUT OFF (OPEN_COVER_SPEC §2.1): Engine::setFramePace's, IN FORCE UNTIL SET AGAIN (never
         // lowered here - a caller that sets Streaming gives Complete back itself). Pushed to every scene here,
         // once, because the decisions it changes are per scene (the GI arm's
@@ -3769,6 +3772,10 @@ AsyncShaderStats OgreEngine::asyncShaderStats() const {
     out.frameGraphicsResolved = c->getJahResolved(AC::JahFrameGraphics);
     out.frameComputeResolved = c->getJahResolved(AC::JahFrameCompute);
     out.aheadResolved = c->getJahResolved(AC::JahAhead);
+    out.replayRequests = c->getJahRequests(AC::JahReplay);
+    out.replayResolved = c->getJahResolved(AC::JahReplay);
+    out.boosted = c->getJahBoosted();
+    out.replayRunningMax = c->getJahReplayRunningMax();
     out.failed    = c->getNumFailed();
     out.submitted = c->getJahNumResolved() + c->getNumOutstanding();
     out.placeholderDraws = mRetiredPlaceholderDraws;
@@ -4649,7 +4656,11 @@ void OgreEngine::ensureHlms() {
     startAsyncShaders();
     // THE COMPUTE LAYER's RECORDS (COLD-BOOT-1 stage 3): read by mShaderCache.load above, pruned of the stale HERE (their
     // files are found only now that registerCommonMaterials registered the compute media: SHADER-SYSTEM-1 F1), and their
-    // code compiled on the async compiler that now runs - off every frame, the gate's settle waiting on its pending count.
+    // code compiled on the async compiler that now runs - off every frame, in the REPLAY class (7.5: taken after every
+    // other class, a frame that needs one boosts it; the startup gate's settle never waits on it). The replay-hold door
+    // is pushed here too: the replay is submitted at the scene's first creation, before any frame top pushes it.
+    mRoot->getHlmsManager()->getAsyncCompiler()->_jahReplayHoldFrames(
+        Ogre::uint32(mArms.value(ArmId::ShaderReplayHold)));
     mShaderCache.prewarmCompute();
     // THE STAGED MEDIA IS THIS BUILD'S, OR THE ENGINE STOPS HERE (FORWARD-ONLY-1
     // D2) — before the blue noise, the overlay and the shadow node, and

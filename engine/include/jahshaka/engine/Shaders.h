@@ -123,15 +123,22 @@ struct AsyncShaderStats {
     /// HlmsAsyncCompiler::getJahSubmittedGraphics; `submitted` counts the compute jobs too).
     unsigned long long submittedGraphics = 0;
     /// THE COUNTS BY CLASS (SHADER-SYSTEM-1 7.E; the fork's HlmsAsyncCompiler::getJahRequests / getJahResolved, running
-    /// totals): a REQUEST is an entry into a class - a submit, or an ahead job moved to the frame's own queue (promoted,
-    /// or waited for) - and a resolve is counted in the class the job is in when it is published or discarded. Requests
-    /// of the three minus the moves = the submits; the three resolves = the jobs resolved (a moved job resolves in its frame class).
+    /// totals): a REQUEST is an entry into a class - a submit, or an ahead or replay job moved to the frame's own queue
+    /// (promoted, boosted or waited for) - and a resolve is counted in the class the job is in when it is published or
+    /// discarded. Requests of the four minus the moves = the submits; the four resolves = the jobs resolved (a moved job
+    /// resolves in its frame class). The REPLAY class (7.5): the recorded compute programs a warm boot replays, taken
+    /// after every other class, at most the fork's kReplayRunning at once (`replayRunningMax`, the most ever: exact);
+    /// `boosted` the replay jobs a frame needed and moved to the front of its own queue.
     unsigned long long frameGraphicsRequests = 0;
     unsigned long long frameComputeRequests = 0;
     unsigned long long aheadRequests = 0;
+    unsigned long long replayRequests = 0;
     unsigned long long frameGraphicsResolved = 0;
     unsigned long long frameComputeResolved = 0;
     unsigned long long aheadResolved = 0;
+    unsigned long long replayResolved = 0;
+    unsigned long long boosted = 0;
+    unsigned           replayRunningMax = 0;
     /// THE SETS' COUNTS, "n of m" (SHADER-SYSTEM-1 stage 7.4a; the notice's ONE fact, every host reads it - the app's
     /// toolbar indicator, jahlab's overlay and LAB BUILDING lines, the headset's surround; engine/src/BuildSets.h). FOUR
     /// sets, in this order: "Materials" (the frame-graphics class's jobs), "Lighting" (the frame-compute class's jobs),

@@ -2322,7 +2322,8 @@ private:
     X(RayBuildHold, "rays.buildHold") /* a ray pipeline build counts as in flight for N frames after its launch: a late build (a test door, gi.card_build_late) */ \
     X(RayBuildHoldIds, "rays.buildHoldIds") /* the builds rays.buildHold holds, a bit per AheadId (0 = every build; a test door, gi.card_build_late) */ \
     X(RayBuildFail, "rays.buildFail") /* the ray builds named (a bit per AheadId) FAIL on their workers (a test door, gi.card_build_late) */ \
-    X(ShaderServiceSlow, "shaders.serviceSlow") /* ms: every background compile is held that long before it runs (the fork's _jahServiceDelayMs; a test door, gi.complete_joins) */ \
+    X(ShaderServiceSlow, "shaders.serviceSlow") /* ms: every background compile is held that long before it runs (the fork's _jahServiceDelayMs; a test door, gi.async_same_picture) */ \
+    X(ShaderReplayHold, "shaders.replayHold") /* frames: a REPLAY job taken at most once every N publishes (the fork's _jahReplayHoldFrames; a test door, engine.service_priority) */ \
     X(ShaderAsyncFail, "shaders.asyncFail") /* every object's own graphics permutation fails at its request (the fork's _jahFailRequests; a test door, gi.card_build_late) */ \
     X(TextureResidencyHold, "textures.residencyHold") /* every texture bind awaits its pixels while on (a test door, gi.card_build_late) */ \
     X(FrameIncompleteHold, "frames.incompleteHold") /* every scene's drawn frame is noted INCOMPLETE while on, term bit 4 (a test door, gi.card_build_late.window) */ \
