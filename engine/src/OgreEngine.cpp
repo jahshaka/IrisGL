@@ -2177,7 +2177,7 @@ bool OgreEngine::vrConnect(std::string &why) {
         noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
     }
     if (refuseRaylessDevice()) {   // no rays-off route: the engine's device itself is refused
-        mVrInfo.failure = VrFailure::DeviceMismatch;
+        mVrInfo.failure = VrFailure::NoRayQuery;
         why = mVrInfo.reason = mLastError;
         return false;
     }
