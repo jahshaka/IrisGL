@@ -376,11 +376,8 @@ vec3 jahVoxelPaneCross( int c, vec3 uvw, ivec3 iv, uint mask, bool light, bool s
 				if( !( dot( q, nLS ) > epsJ ) )
 					continue;	// the surface's own face
 			}
-			evT[evN] = tx;
-			evC[evN] = min( o, 1.0 );
 			// the faces looking +b (the P half) face a ray travelling -b: it enters through them
-			evFront[evN] = h == 0 ? dS[b] < 0.0 : dS[b] > 0.0;
-			++evN;
+			jahVoxelFacesPush( evT, evC, evFront, evN, tx, min( o, 1.0 ), h == 0 ? dS[b] < 0.0 : dS[b] > 0.0 );
 		}
 	}
 	if( evN == 0 )

@@ -340,19 +340,9 @@ float jahInjectVisibility( vec3 sW, vec3 w, float tEnd, ivec3 ivSelf, int oAxis,
 					// the faces looking +b face a ray travelling -b (it enters through them), and the other way
 					const bool pFront = dq[b] < 0.0f;
 					if( takeP > 0.0f )
-					{
-						evT[evN] = tP;
-						evC[evN] = min( takeP, 1.0f );
-						evFront[evN] = pFront;
-						++evN;
-					}
+						jahVoxelFacesPush( evT, evC, evFront, evN, tP, min( takeP, 1.0f ), pFront );
 					if( takeN > 0.0f )
-					{
-						evT[evN] = tN;
-						evC[evN] = min( takeN, 1.0f );
-						evFront[evN] = !pFront;
-						++evN;
-					}
+						jahVoxelFacesPush( evT, evC, evFront, evN, tN, min( takeN, 1.0f ), !pFront );
 				}
 				// IN THE ORDER THE RAY CROSSES THEM - the one face model (jah_voxel_faces.glsl, the piece JahVoxelFaces:
 				// the occupancy ray's transmissive cells take the same function, PHOTON-7 10-4 R7)
