@@ -1251,28 +1251,10 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -P "${JAH_WRAP_HLMS_PIECE}"
     # THE FOG LAW (PHOTON-I-1): the media between a surface and whoever looks at it,
     # one file — the PBS pixel shader inserts the piece (JahFog maps its pass buffer
-    # onto it), the ray jobs include it through glslang, the screen reflection's
-    # resolve includes the raw copy.
+    # onto it), the ray jobs include it through glslang.
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahFogAlong
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahFogAlong_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_fog_along.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    COMMAND ${CMAKE_COMMAND} -DRAW=1
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahFogAlong.glsl
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_fog_along.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    # THE ONE RADIANCE CEILING AND THE NaN TESTS (PHOTON-7 stage 6, D12): the ray jobs include the file through
-    # glslang, the screen reflection's raster history copy and resolve include this raw copy.
-    COMMAND ${CMAKE_COMMAND} -DRAW=1
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahRqFinite.glsl
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    # THE SCREEN TRACE'S CORE (PHOTON-7 stage 6, the one estimator): the march along a reflected ray through the depth
-    # buffer and its fades, pure functions - the ray tier's trace includes the file through glslang, the no-ray chain's
-    # raster march and its resolve (the fog law on a screen hit) include this raw copy.
-    COMMAND ${CMAKE_COMMAND} -DRAW=1
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahSsrMarch.glsl
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_ssr_march.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     # A CARD READ FROM A DIRECTION (PHOTON-CARDS-5): the relight writes the mean
     # light direction the ray jobs' card read restores the lobe's view term with.
@@ -1286,26 +1268,6 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahCardSunVis_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_card_sunvis.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
-    # THE PIXEL'S AREA LIGHT VISIBILITY'S LAW (PHOTON-7 stage 7, 7-6): one text for the ray tier's two jobs (through
-    # glslang) and the no-ray route's Jahshaka/ScreenAreaVis and its resolve - the parameters, the strata's geometry,
-    # the reprojection and the law itself, four pieces.
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahAreaVisParams
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahAreaVisParams_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_params.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahAreaStrata
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahAreaStrata_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_area_strata.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahReproject
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahReproject_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_reproject.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahAreaVisLaw
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahAreaVisLaw_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_law.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    # ...and the fp16 statistic's stochastic store (PHOTON_2_SPEC R1), the law's and the ray jobs' one text
     # THE fp16 STORE ROUNDED TO NEAREST (REDS-1): the relight's half-float layers take it as the ray jobs do
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahHalfRound
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahHalfRound_piece_all.any
@@ -1316,10 +1278,6 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahVoxelHalves
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahVoxelHalves_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_voxel_halves.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahHalfStochastic
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahHalfStochastic_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     # engine.voxel_reader_parity (tests/compute): the harness body as a piece
     # for its compute half, and its fragment half as a plain GLSL program built

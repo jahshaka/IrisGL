@@ -1,9 +1,8 @@
-// PHOTON'S PIXEL-SHADER PIECES SHARED BY ITS TWO ROUTES (PHOTON-7 stage 7, 7-6): the pass that binds the voxel cascades
-// (PhotonVct_piece_ps.any: the blended and refractive passes, a stereo view) and the no-ray route's screen-cone pass,
-// whose cone specular arrives from the screen (Hlms/Jahshaka/JahScreenCone_piece_ps.any). One text each.
+// PHOTON'S PIXEL-SHADER PIECES of the pass that binds the voxel cascades (PhotonVct_piece_ps.any: the blended and
+// refractive passes, a stereo view). One text each.
 // No at-sign in any comment of this file (the Hlms parser reads them).
 
-@property( vct_num_probes || jah_screen_cone )
+@property( vct_num_probes )
 
 @piece( JahPccVctBlendFunc )
 	INLINE float getPccVctBlendWeight( float3 inPsPos, float3 reflDir, float fDist,

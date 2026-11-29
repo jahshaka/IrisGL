@@ -1008,12 +1008,6 @@ void FogHlmsListener::releaseSamplers() {
     PhotonPassBinding::releaseSamplers();
 }
 
-/// THE NO-RAY TIER'S LAMP CHAIN in the pass buffer (PHOTON-7 10-4 R9): four entries' corners and cells, four
-/// resolutions and shell ends, cascade 0's world corner - JahFog_piece_vs_piece_ps.any's jahLampChain* members.
-/// Four entries: every tier's chain (kGiTierMaxCascades).
-static_assert(kGiTierMaxCascades == 4, "the pass block's lamp chain holds four entries");
-constexpr Ogre::uint32 kLampChainFloats = 4u * (4u + 4u + 1u);
-
 Ogre::uint32 FogHlmsListener::getPassBufferSize(const Ogre::CompositorShadowNode *, bool casterPass,
                                                 bool, Ogre::SceneManager *sceneManager) const {
     // Constant, fog on or off, caster or not: the shader's struct may be SHORTER
@@ -1045,13 +1039,12 @@ Ogre::uint32 FogHlmsListener::getPassBufferSize(const Ogre::CompositorShadowNode
     // DeclIrradianceFieldUniform, then custom_passBuffer) has always put it.
     // Plus THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): five float4 after the cloud block - the pass camera's
     // view-to-world rows, the TLAS's and alpha table's device addresses and the view's drawn term (GATHER-HANG-1
-    // stage 3) - declared only by a pass that traces them
-    // or marches its voxel chain to them; and the chain (nine float4: kLampChainFloats) declared only by the latter.
-    // Plus THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): one float4 after the chain (s, the sun's share).
+    // stage 3) - declared only by a pass that traces them.
+    // Plus THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): one float4 after them (s, the sun's share).
     // Plus THE BLENDED PASSES' ESCAPE LIST (PHOTON-7 10-4 R4): one uint4 after it (the address, the capacity).
     // Plus THE COLOUR PICK (BUGS-8): two uint4 after it (the ring's address, the pixel, the slot; the target, the frame).
     return PhotonPassBinding::passBufferSize(casterPass, sceneManager) +
-           (60u + kLampChainFloats + 4u + 4u + 8u) * sizeof(float);
+           (60u + 4u + 4u + 8u) * sizeof(float);
 }
 
 float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bool casterPass, bool,
@@ -1169,10 +1162,6 @@ float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bo
         } else {
             for (int i = 0; i < 20; ++i) *passBufferPtr++ = 0.0f;
         }
-        // THE CHAIN's place (the media's padding until its own commit removes it): zeros
-        const float chain[kLampChainFloats] = {};
-        std::memcpy(passBufferPtr, chain, sizeof(chain));
-        passBufferPtr += kLampChainFloats;
         // THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): s, the sun's share of the light an open point of an isotropic medium
         // receives - E_sun (every directional's irradiance, luminance) against 4 pi L_sky (the whole sky's radiance:
         // the Sky Light's SH band 0 is the mean radiance HlmsPbs's irradianceSH reads, AmbientLighting_piece_ps.any)
