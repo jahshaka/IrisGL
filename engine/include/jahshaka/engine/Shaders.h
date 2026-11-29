@@ -314,15 +314,7 @@ struct ShaderCacheStats {
     /// on the writer. The startup gate's own save is waited for on it (frames flowing): a launch killed after the gate
     /// keeps what the gate compiled. False after a no-op save and after a failed one alike.
     bool saveInFlight = false;
-    /// Compute pipelines the engine built outside the Hlms this PROCESS (the ray
-    /// tier's, through the device's pipeline cache), and their build time — a warm
-    /// pipeline layer makes the second near zero.
-    unsigned enginePipelinesThisRun = 0;
-    double   enginePipelineMs = 0.0;
-    /// ...and WHICH: each engine pipeline's name in build order (PHOTON-II-1 item 12 —
-    /// the reflection's two and the gather's joined the cache; a pipeline built
-    /// outside it would be missing here).
-    std::vector<std::string> enginePipelineNames;
+    // (The engine's own pipelines - the ray tier's, the Atom's - are the compile report's entries: CompileReport.)
 
     // ---- the two caches the shader HASH addresses (HLMSBITS-1) -------------
     /// THE NUMBER THAT CRASHED THE EDITOR ON 2026-09-14, now readable while the
@@ -337,5 +329,56 @@ struct ShaderCacheStats {
     unsigned renderableCacheEntries = 0;
     unsigned renderableCacheCapacity = 0;  ///< what the hash's renderable field addresses
 };
+
+/// THE COMPILE REPORT (SHADER-SYSTEM-1 stage 8; Engine::compileReport): every compile of this PROCESS - a shader
+/// (glslang), an Hlms parse, a driver pipeline (graphics, compute, ray, atom) - and every cache layer the boot read.
+/// A pipeline's ms is the DRIVER's (VK_EXT_pipeline_creation_feedback), never our clock; without it "unknown".
+struct CompileEntry {
+    std::string name;
+    std::string kind;      ///< "shader" | "parse" | "graphics" | "compute" | "ray" | "atom"
+    std::string outcome;   ///< compileOutcome(): "miss" | "hit" | "shared" | "deferred" | "failed" | "unknown"
+    std::string layer;     ///< the cache layer that would have served it: "microcode" | "hlms" | "pipeline"
+    std::string reason;    ///< compileReason(): a miss's "cold" | "dropped" | "new"; else the outcome
+    std::string thread;    ///< "render" | "frameGraphics" | "frameCompute" | "ahead" | "replay" | "rayWorker"
+    bool   inFrame = false;   ///< a frame waited on it (the in-frame line's condition)
+    double ms = -1.0;         ///< the driver's ms for a pipeline (-1: unknown), our own for a shader or a parse
+    double hostMs = 0.0;      ///< our bracket around the call
+    double startMs = 0.0;     ///< when it began, ms since the report's epoch
+    int    aheadId = -1;      ///< a ray worker's build, else -1
+    std::string vsKey;        ///< a graphics create's programs (hex of their microcode keys' hash; "" none)
+    std::string psKey;
+};
+/// One cache layer's read at boot (ShaderCache::load): 0 bytes = nothing on disk
+struct CompileLayerRead {
+    std::string layer;                 ///< "pipeline" | "microcode" | "hlms" | "compute"
+    unsigned long long bytes = 0;      ///< bytes read from disk (verified)
+    double readMs = 0.0;               ///< the read + verify
+    double loadMs = 0.0;               ///< Ogre's load / the hlms apply / the compute records' parse
+    bool   loaded = false;             ///< the layer stood (ShaderCacheStats::layersNotLoaded's complement)
+};
+/// The exact totals by kind and outcome, every compile counted (past the entries' cap too)
+struct CompileTotal {
+    std::string kind;
+    std::string outcome;
+    unsigned long long count = 0;
+    double ms = 0.0;        ///< the driver's ms summed (the entries that have it)
+    double hostMs = 0.0;
+};
+struct CompileReport {
+    bool     feedback = false;        ///< a create chained VK_EXT_pipeline_creation_feedback (the device has it)
+    unsigned cap = 0;                 ///< the most entries the report keeps
+    unsigned long long dropped = 0;   ///< compiles past the cap (in the totals, not the entries)
+    std::vector<CompileEntry>     entries;
+    std::vector<CompileTotal>     totals;
+    std::vector<CompileLayerRead> layers;
+};
+/// THE CLASSIFIERS (pure; engine.compile_reasons). The raw facts are the fork's (OgreRenderSystem.h
+/// JahCompileKind, JahCreateResult, JahFeedbackBits): kind 0 shader, 1 parse, 2 graphics, 3 compute, 4 ray, 5 atom;
+/// result 0 made, 1 deferred, 2 failed, 3 shared; feedback bits 1 on, 2 valid, 4 cache hit.
+const char *compileKindName(unsigned kind);
+const char *compileOutcome(unsigned kind, unsigned result, unsigned feedbackBits);
+const char *compileLayerOf(unsigned kind);
+/// A miss's reason from its layer's read: loaded -> "new"; nothing on disk -> "cold"; else "dropped"
+const char *compileReason(const std::string &outcome, bool layerLoaded, unsigned long long layerBytes);
 
 }}  // namespace jahshaka::engine

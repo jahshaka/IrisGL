@@ -85,6 +85,7 @@
 #include "OgreVulkanQueue.h"
 #include "OgreVulkanRenderSystem.h"
 #include "AtomVulkan.h"
+#include "CompileNote.h"
 
 #include "rayquery/atom_caster_masked_frag_spv.h"
 #include "rayquery/atom_caster_masked_vert_spv.h"
@@ -320,9 +321,12 @@ VkPipeline pipelineFor(CasterPipelines &C, Ogre::VulkanRenderSystem *vkRs, const
     gp.layout = C.layout;
     gp.renderPass = e.compatible;
     gp.subpass = 0;
+    Ogre::VulkanDevice::JahFeedback fb;   // the compile report's entry (CompileNote.h)
+    device->jahFeedbackBegin(fb, gp.pNext);
     const auto t0 = std::chrono::steady_clock::now();
     const VkResult r = vkCreateGraphicsPipelines(C.dev, device->mPipelineCache, 1, &gp, nullptr, &e.pipeline);
     const double createMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    noteCreate(fb, Ogre::RenderSystem::JahKindAtom, key.masked ? "atom-caster-masked" : "atom-caster", r);
     vkDestroyShaderModule(C.dev, vs, nullptr);
     if (fs) vkDestroyShaderModule(C.dev, fs, nullptr);
     if (r != VK_SUCCESS) {

@@ -3157,8 +3157,11 @@ public:
     /// through Ogre's VkPipelineCache), counted as dirt: a pipeline built lazily
     /// after the last save (a first cut-out material, a first mover's velocity
     /// job) reaches the disk even when no Hlms shader compiled that run. Any
-    /// thread; process-wide (one device, one VkPipelineCache).
-    static void noteEnginePipeline(double ms, const char *name);
+    /// thread; process-wide (one device, one VkPipelineCache). Its cost and name
+    /// are the compile report's entry (CompileNote.h noteCreate).
+    static void notePipelineDirt();
+    /// EACH LAYER's READ at the last load (CompileReport::layers), in the order pipeline, microcode, hlms, compute
+    std::vector<CompileLayerRead> layerReads() const { return mLayerReads; }
     /// THE COMPUTE LAYER (COLD-BOOT-1 stage 3): compute.bin, the fourth layer, holds the fork's compute-code records
     /// (ComputeRecord.h). `store` is the fork's HlmsCompute behind the engine's adapter; null = no compute store (the
     /// layer's file is then read and carried forward untouched, never written). Render thread.
@@ -3353,8 +3356,8 @@ private:
     /// next save tries again.
     std::atomic<unsigned> mSavedAtCompileCount { 0 };
     std::atomic<unsigned> mSavedAtEnginePipelines { 0 };
-    static std::atomic<unsigned>  sEnginePipelines;   ///< noteEnginePipeline's count
-    static std::atomic<long long> sEnginePipelineUs;  ///< ...and their build time
+    static std::atomic<unsigned>  sEnginePipelines;   ///< notePipelineDirt's count
+    std::vector<CompileLayerRead> mLayerReads;        ///< load()'s per-layer read (CompileReport::layers)
     /// Set by clear(): the next save writes even though nothing new compiled.
     bool        mForceSave = false;
     /// save() is running. Guards the re-entrant call a nested event loop can
@@ -9348,6 +9351,7 @@ public:
     /// first createView() -> ensureHlms(); saved on clean teardown and whenever
     /// the host says a compile burst has settled.
     ShaderCacheStats shaderCacheStats() const override;
+    CompileReport compileReport() const override;
     // The log bridge (SESSION_LOG_SPEC F3-B) — OgreLogBridge.cpp.
     void setLogSink(Engine::LogSink sink) override;
     DeviceInfo readDeviceInfo() const;

@@ -15,6 +15,41 @@ const Table<TextureMemoryEntry> &Record<TextureMemoryEntry>::table()
     return t;
 }
 
+const Table<CompileEntry> &Record<CompileEntry>::table()
+{
+    using T = CompileEntry;
+    static const Table<T> t({JAH_FIELD(T, name), JAH_FIELD(T, kind), JAH_FIELD(T, outcome), JAH_FIELD(T, layer),
+                             JAH_FIELD(T, reason), JAH_FIELD(T, thread), JAH_FIELD(T, inFrame), JAH_FIELD(T, ms).in("ms"),
+                             JAH_FIELD(T, hostMs).in("ms"), JAH_FIELD(T, startMs).in("ms"), JAH_FIELD(T, aheadId),
+                             JAH_FIELD(T, vsKey), JAH_FIELD(T, psKey)});
+    return t;
+}
+
+const Table<CompileLayerRead> &Record<CompileLayerRead>::table()
+{
+    using T = CompileLayerRead;
+    static const Table<T> t({JAH_FIELD(T, layer), JAH_FIELD(T, bytes).in("bytes"), JAH_FIELD(T, readMs).in("ms"),
+                             JAH_FIELD(T, loadMs).in("ms"), JAH_FIELD(T, loaded)});
+    return t;
+}
+
+const Table<CompileTotal> &Record<CompileTotal>::table()
+{
+    using T = CompileTotal;
+    static const Table<T> t({JAH_FIELD(T, kind), JAH_FIELD(T, outcome), JAH_FIELD(T, count), JAH_FIELD(T, ms).in("ms"),
+                             JAH_FIELD(T, hostMs).in("ms")});
+    return t;
+}
+
+const Table<CompileReport> &Record<CompileReport>::table()
+{
+    using T = CompileReport;
+    static const Table<T> t({JAH_FIELD(T, feedback), JAH_FIELD(T, cap), JAH_FIELD(T, dropped),
+                             JAH_FIELD(T, entries).upTo(4096), JAH_FIELD(T, totals).upTo(64),
+                             JAH_FIELD(T, layers).upTo(8)});
+    return t;
+}
+
 const Table<ValidationStatus> &Record<ValidationStatus>::table()
 {
     using V = ValidationStatus;

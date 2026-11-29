@@ -820,6 +820,12 @@ void ShaderCache::loadSeed() {
 
 // ---------------------------------------------------------------------------
 void ShaderCache::load(Ogre::Root *root) {
+    // THE COMPILE REPORT's LAYER READS (stage 8): one entry per layer, 0 bytes until a verified read fills it
+    mLayerReads.assign(4, CompileLayerRead());
+    mLayerReads[0].layer = "pipeline";
+    mLayerReads[1].layer = "microcode";
+    mLayerReads[2].layer = "hlms";
+    mLayerReads[3].layer = "compute";
     // THE TEMPLATE CHECKSUMS, HASHED AT BOOT (FRAME-MONITOR-DOOR-1 stage 4): Hlms::getTemplateChecksum reads and hashes
     // every template and piece file (0.18-0.75 ms per Hlms measured) and the fork caches it per code-cache generation;
     // asked here, on every exit of the load, the first save of the session never pays it inside a frame.
@@ -987,13 +993,23 @@ void ShaderCache::load(Ogre::Root *root) {
     // is half-valid is exactly the state the microcode loader cannot survive.
     std::string pipeline, microcode, compute;
     std::vector<std::pair<int, std::string>> hlms;
+    const auto msSince = [](std::chrono::steady_clock::time_point t0) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
     for (const Entry &e : files) {
         std::string bytes;
+        const auto readStart = std::chrono::steady_clock::now();
         if (!readVerified(e, bytes)) {
             if (mayWipe()) wipe();
             logLine("verification failed — starting cold");
             loadSeed();   // the seed is not the directory's: its own checks decide it
             return;
+        }
+        const int layer = e.name == "pipeline.cache" ? 0 : e.name == "microcode.cache" ? 1
+                        : e.name.compare(0, 5, "hlms.") == 0 ? 2 : e.name == "compute.bin" ? 3 : -1;
+        if (layer >= 0) {
+            mLayerReads[size_t(layer)].bytes += bytes.size();
+            mLayerReads[size_t(layer)].readMs += msSince(readStart);
         }
         if      (e.name == "pipeline.cache")  pipeline.swap(bytes);
         else if (e.name == "microcode.cache") microcode.swap(bytes);
@@ -1028,7 +1044,9 @@ void ShaderCache::load(Ogre::Root *root) {
             const int marker = mWriter ? ::open(path(kPipelineLoading).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)
                                        : -1;
             if (marker >= 0) ::close(marker);
+            const auto loadStart = std::chrono::steady_clock::now();
             rs->loadPipelineCache(s);
+            mLayerReads[0].loadMs = msSince(loadStart);
             if (marker >= 0) ::unlink(path(kPipelineLoading).c_str());
             if (mCounter) {
                 switch (mCounter->pipeline.load()) {
@@ -1047,7 +1065,9 @@ void ShaderCache::load(Ogre::Root *root) {
             Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(path("microcode.cache"),
                                                                   microcode.data(), microcode.size(),
                                                                   false, true));
+            const auto loadStart = std::chrono::steady_clock::now();
             Ogre::GpuProgramManager::getSingleton().loadMicrocodeCache(s);
+            mLayerReads[1].loadMs = msSince(loadStart);
             mMicrocodeLoaded = true;
             // Ogre exposes no count for the live map, but the file's first
             // uint32 IS the entry count (OgreGpuProgramManager.cpp:344) and
@@ -1099,6 +1119,7 @@ void ShaderCache::load(Ogre::Root *root) {
                 // of the layer being dropped - this line is what that costs, every boot.
                 const auto applyStart = std::chrono::steady_clock::now();
                 disk.applyTo(h, threads);
+                mLayerReads[2].loadMs += msSince(applyStart);
                 logLine("hlms." + std::to_string(entry.first) + ".bin: " + std::to_string(h->getShaderCodeCache().size()) +
                         " recipes applied in " +
                         fmtMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - applyStart)
@@ -1121,7 +1142,11 @@ void ShaderCache::load(Ogre::Root *root) {
         if (!seeded) loadSeed();
         return;
     }
-    if (!compute.empty()) loadCompute(compute);
+    if (!compute.empty()) {
+        const auto loadStart = std::chrono::steady_clock::now();
+        loadCompute(compute);
+        mLayerReads[3].loadMs = msSince(loadStart);
+    }
     logLine("loaded: pipeline=" + std::string(mPipelineLoaded ? "yes" : "no") +
             " microcode=" + std::to_string(mMicrocodeAtLoad) + " entries" +
             " hlms=" + std::to_string(mHlmsLoaded) + " compute=" + std::to_string(mComputeRecordsLoaded) + " records" +
@@ -1186,19 +1211,8 @@ void ShaderCache::prewarmCompute() {
 
 // ---------------------------------------------------------------------------
 std::atomic<unsigned>  ShaderCache::sEnginePipelines { 0 };
-std::atomic<long long> ShaderCache::sEnginePipelineUs { 0 };
 
-namespace {
-std::mutex gEnginePipelineNamesMutex;
-std::vector<std::string> gEnginePipelineNames;
-}   // namespace
-
-void ShaderCache::noteEnginePipeline(double ms, const char *name) {
-    sEnginePipelines.fetch_add(1);
-    sEnginePipelineUs.fetch_add(static_cast<long long>(ms * 1000.0));
-    std::lock_guard<std::mutex> lock(gEnginePipelineNamesMutex);
-    gEnginePipelineNames.emplace_back(name ? name : "");
-}
+void ShaderCache::notePipelineDirt() { sEnginePipelines.fetch_add(1); }
 
 bool ShaderCache::dirty(Ogre::Root *root) const {
     if (!mEnabled || !mWriter || !root) return false;
@@ -1814,12 +1828,6 @@ ShaderCacheStats ShaderCache::stats(Ogre::Root *root) const {
     s.copyFrameOverruns = mStepFrameOverruns;
     s.savesWritten = mSavesWritten.load();
     s.saveInFlight = mCopyInProgress || writeInFlight();
-    s.enginePipelinesThisRun = sEnginePipelines.load();
-    s.enginePipelineMs = double(sEnginePipelineUs.load()) / 1000.0;
-    {
-        std::lock_guard<std::mutex> lock(gEnginePipelineNamesMutex);
-        s.enginePipelineNames = gEnginePipelineNames;
-    }
 
     // THE SHADER HASH'S TWO INDEX SPACES, LIVE (HLMSBITS-1). Ogre packs every
     // shader lookup as [type:3][renderable:16][pass:13] and grows both caches

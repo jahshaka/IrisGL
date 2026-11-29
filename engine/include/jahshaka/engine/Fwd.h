@@ -129,6 +129,7 @@ struct EngineConfig;
 struct DeviceInfo;
 struct AsyncShaderStats;
 struct ShaderCacheStats;
+struct CompileReport;
 enum class LookKind;
 struct LookDesc;
 enum class ExposureMeterPattern : int;

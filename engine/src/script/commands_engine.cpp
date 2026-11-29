@@ -367,6 +367,17 @@ void registerFrameCommands(Host &host, const Commands &k)
               e->shaderBuildProgress(compiled, fromCache, expected);
               return Value(Value::Object{{"compiled", Value(compiled)}, {"fromCache", Value(fromCache)}, {"expected", Value(expected)}});
           });
+    r.add({"engine.shaders.compileReport", {Access::Reads, {}, Kind::Object},
+           "The compile report (Engine::compileReport): {feedback, cap, dropped, entries, totals, layers} - every compile "
+           "of this process (a shader, an Hlms parse, a graphics, compute, ray or atom pipeline) with its outcome (miss, hit, "
+           "shared, deferred, failed, unknown), the cache layer that would have served it and why it did not (cold, "
+           "dropped, new), its thread, whether a frame waited on it and its ms (a pipeline's is the DRIVER's, from "
+           "VK_EXT_pipeline_creation_feedback; -1 unknown); the exact totals by kind and outcome past the entries' cap; "
+           "each cache layer's read at boot {layer, bytes, readMs, loadMs, loaded}."},
+          [k](Call &c) -> Value {
+              Engine *e = k.engine(c);
+              return e ? toValue(e->compileReport()) : Value();
+          });
     r.add({"engine.display.setPeriod", {Access::Changes, {arg("seconds", Kind::Number).atLeast(0).asFloat().in("s")}, Kind::Null},
            "The display's period the host draws at (Engine::setDisplayPeriod; 0 = unknown): a display property the free "
            "render loop paces by - never a scene's clock. Engine-wide: a host for an outside client refuses it."},

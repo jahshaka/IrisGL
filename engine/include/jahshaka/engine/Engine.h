@@ -2791,6 +2791,9 @@ public:
     /// What is on disk and what happened this run. Cheap enough to call from a
     /// settings page; it stats a handful of files.
     virtual ShaderCacheStats shaderCacheStats() const = 0;
+    /// THE COMPILE REPORT (Shaders.h CompileReport): every compile of this process with its driver ms, outcome,
+    /// layer and reason, the exact totals, and each cache layer's read at boot. Any thread; it copies a bounded store.
+    virtual CompileReport compileReport() const = 0;
 
     // ---- The engine's own log, forwarded (SESSION_LOG_SPEC fork F3-B) ----
     //

@@ -72,6 +72,7 @@
 #include "OgreVulkanRenderSystem.h"
 #include "Vao/OgreVulkanBufferInterface.h"
 #include "AtomVulkan.h"
+#include "CompileNote.h"
 
 #include "rayquery/atom_id_frag_spv.h"
 #include "rayquery/atom_id_masked_frag_spv.h"
@@ -645,15 +646,23 @@ bool ensurePipeline(IdPipeline &ids, Ogre::VulkanRenderSystem *vkRs, VkFormat co
     gp.layout = ids.layout;
     gp.renderPass = ids.compatible;
     gp.subpass = 0;
-    VkResult r = vkCreateGraphicsPipelines(ids.dev, device->mPipelineCache, 1, &gp, nullptr,
-                                           &ids.pipeline[0]);
+    // Each create's compile-report entry (CompileNote.h), the feedback chained on a copy of the create info
+    const auto create = [&](VkPipeline *out, const char *name) {
+        VkGraphicsPipelineCreateInfo ci = gp;
+        Ogre::VulkanDevice::JahFeedback fb;
+        device->jahFeedbackBegin(fb, ci.pNext);
+        const VkResult cr = vkCreateGraphicsPipelines(ids.dev, device->mPipelineCache, 1, &ci, nullptr, out);
+        noteCreate(fb, Ogre::RenderSystem::JahKindAtom, name, cr);
+        return cr;
+    };
+    VkResult r = create(&ids.pipeline[0], "atom-id");
     if (r == VK_SUCCESS) {
         rast.cullMode = VK_CULL_MODE_FRONT_BIT;
-        r = vkCreateGraphicsPipelines(ids.dev, device->mPipelineCache, 1, &gp, nullptr, &ids.pipeline[1]);
+        r = create(&ids.pipeline[1], "atom-id-front");
     }
     if (r == VK_SUCCESS) {
         rast.cullMode = VK_CULL_MODE_NONE;
-        r = vkCreateGraphicsPipelines(ids.dev, device->mPipelineCache, 1, &gp, nullptr, &ids.pipeline[2]);
+        r = create(&ids.pipeline[2], "atom-id-none");
     }
     // THE MASKED THREE (ENGINE-POLISH-ATOM-1 stage 3): the same state, the JAH_MASKED stages.
     stages[0].module = mvs;
@@ -661,7 +670,7 @@ bool ensurePipeline(IdPipeline &ids, Ogre::VulkanRenderSystem *vkRs, VkFormat co
     const VkCullModeFlags culls[3] = { VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_FRONT_BIT, VK_CULL_MODE_NONE };
     for (unsigned k = 0; k < 3u && r == VK_SUCCESS; ++k) {
         rast.cullMode = culls[k];
-        r = vkCreateGraphicsPipelines(ids.dev, device->mPipelineCache, 1, &gp, nullptr, &ids.pipeline[3u + k]);
+        r = create(&ids.pipeline[3u + k], "atom-id-masked");
     }
     dropModules();
     if (r != VK_SUCCESS) {

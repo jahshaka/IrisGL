@@ -51,6 +51,7 @@
 // build without it: the configure refuses a platform where the ray tier cannot build (irisgl/engine/CMakeLists.txt,
 // NO-RAY-CUT-1 ruling b; the Mac until Mac prep: SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
 #include "AtomPass.h"
+#include "CompileNote.h"
 #include <thread>
 #include <cassert>
 #include <cerrno>
@@ -2882,7 +2883,17 @@ void RayQueryTier::drainRetired() {
 namespace {
 /// The ahead build a worker runs (RayQueryTier::startAhead), null on every other thread.
 thread_local std::vector<RayAheadNote> *tAheadNotes = nullptr;
+/// ...and its build's AheadId (the compile report's entry names it)
+thread_local Ogre::uint32 tAheadId = UINT32_MAX;
 }   // namespace
+
+// THE RAW CREATES' ONE NOTE (CompileNote.h): the report's entry, and a made ray pipeline's dirt for the layer
+void noteCreate(const Ogre::VulkanDevice::JahFeedback &fb, Ogre::uint8 kind, const char *name, VkResult result,
+                Ogre::uint32 aheadId) {
+    Ogre::VulkanDevice::jahFeedbackNote(fb, kind, name ? name : "", Ogre::VulkanDevice::jahResultOf(result), 0u, 0u,
+                                        aheadId);
+    if (kind == Ogre::RenderSystem::JahKindRay && result == VK_SUCCESS) ShaderCache::notePipelineDirt();
+}
 
 VkResult RayQueryTier::createComputePipeline(const VkComputePipelineCreateInfo &cpi, VkPipeline *out,
                                              const char *name) {
@@ -2890,8 +2901,14 @@ VkResult RayQueryTier::createComputePipeline(const VkComputePipelineCreateInfo &
         const std::lock_guard<std::mutex> lock(mRunningMutex);
         mRunning.push_back({ name ? name : "", mRunningOrder++, std::this_thread::get_id() });
     }
+    // THE COMPILE REPORT's ENTRY (stage 8): the driver's account of the create, chained on a copy of the create info
+    VkComputePipelineCreateInfo ci = cpi;
+    Ogre::VulkanDevice::JahFeedback fb;
+    if (mDev) mDev->jahFeedbackBegin(fb, ci.pNext);
+    else std::memset(&fb, 0, sizeof fb);
+    if (tAheadNotes) Ogre::RenderSystem::_jahSetThreadClass(Ogre::RenderSystem::JahThreadRayWorker);
     const auto t0 = std::chrono::steady_clock::now();
-    const VkResult r = vkCreateComputePipelines(mVk, mDev ? mDev->mPipelineCache : VK_NULL_HANDLE, 1, &cpi, nullptr, out);
+    const VkResult r = vkCreateComputePipelines(mVk, mDev ? mDev->mPipelineCache : VK_NULL_HANDLE, 1, &ci, nullptr, out);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (tAheadNotes) {   // a worker: noted for the join, never logged here
         {
@@ -2906,12 +2923,13 @@ VkResult RayQueryTier::createComputePipeline(const VkComputePipelineCreateInfo &
         // kept object; nothing of ours runs after it - the build reports a failure, so its make*Pipeline returns at once
         // (every one returns on a failed create, building and writing nothing more) and the thread function ends.
         if (mAbandoned.load(std::memory_order_acquire)) return VK_ERROR_INITIALIZATION_FAILED;
+        noteCreate(fb, Ogre::RenderSystem::JahKindRay, name, r, tAheadId);
         tAheadNotes->push_back({ name ? name : "", ms, r });
         return r;
     }
+    noteCreate(fb, Ogre::RenderSystem::JahKindRay, name, r);
     ++mPipelinesBuilt;
     mPipelineBuildMs += ms;
-    if (r == VK_SUCCESS) ShaderCache::noteEnginePipeline(ms, name);   // dirt for the pipeline layer
     Ogre::LogManager::getSingleton().logMessage(
         "rayquery: compute pipelines " + std::to_string(mPipelinesBuilt) + " built, this one (" +
         std::string(name ? name : "") + ") " +
@@ -3090,10 +3108,11 @@ bool RayQueryTier::launchAhead(AheadId id) {
     // THE TEST DOOR rays.buildFail (a bit per AheadId): the build fails on its worker, as a pipeline that cannot be made
     const unsigned failIds = unsigned(armValue(ArmId::RayBuildFail));
     const bool fail = (failIds & (1u << unsigned(id))) != 0u;
-    a.th = std::thread([this, &a, make, fail]() {
+    a.th = std::thread([this, &a, make, fail, id]() {
         lowerBuilderPriority();
         mSlots.take();   // a slot of the tier's width, waited for here, on this thread
         tAheadNotes = &a.notes;
+        tAheadId = Ogre::uint32(id);
         if (fail) a.err = "a forced failure (the test door rays.buildFail)";
         a.ok = !fail && (this->*make)(a.err);
         tAheadNotes = nullptr;
@@ -3213,7 +3232,6 @@ void RayQueryTier::joinAhead(AheadId id, bool counted) {
     for (const RayAheadNote &n : a.notes) {
         ++mPipelinesBuilt;
         mPipelineBuildMs += n.ms;
-        if (n.r == VK_SUCCESS) ShaderCache::noteEnginePipeline(n.ms, n.name.c_str());
         Ogre::LogManager::getSingleton().logMessage(
             "rayquery: compute pipelines " + std::to_string(mPipelinesBuilt) + " built, this one (" + n.name + ") " +
             std::to_string(n.ms) + " ms, " + std::to_string(mPipelineBuildMs) + " ms in all" +
@@ -6920,9 +6938,10 @@ bool RayQueryTier::makeReflectPipelineNow(std::string &err) {
     VkResult mainR = VK_ERROR_INITIALIZATION_FAILED, compactR = VK_ERROR_INITIALIZATION_FAILED;
     if (tAheadNotes && mSlots.tryTake()) {
         std::vector<RayAheadNote> compactNotes;
-        std::thread compact([this, &ccpi, &compactNotes, &compactR]() {
+        std::thread compact([this, &ccpi, &compactNotes, &compactR, aheadId = tAheadId]() {
             lowerBuilderPriority();
             tAheadNotes = &compactNotes;
+            tAheadId = aheadId;
             compactR = createComputePipeline(ccpi, &mReflectCompactPipeline, "reflect-compact");
             tAheadNotes = nullptr;
             mSlots.give();

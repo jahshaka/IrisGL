@@ -3862,6 +3862,75 @@ ShaderCacheStats OgreEngine::shaderCacheStats() const {
     return mShaderCache.stats(mRoot);
 }
 
+CompileReport OgreEngine::compileReport() const {
+    JAH_SYNC_GETTER("Engine::compileReport");
+    using RS = Ogre::RenderSystem;
+    RS::JahCompileReport raw;
+    RS::getJahCompileReport(raw);
+    CompileReport out;
+    out.cap = unsigned(RS::kJahReportCap);
+    out.dropped = raw.dropped;
+    // THE LAYERS as the load read them, each one's standing from the stats (layersNotLoaded)
+    out.layers = mShaderCache.layerReads();
+    const ShaderCacheStats stats = mShaderCache.stats(mRoot);
+    for (CompileLayerRead &l : out.layers)
+        l.loaded = std::find(stats.layersNotLoaded.begin(), stats.layersNotLoaded.end(), l.layer) ==
+                   stats.layersNotLoaded.end() && stats.enabled;
+    const auto layerOf = [&out](const char *name) -> const CompileLayerRead * {
+        for (const CompileLayerRead &l : out.layers)
+            if (l.layer == name) return &l;
+        return nullptr;
+    };
+    static const char *const kThreads[] = {"render", "frameGraphics", "frameCompute", "ahead", "replay", "rayWorker"};
+    const auto hex = [](Ogre::uint64 v) {
+        char b[17];
+        std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(v));
+        return v ? std::string(b) : std::string();
+    };
+    out.entries.reserve(raw.entries.size());
+    for (const RS::JahCompileEntry &r : raw.entries) {
+        CompileEntry e;
+        e.name = r.name;
+        e.kind = compileKindName(r.kind);
+        e.outcome = compileOutcome(r.kind, r.result, r.feedback);
+        e.layer = compileLayerOf(r.kind);
+        const CompileLayerRead *l = layerOf(e.layer.c_str());
+        e.reason = compileReason(e.outcome, l && l->loaded, l ? l->bytes : 0ull);
+        e.thread = r.thread < RS::JahNumThreadClasses ? kThreads[r.thread] : "unknown";
+        e.inFrame = r.inFrame != 0u;
+        e.ms = r.kind < RS::JahKindGraphics ? r.hostMs : r.driverMs;   // a pipeline's is the driver's, -1 unknown
+        e.hostMs = r.hostMs;
+        e.startMs = r.startMs;
+        e.aheadId = r.aheadId == UINT32_MAX ? -1 : int(r.aheadId);
+        e.vsKey = hex(r.vsKey);
+        e.psKey = hex(r.psKey);
+        out.feedback = out.feedback || (r.feedback & RS::JahFeedbackOn) != 0u;
+        out.entries.push_back(std::move(e));
+    }
+    // THE TOTALS by kind and outcome (the classifier folds the raw facts' cells)
+    for (unsigned k = 0; k < RS::JahNumKinds; ++k)
+        for (unsigned res = 0; res < RS::JahNumResults; ++res)
+            for (unsigned fb = 0; fb < 8u; ++fb) {
+                const RS::JahCompileTotal &t = raw.totals[k][res][fb];
+                if (!t.count) continue;
+                out.feedback = out.feedback || (fb & RS::JahFeedbackOn) != 0u;
+                const std::string kind = compileKindName(k), outcome = compileOutcome(k, res, fb);
+                auto it = std::find_if(out.totals.begin(), out.totals.end(), [&](const CompileTotal &c) {
+                    return c.kind == kind && c.outcome == outcome;
+                });
+                if (it == out.totals.end()) {
+                    out.totals.push_back(CompileTotal());
+                    it = out.totals.end() - 1;
+                    it->kind = kind;
+                    it->outcome = outcome;
+                }
+                it->count += t.count;
+                it->ms += double(k < RS::JahKindGraphics ? t.hostUs : t.driverUs) / 1000.0;
+                it->hostMs += double(t.hostUs) / 1000.0;
+            }
+    return out;
+}
+
 void OgreEngine::publishRenderStats(unsigned frames) {
     // THE HOST'S CALL IS A MESSAGE of the engine's stream (U3 stage 4a, decision 39 c), applied at the drain.
     if (postedAsMessage([=](OgreEngine &e) { e.publishRenderStats(frames); return true; })) return;
