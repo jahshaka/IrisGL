@@ -318,7 +318,7 @@ bool OgreEngine::prepareDevice() {
             noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
         }
         // A RENDERING DEVICE WITHOUT RAY QUERY IS REFUSED (noteDevice's hard error): there is no rays-off route.
-        if (!mHeadless && !mDeviceRayQuery) { mLastError = mDeviceRayQueryWhy; return false; }
+        if (refuseRaylessDevice()) return false;
         ensureHlms();
         if (!mHlmsRegistered) { mLastError = "prepareDevice: Hlms unavailable"; return false; }
         return true;
@@ -719,6 +719,8 @@ View *OgreEngine::createView(const std::string &name,
         params["FSAA"] = Ogre::StringConverter::toString(born);
         Ogre::Window *window = mRoot->createRenderWindow(name, width, height, false, &params);
         noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
+        // A RENDERING DEVICE WITHOUT RAY QUERY IS REFUSED here too (no view is made; the window is Root's until its shutdown).
+        if (refuseRaylessDevice()) return nullptr;
         // THE WINDOW's SHAPE, said (windowTargetShape's answer for the same window is read against it).
         Ogre::LogManager::getSingleton().logMessage(
             "Jahshaka view '" + name + "': its window target is " +
@@ -881,6 +883,7 @@ bool OgreEngine::adoptOffscreenView(std::unique_ptr<OgreView> view) {
             mNullWindow = mRoot->createRenderWindow(processUniqueName("jahshaka-null"), 8, 8, false, &wp);
             noteDevice();
         }
+        if (refuseRaylessDevice()) return false;   // no rays-off route: the posted view is never adopted
         ensureHlms();
         Ogre::TextureGpu *rtt = OgreView::createRtt(mRoot, processUniqueName("rtt"), view->width(), view->height(), 1u, 1u,
                                                     view->mTargetFormat);
@@ -925,6 +928,7 @@ OgreView *OgreEngine::createOffscreen(const std::string &name, unsigned width, u
                                                     8, 8, false, &wp);
             noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
         }
+        if (refuseRaylessDevice()) return nullptr;   // no rays-off route
         ensureHlms();   // retried on every call until it succeeds (e.g. bad media dir)
         Ogre::TextureGpu *rtt =
             OgreView::createRtt(mRoot, processUniqueName("rtt"), width, height, 1u, layers, format);
@@ -2171,8 +2175,13 @@ bool OgreEngine::vrConnect(std::string &why) {
         Ogre::NameValuePairList wp; wp["windowType"] = "null";
         mNullWindow = mRoot->createRenderWindow(processUniqueName("jahshaka-null"), 8, 8, false, &wp);
         noteDevice();   // the device exists from here (Engine::deviceInfo / rayQueryAvailable)
-        ensureHlms();
     }
+    if (refuseRaylessDevice()) {   // no rays-off route: the engine's device itself is refused
+        mVrInfo.failure = VrFailure::DeviceMismatch;
+        why = mVrInfo.reason = mLastError;
+        return false;
+    }
+    if (!mHlmsRegistered) ensureHlms();
     mVrConnection = vr::connect(mRoot, mVrPolicy, mVrInfo, why);
     if (!mVrConnection)
         Ogre::LogManager::getSingleton().logMessage("Jahshaka VR: not available - " + why,
@@ -2395,6 +2404,12 @@ void OgreEngine::noteDevice() {
     if (rays.refused)
         Ogre::LogManager::getSingleton().logMessage(std::string("Jahshaka: REFUSED - ") + rays.why, Ogre::LML_CRITICAL);
     mDeviceKnown = true;
+}
+
+bool OgreEngine::refuseRaylessDevice() {
+    if (mHeadless || mDeviceRayQuery) return false;
+    mLastError = mDeviceRayQueryWhy;
+    return true;
 }
 
 bool OgreEngine::vrEyeScreenshot(unsigned eye, Image &out) {

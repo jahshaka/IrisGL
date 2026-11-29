@@ -14204,7 +14204,7 @@ void RayQueryTier::glassEscapeStatsInto(const OgreScene *scene, RayQueryStatus &
 // JAHSHAKA_RAY_DENY_STORAGE_FORMAT names a format (R16G16B16A16_SFLOAT or
 // R32G32_UINT) to treat as unsupported: FAULT INJECTION, the refusal path's
 // only door on conformant hardware (a measurement switch for
-// gi.rt_reflect_format_refused_lavapipe, not a mode).
+// engine.ray_refusal, not a mode).
 namespace {
 struct RayStorageFormat { VkFormat format{}; const char *name{}; };
 constexpr RayStorageFormat kRayStorageFormats[] = {

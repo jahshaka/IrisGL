@@ -2474,8 +2474,8 @@ void OgreScene::addObjectCounts(ObjectCounts &out) const {
 // ---------------------------------------------------------------------------
 // The only question any ray-consuming stage asks: the DEVICE's answer
 // (Engine::rayQueryAvailable). Nothing in the document or the process can move
-// it; a rendering device without ray query is refused at its first view
-// (OgreEngine::noteDevice / prepareDevice), so false is the headless engine.
+// it; a rendering device without ray query is refused on every path that makes
+// it (OgreEngine::refuseRaylessDevice), so false is the headless engine.
 bool OgreScene::rayTracingResolved() const {
     JAH_SYNC_GETTER("Scene::rayTracingResolved");
     return mEngine && mEngine->rayQueryAvailable();

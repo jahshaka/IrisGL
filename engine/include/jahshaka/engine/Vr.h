@@ -31,7 +31,7 @@ enum class VrFailure {
     WrongRuntime,    ///< the active runtime is not one the policy allows — NO OpenXR call was made
     NoHeadset,       ///< the runtime answered, no head-mounted display is connected
     RuntimeBroken,   ///< instance/system/graphics setup or session creation failed
-    DeviceMismatch,  ///< the runtime drives a different GPU (or lacks an interop extension) than the engine's
+    DeviceMismatch,  ///< the runtime drives a different GPU (or lacks an interop extension) than the engine's, or the engine's device has no ray query (refused)
     ConnectionLost   ///< the runtime or the headset went away during a session
 };
 

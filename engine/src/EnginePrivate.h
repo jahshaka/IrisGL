@@ -9249,8 +9249,11 @@ public:
     bool deviceRayQuery() const;
     /// Fixes the device's constants (Engine::deviceInfo / rayQueryAvailable / rayQueryWhy) once the device exists;
     /// idempotent. A rendering device without ray query is THE HARD ERROR: its sentence logged as critical here, and
-    /// prepareDevice refuses with it.
+    /// every path that makes the device refuses with it (refuseRaylessDevice).
     void noteDevice();
+    /// THE REFUSAL ON EVERY PATH (NO-RAY-CUT-1 stage 3): true when this rendering device has no ray query - the
+    /// caller's failure follows, mLastError holding the one sentence. Called after the device exists, before Hlms.
+    bool refuseRaylessDevice();
     bool mDeviceKnown = false;
     /// THE FRAME'S RAY-TIER UPDATE: the acceleration structures for every drawn
     /// scene, recorded into the frame's OWN command buffer at the item walk's
