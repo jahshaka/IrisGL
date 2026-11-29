@@ -47,24 +47,11 @@ vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelEmissiveTex;
 vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelMetalTex;
 @add( vctTexUnit, 1 )
 // VOXEL-R13: THE HALF STORE's DIRECT TERMS: each half's fixed point L_q = D_q + rho G_q (plain Load3Ds at the voxel
-// written); and THE HALVES' OWN FACES per axis - their centroid across the axis and their normal (PhotonVoxelizerSource
-// Base.h): a half's gather at the no-ray tier starts on its own faces along their normal.
+// written).
 vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D halfStoreDirect;
 @add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfSideX;
-@add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfSideY;
-@add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfSideZ;
-@add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfNrmX;
-@add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfNrmY;
-@add( vctTexUnit, 1 )
-vulkan_layout( ogre_t@value(vctTexUnit) ) uniform texture3D voxelHalfNrmZ;
-@add( vctTexUnit, 1 )
 
-// JAHSHAKA (PHOTON-ENV-1): THE ONE ENVIRONMENT, at the unit after the halves' faces
+// JAHSHAKA (PHOTON-ENV-1): THE ONE ENVIRONMENT, at the unit after the half store's direct terms
 // (VctLighting::setupBounceTextures binds it last, and only while the host set a
 // cube - the job property jah_env). Sampled with vctProbeSampler.
 @property( jah_env )

@@ -732,10 +732,9 @@ namespace Ogre
 
         // THE BOUNCE JOB's TEXTURES (VOXEL-R13 stage 2): the albedo; per cascade the readers' eight - the half store, the
         // three directional volumes, the coverage and the position per half (LightVctBounceInject_cs.glsl's arrays, this
-        // cascade's first); then this cascade's emissive (the roughness in its alpha), metal, the half store's direct
-        // terms and the halves' own faces (their centroid and normal per axis: a half's no-ray gather starts on them);
-        // and the environment cube last, while one is set.
-        uint8 numNeededTexUnits = static_cast<uint8>( 1u + 8u * ( 1u + numExtraCascades ) + 3u + 6u );
+        // cascade's first); then this cascade's emissive (the roughness in its alpha), metal and the half store's direct
+        // terms; and the environment cube last, while one is set.
+        uint8 numNeededTexUnits = static_cast<uint8>( 1u + 8u * ( 1u + numExtraCascades ) + 3u );
         if( mEnvCube )
             ++numNeededTexUnits;
 
@@ -833,24 +832,13 @@ namespace Ogre
         }
 
         // Jahshaka (PHOTON-WRITER-1): the voxeliser's emissive volume (roughness in .w); (METAL-BOUNCE-1) the metal; the
-        // half store's direct terms (VOXEL-R13: each half's fixed point) and the halves' own faces - all Load3Ds, no
-        // sampler.
+        // half store's direct terms (VOXEL-R13: each half's fixed point) - all Load3Ds, no sampler.
         texSlot.texture = mVoxelizer->getEmissiveVox();
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         texSlot.texture = mVoxelizer->getMetalVox();
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         texSlot.texture = mHalfDirect;
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
-        for( size_t a = 0u; a < 3u; ++a )
-        {
-            texSlot.texture = mVoxelizer->getHalfSideVox( a );
-            mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
-        }
-        for( size_t a = 0u; a < 3u; ++a )
-        {
-            texSlot.texture = mVoxelizer->getHalfNrmVox( a );
-            mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
-        }
         // The engine's one table (PhotonSpecularAlbedoBuffer.h), never a copy of it.
         mLightVctBounceInject->setConstBuffer(
             0, PhotonSpecularAlbedo::constBuffer( mVoxelizer->getRenderSystem()->getVaoManager() ) );
@@ -887,13 +875,10 @@ namespace Ogre
         // THE LIST'S LENGTH IS PARAMETERS, NOT UNITS (Jahshaka, PHOTON-VOXEL-5; the VOXEL-4 audit's F1): the two fixed
         // entries (the albedo, the target), then ONE array parameter per texture variable (the half store, the three
         // axes, the coverage and the position per half - each an array over every cascade), then the singles in
-        // setupBounceTextures' order (VOXEL-R13 stage 2: the emissive, the metal, the half store's direct terms, the
-        // halves' faces - the sides, their direct terms and the normal are deleted).
+        // setupBounceTextures' order (VOXEL-R13 stage 2: the emissive, the metal, the half store's direct terms).
         const size_t numTextureVariables = 8u;
-        const char *singles[9] = { "voxelEmissiveTex", "voxelMetalTex",  "halfStoreDirect", "voxelHalfSideX",
-                                   "voxelHalfSideY",   "voxelHalfSideZ", "voxelHalfNrmX",   "voxelHalfNrmY",
-                                   "voxelHalfNrmZ" };
-        const size_t numNeededParams = 2u + numTextureVariables + 9u;
+        const char *singles[3] = { "voxelEmissiveTex", "voxelMetalTex", "halfStoreDirect" };
+        const size_t numNeededParams = 2u + numTextureVariables + 3u;
 
         ShaderParams &glslShaderParams = mLightVctBounceInject->getShaderParams( "glsl" );
         if( glslShaderParams.mParams.size() != numNeededParams ||
@@ -914,7 +899,7 @@ namespace Ogre
                 param.setManualValue( textureUnitsTmp, static_cast<uint32>( numExtraCascades + 1u ) );
                 glslShaderParams.mParams.push_back( param );
             }
-            for( size_t i = 0u; i < 9u; ++i )
+            for( size_t i = 0u; i < 3u; ++i )
             {
                 param.name = singles[i];
                 param.setManualValue( texSlotIdx++ );
