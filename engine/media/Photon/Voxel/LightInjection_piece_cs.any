@@ -399,8 +399,9 @@
 
 	// NONDET-1: EVERY INDEX INTO A LOCAL ARRAY OF THE INJECTION IS A CONSTANT - its small fixed loops are written out by the
 	// Hlms foreach (the parser repeats the block with the counter a literal; nested, the half-axis blocks name h and a as
-	// constants), never a loop with a dynamic index: dynamically indexed, this card's driver read back a value of halfLight
-	// that no line assigns (DOCS/traps/engine/vulkan-and-gpu-resources.md, "A DYNAMICALLY INDEXED LOCAL ARRAY").
+	// constants), and the per-lamp half loop, which keeps the march's one call site, reaches the arrays only through a
+	// switch whose cases are literals: dynamically indexed, this card's driver read back a value of halfLight that no line
+	// assigns (DOCS/traps/engine/vulkan-and-gpu-resources.md, "A DYNAMICALLY INDEXED LOCAL ARRAY").
 	float3 halfLight[6];
 	@foreach( 6, jq )
 		halfLight[@jq] = float3( 0.0f, 0.0f, 0.0f );@end
@@ -485,25 +486,43 @@
 			// ...and the same light before the diffuse albedo, which the specular lobe takes
 			const float3 lightRaw = c_invPI * light.diffuse.xyz * lightAtten;
 
-			// each half's visibility, marched once per lamp and only where it is needed
-			float visH[6];
-			@foreach( 6, jq )
-				visH[@jq] = -1.0f;@end
-
-			// PER HALF-AXIS: the half's side normal (the canonical normal or its opposite, the
-			// one whose component along the axis looks the half's way; a one-sided voxel's own
-			// normal where it does, the axis otherwise), its cosine, its march from its face.
-			@foreach( 2, jh )
-			@foreach( 3, ja )
+			// PER HALF-AXIS (q = h * 3 + a): the half's side normal (the canonical normal or its opposite, the one whose
+			// component along the axis looks the half's way; a one-sided voxel's own normal where it does, the axis otherwise),
+			// its cosine, its march from its face. ONE loop over the six, its body ONE call site of the march (CODING_RULES 2:
+			// the 12 blocks the foreach wrote out inlined it 12 times, the module 83 KB to 361 KB); the half's inputs are
+			// fetched and its light written back by a switch whose cases are literals, so no local array is indexed by q.
+			for( int q = 0; q < 6; ++q )
 			{
-				const int h = @jh;
-				const int a = @ja;
-				const float o = h == 0 ? covP0[a] : covN0[a];
+				const int h = q / 3;
+				const int a = q - h * 3;
+				float o = 0.0f, pO = 0.0f, vA = 0.0f;
+				float2 nEnc = float2( 0.0f, 0.0f ), side = float2( 0.0f, 0.0f );
+				float3 hl = float3( 0.0f, 0.0f, 0.0f );
+				switch( q )
+				{
+				@foreach( 3, ja )
+				case @ja:
+					o = covP0[@ja];
+					pO = posP0[@ja];
+					vA = float( voxelId[@ja] );
+					nEnc = jahHalfNrm[@ja].xy;
+					side = jahHalfSide[@ja].xy;
+					hl = halfLight[@ja];
+					break;
+				case 3 + @ja:
+					o = covN0[@ja];
+					pO = posN0[@ja];
+					vA = float( voxelId[@ja] );
+					nEnc = jahHalfNrm[@ja].zw;
+					side = jahHalfSide[@ja].zw;
+					hl = halfLight[3 + @ja];
+					break;@end
+				}
 				if( o > 0.0f )
 				{
 					const float hs = h == 0 ? 1.0f : -1.0f;
 					// the half's own normal (its faces' coverage-weighted mean, VoxelMerge_piece_cs.any)
-					const float3 nn = jahHalfNormalDecode( h == 0 ? jahHalfNrm[a].xy : jahHalfNrm[a].zw, a, h );
+					const float3 nn = jahHalfNormalDecode( nEnc, a, h );
 					float cosL = dot( nn, lightDir );
 					// (the light's cosine the lobes read: N.L, an area light's form-factor vector's - the pixel's, P8 (a))
 					float muL = saturate( cosL );
@@ -519,59 +538,76 @@
 					@end
 					if( cosL > 0.0f )
 					{
-						const int q = h * 3 + a;
-						if( visH[q] < 0.0f )
+						// the half's face: its place in this voxel's own cell (PHOTON-7 stage 1), in this cascade's cells
+						// (the origin plane's coordinate) and in metres from its box's corner (the march's start)
+						const float pa = vA + pO / o;
+						// ...and across the axis where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
+						// coarse cell's half start outside the room its faces bound)
+						const float3 s = ( float3( voxelId ) + jahHalfFacePoint( a, o, pO, side ) ) * p_voxelCellSize;
+						// THE HALF's VISIBILITY, marched once per lamp: march 0 runs to the light's centre (the shipped
+						// visibility); the area arm's strata are marches 1 to n x n of the same loop, so the march keeps its
+						// one call site.
+						uint nk = 1u;
+						@property( hlms_lights_area_ltc )
+						// AN AREA LIGHT'S FRACTIONAL VISIBILITY - A MEASURING ARM (gi.voxelAreaStrata, PHOTON-7 stage 5's
+						// 5-3 fix: measured before the voxels change): n x n stratified marches from the half's face over
+						// the rectangle, one a stratum, jittered by the voxel's place, the visibility the ratio
+						// sum( V_i f_i ) / sum( f_i ) of their form-factor weights - the cards' law (rq_card_movers.comp).
+						// 0, shipped: the one march to its centre.
+						// (bounded at the arm's own maximum, 32: the kArms row gi.voxelAreaStrata, OgreFrameMonitor.cpp,
+						// registered 0..32; k indexes no array - its strata and hashes only. NONDET-1 H1, corrected)
+						const uint an = min( p_areaStrata, 32u );
+						if( isLtc && an > 0u )
+							nk = 1u + an * an;
+						float sf = 0.0f, svf = 0.0f;
+						@end
+						float vis = 0.0f;
+						for( uint k = 0u; k < nk; ++k )
 						{
-							// the half's face: its place in this voxel's own cell (PHOTON-7 stage 1), in this cascade's cells
-							// (the origin plane's coordinate) and in metres from its box's corner (the march's start)
-							const float pa = float( voxelId[a] ) + ( h == 0 ? posP0[a] : posN0[a] ) / o;
-							// ...and across the axis where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
-							// coarse cell's half start outside the room its faces bound)
-							const float3 s = ( float3( voxelId ) +
-											   jahHalfFacePoint( a, o, h == 0 ? posP0[a] : posN0[a],
-																 h == 0 ? jahHalfSide[a].xy : jahHalfSide[a].zw ) ) *
-											 p_voxelCellSize;
-							visH[q] = jahInjectVisibility( s, marchD, marchEnd, voxelId, a, pa, hs );
+							float3 wk = marchD;
+							float ek = marchEnd;
 							@property( hlms_lights_area_ltc )
-							// AN AREA LIGHT'S FRACTIONAL VISIBILITY - A MEASURING ARM (gi.voxelAreaStrata, PHOTON-7 stage 5's
-							// 5-3 fix: measured before the voxels change): n x n stratified marches from the half's face over
-							// the rectangle, one a stratum, jittered by the voxel's place, the visibility the ratio
-							// sum( V_i f_i ) / sum( f_i ) of their form-factor weights - the cards' law (rq_card_movers.comp).
-							// 0, shipped: the one march to its centre above.
-							if( isLtc && p_areaStrata > 0u )
+							float fq = 0.0f;
+							if( k > 0u )
 							{
-								// (bounded at the arm's own maximum, 32: the kArms row gi.voxelAreaStrata, OgreFrameMonitor.cpp,
-								// registered 0..32; k indexes no array - its strata and hashes only. NONDET-1 H1, corrected)
-								const uint an = min( p_areaStrata, 32u );
+								const uint j = k - 1u;
 								const float3 c0 = lights[lightIdx].points[0].xyz;
 								const float3 eu = lights[lightIdx].points[1].xyz - c0;
 								const float3 ev = lights[lightIdx].points[3].xyz - c0;
 								const float3 emit = -normalize( cross( eu, ev ) );   // it shines down its -Z
 								const uint key = jahInjectPcg( uint( voxelId.x ) ^ jahInjectPcg( uint( voxelId.y ) ^
 											   jahInjectPcg( uint( voxelId.z ) ^ uint( q ) * 7919u ) ) );
-								float sf = 0.0f, svf = 0.0f;
-								for( uint k = 0u; k < an * an; ++k )
-								{
-									const float xu = ( float( k % an ) + float( jahInjectPcg( key + 2u * k ) ) * 2.3283064e-10f ) / float( an );
-									const float xv = ( float( k / an ) + float( jahInjectPcg( key + 2u * k + 1u ) ) * 2.3283064e-10f ) / float( an );
-									const float3 Qs = c0 + eu * xu + ev * xv;
-									const float3 dq = Qs - voxelAabbCenter;
-									const float r2 = dot( dq, dq );
-									if( !( r2 > 0.0f ) )
-										continue;
-									const float3 wq = dq * ( 1.0f / sqrt( r2 ) );
-									const float cl = doubleSidedLtc ? abs( dot( emit, wq ) ) : max( -dot( emit, wq ), 0.0f );
-									const float fq = max( dot( nn, wq ), 0.0f ) * cl / r2;
-									if( !( fq > 0.0f ) )
-										continue;
-									sf += fq;
-									svf += fq * jahInjectVisibility( s, wq, sqrt( r2 ), voxelId, a, pa, hs );
-								}
-								if( sf > 0.0f )
-									visH[q] = svf / sf;
+								const float xu = ( float( j % an ) + float( jahInjectPcg( key + 2u * j ) ) * 2.3283064e-10f ) / float( an );
+								const float xv = ( float( j / an ) + float( jahInjectPcg( key + 2u * j + 1u ) ) * 2.3283064e-10f ) / float( an );
+								const float3 Qs = c0 + eu * xu + ev * xv;
+								const float3 dq = Qs - voxelAabbCenter;
+								const float r2 = dot( dq, dq );
+								if( !( r2 > 0.0f ) )
+									continue;
+								const float3 wq = dq * ( 1.0f / sqrt( r2 ) );
+								const float cl = doubleSidedLtc ? abs( dot( emit, wq ) ) : max( -dot( emit, wq ), 0.0f );
+								fq = max( dot( nn, wq ), 0.0f ) * cl / r2;
+								if( !( fq > 0.0f ) )
+									continue;
+								wk = wq;
+								ek = sqrt( r2 );
+							}
+							@end
+							const float v = jahInjectVisibility( s, wk, ek, voxelId, a, pa, hs );
+							if( k == 0u )
+								vis = v;
+							@property( hlms_lights_area_ltc )
+							else
+							{
+								sf += fq;
+								svf += fq * v;
 							}
 							@end
 						}
+						@property( hlms_lights_area_ltc )
+						if( sf > 0.0f )
+							vis = svf / sf;
+						@end
 						// THE ALBEDO THE SURFACE REALLY HAS FOR THIS LAMP (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): the
 						// coupled diffuse lobe at the mean view, 1 - Es( mu ) per channel (the store is view-independent: its
 						// readers take the view factor), and the specular lobe's directional albedo Es( mu ) - every kS > 0
@@ -583,14 +619,19 @@
 							jahSpecularAlbedo( muL, voxelRoughness, sa, sb );
 							es = metalVal.xyz * sa + metalVal.w * sb;
 						}
-						halfLight[q] += cosL * ( float3( 1.0f, 1.0f, 1.0f ) - es ) * lightCol * visH[q];
+						hl += cosL * ( float3( 1.0f, 1.0f, 1.0f ) - es ) * lightCol * vis;
 						if( metalVoxel )
-							halfLight[q] += cosL * es * lightRaw * visH[q];
+							hl += cosL * es * lightRaw * vis;
+						switch( q )
+						{
+						@foreach( 6, jq )
+						case @jq:
+							halfLight[@jq] = hl;
+							break;@end
+						}
 					}
 				}
 			}
-			@end
-			@end
 
 		}
 	}
