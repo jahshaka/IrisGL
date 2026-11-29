@@ -1086,7 +1086,21 @@ void ShaderCache::load(Ogre::Root *root) {
     // loads next (all or nothing: a refused stream leaves the map as it was); a refusal then reaches the catch below
     // with nothing of the generation in Ogre - cold, as its log says. Then the pipeline blob (the driver's own
     // checks: never a throw) and the Hlms apply, which must follow the microcode (OgreHlmsDiskCache.h:78-80).
+    // THE COMPUTE LAYER FOLLOWS THE SAME RULE (spec :95, the lead's ruling on 7.10): parsed first, a file that is no
+    // compute layer this build reads is a refusal like any other - the generation cold, never a layer dropped alone.
+    // (A RECORD whose stored source does not hash to its program key is rejected alone: readComputeLayer.)
+    ComputeLayerRead computeRead;
     try {
+        if (!compute.empty()) {
+            const auto parseStart = std::chrono::steady_clock::now();
+            computeRead = readComputeLayer(compute.data(), compute.size());
+            mLayerReads[3].loadMs = msSince(parseStart);
+            if (!computeRead.ok)
+                OGRE_EXCEPT(Ogre::Exception::ERR_INVALIDPARAMS,
+                            path("compute.bin") + ": not a compute layer this build reads (its magic, a count or a "
+                                                  "length disagrees with its bytes)",
+                            "ShaderCache::load");
+        }
         Ogre::HlmsManager *hm = root->getHlmsManager();
         std::vector<std::pair<Ogre::Hlms *, std::unique_ptr<Ogre::HlmsDiskCache>>> parsed;
         for (auto &entry : hlms) {
@@ -1205,34 +1219,18 @@ void ShaderCache::load(Ogre::Root *root) {
         if (!seeded) loadSeed();
         return;
     }
-    if (!compute.empty()) {
-        const auto loadStart = std::chrono::steady_clock::now();
-        loadCompute(compute);
-        mLayerReads[3].loadMs = msSince(loadStart);
-    }
+    // The compute records parsed above, kept for prewarmCompute (which drops the STALE ones).
+    mComputeRecordsRejected = computeRead.rejected;
+    mComputeRecordsLoaded = unsigned(computeRead.records.size());
+    mComputeLoaded = std::move(computeRead.records);
+    if (mComputeRecordsRejected)
+        logLine("compute.bin: " + std::to_string(mComputeRecordsRejected) + " record(s) rejected (source and program "
+                "key disagree)");
     logLine("loaded: pipeline=" + std::string(mPipelineLoaded ? "yes" : "no") +
             " microcode=" + std::to_string(mMicrocodeAtLoad) + " entries" +
             " hlms=" + std::to_string(mHlmsLoaded) + " compute=" + std::to_string(mComputeRecordsLoaded) + " records" +
             " seed=" + mSeedState + " launch=" + std::to_string(mLaunch) + " uses=" + mUsesState + " (" +
             std::to_string(mUses.size()) + " stamps)");
-}
-
-// THE COMPUTE LAYER's READ (COLD-BOOT-1 stage 3). The file's checksum was verified with the others; here its records
-// are parsed (a record whose source does not hash to its program key is rejected: readComputeLayer) and kept for
-// prewarmCompute, which drops the STALE ones. A file that is no compute layer is dropped alone, the other layers stand.
-void ShaderCache::loadCompute(const std::string &bytes) {
-    ComputeLayerRead read = readComputeLayer(bytes.data(), bytes.size());
-    if (!read.ok) {
-        logLine("compute.bin: not a compute layer - dropped, the other layers stand");
-        if (mWriter) ::unlink(path("compute.bin").c_str());
-        return;
-    }
-    mComputeRecordsRejected = read.rejected;
-    mComputeRecordsLoaded = unsigned(read.records.size());
-    mComputeLoaded = std::move(read.records);
-    if (mComputeRecordsRejected)
-        logLine("compute.bin: " + std::to_string(mComputeRecordsRejected) + " record(s) rejected (source and program "
-                "key disagree)");
 }
 
 // THE STALE PRUNE RUNS HERE, NOT AT LOAD (SHADER-SYSTEM-1 stage 3F, the start preflight's F1): a record is stale when

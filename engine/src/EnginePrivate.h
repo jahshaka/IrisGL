@@ -3334,8 +3334,6 @@ private:
     /// The table load() read was whole and of this format: only then may this launch's saves evict (or wipe) - with no
     /// trustworthy stamps a launch over the cap evicts nothing and says so (the lead's ruling on the fix pass).
     bool                           mStampsTrusted = false;
-    /// load()'s half for compute.bin: parse, reject, keep the rest for prewarmCompute (which prunes the stale).
-    void loadCompute(const std::string &bytes);
     void composeFingerprint();
     /// The current key (hex) of the layer `name` belongs to; empty for a file
     /// that is no layer of ours.
