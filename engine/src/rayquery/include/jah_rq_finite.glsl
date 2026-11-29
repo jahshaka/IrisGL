@@ -14,11 +14,19 @@
 bool finite1( float x ) { return ( floatBitsToUint( x ) & 0x7FFFFFFFu ) < 0x7F800000u; }
 bool finite3( vec3 v ) { return finite1( v.x ) && finite1( v.y ) && finite1( v.z ); }
 
-// THE RADIANCE CEILING every ray job, the screen reflection's raster passes and the gather hold a radiance to before it
-// enters a history, an atlas or a mean: a finite value brighter than this is held AT it (clamp, never min, so a channel
-// below its negative comes back too). One number, here; the raster SSR passes include the raw copy of this file
-// (JahRqFinite.glsl, staged by engine/CMakeLists.txt), so no shader carries a literal of its own.
+// THE RADIANCE CEILING the reflection's and the probes' jobs hold a radiance to before it enters a history, an atlas or
+// a mean: a finite value brighter than this is held AT it (clamp, never min, so a channel below its negative comes back
+// too). One number, here; the Hlms pieces carry this file whole (JahVoxelSample, JahLampRayLib and the reader parity
+// shader, staged by engine/CMakeLists.txt), so no shader carries a literal of its own. A firefly bound of those readers.
 const float kMaxRadiance = 1024.0;
+
+// THE STORE's CEILING (GATHER-TRUTH-1 stage 2): the bound of a hit read whose value becomes a cache texel - the voxel
+// read and its bounce part (jah_rq_hit.glsl), the hit's sum and the C2 lobe's (jah_rq_hit_radiance.glsl), the sides'
+// mean (rq_voxel_sides.comp) and the card's (rq_card_gather.comp). The largest finite value the half-float store holds:
+// a REPRESENTABILITY bound, not a firefly bound - the store's own write clamps there (jah_half_round.glsl's literal,
+// read by the Hlms media that do not include this file), so a room brighter than the ceiling above keeps its light
+// through its own bounce (gi.emitter_energy's law 2).
+const float kMaxStoreRadiance = 65504.0;
 
 // THE FLOAT ERROR OF A POINT (PHOTON-7 stage 6, AB E15: the ray origin's first term): a point reconstructed from a
 // depth buffer, or a hit a ray query returned, lies within a few units in the last place of its largest coordinate (and

@@ -259,11 +259,11 @@ vec3 jahVoxelRadiance( vec3 hitPos, vec3 rayDir, vec3 hitNormal, bool mirror, ou
 	}
 	if( !ok )
 		return vec3( 0.0 );
-	jahVoxelBounceOut = clamp( accBounce / max( accW, 1e-6 ), vec3( 0.0 ), vec3( kMaxRadiance ) );
+	jahVoxelBounceOut = clamp( accBounce / max( accW, 1e-6 ), vec3( 0.0 ), vec3( kMaxStoreRadiance ) );
 	// Whatever weight the chain could actually answer for is the whole answer:
 	// a hit in the last cascade's outermost band has nothing further out to fade
 	// into, and normalising there is "this is all there is", not a hole.
-	return clamp( acc / max( accW, 1e-6 ), vec3( 0.0 ), vec3( kMaxRadiance ) );
+	return clamp( acc / max( accW, 1e-6 ), vec3( 0.0 ), vec3( kMaxStoreRadiance ) );
 }
 
 /// What an escaping ray sees: the environment in its direction, AT ITS OWN

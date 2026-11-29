@@ -271,7 +271,7 @@ vec3 jahSideGatherTlas( vec3 P, vec3 n, inout uint c[9], out float share )
 	++c[kCountTexels];
 	if( !( taken > 0.0 ) )
 		++c[kCountEmpty];
-	return taken > 0.0 ? min( sum * ( 1.0 / taken ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
+	return taken > 0.0 ? min( sum * ( 1.0 / taken ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }
 
 void main()

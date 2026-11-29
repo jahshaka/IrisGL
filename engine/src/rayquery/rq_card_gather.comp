@@ -338,7 +338,7 @@ void main()
 		++c[kCountTexels];
 		if( !( taken > 0.0 ) )
 			++c[kCountEmpty];
-		answer = vec4( taken > 0.0 ? min( sum * ( 1.0 / taken ), vec3( kMaxRadiance ) ) : vec3( 0.0 ),
+		answer = vec4( taken > 0.0 ? min( sum * ( 1.0 / taken ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 ),
 					   0.0 );
 	}
 	if( inCard )

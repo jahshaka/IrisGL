@@ -82,7 +82,7 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 		const vec3 N = normalize( hitNormal ), V = -normalize( dir );
 		const vec3 r = jahHitDirect( hitPos, N, V, albedo, roughness, metal ) + emissive +
 					   jahHitBounceToward( jahVoxelBounceOut, albedo, roughness, metal, clamp( dot( N, V ), 0.0, 1.0 ) );
-		return finite3( r ) ? clamp( r, vec3( 0.0 ), vec3( kMaxRadiance ) ) : voxel;
+		return finite3( r ) ? clamp( r, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : voxel;
 	}
 	return voxel;
 }
@@ -424,7 +424,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			}
 		}
 	}
-	return finite3( c ) ? clamp( c, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
+	return finite3( c ) ? clamp( c, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }
 
 vec3 jahHitRadiance( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float footprint,
