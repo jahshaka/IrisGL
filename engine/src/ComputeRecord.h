@@ -8,7 +8,8 @@
 //
 // TWO KEYS, KEPT APART (P3):
 //   * the INPUT KEY - the content of what the parse READS: the template's bytes, every piece file's bytes, the job's C++
-//     pieces and its properties before the parse. The fork's compileShader computes it BEFORE the parse (through
+//     pieces and THE READ SET - the properties the parse read, with their values as it began (SHADER-SYSTEM-1 7.7). The
+//     fork's compileShader keys a job over each read set its template is known to read BEFORE the parse (through
 //     HlmsCompute's key hook, which calls computeRecordInputKey below: ONE home of the key) and a hit skips the parse.
 //     A changed template or piece moves exactly the keys of the records that read it ("a changed source drops exactly
 //     its entries"); nothing of a VIEW (its size, its eye) is an input - source.compute_size_keys' clause (2) holds it.
@@ -51,8 +52,22 @@ struct ComputeCodeRecord {
     /// The FILES the parse read - the template and every piece file - with each one's content hash (computeFileHash):
     /// a launch whose staged file differs drops exactly the records that read it (pruneStaleRecords).
     std::vector<std::pair<std::string, ComputeKey128>> files;
+    /// THE READ SET's names (SHADER-SYSTEM-1 7.7), sorted: the properties the parse read before writing them. The
+    /// next launch keys a job over them (the fork's lookup); the input key holds their values.
+    std::vector<std::uint32_t> readNames;
+    /// THE COUNTS THE JOB OWNS (7.7): bit i (threads per group x, y, z, then groups x, y, z) = a count the parse never
+    /// touched - a hit takes the job's value, never this record's (the fork's JahCodeRecord::jobCounts).
+    std::uint8_t jobCounts = 0u;
 
     bool operator==(const ComputeCodeRecord &o) const;
+};
+
+/// One property of the READ SET as the parse began: its name's hash, and its value - or ABSENT (every read got its
+/// caller's default: a property set to that default is another input).
+struct ComputePropertyRead {
+    std::uint32_t name = 0u;
+    std::int32_t  value = 0;
+    bool          present = false;
 };
 
 /// What a compute template's parse READS - and nothing else (P3; the lead's condition 3: no field of a view).
@@ -60,8 +75,9 @@ struct ComputeKeyInputs {
     std::string templateText;                                         ///< the template file's bytes
     std::vector<std::pair<std::string, std::string>> pieceFiles;      ///< (file name, bytes), in the job's order
     std::vector<std::pair<std::uint32_t, std::string>> cppPieces;     ///< (piece name's hash, text): the job's C++ pieces
-    /// (key hash, value) as the parse starts: the job's and the render system's (the fork sets those first: F2b)
-    std::vector<std::pair<std::uint32_t, std::int32_t>> properties;
+    /// THE READ SET (SHADER-SYSTEM-1 7.7), sorted by name: each property the parse read, as the parse starts (the job's
+    /// and the render system's: the fork sets those first, F2b) - a property it never reads is no input
+    std::vector<ComputePropertyRead> reads;
     /// The root layout's bytes the program is built with: the job's slots' types reach no property, and two jobs of
     /// equal text with other slot types need two programs (SHADER-SYSTEM-1, the start preflight's F2a).
     std::string rootLayout;
@@ -79,7 +95,7 @@ ComputeKey128 computeProgramKey(const std::string &source, const std::string &ro
 /// A filed record is immutable: the store, a save's job and the writer share it (the save copies pointers, never sources).
 using ComputeRecordPtr = std::shared_ptr<const ComputeCodeRecord>;
 
-/// compute.bin's bytes: a header ("JAHCOMP1", the record count) and the records, each length-checked.
+/// compute.bin's bytes: a header ("JAHCOMP2", the record count) and the records, each length-checked.
 std::vector<char> writeComputeLayer(const std::vector<ComputeRecordPtr> &records);
 
 /// The read: ok = false for bytes that are not a compute layer (bad magic, a short or overlong record); otherwise every

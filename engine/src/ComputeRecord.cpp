@@ -55,7 +55,8 @@ struct In {
     }
 };
 
-constexpr char kMagic[8] = { 'J', 'A', 'H', 'C', 'O', 'M', 'P', '1' };
+// 2: a record carries its read set's names (SHADER-SYSTEM-1 7.7); a "JAHCOMP1" file is not a compute layer.
+constexpr char kMagic[8] = { 'J', 'A', 'H', 'C', 'O', 'M', 'P', '2' };
 
 }  // namespace
 
@@ -65,7 +66,7 @@ bool ComputeCodeRecord::operator==(const ComputeCodeRecord &o) const {
            explicitApi == o.explicitApi && arrayBindings == o.arrayBindings &&
            std::equal(threadsPerGroup, threadsPerGroup + 3, o.threadsPerGroup) &&
            std::equal(numThreadGroups, numThreadGroups + 3, o.numThreadGroups) && indirect == o.indirect &&
-           jobSized == o.jobSized && files == o.files;
+           jobSized == o.jobSized && files == o.files && readNames == o.readNames && jobCounts == o.jobCounts;
 }
 
 ComputeKey128 computeFileHash(const std::string &bytes) { return hash128(bytes.data(), bytes.size()); }
@@ -83,9 +84,14 @@ ComputeKey128 computeRecordInputKey(const ComputeKeyInputs &in) {
     k.tag('C');
     k.u64(cpp.size());
     for (const auto &c : cpp) { k.u64(c.first); k.str(c.second); }
+    // THE READ SET (7.7): an absent property is its own value, never its caller's default.
     k.tag('P');
-    k.u64(in.properties.size());
-    for (const auto &p : in.properties) { k.u64(p.first); k.u64(std::uint32_t(p.second)); }
+    k.u64(in.reads.size());
+    for (const ComputePropertyRead &p : in.reads) {
+        k.u64(p.name);
+        k.tag(p.present ? 'v' : 'a');
+        k.u64(std::uint32_t(p.value));
+    }
     k.tag('L');
     k.str(in.rootLayout);
     return hash128(k.b.data(), k.b.size());
@@ -113,11 +119,14 @@ std::vector<char> writeComputeLayer(const std::vector<ComputeRecordPtr> &records
         o.str(r.sourceFilename);
         o.str(r.source);
         o.str(r.rootLayout);
-        o.u32((r.explicitApi ? 1u : 0u) | (r.arrayBindings ? 2u : 0u) | (r.indirect ? 4u : 0u) | (r.jobSized ? 8u : 0u));
+        o.u32((r.explicitApi ? 1u : 0u) | (r.arrayBindings ? 2u : 0u) | (r.indirect ? 4u : 0u) | (r.jobSized ? 8u : 0u) |
+              (std::uint32_t(r.jobCounts & 0x3fu) << 4));
         for (std::uint32_t t : r.threadsPerGroup) o.u32(t);
         for (std::uint32_t g : r.numThreadGroups) o.u32(g);
         o.u64(r.files.size());
         for (const auto &f : r.files) { o.str(f.first); o.u64(f.second[0]); o.u64(f.second[1]); }
+        o.u64(r.readNames.size());
+        for (std::uint32_t n : r.readNames) o.u32(n);
     }
     return v;
 }
@@ -138,6 +147,7 @@ ComputeLayerRead readComputeLayer(const char *data, std::size_t size) {
         r.rootLayout = in.str();
         const std::uint32_t flags = in.u32();
         r.explicitApi = flags & 1u; r.arrayBindings = flags & 2u; r.indirect = flags & 4u; r.jobSized = flags & 8u;
+        r.jobCounts = std::uint8_t((flags >> 4) & 0x3fu);
         for (std::uint32_t &t : r.threadsPerGroup) t = in.u32();
         for (std::uint32_t &g : r.numThreadGroups) g = in.u32();
         const std::uint64_t nf = in.u64();
@@ -147,6 +157,8 @@ ComputeLayerRead readComputeLayer(const char *data, std::size_t size) {
             fh[1] = in.u64();
             r.files.emplace_back(std::move(fname), fh);
         }
+        const std::uint64_t nr = in.u64();
+        for (std::uint64_t j = 0; in.good && j < nr; ++j) r.readNames.push_back(in.u32());
         if (!in.good) break;
         // A RECORD PAIRS WITH A PROGRAM ONLY THROUGH ITS PROGRAM KEY: one whose stored source does not hash to it is
         // another compiler's, or damaged - never filed (the lead's condition 1).
@@ -182,7 +194,7 @@ void forkKeyHook(const Ogre::HlmsCompute::JahKeyInputs &in, Ogre::uint64 out[2])
     k.templateText = *in.templateText;
     for (const auto &f : *in.pieceFiles) k.pieceFiles.emplace_back(f.first, *f.second);
     for (const auto &c : *in.cppPieces) k.cppPieces.emplace_back(c.first.mHash, c.second);
-    for (const auto &p : *in.properties) k.properties.emplace_back(p.keyName.mHash, p.value);
+    for (const auto &p : *in.reads) k.reads.push_back(ComputePropertyRead{ p.name, p.value, p.present });
     k.rootLayout = *in.rootLayout;
     const ComputeKey128 key = computeRecordInputKey(k);
     out[0] = key[0];
@@ -206,6 +218,8 @@ ComputeRecordPtr fromFork(const ForkRecord &f) {
         r->numThreadGroups[i] = f.numThreadGroups[i];
     }
     for (const auto &file : f.files) r->files.emplace_back(file.name, ComputeKey128{ { file.hash[0], file.hash[1] } });
+    r->readNames.assign(f.readNames.begin(), f.readNames.end());
+    r->jobCounts = f.jobCounts;
     return r;
 }
 
@@ -232,6 +246,8 @@ ForkRecord toFork(ComputeCodeRecord &&r) {
         h.hash[1] = file.second[1];
         f.files.push_back(std::move(h));
     }
+    f.readNames.assign(r.readNames.begin(), r.readNames.end());
+    f.jobCounts = r.jobCounts;
     return f;
 }
 
