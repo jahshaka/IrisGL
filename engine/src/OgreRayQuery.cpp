@@ -8611,7 +8611,7 @@ constexpr size_t kMaxPortals = 16u;
 /// A LAMP's IMAGE's slot word (PHOTON-7 11-2 (8); jah_rq_emitters.glsl kJahImageSlot): words 4 its weight, 5 the mirror's
 /// instance slot, 6 the lamp's index in the light table (uint bits)
 constexpr uint32_t kImageSlot = 0xFFFFFFFEu;
-/// ...the lamp's widening's constant (JahBrdf's kJahSphereLobeK: the same function the read widens the lobe by)
+/// ...the lamp's widening's constant (JahSpecularAlbedo's kJahSphereLobeK: the same function the read widens the lobe by)
 constexpr double kSphereLobeK = 0.777;
 }   // namespace
 

@@ -19,7 +19,7 @@
 // HOW A CALLER BINDS IT: JAH_HIT_TABLE (uvec2: the table's device address, zero = none), and optionally
 // JAH_CARD_CLOUD( P ) (the cloud sheet's transmittance at P for a directional light; 1 when undefined);
 // jah_fork_brdf.glsl included before (jahSpecularLobe, the falloff and the spot cone). This file also
-// declares the table's reference type for jah_rq_hit_direct.glsl.
+// declares the table's reference type and its lobe integrals (jah_spec_albedo.glsl) for jah_rq_hit_direct.glsl.
 //
 // No Hlms directive mark anywhere in this file.
 
@@ -39,11 +39,16 @@ const uint kJahHitLightWords = 32u;
 #define JAH_CARD_CLOUD( P ) 1.0
 #endif
 
-#ifdef JAH_HIT_LOBE_INTEGRAL
-// A GATHER ray's read takes the lobe's integral (the lead's ruling, jah_rq_hit_direct.glsl's header): the table's
-// directional albedo, defined by the includer after this file (jah_spec_albedo.glsl).
-void jahSpecularAlbedo( float v, float r, out float a, out float b );
-#endif
+/// THE LOBE INTEGRALS (METAL-BOUNCE-1), from the table's u[4]: the floats the Photon jobs read from their constant
+/// buffer (JahSpecularAlbedo_piece_all.any, unwrapped by the build into jah_spec_albedo.glsl), so a hit's metal, its
+/// voxel and a sphere light's glint (jahSphereLightWiden's flux) read one table.
+float jahHitSpecularAlbedoWord( int k )
+{
+	JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
+	return uintBitsToFloat( T.u[T.u[4] + uint( k )] );
+}
+#define JAH_SPEC_ALBEDO( k ) jahHitSpecularAlbedoWord( k )
+#include "jah_spec_albedo.glsl"
 
 /// ONE LAMP ALONE (PHOTON-7 11-2 (8): the image draw's component is one lamp's lobe): >= 0 the light table's index the
 /// next call evaluates, every other skipped; -1 every light (the callers set it around their call and restore it)
@@ -114,16 +119,16 @@ vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float
 		sum += ( mu * vis * 0.318309886 ) * v1.xyz * ( F0 * sa + w * sb );
 #else
 		// A LAMP HAS A SIZE (PHOTON-7 stage 11): a point or spot light's glint widened by its sphere's angular size, its
-		// energy the point lobe's (JahBrdf's jahSphereLightWiden, the pixel's and the hit's one function)
+		// reflected flux the point lobe's (JahSpecularAlbedo's jahSphereLightWiden, the pixel's and the hit's one function)
 		float rS = r;
-		float sNorm = 1.0;
+		vec3 sNorm = vec3( 1.0 );
 		if( type == 1 || type == 2 )
 		{
 			float aW;
-			sNorm = jahSphereLightWiden( max( r * r, 0.001 ), v2.w, length( v0.xyz - P ), mu, aW );
+			sNorm = jahSphereLightWiden( max( r * r, 0.001 ), v2.w, length( v0.xyz - P ), mu, F0, w, aW );
 			rS = sqrt( aW );
 		}
-		sum += ( mu * vis * sNorm ) * v1.xyz * jahSpecularLobe( N, L, V, rS, F0, w );
+		sum += ( mu * vis ) * sNorm * v1.xyz * jahSpecularLobe( N, L, V, rS, F0, w );
 #endif
 	}
 	return sum;

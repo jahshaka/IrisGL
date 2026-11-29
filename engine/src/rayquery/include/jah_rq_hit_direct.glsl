@@ -86,16 +86,7 @@ const uint kJahHitRowsPerPool = 1024u;
 const uint kJahHitRowDiffuseTex = 1u;
 const uint kJahHitRowEmissiveTex = 2u;
 
-/// THE METAL'S LOBE INTEGRALS (METAL-BOUNCE-1), from the table's u[4]: the floats the Photon jobs read
-/// from their constant buffer (JahSpecularAlbedo_piece_all.any, unwrapped by the build into
-/// jah_spec_albedo.glsl), so a hit's metal and its voxel re-emit by one table.
-float jahHitSpecularAlbedoWord( int k )
-{
-	JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
-	return uintBitsToFloat( T.u[T.u[4] + uint( k )] );
-}
-#define JAH_SPEC_ALBEDO( k ) jahHitSpecularAlbedoWord( k )
-#include "jah_spec_albedo.glsl"
+// (the metal's lobe integrals, jah_spec_albedo.glsl on the table's u[4]: jah_rq_card_lights.glsl above)
 
 /// THE HIT, as its caller saw it: the slot, the BLAS geometry (= submesh) and triangle, the
 /// barycentrics, the object-to-world transform, the ray's length and whether the far copy
@@ -402,18 +393,18 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 			spec += ( cosL * atten * vis * 0.318309886 ) * v1.xyz * ( metal.xyz * sa + metal.w * sb );
 #else
 			// A LAMP HAS A SIZE (PHOTON-7 stage 11): a point or spot light's glint is the lobe widened by its sphere's
-			// angular size, its energy the point lobe's (JahBrdf's jahSphereLightWiden - the pixel's BRDF_Default takes the
+			// angular size, its reflected flux the point lobe's (JahSpecularAlbedo's jahSphereLightWiden - the pixel's BRDF_Default takes the
 			// same function); a directional or area light's as before
 			float rS = roughness;
-			float sNorm = 1.0;
+			vec3 sNorm = vec3( 1.0 );
 			if( type == 1 || type == 2 )
 			{
 				float aW;
 				sNorm = jahSphereLightWiden( max( roughness * roughness, 0.001 ), v2.w, dist, clamp( dot( N, L ), 0.0, 1.0 ),
-											 aW );
+											 metal.xyz, metal.w, aW );
 				rS = sqrt( aW );
 			}
-			spec += ( cosL * atten * vis * sNorm ) * v1.xyz * jahSpecularLobe( N, L, V, rS, metal.xyz, metal.w );
+			spec += ( cosL * atten * vis ) * sNorm * v1.xyz * jahSpecularLobe( N, L, V, rS, metal.xyz, metal.w );
 #endif
 		}
 	}
