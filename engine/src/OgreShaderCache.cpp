@@ -854,12 +854,12 @@ void ShaderCache::loadSeed() {
                                                               bytes.size(), false, true));
         Ogre::GpuProgramManager::getSingleton().loadMicrocodeCache(s);
     } catch (const Ogre::Exception &e) {
-        // Whatever the map took before the throw is verified bytes under content keys: a partial hit, never wrong.
+        // The fork's loader is all or nothing: a refused seed left the map as it was.
         mSeedState = "rejected";
         logLine("seed " + mSeedDir + ": the microcode load failed (" + e.getDescription() + ")");
         return;
     }
-    // The count is the file's first uint32 (load()'s note below): trusted only because the checksum passed.
+    // The count is the file's first uint32 (load()'s note below): the entries the loader read, all of them.
     Ogre::uint32 n = 0;
     if (bytes.size() >= sizeof(n)) std::memcpy(&n, bytes.data(), sizeof(n));
     mSeedEntries = n;
@@ -1081,8 +1081,44 @@ void ShaderCache::load(Ogre::Root *root) {
         }
     }
 
-    // Order is upstream's (OgreHlmsDiskCache.h:74-77 + GraphicsSystem.cpp).
+    // WHAT CAN REFUSE A LAYER RUNS BEFORE ANYTHING IS INSTALLED: the fork's loaders check every count against the bytes
+    // present and throw (Ogre::Exception, naming the file), so every Hlms layer is PARSED first and the microcode
+    // loads next (all or nothing: a refused stream leaves the map as it was); a refusal then reaches the catch below
+    // with nothing of the generation in Ogre - cold, as its log says. Then the pipeline blob (the driver's own
+    // checks: never a throw) and the Hlms apply, which must follow the microcode (OgreHlmsDiskCache.h:78-80).
     try {
+        Ogre::HlmsManager *hm = root->getHlmsManager();
+        std::vector<std::pair<Ogre::Hlms *, std::unique_ptr<Ogre::HlmsDiskCache>>> parsed;
+        for (auto &entry : hlms) {
+            Ogre::Hlms *h = hm->getHlms(static_cast<Ogre::HlmsTypes>(entry.first));
+            if (!h) continue;
+            Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(
+                path("hlms." + std::to_string(entry.first) + ".bin"),
+                entry.second.data(), entry.second.size(), false, true));
+            parsed.emplace_back(h, std::make_unique<Ogre::HlmsDiskCache>(hm));
+            parsed.back().second->loadFrom(s);
+        }
+        if (!microcode.empty()) {
+            Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(path("microcode.cache"),
+                                                                  microcode.data(), microcode.size(),
+                                                                  false, true));
+            const auto loadStart = std::chrono::steady_clock::now();
+            Ogre::GpuProgramManager::getSingleton().loadMicrocodeCache(s);
+            mLayerReads[1].loadMs = msSince(loadStart);
+            mMicrocodeLoaded = true;
+            // Ogre exposes no count for the live map, but the file's first uint32 IS the entry count
+            // (OgreGpuProgramManager.cpp saveMicrocodeCache), and a load that returned read exactly that many entries
+            // (the fork's loader checks it against the bytes and throws otherwise) into the map it swapped in.
+            if (microcode.size() >= sizeof(Ogre::uint32)) {
+                Ogre::uint32 n = 0;
+                std::memcpy(&n, microcode.data(), sizeof(n));
+                mMicrocodeAtLoad = n;
+            }
+            mSeedState = mSeedDir.empty() ? "off" : "unused";
+        } else {
+            // No microcode layer at this key in the directory: the seed's, in the same slot (rule 8).
+            loadSeed();
+        }
         if (!pipeline.empty()) {
             // NAMED streams, all three of them (audit F11). Ogre logs the stream
             // NAME when it reads one — "Loading HlmsDiskCache from " with an
@@ -1122,72 +1158,38 @@ void ShaderCache::load(Ogre::Root *root) {
                 }
             }
         }
-        if (!microcode.empty()) {
-            Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(path("microcode.cache"),
-                                                                  microcode.data(), microcode.size(),
-                                                                  false, true));
-            const auto loadStart = std::chrono::steady_clock::now();
-            Ogre::GpuProgramManager::getSingleton().loadMicrocodeCache(s);
-            mLayerReads[1].loadMs = msSince(loadStart);
-            mMicrocodeLoaded = true;
-            // Ogre exposes no count for the live map, but the file's first
-            // uint32 IS the entry count (OgreGpuProgramManager.cpp:344) and
-            // loadMicrocodeCache clears the map first, so after a successful
-            // load the two are the same number. We verified this file's
-            // checksum before reading a byte of it, which is the only reason
-            // trusting that uint32 is defensible at all: upstream trusts it
-            // with no verification whatsoever and allocates from it directly.
-            if (microcode.size() >= sizeof(Ogre::uint32)) {
-                Ogre::uint32 n = 0;
-                std::memcpy(&n, microcode.data(), sizeof(n));
-                mMicrocodeAtLoad = n;
-            }
-            mSeedState = mSeedDir.empty() ? "off" : "unused";
-        } else {
-            // No microcode layer at this key in the directory: the seed's, in the same slot (rule 8).
-            loadSeed();
-        }
-        if (!hlms.empty()) {
-            Ogre::HlmsManager *hm = root->getHlmsManager();
-            Ogre::HlmsDiskCache disk(hm);
-            for (auto &entry : hlms) {
-                Ogre::Hlms *h = hm->getHlms(static_cast<Ogre::HlmsTypes>(entry.first));
-                if (!h) continue;
-                Ogre::DataStreamPtr s(OGRE_NEW Ogre::MemoryDataStream(
-                    path("hlms." + std::to_string(entry.first) + ".bin"),
-                    entry.second.data(), entry.second.size(), false, true));
-                disk.loadFrom(s);
-                // THREADED CACHE APPLY (THREADING_ADOPTION_SPEC.md P1). This
-                // used to pass a hardcoded 1 with a comment explaining that
-                // anything else was a lie: mode 1 in a SHARED build leaves
-                // supportsMultithreadedShaderCompilation() false, and applyTo
-                // takes its serial branch whatever it is given
-                // (OgreHlmsDiskCache.cpp:396). Since the engine is built with
-                // OGRE_SHADER_COMPILATION_THREADING_MODE=2 the number is real,
-                // and this is the single largest win of the whole flip: every
-                // shader in the disk cache is re-created here, on the critical
-                // path of the first createView.
-                //
-                // WHY THIS COUNT. The cache loads inside the first createView, before
-                // any Scene (and so any worker pool) exists and before a frame plays:
-                // the boot's apply borrows the render tier's width from the ONE core
-                // budget (irisgl/core/threadbudget.h, THREADING-1) — the primary
-                // scene's measured pool, clamp(hardware, 2, 8) — the same number
-                // Studio's Tier::Primary reads, never a copy of its policy.
-                const unsigned threads = unsigned(iris::threadBudget().ogrePool);
-                // THE APPLY's COST, NAMED (SHADER-SYSTEM-1 stage 5): with the fork's commit out of the key, a changed
-                // template or preprocessor makes Ogre RE-PARSE the recipes here ("the templates have changed") instead
-                // of the layer being dropped - this line is what that costs, every boot.
-                const auto applyStart = std::chrono::steady_clock::now();
-                disk.applyTo(h, threads);
-                mLayerReads[2].loadMs += msSince(applyStart);
-                logLine("hlms." + std::to_string(entry.first) + ".bin: " + std::to_string(h->getShaderCodeCache().size()) +
-                        " recipes applied in " +
-                        fmtMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - applyStart)
-                                  .count()) +
-                        " ms");
-                ++mHlmsLoaded;
-            }
+        for (auto &entry : parsed) {
+            Ogre::Hlms *h = entry.first;
+            // THREADED CACHE APPLY (THREADING_ADOPTION_SPEC.md P1). This
+            // used to pass a hardcoded 1 with a comment explaining that
+            // anything else was a lie: mode 1 in a SHARED build leaves
+            // supportsMultithreadedShaderCompilation() false, and applyTo
+            // takes its serial branch whatever it is given
+            // (OgreHlmsDiskCache.cpp:396). Since the engine is built with
+            // OGRE_SHADER_COMPILATION_THREADING_MODE=2 the number is real,
+            // and this is the single largest win of the whole flip: every
+            // shader in the disk cache is re-created here, on the critical
+            // path of the first createView.
+            //
+            // WHY THIS COUNT. The cache loads inside the first createView, before
+            // any Scene (and so any worker pool) exists and before a frame plays:
+            // the boot's apply borrows the render tier's width from the ONE core
+            // budget (irisgl/core/threadbudget.h, THREADING-1) — the primary
+            // scene's measured pool, clamp(hardware, 2, 8) — the same number
+            // Studio's Tier::Primary reads, never a copy of its policy.
+            const unsigned threads = unsigned(iris::threadBudget().ogrePool);
+            // THE APPLY's COST, NAMED (SHADER-SYSTEM-1 stage 5): with the fork's commit out of the key, a changed
+            // template or preprocessor makes Ogre RE-PARSE the recipes here ("the templates have changed") instead
+            // of the layer being dropped - this line is what that costs, every boot.
+            const auto applyStart = std::chrono::steady_clock::now();
+            entry.second->applyTo(h, threads);
+            mLayerReads[2].loadMs += msSince(applyStart);
+            logLine("hlms." + std::to_string(int(h->getType())) + ".bin: " +
+                    std::to_string(h->getShaderCodeCache().size()) + " recipes applied in " +
+                    fmtMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - applyStart)
+                              .count()) +
+                    " ms");
+            ++mHlmsLoaded;
         }
     } catch (const Ogre::Exception &e) {
         // Rule 7: never fatal. Ogre throws typed exceptions here and the
