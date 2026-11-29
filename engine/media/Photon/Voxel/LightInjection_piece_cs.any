@@ -397,9 +397,13 @@
 	jahHalfNrm[1] = OGRE_Load3D( voxelHalfNrmY, jahInjCell, 0 );
 	jahHalfNrm[2] = OGRE_Load3D( voxelHalfNrmZ, jahInjCell, 0 );
 
+	// NONDET-1: EVERY INDEX INTO A LOCAL ARRAY OF THE INJECTION IS A CONSTANT - its small fixed loops are written out by the
+	// Hlms foreach (the parser repeats the block with the counter a literal; nested, the half-axis blocks name h and a as
+	// constants), never a loop with a dynamic index: dynamically indexed, this card's driver read back a value of halfLight
+	// that no line assigns (DOCS/traps/engine/vulkan-and-gpu-resources.md, "A DYNAMICALLY INDEXED LOCAL ARRAY").
 	float3 halfLight[6];
-	[[unroll]] for( int q = 0; q < 6; ++q )
-		halfLight[q] = float3( 0.0f, 0.0f, 0.0f );
+	@foreach( 6, jq )
+		halfLight[@jq] = float3( 0.0f, 0.0f, 0.0f );@end
 
 	if( anyInvocationARB( c > 0 ) )
 	{
@@ -483,19 +487,20 @@
 
 			// each half's visibility, marched once per lamp and only where it is needed
 			float visH[6];
-			[[unroll]] for( int q = 0; q < 6; ++q )
-				visH[q] = -1.0f;
+			@foreach( 6, jq )
+				visH[@jq] = -1.0f;@end
 
 			// PER HALF-AXIS: the half's side normal (the canonical normal or its opposite, the
 			// one whose component along the axis looks the half's way; a one-sided voxel's own
 			// normal where it does, the axis otherwise), its cosine, its march from its face.
-			[[unroll]] for( int h = 0; h < 2; ++h )
+			@foreach( 2, jh )
+			@foreach( 3, ja )
 			{
-				[[unroll]] for( int a = 0; a < 3; ++a )
+				const int h = @jh;
+				const int a = @ja;
+				const float o = h == 0 ? covP0[a] : covN0[a];
+				if( o > 0.0f )
 				{
-					const float o = h == 0 ? covP0[a] : covN0[a];
-					if( !( o > 0.0f ) )
-						continue;
 					const float hs = h == 0 ? 1.0f : -1.0f;
 					// the half's own normal (its faces' coverage-weighted mean, VoxelMerge_piece_cs.any)
 					const float3 nn = jahHalfNormalDecode( h == 0 ? jahHalfNrm[a].xy : jahHalfNrm[a].zw, a, h );
@@ -512,77 +517,80 @@
 							muL = abs( ffVec.z ) / max( length( ffVec ), 1e-12f );
 						}
 					@end
-					if( !( cosL > 0.0f ) )
-						continue;
-					const int q = h * 3 + a;
-					if( visH[q] < 0.0f )
+					if( cosL > 0.0f )
 					{
-						// the half's face: its place in this voxel's own cell (PHOTON-7 stage 1), in this cascade's cells
-						// (the origin plane's coordinate) and in metres from its box's corner (the march's start)
-						const float pa = float( voxelId[a] ) + ( h == 0 ? posP0[a] : posN0[a] ) / o;
-						// ...and across the axis where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
-						// coarse cell's half start outside the room its faces bound)
-						const float3 s = ( float3( voxelId ) +
-										   jahHalfFacePoint( a, o, h == 0 ? posP0[a] : posN0[a],
-															 h == 0 ? jahHalfSide[a].xy : jahHalfSide[a].zw ) ) *
-										 p_voxelCellSize;
-						visH[q] = jahInjectVisibility( s, marchD, marchEnd, voxelId, a, pa, hs );
-						@property( hlms_lights_area_ltc )
-						// AN AREA LIGHT'S FRACTIONAL VISIBILITY - A MEASURING ARM (gi.voxelAreaStrata, PHOTON-7 stage 5's
-						// 5-3 fix: measured before the voxels change): n x n stratified marches from the half's face over
-						// the rectangle, one a stratum, jittered by the voxel's place, the visibility the ratio
-						// sum( V_i f_i ) / sum( f_i ) of their form-factor weights - the cards' law (rq_card_movers.comp).
-						// 0, shipped: the one march to its centre above.
-						if( isLtc && p_areaStrata > 0u )
+						const int q = h * 3 + a;
+						if( visH[q] < 0.0f )
 						{
-							// (bounded at the arm's own maximum, 32: the kArms row gi.voxelAreaStrata, OgreFrameMonitor.cpp,
-							// registered 0..32; k indexes no array - its strata and hashes only. NONDET-1 H1, corrected)
-							const uint an = min( p_areaStrata, 32u );
-							const float3 c0 = lights[lightIdx].points[0].xyz;
-							const float3 eu = lights[lightIdx].points[1].xyz - c0;
-							const float3 ev = lights[lightIdx].points[3].xyz - c0;
-							const float3 emit = -normalize( cross( eu, ev ) );   // it shines down its -Z
-							const uint key = jahInjectPcg( uint( voxelId.x ) ^ jahInjectPcg( uint( voxelId.y ) ^
-										   jahInjectPcg( uint( voxelId.z ) ^ uint( q ) * 7919u ) ) );
-							float sf = 0.0f, svf = 0.0f;
-							for( uint k = 0u; k < an * an; ++k )
+							// the half's face: its place in this voxel's own cell (PHOTON-7 stage 1), in this cascade's cells
+							// (the origin plane's coordinate) and in metres from its box's corner (the march's start)
+							const float pa = float( voxelId[a] ) + ( h == 0 ? posP0[a] : posN0[a] ) / o;
+							// ...and across the axis where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
+							// coarse cell's half start outside the room its faces bound)
+							const float3 s = ( float3( voxelId ) +
+											   jahHalfFacePoint( a, o, h == 0 ? posP0[a] : posN0[a],
+																 h == 0 ? jahHalfSide[a].xy : jahHalfSide[a].zw ) ) *
+											 p_voxelCellSize;
+							visH[q] = jahInjectVisibility( s, marchD, marchEnd, voxelId, a, pa, hs );
+							@property( hlms_lights_area_ltc )
+							// AN AREA LIGHT'S FRACTIONAL VISIBILITY - A MEASURING ARM (gi.voxelAreaStrata, PHOTON-7 stage 5's
+							// 5-3 fix: measured before the voxels change): n x n stratified marches from the half's face over
+							// the rectangle, one a stratum, jittered by the voxel's place, the visibility the ratio
+							// sum( V_i f_i ) / sum( f_i ) of their form-factor weights - the cards' law (rq_card_movers.comp).
+							// 0, shipped: the one march to its centre above.
+							if( isLtc && p_areaStrata > 0u )
 							{
-								const float xu = ( float( k % an ) + float( jahInjectPcg( key + 2u * k ) ) * 2.3283064e-10f ) / float( an );
-								const float xv = ( float( k / an ) + float( jahInjectPcg( key + 2u * k + 1u ) ) * 2.3283064e-10f ) / float( an );
-								const float3 Qs = c0 + eu * xu + ev * xv;
-								const float3 dq = Qs - voxelAabbCenter;
-								const float r2 = dot( dq, dq );
-								if( !( r2 > 0.0f ) )
-									continue;
-								const float3 wq = dq * ( 1.0f / sqrt( r2 ) );
-								const float cl = doubleSidedLtc ? abs( dot( emit, wq ) ) : max( -dot( emit, wq ), 0.0f );
-								const float fq = max( dot( nn, wq ), 0.0f ) * cl / r2;
-								if( !( fq > 0.0f ) )
-									continue;
-								sf += fq;
-								svf += fq * jahInjectVisibility( s, wq, sqrt( r2 ), voxelId, a, pa, hs );
+								// (bounded at the arm's own maximum, 32: the kArms row gi.voxelAreaStrata, OgreFrameMonitor.cpp,
+								// registered 0..32; k indexes no array - its strata and hashes only. NONDET-1 H1, corrected)
+								const uint an = min( p_areaStrata, 32u );
+								const float3 c0 = lights[lightIdx].points[0].xyz;
+								const float3 eu = lights[lightIdx].points[1].xyz - c0;
+								const float3 ev = lights[lightIdx].points[3].xyz - c0;
+								const float3 emit = -normalize( cross( eu, ev ) );   // it shines down its -Z
+								const uint key = jahInjectPcg( uint( voxelId.x ) ^ jahInjectPcg( uint( voxelId.y ) ^
+											   jahInjectPcg( uint( voxelId.z ) ^ uint( q ) * 7919u ) ) );
+								float sf = 0.0f, svf = 0.0f;
+								for( uint k = 0u; k < an * an; ++k )
+								{
+									const float xu = ( float( k % an ) + float( jahInjectPcg( key + 2u * k ) ) * 2.3283064e-10f ) / float( an );
+									const float xv = ( float( k / an ) + float( jahInjectPcg( key + 2u * k + 1u ) ) * 2.3283064e-10f ) / float( an );
+									const float3 Qs = c0 + eu * xu + ev * xv;
+									const float3 dq = Qs - voxelAabbCenter;
+									const float r2 = dot( dq, dq );
+									if( !( r2 > 0.0f ) )
+										continue;
+									const float3 wq = dq * ( 1.0f / sqrt( r2 ) );
+									const float cl = doubleSidedLtc ? abs( dot( emit, wq ) ) : max( -dot( emit, wq ), 0.0f );
+									const float fq = max( dot( nn, wq ), 0.0f ) * cl / r2;
+									if( !( fq > 0.0f ) )
+										continue;
+									sf += fq;
+									svf += fq * jahInjectVisibility( s, wq, sqrt( r2 ), voxelId, a, pa, hs );
+								}
+								if( sf > 0.0f )
+									visH[q] = svf / sf;
 							}
-							if( sf > 0.0f )
-								visH[q] = svf / sf;
+							@end
 						}
-						@end
+						// THE ALBEDO THE SURFACE REALLY HAS FOR THIS LAMP (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): the
+						// coupled diffuse lobe at the mean view, 1 - Es( mu ) per channel (the store is view-independent: its
+						// readers take the view factor), and the specular lobe's directional albedo Es( mu ) - every kS > 0
+						// voxel, the two summing to rho + ( 1 - rho ) Es: the white furnace.
+						float3 es = float3( 0.0f, 0.0f, 0.0f );
+						if( metalVoxel )
+						{
+							float sa, sb;
+							jahSpecularAlbedo( muL, voxelRoughness, sa, sb );
+							es = metalVal.xyz * sa + metalVal.w * sb;
+						}
+						halfLight[q] += cosL * ( float3( 1.0f, 1.0f, 1.0f ) - es ) * lightCol * visH[q];
+						if( metalVoxel )
+							halfLight[q] += cosL * es * lightRaw * visH[q];
 					}
-					// THE ALBEDO THE SURFACE REALLY HAS FOR THIS LAMP (PHOTON-WRITER-1; MATERIAL-ENERGY-1 stage 4): the
-					// coupled diffuse lobe at the mean view, 1 - Es( mu ) per channel (the store is view-independent: its
-					// readers take the view factor), and the specular lobe's directional albedo Es( mu ) - every kS > 0
-					// voxel, the two summing to rho + ( 1 - rho ) Es: the white furnace.
-					float3 es = float3( 0.0f, 0.0f, 0.0f );
-					if( metalVoxel )
-					{
-						float sa, sb;
-						jahSpecularAlbedo( muL, voxelRoughness, sa, sb );
-						es = metalVal.xyz * sa + metalVal.w * sb;
-					}
-					halfLight[q] += cosL * ( float3( 1.0f, 1.0f, 1.0f ) - es ) * lightCol * visH[q];
-					if( metalVoxel )
-						halfLight[q] += cosL * es * lightRaw * visH[q];
 				}
 			}
+			@end
+			@end
 
 		}
 	}
@@ -592,17 +600,19 @@
 	// term's), and the fused step 0's input below (the directional level 0 is composited from the same values). Level 0
 	// holds nothing else: the two sides the store held are deleted (VOXEL-R13 stage 2).
 	float4 jahHalfVal[6];
-	[[unroll]] for( int h = 0; h < 2; ++h )
+	@foreach( 2, jh )
+	@foreach( 3, ja )
 	{
-		[[unroll]] for( int a = 0; a < 3; ++a )
-		{
-			const float k = min( h == 0 ? covP0[a] : covN0[a], 1.0f );
-			jahHalfVal[h * 3 + a] = k > 0.0f && c > 0.0f
-										? float4( ( halfLight[h * 3 + a] +
-													emissive * ( emitU[h][a] / ( 1.0f - emitU[h][a] ) ) ) * k, k )
-										: float4( 0.0f, 0.0f, 0.0f, 0.0f );
-		}
+		const int h = @jh;
+		const int a = @ja;
+		const float k = min( h == 0 ? covP0[a] : covN0[a], 1.0f );
+		jahHalfVal[h * 3 + a] = k > 0.0f && c > 0.0f
+									? float4( ( halfLight[h * 3 + a] +
+												emissive * ( emitU[h][a] / ( 1.0f - emitU[h][a] ) ) ) * k, k )
+									: float4( 0.0f, 0.0f, 0.0f, 0.0f );
 	}
+	@end
+	@end
 	// THE ABSOLUTE MOVE's REFERENCE (PHOTON-7 stage 5, 5-4: what a reader read at this world point before): a half's own
 	// old direct term - but a CLEARED voxel (a scroll's slab: outside the box the shift kept; every voxel of a whole
 	// injection, whose store held another placement or nothing) was read from the next cascade out, so its move is against
@@ -635,38 +645,40 @@
 	float jahDirChange = 0.0f;
 	float3 jahAbsDir3 = float3( 0.0f, 0.0f, 0.0f );
 	bool jahChanged = false;
-	[[unroll]] for( int h = 0; h < 2; ++h )
+	@foreach( 2, jh )
+	@foreach( 3, ja )
 	{
-		[[unroll]] for( int a = 0; a < 3; ++a )
-		{
-			const int3 t = jahHalfTexel( voxelId, h, a, jahHalfW );
-			const float4 v = jahHalfVal[h * 3 + a];
+		const int h = @jh;
+		const int a = @ja;
+		const int3 t = jahHalfTexel( voxelId, h, a, jahHalfW );
+		const float4 v = jahHalfVal[h * 3 + a];
 @property( vct_keep_direct )
-			const float4 hdOld = jahHalfDirectLoad( t );
-			jahHalfDirectStore( t, v );
-			const float4 hdNew = jahHalfDirectLoad( t );
+		const float4 hdOld = jahHalfDirectLoad( t );
+		jahHalfDirectStore( t, v );
+		const float4 hdNew = jahHalfDirectLoad( t );
 	@property( jah_inject_delta )
-			if( any( notEqual( floatBitsToUint( hdNew ), floatBitsToUint( hdOld ) ) ) )
-			{
-				jahHalfLightStore( t, jahHalfLightLoad( t ) + ( hdNew - hdOld ) );
-				jahChanged = true;
-			}
+		if( any( notEqual( floatBitsToUint( hdNew ), floatBitsToUint( hdOld ) ) ) )
+		{
+			jahHalfLightStore( t, jahHalfLightLoad( t ) + ( hdNew - hdOld ) );
+			jahChanged = true;
+		}
 	@else
-			jahHalfLightStore( t, v );
+		jahHalfLightStore( t, v );
 	@end
 @else
-			const float4 hdOld = jahHalfLightLoad( t );
-			jahHalfLightStore( t, v );
-			const float4 hdNew = jahHalfLightLoad( t );
+		const float4 hdOld = jahHalfLightLoad( t );
+		jahHalfLightStore( t, v );
+		const float4 hdNew = jahHalfLightLoad( t );
 @end
-			jahDirChange = max( jahDirChange, jahBrickChange( hdOld.xyz, hdNew.xyz ) );
-			float4 ref = hdOld;
-			if( jahCleared )
-				ref = jahRefW > 0 ? jahInjHalfDirect( jahNext, jahHalfTexel( jahRefCell, h, a, jahRefW ) )
-								  : float4( 0.0f, 0.0f, 0.0f, 0.0f );
-			jahAbsDir3 = max( jahAbsDir3, abs( hdNew.xyz - ref.xyz ) );
-		}
+		jahDirChange = max( jahDirChange, jahBrickChange( hdOld.xyz, hdNew.xyz ) );
+		float4 ref = hdOld;
+		if( jahCleared )
+			ref = jahRefW > 0 ? jahInjHalfDirect( jahNext, jahHalfTexel( jahRefCell, h, a, jahRefW ) )
+							  : float4( 0.0f, 0.0f, 0.0f, 0.0f );
+		jahAbsDir3 = max( jahAbsDir3, abs( hdNew.xyz - ref.xyz ) );
 	}
+	@end
+	@end
 @property( jah_inject_delta )
 	if( jahChanged )
 	{
@@ -687,14 +699,8 @@
 
 	// THE FUSED STEP 0: the directional level 0 from the block's children per half-axis.
 	const uint li = gl_LocalInvocationIndex;
-	[[unroll]] for( int h = 0; h < 2; ++h )
-	{
-		[[unroll]] for( int a = 0; a < 3; ++a )
-		{
-			const float k = min( h == 0 ? covP0[a] : covN0[a], 1.0f );
-			jahHalfLight[li * 6u + uint( h * 3 + a )] = jahHalfVal[h * 3 + a];
-		}
-	}
+	@foreach( 6, jq )
+		jahHalfLight[li * 6u + uint( @jq )] = jahHalfVal[@jq];@end
 	memoryBarrierShared();
 	barrier();
 	if( li < 48u )
@@ -709,15 +715,17 @@
 		// the -a texel (even) is read travelling +a: the faces looking -a (half 1); the +a one half 0
 		const uint hIdx = ( dir & 1u ) != 0u ? 0u : 1u;
 		float4 accumVal = float4( 0, 0, 0, 0 );
-		[[unroll]] for( int p = 0; p < 4; ++p )
+		@foreach( 4, jp )
 		{
-			const uint3 cf = bl * 2u + uint3( jahDirOffsets[jahDirFront[dir * 4u + uint( p )]] );
-			const uint3 cb = bl * 2u + uint3( jahDirOffsets[jahDirBack[dir * 4u + uint( p )]] );
+			const uint p = uint( @jp );
+			const uint3 cf = bl * 2u + uint3( jahDirOffsets[jahDirFront[dir * 4u + p]] );
+			const uint3 cb = bl * 2u + uint3( jahDirOffsets[jahDirBack[dir * 4u + p]] );
 			const uint lf = cf.x + cf.y * 4u + cf.z * 16u;
 			const uint lb = cb.x + cb.y * 4u + cb.z * 16u;
 			accumVal += compositeAlongAxis( jahHalfLight[lf * 6u + hIdx * 3u + axis],
 											jahHalfLight[lb * 6u + hIdx * 3u + axis] );
 		}
+		@end
 		accumVal *= 0.25f;
 		wshort3 outIUvw = wshort3( ( gl_WorkGroupID.xyz + ( p_injectOrigin.xyz >> 2u ) ) * 2u + bl );
 		if( ( dir & 1u ) != 0u )
