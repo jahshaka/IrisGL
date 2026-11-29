@@ -17,3 +17,6 @@
 [submodule "thirdparty/quickjs-ng"]
 	path = thirdparty/quickjs-ng
 	url = https://github.com/quickjs-ng/quickjs.git
+[submodule "thirdparty/zstd"]
+	path = thirdparty/zstd
+	url = https://github.com/facebook/zstd

@@ -252,6 +252,25 @@ add_subdirectory(thirdparty/quickjs-ng EXCLUDE_FROM_ALL)
 unset(CMAKE_POLICY_DEFAULT_CMP0077)
 set(BUILD_SHARED_LIBS ${_jah_shared_libs})
 set_target_properties(qjs PROPERTIES POSITION_INDEPENDENT_CODE ON FOLDER "Dependencies/QuickJS")
+# zstd (SHADER-SYSTEM-1 7.10; BSD-3-Clause, its LICENSE at the submodule's root; pinned at tag v1.5.7, commit
+# f8745da6ff1a; thirdparty/zstd-PROVENANCE.md): the codec of the engine's shader cache layers, linked PRIVATE by
+# JahshakaEngine alone. Vendored, never edited (a change would ride a patch stack as quickjs-ng's does): upstream's own
+# build/cmake as it ships, EXCLUDE_FROM_ALL so only the static library the link needs is built. Its programs, tests and
+# shared library OFF; LEGACY OFF (forward-only: no reader of an older zstd frame format); MULTITHREAD OFF (no thread
+# outside the engine's thread budget). Its static library is position-independent by upstream's own property (it links
+# into the shared libraries that link the engine). Its options honour these variables: its directory sets policy 3.13
+# (CMP0077 NEW).
+set(ZSTD_BUILD_PROGRAMS OFF)
+set(ZSTD_BUILD_TESTS OFF)
+set(ZSTD_BUILD_SHARED OFF)
+set(ZSTD_BUILD_STATIC ON)
+set(ZSTD_LEGACY_SUPPORT OFF)
+set(ZSTD_MULTITHREAD_SUPPORT OFF)
+add_subdirectory(thirdparty/zstd/build/cmake EXCLUDE_FROM_ALL)
+set_target_properties(libzstd_static PROPERTIES FOLDER "Dependencies/zstd")
+# ...AT -O2 IN DEBUG (the zip library's reason above; source.debug_hot_loops holds it): a layer's compress on the writer
+# thread and its decompress on the boot's load are zstd's own loops.
+target_compile_options(libzstd_static PRIVATE $<$<CONFIG:Debug>:-O2>)
 # THE BAKE IS OPTIMISED IN DEBUG TOO (IMPORT-SPEED-1). Debug is the daily driver,
 # and at -O0 the bake's inner loops (the nearest-surface query, the simplifier)
 # call Vec3::operator-, length() and hypot() as real functions: measured on the

@@ -964,6 +964,8 @@ target_include_directories(JahshakaEngine
 target_link_libraries(JahshakaEngine PUBLIC IrisCore)
 # OgreNext is PRIVATE on purpose: Ogre must not leak into Studio's include path.
 target_link_libraries(JahshakaEngine PRIVATE OgreNext)
+# zstd, PRIVATE: the shader cache's stored layers (OgreShaderCache.cpp; irisgl/CMakeLists.txt says how it is built)
+target_link_libraries(JahshakaEngine PRIVATE libzstd_static)
 if(UNIX AND NOT APPLE)
     # Vulkan's XCB windowing path needs a Display* (SDL2x11 param) — backend detail.
     find_package(X11 REQUIRED)
