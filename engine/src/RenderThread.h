@@ -116,8 +116,6 @@ public:
     void stop(const std::function<void()> &teardown);
     bool threaded() const { return mThread.joinable(); }
     bool onRenderThread() const { return !threaded() || std::this_thread::get_id() == mThread.get_id(); }
-    /// What the host does while it waits (set by OgreEngine: the compile observer's delivery).
-    void setHostPump(std::function<void()> pump) { mHostPump = std::move(pump); }
 
 private:
     /// What the game side accumulates between two hand-overs.
@@ -150,10 +148,8 @@ private:
     bool                    mTaskPending = false;
     bool                    mQuit = false;
     std::exception_ptr      mTaskThrown;   ///< what the last task threw (runOn rethrows it on the asker)
-    std::function<void()>   mHostPump;
     std::atomic<bool>       mFreeRun{ false };
     bool                    mTornDown = false;   ///< render side: the teardown ran (no frame after it)
-    std::thread::id         mHostThread;   ///< the thread that started the engine: the only one that pumps
     mutable std::mutex mSlotLock;
     Slot               mSlot;           ///< guarded by mSlotLock
     FrameSubmitStatus  mSubmit;         ///< guarded by mSlotLock

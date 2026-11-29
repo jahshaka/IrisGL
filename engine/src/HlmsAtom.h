@@ -213,11 +213,6 @@ public:
         bool classified = false;
     };
     void setDecodeSource(const DecodeSource &src);
-    /// THE SHADER WARM-UP'S ARMING (OgreView::warmUpShaders): the empty stand-ins as
-    /// the source (a warm-up pass compiles, it never draws) and the scene's screen
-    /// decodes shown - including the ones the warm-up frame itself creates - so the
-    /// warm-up compiles the decode twins' permutations for every scene pass it clones.
-    void armForWarmUp(Ogre::SceneManager *sm, bool on);
     const DecodeSource &decodeSource() const { return mSource; }
     /// Decode draws recorded with NO source set (every member null or some) — each
     /// such draw binds the host's own EMPTY stand-ins (an id image that names nothing,

@@ -1926,27 +1926,6 @@ public:
     virtual bool takeVideoFrame(VideoFrameNv12 &out, bool wait) = 0;
     virtual VideoReadbackStatus videoReadbackStatus() const = 0;
 
-    /// Compiles every shader this View's SCENE needs, now, without drawing it
-    /// (SHADER_CACHE_SPEC.md §5 — the PSO-precache half).
-    ///
-    /// The engine builds a shader per renderable, on first draw. Left alone,
-    /// that means the first frames of a freshly-opened world stutter through
-    /// dozens of compiles while the user is looking at them. This does the same
-    /// work early: it renders a WARM-UP pass over this view's scene — Ogre
-    /// walks the live render queues itself, so there is no material list to
-    /// build or maintain — into a 4x4 target, which forces every variant the
-    /// scene actually needs (including shadow casters) to be generated and
-    /// compiled. Nothing is presented and no pixel of the real view changes.
-    ///
-    /// SYNCHRONOUS, and that is the point: the caller holds its loading cover
-    /// up until this returns. It therefore LENGTHENS a cold open by however
-    /// long the compiles take, and shortens every frame after it.
-    ///
-    /// Requires a scene (setScene first). Returns false with lastError() set if
-    /// there is nothing to warm up or the warm-up pass could not be built; a
-    /// failure is never fatal — the shaders simply compile later, as before.
-    virtual bool warmUpShaders() = 0;
-
     /// ASYNCHRONOUS SHADERS (ASYNC-SHADERS-1). On: a permutation this view needs and the
     /// engine has not built yet is built by the engine's background compile service while
     /// the view keeps drawing — the object shows the neutral placeholder until it lands
@@ -3118,18 +3097,8 @@ public:
     // "unlit_21"), so a recorded name could never resolve: measured, seven
     // "Can't find HLMS datablock" lines and eight shaders compiled for the
     // DEFAULT datablock on every warm launch, none of them ever bound. What
-    // warms this renderer is the per-scene PSO precache (`View::warmUpShaders`)
-    // and the persistent shader cache, both untouched.
-
-    /// THE COMPILE OBSERVER (SHADER-WARM-2). Called on the thread that set it,
-    /// right after each shader compiled ON THAT THREAD — a compute job compiled
-    /// at its first dispatch, a low-level material, a serial Hlms compile — and
-    /// never from the parallel compile workers. A frame that builds a lighting
-    /// arm compiles thirty compute permutations in one call; the startup splash
-    /// and an open's compile dialog repaint their bar from here so it moves
-    /// thirty times instead of once. Keep it to a repaint: it runs inside the
-    /// compile, under Ogre's log dispatch. An empty function clears it.
-    virtual void setCompileObserver(std::function<void()> observer) = 0;
+    // warms this renderer is the background compile service an open's frames
+    // feed (SHADER-SYSTEM-1 7.1) and the persistent shader cache.
 
     /// THE BACKGROUND COMPILE SERVICE (ASYNC-SHADERS-1): see AsyncShaderStats and
     /// View::setAsyncShaders. `setAsyncShaderThreads(0)` stops it (everything pending is

@@ -101,15 +101,6 @@ bool OgreEngine::startRenderThread(const EngineConfig &cfg, std::string &error) 
     // THE AFFINITY LAW IS ON from here (decision 39; JAH_DEBUG builds assert it): a counted entry the host calls
     // instead of posting, requesting or joining stops the process with its name.
     gAffinityChecks.store(true, std::memory_order_relaxed);
-    // The host's side while it waits on the render thread: the compile observer, delivered here (it repaints Qt's
-    // splash, which only the host's thread may touch).
-    mRenderThread.setHostPump([this] {
-        const unsigned long long ticks = mCompileTicks.load(std::memory_order_relaxed);
-        if (ticks != mCompileTicksDelivered) {
-            mCompileTicksDelivered = ticks;
-            if (mHostCompileObserver) mHostCompileObserver();
-        }
-    });
     std::string bootError;
     const bool ok = mRenderThread.start([&] { return init(cfg, bootError); });
     if (!ok) error = bootError;
@@ -1198,7 +1189,17 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // ...and THE ONE PLACE A COMPUTE PERMUTATION's LATENESS MEETS IT (SHADER-SYSTEM-1 7a R2 (c)): a frame that owes
         // its whole picture puts no compute dispatch off - the fork's requestAsync answers ready and dispatch() joins
         // the request in flight (counted: AsyncShaderStats::computeJoins), for every site alike.
-        Ogre::HlmsCompute::_jahSetFrameOwesPicture(pace == FramePace::Complete);
+        // THE FRAME IS SYNCHRONOUS ONLY WHEN A SYNCHRONOUS SCENE DRAWS IN IT (SHADER-SYSTEM-1 7.1): an enabled view
+        // whose scene does not compute on the service. Computed ONCE here; its two readers are this join and the
+        // texture drain below. A frame that draws only asynchronous scenes (the editor's, an interactive open's) joins
+        // no compute permutation and drains no texture at any pace: what is late draws its placeholder and streams.
+        bool syncInFrame = false;
+        for (const auto &v : mViews)
+            if (v->isEnabled() && v->boundOgreScene() && !v->boundOgreScene()->computeOnService()) {
+                syncInFrame = true;
+                break;
+            }
+        Ogre::HlmsCompute::_jahSetFrameOwesPicture(pace == FramePace::Complete && syncInFrame);
         if (pace == FramePace::Streaming) ++mStreamingFrames;   // published: PublishedEngineFrame::streamingFrames
         std::unique_ptr<monitor::Stage> monPre;
         if (monitor::live()) {
@@ -1252,8 +1253,9 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // streamed in"; ~957 ms of the gate's Basic world, twelve presets' textures in one frame). The convolution's
         // only source is the sky's capture (buildReflectionCubemapFrom's one caller), and it awaits ITS OWN source
         // (convolvePendingIbl, waitForTextureResident) as the sky awaits its sources: no process-wide wait for it.
-        // (A Complete frame's drain below is stage 7's: one pace rule with the ray builds.)
-        const bool streamTextures = (pace == FramePace::Streaming);
+        // (A Complete frame's drain below is stage 7's: one pace rule with the ray builds - and only a SYNCHRONOUS
+        // frame's, 7.1: an asynchronous frame collects without waiting at any pace.)
+        const bool streamTextures = (pace == FramePace::Streaming) || !syncInFrame;
         if (streamTextures) {
             // COLLECT WITHOUT WAITING: one pass of the same `_update(true)` the
             // drain's loop makes, so every texture that HAS landed becomes
@@ -1786,6 +1788,9 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // took part in it now has its OWN pixels on its target. This is the
         // signal hosts gate a loading cover on (View::framesPresented).
         for (auto &v : mViews) v->notePresented();
+        // ...and a capture it took is judged by the frame it captured (SHADER-SYSTEM-1 7.1; OgreView::closeFrameCapture)
+        for (auto &v : mViews)
+            if (v->closeFrameCapture()) ++mCapturesTakenIncomplete;
         // THE FRAME IS CLOSED HERE, after everything the loop does — the pose
         // followers included — so `totalMs` is what one renderOneFrame cost the
         // caller, not what the render cost.
@@ -3587,6 +3592,7 @@ void OgreEngine::fillPublished(PublishedEngineFrame &out) const {
         }
         s.sets[2].building = rays.building;
         s.rayTableMisfits = rays.misfits;
+        s.capturesTakenIncomplete = mCapturesTakenIncomplete;
     }
     out.hasEnabledViews = hasEnabledViews();
     out.paceOwesWork = framePaceOwesWork();
@@ -3660,9 +3666,8 @@ void OgreEngine::setShadowMeshOptimization(bool on) {
 // a process-unique counter, so the names never resolved and the replay warmed
 // the DEFAULT datablock instead — measured at seven "Can't find HLMS datablock"
 // lines and eight never-bound shaders per warm launch. Deleted rather than
-// repaired on the owner's word. The per-scene PSO precache
-// (`View::warmUpShaders`) and the persistent shader cache are what warm this
-// renderer, and neither went anywhere.
+// repaired on the owner's word. The background compile service an open's frames
+// feed (SHADER-SYSTEM-1 7.1) and the persistent shader cache warm this renderer.
 
 // ---------------------------------------------------------------------------
 // THE BACKGROUND SHADER COMPILER (ASYNC-SHADERS-1; the fork's HlmsAsyncCompiler).
@@ -4163,24 +4168,6 @@ bool OgreEngine::clearShaderCache() {
         textureCache().clear();
         return ok;
     } JAH_CATCH(mLastError, false);
-}
-
-void OgreEngine::setCompileObserver(std::function<void()> observer) {
-    // ON TWO THREADS (U3 stage 4b) the observer stays the host's: the render side counts the compiles it makes and
-    // the host delivers them on its own thread while it waits (the pump, startRenderThread).
-    if (mRenderThread.threaded() && detail::tlsEngineSide == 0) {
-        mHostCompileObserver = observer;
-        const bool on = static_cast<bool>(observer);
-        postedAsMessage([on](OgreEngine &e) {
-            e.mShaderCache.setCompileObserver(on ? std::function<void()>([&e] { e.mCompileTicks.fetch_add(1); })
-                                                 : std::function<void()>());
-            return true;
-        });
-        return;
-    }
-    // THE HOST'S CALL IS A MESSAGE of the engine's stream (U3 stage 4a, decision 39 c), applied at the drain.
-    if (postedAsMessage([observer](OgreEngine &e) { e.setCompileObserver(observer); return true; })) return;
-    mShaderCache.setCompileObserver(std::move(observer));
 }
 
 void OgreEngine::shaderBuildProgress(unsigned &compiled, unsigned &fromCache,

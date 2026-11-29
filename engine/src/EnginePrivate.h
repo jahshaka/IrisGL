@@ -1897,32 +1897,6 @@ void destroyPip(Ogre::Root *root, const std::string &workspaceDef,
 void pipRects(const ViewPipDesc &pip, float targetAspect,
               float outer[4], float inner[4]);
 
-/// PSO precache for a scene (SHADER_CACHE_SPEC.md §5): builds a throwaway
-/// warm-up workspace that mirrors `refNodeDef`'s scene passes, renders it once
-/// into a 4x4 target, and tears it down. Every shader `sm` needs through
-/// `camera` — including shadow casters — is generated and compiled by the time
-/// this returns.
-///
-/// The pass type is Ogre's own PASS_WARM_UP and the node is built by
-/// Ogre::WarmUpHelper::createFrom, which copies the reference node's scene and
-/// shadow passes (their RQ ranges, visibility masks and shadow nodes) into
-/// warm-up passes and marks the last one CollectAndTrigger. So this warms
-/// exactly the passes the real view runs, and it stays correct automatically
-/// when the chain shape changes — there is no second description of the chain
-/// to keep in step.
-///
-/// Nothing is presented. Returns false if the reference node is missing or the
-/// workspace could not be built; failure is never fatal (the shaders compile
-/// later, exactly as they did before this existed).
-bool warmUp(Ogre::Root *root, Ogre::SceneManager *sm, Ogre::Camera *camera,
-            const std::string &refNodeDef, const std::string &baseName);
-/// True when warmUp() will take the CompositorPassWarmUp route rather than the
-/// "render the view's own workspace" fallback. The caller needs to know because
-/// the two routes want OPPOSITE things from the view: the warm-up pass runs in
-/// its own workspace and needs the view's to stay DISABLED, while the fallback
-/// is the view's own frame and needs it enabled.
-bool warmUpUsesPass(Ogre::CompositorManager2 *cm, const std::string &refNodeDef);
-
 // ---- Effect parameters -----------------------------------------------------
 // EVERY ONE OF THESE IS PROCESS-GLOBAL (POST_CHAIN_SPEC.md §7.4): Ogre's HDR,
 // SSAO and SMAA helpers all write MaterialManager singletons. The rule the
@@ -3355,10 +3329,6 @@ public:
     /// `on` is set, and the frame loop drains it on the UI thread.
     /// Off by default: nothing is recorded and no string is built.
     void recordCompileNames(bool on);
-    /// Engine::setCompileObserver's store: `observer` runs after every compile
-    /// made on the thread calling this (the counter's log listener checks the
-    /// thread). An empty function clears it.
-    void setCompileObserver(std::function<void()> observer);
     /// Moves what has been recorded since the last call into `out`. Returns how
     /// many compiles happened in that window (which can exceed out.size() when
     /// the bounded queue overflowed).
@@ -6727,6 +6697,11 @@ public:
     /// scene, after noteDrawn and before its cards plan - of the frame just drawn (its views' placeholder draws and pending
     /// skips, the capture's apart), the card readers' builds and the textures as they stand.
     void noteFrameCompleteness();
+    /// THE PICTURE's TERMS of the frame drawn since the last note, read without noting it (SHADER-SYSTEM-1 7.1; the
+    /// capture's rule reads them at the captured frame's close): 1 a placeholder drawn, 2 a pending draw skipped, 8 a
+    /// material awaiting its texture - Completeness::terms' bits, the one code noteFrameCompleteness takes them from.
+    /// `counts` (when given) receives the two draw counters the note keeps.
+    unsigned pictureTerms(unsigned long long *counts = nullptr) const;
     /// THE ROUTES' LANDED SETS (SHADER-SYSTEM-1 stage 7, P3; the ray consumer's door, RayAheadDoor.h): a route (a bit per
     /// RayQueryTier::AheadId) joins this scene's frames only when its pipeline AND the permutations its landed passes
     /// draw are built. Noted during frame F, latched at F+1's head (noteFrameCompleteness), read by the doors of F+1.
@@ -7806,12 +7781,6 @@ struct AtomReceiverDepth {
     /// The workspace whose id pass wrote it: only that workspace's shadow node may read it.
     const Ogre::CompositorWorkspace *workspace = nullptr;
 };
-/// THE SUN MAPS' CASTER JOBS, WARMED (OgreAtomCasterPass.cpp; OgreView::warmUpShaders): a warm-up frame never runs the
-/// light's pyramid (made on a map's second frame) nor the receiver grid (it needs a frame's id depth), so one of each
-/// is recorded here against the view's own depth and pyramid - the rectangle's pyramid build, the receiver grid's
-/// three jobs and the cut's receiver test - into scratch the device frees behind the frame. Nothing reads them.
-void warmCasterPassJobs(OgreScene *scene, Ogre::RenderSystem *rs, const Ogre::Camera *camera, Ogre::TextureGpu *depth,
-                        Ogre::TextureGpu *hzb);
 
 /// THE PRESENTED FRAME'S CAPTURE (View::requestFrameCapture, CLOSE-SHOT-2). One per
 /// view, registered through OgreView::addWorkspaceListener while a capture is armed
@@ -7828,11 +7797,7 @@ class FrameCaptureListener final : public Ogre::CompositorWorkspaceListener {
 public:
     explicit FrameCaptureListener(OgreView *view) : mView(view) {}
     void passPreExecute(Ogre::CompositorPass *pass) override;
-    void workspacePreUpdate(Ogre::CompositorWorkspace *ws) override;
     void workspacePosUpdate(Ogre::CompositorWorkspace *ws) override;
-    /// The RenderQueue's placeholder draws + pending skips when the workspace began
-    /// (ASYNC-SHADERS-1): a capture whose workspace moved them is incomplete and retried.
-    unsigned long long mIncompleteAt = 0;
 private:
     OgreView *mView;
 };
@@ -8085,7 +8050,6 @@ public:
     unsigned long long workspaceFramesPresented() const { return mWorkspaceFramesPresented; }
     unsigned long long blankFramesPresented() const;
     ViewFrames published() const override;
-    bool warmUpShaders() override;
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8111,6 +8075,14 @@ public:
     /// capture builds its own workspace here (see mCaptureWorkspace). The flag is
     /// one frame's: notePresented drops it.
     void beginFrameCapture();
+    /// THE CAPTURE's RULE, at the CAPTURED frame's close (SHADER-SYSTEM-1 7.1; OgreEngine::renderOneFrame after the
+    /// present): in an ASYNCHRONOUS scene (computeOnService) a capture whose frame closed with a placeholder drawn, a
+    /// draw skipped or a material awaiting its texture (OgreScene::pictureTerms 1|2|8) is not the picture - its
+    /// readback is dropped and the request goes back to Armed (its readers wait on Armed), up to
+    /// kCaptureCompleteFrames tries; then the frame is taken as drawn and this returns true (counted:
+    /// AsyncShaderStats::capturesTakenIncomplete). A synchronous scene's frame drew everything: taken as is.
+    bool closeFrameCapture();
+    static constexpr unsigned kCaptureCompleteFrames = 120u;
     bool captureThisFrame() const { return mCaptureThisFrame; }
     bool captureKeepsHelpers() const { return mCaptureKeepHelpers; }
     /// The workspace a clean capture draws through this frame, or null. Its scene
@@ -8137,7 +8109,7 @@ public:
     /// Builds (or keeps, within one capture) the capture workspace for the current shape.
     bool ensureCaptureWorkspace();
     /// The capture listener's workspacePosUpdate: records the copy (Armed -> InFlight).
-    void recordFrameCapture(Ogre::CompositorWorkspace *ws, bool incomplete = false);
+    void recordFrameCapture(Ogre::CompositorWorkspace *ws);
     /// Drops whatever capture is pending (ticket, workspace and target destroyed).
     void releaseFrameCapture();
     /// The clean capture's workspace and target, gone (between frames; Ogre defers
@@ -8608,8 +8580,10 @@ private:
     Ogre::CompositorWorkspace *mWorkspace = nullptr;
     /// View::setAsyncShaders (ASYNC-SHADERS-1): re-applied to every workspace this view builds.
     bool mAsyncShaders = false;
-    /// Captures retried because their frame met a shader still building (ASYNC-SHADERS-1).
-    unsigned long long mCaptureRetries = 0;
+    /// THE CAPTURE's RULE (SHADER-SYSTEM-1 7.1; closeFrameCapture): did this frame issue the armed capture's
+    /// readback, and how often the request was re-armed for an incomplete frame since it was made.
+    bool mCapturedThisFrame = false;
+    unsigned mCaptureTries = 0;
     OgreScene                 *mScene     = nullptr;
     /// The clear-only workspace, its camera on the engine's blank scene manager
     /// and its definitions (chain::buildBlank). Live exactly while no scene is
@@ -9354,10 +9328,6 @@ public:
     /// THE RENDER THREAD (U3 stage 4b): started by Engine::create (EngineConfig::renderThread), which runs init on it.
     bool startRenderThread(const EngineConfig &cfg, std::string &error);
     void teardown();
-    /// The compile observer as the host installed it (delivered on the host's thread while it waits, stage 4b).
-    std::function<void()> mHostCompileObserver;
-    std::atomic<unsigned long long> mCompileTicks{ 0 };
-    unsigned long long mCompileTicksDelivered = 0;
     void applyEngineMessage(const EngineMessage &m);
     void applySceneMessage(OgreScene *sc, const SceneMessage &m);
     std::set<std::string> mHostSceneNames, mHostViewNames;   ///< the host's own name records (the creates' checks)
@@ -9609,7 +9579,6 @@ public:
     bool saveShaderCache() override;
     bool flushShaderCache(unsigned budgetMs) override;
     bool clearShaderCache() override;
-    void setCompileObserver(std::function<void()> observer) override;
     void shaderBuildProgress(unsigned &compiled, unsigned &fromCache,
                              unsigned &expected) const override;
     void setAsyncShaderThreads(unsigned threads) override;
@@ -10017,6 +9986,7 @@ private:
     mutable unsigned long long mTextureRequests = 0, mTextureLandings = 0;
     mutable unsigned mTexturesAwaiting = 0;
     unsigned long long mStreamingFrames = 0;      ///< the frames rendered on Streaming (PublishedEngineFrame::streamingFrames)
+    unsigned long long mCapturesTakenIncomplete = 0;   ///< AsyncShaderStats::capturesTakenIncomplete (7.1)
 
     /// XID-2: latched the first frame the render system reports a lost device.
     bool mDeviceLost = false;

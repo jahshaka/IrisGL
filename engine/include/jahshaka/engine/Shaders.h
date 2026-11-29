@@ -161,6 +161,10 @@ struct AsyncShaderStats {
     /// their kAheadPipelines entry (the engine logs "FAIL: kAheadPipelines[<id>] = n, the build created m"; a running
     /// total, 0 on a sound build).
     unsigned long long rayTableMisfits = 0;
+    /// THE CAPTURE's BOUND (SHADER-SYSTEM-1 stage 7.1): captures of an asynchronous scene TAKEN although their frame
+    /// closed incomplete (a placeholder drawn, a draw skipped or a material awaiting its texture) because they had
+    /// been re-armed kCaptureCompleteFrames times; a running total, 0 when every capture landed at a complete frame.
+    unsigned long long capturesTakenIncomplete = 0;
 };
 
 /// THE ENGINE's SHADER IDENTITY, NO DEVICE (SHADER-SYSTEM-1 stage 6a; WARM-SHARE-1's one source, shaderIdentity() in

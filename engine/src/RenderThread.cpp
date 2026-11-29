@@ -216,7 +216,6 @@ RenderThread::Slot RenderThread::handOver() {
 // ---- THE THREAD (U3 stage 4b) -----------------------------------------------------------------------------------
 
 bool RenderThread::start(std::function<bool()> boot) {
-    mHostThread = std::this_thread::get_id();   // the host's thread: the one that started the engine
     gRenderThreaded.store(true, std::memory_order_relaxed);
     bool ok = false;
     std::mutex bootLock;
@@ -325,20 +324,13 @@ void RenderThread::runOn(const std::function<void()> &task) {
     std::unique_lock<std::mutex> l(mTaskLock);
     mTaskCv.wait(l, [this] { return !mTaskPending; });   // one task at a time (a second host thread queues)
     mTaskThrown = nullptr;   // a kicked frame's throw before this is the frame's (the kick has no asker)
-    // THE PUMP IS THE HOST'S THREAD'S (decision 46): another thread that waits (a worker's request) never repaints it.
-    const bool pump = mHostPump && std::this_thread::get_id() == mHostThread;
     mTask = task;
     mTaskPending = true;
     mTaskCv.notify_all();
-    // THE HOST WAITS — and keeps its own side alive while it does (the splash's progress inside a long frame).
-    while (mTaskPending) {
-        mTaskCv.wait_for(l, std::chrono::milliseconds(10), [this] { return !mTaskPending; });
-        if (mTaskPending && pump) { l.unlock(); mHostPump(); l.lock(); }
-    }
+    mTaskCv.wait(l, [this] { return !mTaskPending; });   // THE HOST WAITS
     std::exception_ptr thrown = std::exchange(mTaskThrown, nullptr);
     l.unlock();
     latchSnapshots();   // what the task published is what the asker reads next (lockstep: every task)
-    if (pump) mHostPump();
     if (thrown) std::rethrow_exception(thrown);
 }
 

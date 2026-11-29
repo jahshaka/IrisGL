@@ -2663,7 +2663,7 @@ void OgreScene::bindEngine(OgreEngine *e) { mEngine = e; mIdentityEngine = e; }
 // reader was refused by its ray build in flight, or a material awaits its texture. Each term ends at a result: a landed or
 // FAILED permutation (the fork counts neither: a failure is final), a landed or failed reader build (joinAhead), a texture
 // resident or its load failed (the loader's fallback). The edge to complete bumps the serial (the demand change).
-void OgreScene::noteFrameCompleteness() {
+unsigned OgreScene::pictureTerms(unsigned long long *countsOut) const {
     unsigned long long counts[2] = { 0ull, 0ull };
     if (mSceneMgr) {
         const Ogre::RenderQueue *rq = mSceneMgr->getRenderQueue();
@@ -2672,12 +2672,19 @@ void OgreScene::noteFrameCompleteness() {
         counts[0] = rq->getNumPlaceholderDraws() - capPh;
         counts[1] = rq->getNumPendingSkips() - capSkip;
     }
+    if (countsOut) { countsOut[0] = counts[0]; countsOut[1] = counts[1]; }
     unsigned terms = 0u;
     terms |= counts[0] != mIncompleteDrawsSeen[0] ? 1u : 0u;
     terms |= counts[1] != mIncompleteDrawsSeen[1] ? 2u : 0u;
+    terms |= mPhoton.materialsAwaitingTexture() > 0u ? 8u : 0u;
+    return terms;
+}
+
+void OgreScene::noteFrameCompleteness() {
+    unsigned long long counts[2] = { 0ull, 0ull };
+    unsigned terms = pictureTerms(counts);
     // (a route refused for its LANDED SET - P3 - owes its term as a build in flight does)
     terms |= rayBuildRefusedPending() || mRouteWanted != 0u ? 4u : 0u;
-    terms |= mPhoton.materialsAwaitingTexture() > 0u ? 8u : 0u;
     // (bit 5 = 32: a ray job refused its dispatch, or JAH_RQ_INIT a ray, for an undefined input - GATHER-HANG-1 stage 2.
     // THE TERMS FROM 8 UP ARE FOUR, EACH ITS OWN BIT, KEPT ALL FOUR BY WHOEVER LANDS SECOND: 8 a material awaiting its
     // texture, 16 the test hold, 32 this, 64 SHADER-SYSTEM-1-7's compute dispatch deferred - Types.h Completeness::terms)

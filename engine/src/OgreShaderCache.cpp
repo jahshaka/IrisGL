@@ -263,11 +263,6 @@ public:
     /// the UI thread. Bounded: a compile burst must never grow this without
     /// limit, and the count above is the honest total either way.
     std::atomic<bool>        recordNames{false};
-    /// Engine::setCompileObserver (SHADER-WARM-2): called after a compile made
-    /// on `observerThread` only. Set and cleared on that thread, between
-    /// compiles; read here on whatever thread compiled.
-    std::function<void()>    observer;
-    std::atomic<std::thread::id> observerThread{};
     std::mutex               namesMutex;
     std::vector<std::string> names;
     static constexpr size_t  kMaxNames = 256u;
@@ -306,9 +301,6 @@ public:
                     const int n = ::backtrace(frames, 48);
                     ::backtrace_symbols_fd(frames, n, 2);
                 }
-                if (observerThread.load(std::memory_order_relaxed) == std::this_thread::get_id() &&
-                    observer)
-                    observer();
                 if (recordNames.load(std::memory_order_relaxed)) {
                     std::lock_guard<std::mutex> lock(namesMutex);
                     if (names.size() < kMaxNames) names.push_back(message);
@@ -520,14 +512,6 @@ void ShaderCache::attachCounters() {
     mCounter.reset(new Counter);
     if (Ogre::LogManager::getSingletonPtr() && Ogre::LogManager::getSingleton().getDefaultLog())
         Ogre::LogManager::getSingleton().getDefaultLog()->addListener(mCounter.get());
-}
-
-void ShaderCache::setCompileObserver(std::function<void()> observer) {
-    if (!mCounter) return;
-    mCounter->observerThread.store(std::thread::id(), std::memory_order_relaxed);
-    mCounter->observer = std::move(observer);
-    if (mCounter->observer)
-        mCounter->observerThread.store(std::this_thread::get_id(), std::memory_order_relaxed);
 }
 
 void ShaderCache::detachCounters() {

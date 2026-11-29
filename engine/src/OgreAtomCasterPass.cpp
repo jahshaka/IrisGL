@@ -1586,54 +1586,6 @@ void sweepCasterPyramids(AtomCasterScene *state) {
     sweepPyramids(*state, rs->getVaoManager()->getFrameCount());
 }
 
-void warmCasterPassJobs(OgreScene *scene, Ogre::RenderSystem *rs, const Ogre::Camera *camera, Ogre::TextureGpu *depth,
-                        Ogre::TextureGpu *hzb) {
-    if (!scene || !rs || !camera || !depth || !hzb || !rs->getVaoManager()) return;
-    Ogre::VaoManager *vao = rs->getVaoManager();
-    AtomPassContext ctx;
-    ctx.renderSystem = rs;
-    ctx.scene = scene;
-    ctx.sceneManager = scene->sceneManager();
-    LightPyramid lp;
-    const float kWarmDilation[2] = { 3.0f + float(kReceiverTileTexels), 3.0f + float(kReceiverTileTexels) };
-    JAH_TRY {
-        // THE RECTANGLE'S PYRAMID BUILD (Jahshaka/HzbBuildRect: ONE permutation for every map and every view - its job
-        // sets "inform_shader_of_texture_size" false, so neither its textures' sizes nor its group counts are in its
-        // properties; the dispatch takes the job's own counts; source.compute_size_keys holds it, COLD-BOOT-1 stage 2):
-        // the view's pyramid from the view's depth at a zero corner.
-        lp.origin = vao->createUavBuffer(1u, 16u, 0, nullptr, false);
-        const uint32_t corner[4] = { 0u, 0u, 0u, 0u };
-        lp.origin->upload(corner, 0, 1u);
-        recordOcclusionPyramidRect(rs, depth, hzb, lp.origin);
-        // THE RECEIVER GRID'S THREE JOBS (its params, its pyramid of tiles) over the view's depth, a map of the
-        // pyramid's size seen through the camera's own matrix...
-        AtomReceiverDepth rd;
-        rd.depth = depth;
-        rd.rect[2] = depth->getWidth();
-        rd.rect[3] = depth->getHeight();
-        const Ogre::Matrix4 m = camera->getProjectionMatrixWithRSDepth() * camera->getViewMatrix(true);
-        rd.drawMatrix = m;
-        rs->endRenderPassDescriptor();
-        if (buildReceiverGrid(ctx, rs, scene, lp, rd, camera, m, hzb->getWidth(), hzb->getHeight(), kWarmDilation, 0.0f)) {
-            // ...and the cut's receiver test, into a list of its own that nothing draws.
-            GpuCull scratch;
-            GpuCullRequest req;
-            fillCullFrustum(camera, float(std::max(1u, rd.rect[3])), req);
-            req.flagsRequired = kGpuVisible | kGpuAtomCaster | kGpuCaster;   // the caster cut's own set (its request above)
-            req.mode = 3u;
-            OgreScene::CullReceivers receivers;
-            receivers.params = lp.recvParams;
-            receivers.grid = lp.recvGrid;
-            std::string err;
-            scene->recordGpuCull(scratch, req, nullptr, err, nullptr, nullptr, OgreScene::CullRows::Caster, &receivers);
-        }
-    }
-    catch (const Ogre::Exception &e) {
-        logOnce(std::string("the caster jobs' warm-up did not record (") + e.getDescription() + ")");
-    }
-    destroyPyramid(lp);
-}
-
 void OgreScene::armCasterProbeForTest(unsigned map, unsigned face) {
     ProbeState &p = mAtom.casterState().probe;
     p.armed = true;

@@ -788,25 +788,6 @@ void HlmsAtom::showSceneDecodes(Ogre::SceneManager *sm, bool on) {
     for (auto &kv : it->second.hit.draws) kv.second->setVisible(on);
 }
 
-void HlmsAtom::armForWarmUp(Ogre::SceneManager *sm, bool on) {
-    if (!sm) return;
-    if (on) {
-        ensureStandIns();
-        DecodeSource src;
-        src.ids = mEmptyIds;
-        // The product's screen decode is always classified: the permutations the
-        // warm-up compiles are the classified ones.
-        src.classified = true;
-        setDecodeSource(src);
-    } else {
-        setDecodeSource(DecodeSource());
-    }
-    SceneDecodes &sd = mSceneDecodes[sm];
-    sd.screen.shown = on;
-    for (auto &kv : sd.screen.draws) kv.second->setVisible(on);
-    if (sd.classify) sd.classify->setVisible(on);
-}
-
 void HlmsAtom::showScreenDecodes(Ogre::SceneManager *sm, bool on) {
     auto it = mSceneDecodes.find(sm);
     if (it == mSceneDecodes.end()) return;

@@ -1209,6 +1209,7 @@ const Table<AsyncShaderStats> &Record<AsyncShaderStats>::table()
         JAH_FIELD(AsyncShaderStats, aheadResolved),
         JAH_FIELD(AsyncShaderStats, sets),
         JAH_FIELD(AsyncShaderStats, rayTableMisfits),
+        JAH_FIELD(AsyncShaderStats, capturesTakenIncomplete),
     });
     return t;
 }

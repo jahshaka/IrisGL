@@ -2114,115 +2114,6 @@ void OgreView::setAsyncShaders(bool on) {
 
 bool OgreView::asyncShaders() const { return mAsyncShaders; }
 
-bool OgreView::warmUpShaders() {
-    // A READBACK IS A REQUEST (U3 stage 4a, decision 39 d): the host's call is answered on the engine's side.
-    if (hostPosts()) { bool r{}; mEngine->request([&](Engine &) { r = warmUpShaders(); }, nullptr); return r; }
-    if (!mScene)  { mError = "warmUpShaders: no scene is bound to view '" + mIdentityName + "'"; return false; }
-    if (!mCamera) { mError = "warmUpShaders: view '" + mIdentityName + "' has no camera"; return false; }
-    JAH_TRY {
-        if (!attachWorkspace()) { mError = "warmUpShaders: no workspace for view '" + mIdentityName + "'"; return false; }
-        const std::string refNode = chain::sceneNodeDefName(mWorkspaceDef);
-        // THE TWO ROUTES WANT OPPOSITE THINGS FROM THIS VIEW.
-        //
-        // CompositorPassWarmUp (the route fork 8282f6d70 (was 0016) unblocked) runs in its
-        // OWN 4x4 workspace and this view's must stay DISABLED, or the frame
-        // that drives it also renders the real thing at full resolution — the
-        // ~250 ms this whole route exists to remove. If the view is somehow
-        // already enabled, disable it for the duration.
-        //
-        // The fallback route IS this view's own frame, so there it is the other
-        // way round: a disabled view renders nothing at all, and the caller's
-        // whole reason for being here is that the view is not on screen yet
-        // (the editor's viewport is disabled until its page is shown, with the
-        // loading cover over it). Anything presented meanwhile is behind that
-        // cover, which is a native window stacked above the viewport's
-        // (src/viewport/viewportcover.h).
-        const bool usesPass = chain::warmUpUsesPass(mRoot->getCompositorManager2(), refNode);
-        const bool wasEnabled = mEnabled;
-        const bool wantEnabled = !usesPass;
-        if (wasEnabled != wantEnabled) applyEnabled(wantEnabled);   // the engine's own toggle: never pushedEnabled
-        // ...AND THE SESSION'S COVER WITH IT (U3 decision 26's stage-6 note): a view a VR session covers draws nothing
-        // (drawing()), so on the fallback route — this view's own frame — the warm-up would warm nothing. The cover is
-        // lifted for the warm-up's frames and put back however they end.
-        struct CoverBack {
-            bool *covers = nullptr;
-            bool was = false;
-            ~CoverBack() { if (covers) *covers = was; }
-        } coverBack{ &mSessionCovers, mSessionCovers };
-        if (wantEnabled) mSessionCovers = false;
-        // THE SCREEN DECODE IS WARMED WITH THE REST (ATOM S3-DRAW): its twins' draws
-        // are hidden outside the passes the id pass stands in for, so for this one
-        // frame they are shown against the stand-in source.
-        HlmsAtom *atom = mChainAtomDraw ? dynamic_cast<HlmsAtom *>(
-                                              mRoot->getHlmsManager()->getHlms(HlmsAtom::kType))
-                                        : nullptr;
-        // TWICE where the split is live. The warm-up frame is Ogre's own (no engine
-        // frame hook: the GPU scene is not composed and no item is routed), and a
-        // datablock is PENDING until a frame uploads it (HlmsAtom::isBucketPending) —
-        // so the first frame draws everything through PBS (compiling what the shadow
-        // casters, the captures and the stay-on-PBS items need) and uploads the
-        // datablocks; then the table is composed and the items routed here, and the
-        // second frame compiles the decode twins they now wear, and nothing else.
-        bool ok = chain::warmUp(mRoot, mScene->sceneManager(), mCamera, refNode, mIdentityName);
-        if (atom) {
-            mScene->ensureGpuScene(/*graphIsCurrent=*/false);
-            mScene->updateAtomDraw();
-            // ...and the id pass's cull jobs — the frustum test, the compaction and THE
-            // CUT's two (ATOM-CLUSTER-CUT) — which a warm-up PASS never runs (it clones
-            // the scene passes only): one recorded cut into this view's own list builds
-            // them; the id pass overwrites it on its first frame.
-            {
-                GpuCullRequest req;
-                fillCullFrustum(mCamera, float(height()), req);
-                req.flagsRequired = kGpuVisible | kGpuAtom;
-                req.mode = 3u;
-                std::string err;
-                mScene->recordGpuCull(mAtomCull, req, nullptr, err);
-                // ...AND THE OCCLUSION'S PERMUTATIONS (ATOM-OCCLUSION-1): the test against
-                // the pyramid, and the late pass's retest of the first list's rejected
-                // set — against this chain's pyramid (whatever it holds: nothing reads the
-                // answer, the id pass overwrites both lists on its first frame).
-                if (mChainAtomOcclusion) {
-                    Ogre::TextureGpu *hzb = nullptr, *depth = nullptr;
-                    if (mWorkspace)
-                        for (Ogre::CompositorNode *node : mWorkspace->getNodeSequence()) {
-                            if (!hzb) hzb = node->getDefinedTexture(Ogre::IdString("jahHzb"));
-                            if (!depth) depth = node->getDefinedTexture(Ogre::IdString("jahDepth"));
-                        }
-                    if (hzb && depth) {
-                        // ...and the pyramid's own two jobs, dispatched by the late pass —
-                        // FIRST, which is what gives the pyramid a layout the culls may read.
-                        // The depth is DISCARDABLE and this is its first touch since the
-                        // solver's frame began: the solver refuses that to a read (in a
-                        // frame the id pass's render pass writes it first). So it is
-                        // declared written here (its content is garbage; nothing reads it).
-                        Ogre::RenderSystem *rs = mRoot->getRenderSystem();
-                        {
-                            Ogre::ResourceTransitionArray &rt = rs->getBarrierSolver().getNewResourceTransitionsArrayTmp();
-                            rs->getBarrierSolver().resolveTransition(rt, depth, Ogre::ResourceLayout::RenderTarget,
-                                                                     Ogre::ResourceAccess::Write, 0u);
-                            rs->executeResourceTransition(rt);
-                        }
-                        recordOcclusionPyramid(rs, depth, hzb);
-                        req.hzbLevels = hzb->getNumMipmaps();
-                        mScene->recordGpuCull(mAtomCull, req, hzb, err);
-                        mScene->recordGpuCull(mAtomCullLate, req, hzb, err, nullptr, &mAtomCull);
-                        // ...AND THE SUN MAPS' OWN JOBS (ENGINE-UPGRADE-U5 stages 4-4b): the light's pyramid build over
-                        // a rectangle, the receiver grid's three and the cut's receiver test - which no warm-up frame
-                        // runs (a map's pyramid is made on its second frame, its receivers need a frame's id depth).
-                        warmCasterPassJobs(mScene, rs, mCamera, depth, hzb);
-                    }
-                }
-            }
-            atom->armForWarmUp(mScene->sceneManager(), true);
-            ok = chain::warmUp(mRoot, mScene->sceneManager(), mCamera, refNode, mIdentityName) && ok;
-            atom->armForWarmUp(mScene->sceneManager(), false);
-        }
-        if (wasEnabled != wantEnabled) applyEnabled(wasEnabled);
-        return ok;
-    } JAH_CATCH(mError, false);
-}
-
 void OgreView::destroy() {
     // NO CLEAR-ONLY CHAIN ON THE WAY OUT (`takeBlank`): building one here — and
     // with it, in a process that never lost a scene, the engine's blank
@@ -2362,20 +2253,8 @@ void FrameCaptureListener::passPreExecute(Ogre::CompositorPass *pass) {
     if (Ogre::SceneManager *sm = cam ? cam->getSceneManager() : nullptr) sm->_setCurrentShadowNode(sn);
 }
 
-namespace {
-unsigned long long incompleteDraws(const Ogre::CompositorWorkspace *ws) {
-    const Ogre::RenderQueue *rq = ws && ws->getSceneManager() ? ws->getSceneManager()->getRenderQueue() : nullptr;
-    return rq ? rq->getNumPlaceholderDraws() + rq->getNumPendingSkips() : 0u;
-}
-}   // namespace
-
-void FrameCaptureListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
-    mIncompleteAt = incompleteDraws(ws);
-}
-
 void FrameCaptureListener::workspacePosUpdate(Ogre::CompositorWorkspace *ws) {
-    if (mView && mView->captureThisFrame())
-        mView->recordFrameCapture(ws, incompleteDraws(ws) != mIncompleteAt);
+    if (mView && mView->captureThisFrame()) mView->recordFrameCapture(ws);
 }
 
 bool OgreView::requestFrameCapture(bool keepHelpers, bool alsoPresented) {
@@ -2387,6 +2266,7 @@ bool OgreView::requestFrameCapture(bool keepHelpers, bool alsoPresented) {
         releaseFrameCapture();
         mCaptureKeepHelpers = keepHelpers;
         mCaptureAlsoPresented = alsoPresented && !keepHelpers;
+        mCaptureTries = 0u;
         mCaptureState = FrameCaptureState::Armed;
         if (!mCaptureListener) mCaptureListener.reset(new FrameCaptureListener(this));
         addWorkspaceListener(mCaptureListener.get());
@@ -2605,21 +2485,24 @@ void mapTicket(Ogre::AsyncTextureTicket *t, Image &out) {
 }
 }   // namespace
 
-void OgreView::recordFrameCapture(Ogre::CompositorWorkspace *ws, bool incomplete) {
+bool OgreView::closeFrameCapture() {
+    if (!mCapturedThisFrame) return false;
+    mCapturedThisFrame = false;
+    if (!mScene || !mScene->computeOnService() || (mScene->pictureTerms() & (1u | 2u | 8u)) == 0u) return false;
+    if (mCaptureTries >= kCaptureCompleteFrames) return true;
+    ++mCaptureTries;
+    // the readback of the incomplete frame is dropped; the request (its keepHelpers / alsoPresented) stands
+    releaseFrameCapture();
+    mCaptureState = FrameCaptureState::Armed;
+    return false;
+}
+
+void OgreView::recordFrameCapture(Ogre::CompositorWorkspace *ws) {
     if (mCaptureState != FrameCaptureState::Armed || !ws) return;
     const bool own = ws == mWorkspace;
     const bool clean = !mCaptureKeepHelpers;
-    // A CLEAN PICTURE WITH A SHADER STILL BUILDING IS NOT THE PICTURE (ASYNC-SHADERS-1). The
-    // clean capture (the project tile) compiles like its view (beginFrameCapture): a frame
-    // whose capture workspace drew a placeholder or skipped a draw is not read — the request
-    // stays ARMED and the next frame tries again (the host's settle loop steps frames until it
-    // lands). Never a blocking compile on the UI thread for a tile, never a grey tile. (A
-    // keepHelpers capture IS the presented frame, placeholders included: read as drawn.)
-    if (incomplete && clean && ws == mCaptureWorkspace) {
-        mCaptureWorkspace->setEnabled(false);
-        ++mCaptureRetries;
-        return;
-    }
+    // (A PICTURE WITH A SHADER STILL BUILDING IS NOT THE PICTURE: decided at this frame's close, for every capture of an
+    // asynchronous scene alike - closeFrameCapture, SHADER-SYSTEM-1 7.1.)
     try {
         Ogre::RenderSystem *rs = mRoot->getRenderSystem();
         if (own && mWindow && !mWindow->canDownloadData() && (!clean || mCaptureAlsoPresented)) {
@@ -2642,6 +2525,7 @@ void OgreView::recordFrameCapture(Ogre::CompositorWorkspace *ws, bool incomplete
         if (mCaptureTicket) {
             mCaptureState = FrameCaptureState::InFlight;
             mCaptureThisFrame = false;
+            mCapturedThisFrame = true;
         }
     } catch (Ogre::Exception &e) {
         mError = describeOgreFailure(e);
@@ -2725,6 +2609,7 @@ void OgreView::destroyCaptureWorkspace() {
 
 void OgreView::releaseFrameCapture() {
     mCaptureThisFrame = false;
+    mCapturedThisFrame = false;
     mCaptureState = FrameCaptureState::Idle;
     // A dropped capture only switches the capture's workspace off here (this may run
     // inside a frame); beginFrameCapture frees it between frames.
