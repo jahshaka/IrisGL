@@ -104,6 +104,12 @@ Layer layerOf(const std::string &name) {
 /// of the STORED bytes (verified before a byte reaches zstd: readVerifiedAt), its sixth column the raw size; the size cap
 /// counts stored bytes. Compressed on the writer thread, decompressed by the load's.
 constexpr int kZstdLevel = 3;
+/// THE RAW CEILING (the lead's ruling on 7.10): a SANITY bound against a corrupt size, not a size policy (that is the
+/// configured cap: the stored total, the LRU at the save). No layer's raw size passes it: the reader refuses a manifest
+/// naming one before a byte is read or allocated (readVerifiedAt), the writer never stores one (runWrite evicts like an
+/// over-cap save; the merge refuses). Its value is the largest cap any engine runs at, the harness's (EngineInspect.h),
+/// against the largest legal layer measured: 9.9 MiB raw (pipeline.cache; every format-3 manifest on the box, 2026-11-29).
+constexpr unsigned long long kMaxLayerRawBytes = inspect::kHarnessShaderCacheMaxBytes;
 bool storedCompressed(const std::string &name) {
     const Layer l = layerOf(name);
     return l == Layer::Microcode || l == Layer::Hlms || l == Layer::Compute;
@@ -687,7 +693,14 @@ bool ShaderCache::readVerified(const Entry &e, std::string &out) const { return 
 // ONE COPY OF THE BLOB, the read itself (the owner's fast start: a pipeline blob is tens of MB): readAll's string is
 // MOVED into `out`, verified in place, swapped into its layer by load() and wrapped by a MemoryDataStream that owns nothing.
 // A layer stored compressed (storedCompressed) is decoded into its raw bytes after the verify: `out` is the raw layer.
+// A manifest naming a raw size past kMaxLayerRawBytes is refused before a byte is read: the decompress's allocation is
+// bounded by the ceiling as well as by the frame's declared size (which must equal the manifest's).
 bool ShaderCache::readVerifiedAt(const std::string &dir, const Entry &e, std::string &out) {
+    if (e.raw > kMaxLayerRawBytes) {
+        logLine(dir + "/" + e.name + ": its raw size " + std::to_string(e.raw) + " passes the " +
+                std::to_string(kMaxLayerRawBytes) + " bytes no layer may hold");
+        return false;
+    }
     std::optional<std::string> bytes = iris::files::readAll(iris::files::path(dir + "/" + e.name));
     if (!bytes) return false;
     out = std::move(*bytes);
@@ -1610,6 +1623,16 @@ bool ShaderCache::runWrite(PendingWrite &job) {
             if (carried(p)) t += p.bytes;
         return t;
     };
+    // THE RAW CEILING (kMaxLayerRawBytes): the reader refuses a layer past it before its allocation, so the writer never
+    // stores one - it is evicted like an over-cap save.
+    auto rawOver = [&]() {
+        for (const auto &o : out)
+            if (rawOf[o.first] > kMaxLayerRawBytes) return true;
+        for (const Entry &p : previous)
+            if (carried(p) && p.raw > kMaxLayerRawBytes) return true;
+        return false;
+    };
+    auto over = [&]() { return total() > mMaxBytes || rawOver(); };
     std::uint32_t below = 0u;
     try {
         for (size_t i = 0; i < job.hlms.size(); ++i)
@@ -1639,35 +1662,41 @@ bool ShaderCache::runWrite(PendingWrite &job) {
         // WITH NO TRUSTWORTHY STAMPS (the sidecar was missing, damaged or of an older format at this launch's load) the
         // cap evicts NOTHING and never wipes - a damaged 1-KB file is no reason to throw the cache away (the lead): every
         // entry counts as used this launch, the table is rebuilt from this launch's uses, and the eviction runs at the
-        // first save of a launch that reads it intact.
-        if (total() > mMaxBytes && !job.stampsTrusted)
+        // first save of a launch that reads it intact. A layer past the RAW ceiling is no such case: never stored (the
+        // reader refuses it), with no stamps it goes to the backstop below.
+        if (total() > mMaxBytes && !rawOver() && !job.stampsTrusted)
             logLine("OVER ITS BUDGET WITH NO STAMPS: the layers hold " + std::to_string(total()) + " bytes, " +
                     std::to_string(total() - mMaxBytes) + " over the cap of " + std::to_string(mMaxBytes) +
                     ", and this launch read no intact entry-uses.bin - nothing is evicted; the next launch evicts by the "
                     "stamps this one writes");
-        else if (total() > mMaxBytes) {
+        else if (over()) {
             std::set<std::uint32_t> older;
             for (const auto &h : held)
-                if (h.second < job.launch) older.insert(h.second);
+                if (h.second < job.launch && job.stampsTrusted) older.insert(h.second);
             for (const std::uint32_t s : older) {
                 below = s;
                 for (size_t i = 0; i < job.hlms.size(); ++i)
                     if (held.count({ hlmsLayer(i), s })) writeHlms(i, below);
                 if (held.count({ kUsesMicrocode, s })) writeMicrocode(below);
                 if (held.count({ kUsesCompute, s })) writeCompute(below);
-                if (total() <= mMaxBytes) break;
+                if (!over()) break;
             }
             // THE BACKSTOP: only this launch's entries are left and the layers still pass the cap - wiped, the next
             // launch re-warms. At the app's 256 MiB it needs pipeline.cache past ~218 MiB: measured at the feature end's
             // control (FE/ctl/c-cache.txt) the layers are 55.6 MiB, of which pipeline.cache 18.3 MB and the others
             // 40.1 MB - all of which one launch can use - so 268,435,456 - 40,056,641 = 228.4 MB, ~12.5x today's blob.
-            if (total() > mMaxBytes) {
+            if (over()) {
                 std::string per;
-                for (const auto &o : out) per += " " + o.first + "=" + std::to_string(o.second.size());
+                for (const auto &o : out)
+                    per += " " + o.first + "=" + std::to_string(o.second.size()) + "/raw " + std::to_string(rawOf[o.first]);
                 for (const Entry &p : previous)
-                    if (carried(p)) per += " " + p.name + "=" + std::to_string(p.bytes);
+                    if (carried(p)) per += " " + p.name + "=" + std::to_string(p.bytes) + "/raw " + std::to_string(p.raw);
                 logLine("WIPED BY THE SIZE CAP's BACKSTOP: this launch's own entries alone hold " + std::to_string(total()) +
-                        " bytes of layers, over the cap of " + std::to_string(mMaxBytes) + " (launch " +
+                        " bytes of layers" +
+                        (rawOver() ? ", a layer's raw size past the " + std::to_string(kMaxLayerRawBytes) +
+                                         " no layer may hold"
+                                   : std::string()) +
+                        ", the cap " + std::to_string(mMaxBytes) + " (launch " +
                         std::to_string(job.launch) + "; per layer:" + per + ") - the next launch re-warms it");
                 wipe();
                 mUses.clear();
@@ -2053,8 +2082,8 @@ ShaderCacheMerge ShaderCache::merge(const std::string &into, const std::string &
             if (layerOf(e.name) == Layer::Unknown)
                 return refused(s->dir + ": CORRUPT - its manifest names " + e.name + ", no layer of the cache");
             if (!readVerifiedAt(s->dir, e, s->bytes[e.name]))
-                return refused(s->dir + ": CORRUPT - " + e.name + " fails its manifest (missing, its length, its checksum or "
-                               "its zstd frame)");
+                return refused(s->dir + ": CORRUPT - " + e.name + " fails its manifest (missing, its length, its checksum, "
+                               "its zstd frame or its raw size past the cap)");
         }
     }
     // FOREIGN IDENTITY: a layer both hold, at another key (another build, GPU, driver or render system) - never merged.
@@ -2178,6 +2207,9 @@ ShaderCacheMerge ShaderCache::merge(const std::string &into, const std::string &
     // (each layer in its STORED form first, as the writer stores it: a refusal there leaves `into` as it was)
     std::map<std::string, std::vector<char>> stored;
     for (const auto &o : out) {
+        if (o.second.size() > kMaxLayerRawBytes)
+            return refused(into + ": the merged " + o.first + " would hold " + std::to_string(o.second.size()) +
+                           " raw bytes, past the " + std::to_string(kMaxLayerRawBytes) + " no layer may hold");
         std::vector<char> &b = stored[o.first];
         b.assign(o.second.begin(), o.second.end());
         std::string err;
