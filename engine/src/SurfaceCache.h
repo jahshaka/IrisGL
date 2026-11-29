@@ -1163,11 +1163,19 @@ private:
     std::vector<uint32_t> mMarkedSlots;
     std::vector<unsigned char> mSlotMarked;
     std::vector<unsigned long long> mFacePrev;    ///< ...and each one's mark before (a demand that persists: two)
-    /// ...and each one's last kFaceRing read-backs that carried a new mark (the stamps: PHOTON-7 stage 10-3, F3's fit -
-    /// the decision ranks a face by how many of its rest span's read-backs marked it, a count of the frames' hits alone)
-    static constexpr unsigned kFaceRing = 8u;
-    std::vector<uint32_t> mFaceRing;
-    std::vector<unsigned char> mFaceRingHead;
+    /// THE REST SPAN's INDEX MASKS (HISTORY-1 stage 3, the lead's rulings 2026-11-29: way (1), the epoch word): per
+    /// reader, per slot, per bucket, the REST INDICES at which a hit marked the face (bit i - 1 for index i) and the
+    /// epoch of that rest (the cache frame of its index 1), as the last read-back landed - the decision ranks a face by
+    /// their popcount, a function of the rest indices alone, never of the read-back phase (the ring of read-backs that
+    /// carried a new mark it replaced counted a face by where the rest began mod 4). Reader-major:
+    /// [reader][slot][bucket][epoch, mask]; mRestMaskSlots the read's slot count.
+    std::vector<uint32_t> mRestMasks;
+    unsigned mRestMaskSlots = 0u;
+    /// ...a face's mask when its epoch is of the rest the decision reads (at or after mRestStart[r]), else 0
+    uint32_t restMaskOf(unsigned r, size_t slot, unsigned bucket) const;
+    /// ...and each reader's rest index THIS frame (0 none; the head's .z / .w): its rest frames as of its last record
+    /// + 1 while it is active, none past kRestMaskIndices
+    unsigned mReaderRestIndex[2] = { 0u, 0u };
     /// THE MEASURING ARM cards.demandCount: each face's hits (the marks' layout), cumulative - and the GPU's last word,
     /// whose moves they add; and the node at each item slot (the candidates', the faces' identity while none is resident)
     std::vector<unsigned long long> mFaceHits;

@@ -45,6 +45,7 @@
 #include <Compositor/Pass/PassScene/OgreCompositorPassSceneDef.h>
 
 #include <algorithm>
+#include <bitset>
 #include <chrono>
 #include <memory>
 #include <cmath>
@@ -593,8 +594,9 @@ void SurfaceCache::destroyAll() {
     mMarkedSlots.clear();
     mSlotMarked.clear();
     mFacePrev.clear();
-    mFaceRing.clear();
-    mFaceRingHead.clear();
+    mRestMasks.clear();
+    mRestMaskSlots = 0u;
+    mReaderRestIndex[0] = mReaderRestIndex[1] = 0u;
     mDemandNewest[0] = mDemandNewest[1] = 0ull;
     mDemandChangeFrame = 0ull;
     mQueue.clear();
@@ -820,22 +822,33 @@ constexpr unsigned kDemandHeadEntries = 2u;
 constexpr unsigned kDemandReaders = 2u;
 /// Per atlas cell and reader, a stamp: 2 x 16384 words.
 constexpr unsigned kDemandCellEntries = kDemandCells * kDemandReaders / 4u;
-/// Per item slot, the face marks: per MARK READER 6 buckets in 8 words - the reflection's (0), the gather's every hit (1:
-/// the admission path, the window's offers) and the gather's REST-SPAN hits (2: JAH_CARD_FACE_GATE, the decision's rank;
-/// PHOTON-7 8B, the lead's ruling - the two jobs of the mark) - six entries; the face HITS (the measuring arm) keep the
-/// readers' two blocks, four entries.
-constexpr unsigned kDemandFaceEntries = 6u, kDemandHitEntries = 4u;
-/// ...the marks a slot holds (8 per mark reader) and the hits (8 per reader)
+/// Per item slot, the face marks: per reader 6 buckets in 8 words, the stamp of the last frame a hit marked the face -
+/// the reflection's (0) and the gather's (1), every hit: the admission path, the window's offers - four entries; the face
+/// HITS (the measuring arm) the same layout, four entries.
+constexpr unsigned kDemandFaceEntries = 4u, kDemandHitEntries = 4u;
+/// ...the marks a slot holds (8 per reader) and the hits (8 per reader)
 constexpr unsigned kFaceMarkStride = 4u * kDemandFaceEntries, kFaceHitStride = 4u * kDemandHitEntries;
-/// THE MARK THE DECISION RANKS for a reader: the reflection's own, the gather's rest-span block (2); the window's (the
-/// admission) reads each reader's own block
-constexpr unsigned restMarkOf(unsigned r) { return r == 1u ? 2u : r; }
+/// THE REST SPAN's INDEX MASKS (HISTORY-1 stage 3, the lead's rulings 2026-11-29: way (1), the epoch word; the
+/// decision's rank): per reader, per slot, per face bucket a word PAIR (epoch, mask) - the mask's bit i - 1 set by a hit
+/// at the reader's rest index i (the head's .z / .w), the epoch the cache frame of that rest's index 1 (head.x - i + 1),
+/// the gather's by its rest-span cells alone (JAH_CARD_FACE_GATE); jah_rq_card.glsl writes them. A hit of a NEWER epoch
+/// replaces the mask whole (every writer of one frame sets the same bit, so the replace and an OR racing it agree), so no
+/// host upload ever zeroes them; a pair whose epoch is older than its reader's rest start counts nothing
+/// (restMaskOf). Reader-major: [reader][slot][bucket][epoch, mask]. The cost: 2 x 3 entries (96 B) a slot against the
+/// 2 entries of the gather's stamp block it replaced, in the region and its read-back every kDemandReadEvery frames.
+constexpr unsigned kDemandRestEntries = 3u;
+constexpr unsigned kRestMaskWords = 4u * kDemandRestEntries;
+/// The indices a mask holds: a reader's span L = N + the due is counted up to its 32nd rest index (past it the rank
+/// counts the first 32: still a function of the indices alone; the head carries no index past it).
+constexpr unsigned kRestMaskIndices = 32u;
 /// The read-back's period (the stamps persist on the GPU: a period only costs latency).
 constexpr unsigned long long kDemandReadEvery = 4ull;
 
 size_t demandEntries(unsigned slots) {
-    // the head, the cells' stamps, the slots' face marks, and the slots' face hits (the measuring arm's, the marks' layout)
-    return size_t(kDemandHeadEntries) + kDemandCellEntries + size_t(kDemandFaceEntries + kDemandHitEntries) * slots;
+    // the head, the cells' stamps, the slots' face marks, the slots' face hits (the measuring arm's, the marks' layout),
+    // and the readers' rest span index masks
+    return size_t(kDemandHeadEntries) + kDemandCellEntries +
+           size_t(kDemandFaceEntries + kDemandHitEntries + kDemandReaders * kDemandRestEntries) * slots;
 }
 unsigned demandCellOf(const CardRec &c) {
     return (c.atlasY / kCardMinSize) * (kCardAtlasSize / kCardMinSize) + c.atlasX / kCardMinSize;
@@ -1069,6 +1082,15 @@ void SurfaceCache::issueDemandRead() {
     mDemandNextIssue = (mDemandNextIssue + 1u) % kDemandSlots;
 }
 
+// A FACE's REST INDICES for reader r (the kDemandRestEntries layout): its mask when its epoch - the cache frame of the
+// rest index 1 its hits were made in - is at or after the reader's rest start (the rest the decision reads), else none:
+// an older rest's indices never count (the old ring's `stamp >= mRestStart`, the same rule).
+uint32_t SurfaceCache::restMaskOf(unsigned r, size_t slot, unsigned bucket) const {
+    if (slot >= mRestMaskSlots || r >= kDemandReaders || bucket >= 6u) return 0u;
+    const size_t k = ((size_t(r) * mRestMaskSlots + slot) * 6u + bucket) * 2u;
+    return mRestMasks[k] && mRestMasks[k] >= mRestStart[r] ? mRestMasks[k + 1u] : 0u;
+}
+
 // THE WINDOW (mDemandWindow, PHOTON-7 stage 5's read W2): a card read, or a face marked, within this many frames of ITS
 // READER'S CLOCK (the newest stamp that reader wrote: a reader at rest reads nothing, and nothing it read goes stale while
 // it rests) is wanted; a card no reader read for longer may be evicted. THE LAW is the settle's (GiQualityFacts::
@@ -1112,12 +1134,10 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
         if (mFaceMarks.size() < size_t(t.slots) * kFaceMarkStride) {
             mFaceMarks.resize(size_t(t.slots) * kFaceMarkStride, 0ull);
             mFacePrev.resize(size_t(t.slots) * kFaceMarkStride, 0ull);
-            mFaceRing.resize(size_t(t.slots) * kFaceMarkStride * kFaceRing, 0u);
-            mFaceRingHead.resize(size_t(t.slots) * kFaceMarkStride, 0u);
         }
-        // (a mark's clock is its reader's: the gather's rest-span block, 2, counts on the gather's)
+        // (a mark's clock is its reader's)
         for (size_t k = 0; k < size_t(t.slots) * kFaceMarkStride; ++k)
-            if (face[k] > mFaceMarks[k] && counted(std::min(unsigned((k % kFaceMarkStride) / 8u), 1u), face[k])) {
+            if (face[k] > mFaceMarks[k] && counted(unsigned((k % kFaceMarkStride) / 8u), face[k])) {
                 mFacePrev[k] = mFaceMarks[k];
                 mFaceMarks[k] = face[k];
                 const size_t slot = k / kFaceMarkStride;
@@ -1126,10 +1146,15 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
                     mSlotMarked[slot] = 1u;
                     mMarkedSlots.push_back(uint32_t(slot));
                 }
-                // (the face's last read-backs that carried a new mark: the decision's span read count, F3's rank)
-                mFaceRing[k * kFaceRing + mFaceRingHead[k]] = face[k];
-                mFaceRingHead[k] = (unsigned char)((mFaceRingHead[k] + 1u) % kFaceRing);
             }
+        // THE REST SPAN's INDEX MASKS (the decision's rank): the GPU's pairs as this read-back took them - the newest read
+        // holds each face's newest rest's indices whole (the copy waits on every shader write before it and blocks the
+        // next frame's: VulkanQueue::prepareForDownload's UAV barrier, issued at the cache frame's start, before its hits)
+        {
+            const Ogre::uint32 *rest = face + size_t(t.slots) * (kFaceMarkStride + kFaceHitStride);
+            mRestMasks.assign(rest, rest + size_t(kDemandReaders) * t.slots * kRestMaskWords);
+            mRestMaskSlots = t.slots;
+        }
         // THE FACES' HITS (the measuring arm cards.demandCount): every read of a face, resident or not - the GPU's
         // counts are cumulative per buffer, so the host adds each word's move (a grown table's new buffer starts at 0)
         if (mDemandCount) {
@@ -1160,8 +1185,7 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
             for (unsigned b = 0; b < 6u && !wanted; ++b) {
                 // (the window offers what any hit marked; a pending decision, what its rest span marked)
                 const unsigned long long m = mFaceMarks[s * kFaceMarkStride + 8u * r + b];
-                const unsigned long long mr = mFaceMarks[s * kFaceMarkStride + 8u * restMarkOf(r) + b];
-                wanted = (m && m + mDemandWindow >= mDemandNewest[r]) || (restPending && mr && mr >= mRestStart[r]);
+                wanted = (m && m + mDemandWindow >= mDemandNewest[r]) || (restPending && restMaskOf(r, s, b) != 0u);
             }
         if (wanted) slots.push_back(uint32_t(s));
     }
@@ -1406,8 +1430,9 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         if (cand.itemSlot != size_t(-1) && (cand.itemSlot + 1u) * kFaceMarkStride <= mFaceMarks.size())
             for (unsigned r = 0; r < kDemandReaders; ++r)
                 for (unsigned b = 0; b < 6u; ++b) {
-                    // (the decision reads the rest span's block, the window each reader's own: the two jobs of the mark)
-                    const size_t k = cand.itemSlot * kFaceMarkStride + 8u * (decide ? restMarkOf(r) : r) + b;
+                    // (the window reads each reader's own block; the decision ranks the rest masks, below: this loop
+                    // never runs on a decision's frame)
+                    const size_t k = cand.itemSlot * kFaceMarkStride + 8u * r + b;
                     const unsigned long long m = mFaceMarks[k];
                     // KEPT AND ARRIVED JUDGED ALIKE AT THE DECISION (PHOTON-7 stage 10, gi.card_residency (6)): a face
                     // the readers marked anywhere in their demand span is a candidate - as a resident card read anywhere
@@ -1544,8 +1569,9 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
     // 4c. THE DECISION's SET (PHOTON-7 stage 10-3, F3 and its fit, the lead's ruling): THE CARDS OF THE FACE BUCKETS HIT
     //     IN THE REST SPAN, kept and arriving alike - every hit marks its bucket, answered or not (jah_rq_card.glsl), so
     //     the set is a function of the rays' hits at the pose and the rest index, never of which cards were resident or
-    //     captured. RANKED by one run-independent key - the bucket's span read count (the rest span's read-backs that
-    //     carried a new mark of it, both readers summed: mFaceRing), descending, then the card's size (larger first),
+    //     captured. RANKED by one run-independent key - the bucket's span index count (the rest indices at which a hit
+    //     marked it, both readers summed: restMaskOf - never the read-back phase, HISTORY-1 stage 3), descending, then
+    //     the card's size (larger first),
     //     the node id and the card index - and THE SET IS THE LONGEST PREFIX THAT FITS. NOT AREA: a page holds cards of
     //     ONE size (allocRect cuts a page to a single power of two), so a set whose area fits can still not pack; the
     //     fit is the packer's own deterministic count, sum over sizes of ceil(cards / slots a page), against the pages -
@@ -1562,16 +1588,11 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
     };
     std::vector<Want> wants;
     if (decide) {
+        // (the rest indices at which the readers' hits marked the face, both readers summed: their masks' popcount)
         const auto spanCount = [this](size_t slot, unsigned bucket) {
             unsigned n = 0u;
-            if (slot == size_t(-1) || (slot + 1u) * kFaceMarkStride > mFaceMarks.size()) return n;
-            for (unsigned r = 0; r < kDemandReaders; ++r) {
-                const size_t k = slot * kFaceMarkStride + 8u * restMarkOf(r) + bucket;   // (the rest span's marks)
-                for (unsigned e = 0; e < kFaceRing; ++e) {
-                    const uint32_t m = mFaceRing[k * kFaceRing + e];
-                    n += (m && m >= mRestStart[r]) ? 1u : 0u;
-                }
-            }
+            if (slot == size_t(-1)) return n;
+            for (unsigned r = 0; r < kDemandReaders; ++r) n += unsigned(std::bitset<32>(restMaskOf(r, slot, bucket)).count());
             return n;
         };
         std::vector<CardRec> lay;
@@ -4202,7 +4223,8 @@ bool SurfaceCache::syncBuffers() {
 void SurfaceCache::uploadDemandHead() {
     if (!mInstanceBuffer) return;
     // THE FRAME'S STAMP (the cache's frame: every hit of this frame writes it) and the count arm.
-    const Ogre::uint32 head[4] = { Ogre::uint32(mFrame), mDemandCount ? 1u : 0u, 0u, 0u };
+    // ...and each reader's rest index (the rest masks' bit and epoch: jah_rq_card.glsl)
+    const Ogre::uint32 head[4] = { Ogre::uint32(mFrame), mDemandCount ? 1u : 0u, mReaderRestIndex[0], mReaderRestIndex[1] };
     mInstanceBuffer->upload(head, mInstanceSlots, 1u);
 }
 
@@ -4247,6 +4269,13 @@ void SurfaceCache::update(const CardSceneView &view) {
     mIndirectBudget = view.indirectBudgetTexels;
     mItemSlots = view.itemSlots;
     mDemandCount = view.demandCount;
+    // THE READERS' REST INDICES this frame (the head's .z / .w): a reader's rest frames as of its last record count the
+    // cache frames before this one, so this frame's index is that + 1 (1 also on every frame of a reader not resting: each
+    // its own epoch), none for a stale reader or past the masks' 32
+    for (unsigned r = 0; r < kDemandReaders; ++r) {
+        const unsigned i = view.readerRestFrames[r] + 1u;
+        mReaderRestIndex[r] = view.readerActive[r] && i <= kRestMaskIndices ? i : 0u;
+    }
 
     refreshResidency(view);
     // THE GPU TABLES follow the ALLOCATION and not the captures: a re-captured

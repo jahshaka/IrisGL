@@ -18,19 +18,23 @@
 //
 // THE INSTANCE TABLE CARRIES THE READERS' DEMAND (PHOTON-7 stage 5, 5-2: residency by what the readers read), after
 // its JAH_CARD_SLOTS entries, in uvec4 entries (SurfaceCache::syncBuffers writes the head, the readers the rest):
-//   [S]       ( the frame's stamp, the count flag, 0, 0 ) - the host's, uploaded every frame;
+//   [S]       ( the frame's stamp, the count flag, the reflection's rest index, the gather's ) - the host's, uploaded
+//             every frame (an index: the reader's rest frames + 1, 1 while it does not rest, 0 stale or past 32);
 //   [S + 1]   the hit counts while the flag is set: ( reflection carded, uncarded, gather carded, uncarded );
 //   [S + 2 .. S + 2 + 8192)   per ATLAS CELL (16 texels a side, y x 128 + x) and PER READER (word 2 x cell + reader):
 //                             the stamp of the last frame that reader read the card whose corner is that cell;
-//   [S + 8194 .. S + 8194 + 6S)   per ITEM SLOT, per MARK READER, per face bucket (the hit's facing axis and its sign:
-//                             word 24 x slot + 8 x reader + bucket): the stamp of the last frame a hit there - the
-//                             faces the readers want. Per reader because a reader at REST (the reflection held, the
-//                             gather held) reads nothing: what it read stays wanted on its own clock. Mark reader 2 is
-//                             the gather's REST SPAN (JAH_CARD_FACE_GATE, the decision's rank; 1 its every hit, the
-//                             admission - PHOTON-7 8B);
-//   [S + 8194 + 6S .. + 4S)   per ITEM SLOT, per reader, per face bucket (word 16 x slot + 8 x reader + bucket), the HITS on that face
+//   [S + 8194 .. S + 8194 + 4S)   per ITEM SLOT, per reader, per face bucket (the hit's facing axis and its sign:
+//                             word 16 x slot + 8 x reader + bucket): the stamp of the last frame a hit there - the
+//                             faces the readers want (the admission, the window's offers). Per reader because a reader
+//                             at REST (the reflection held, the gather held) reads nothing: what it read stays wanted on
+//                             its own clock;
+//   [S + 8194 + 4S .. + 4S)   per ITEM SLOT, per reader, per face bucket (word 16 x slot + 8 x reader + bucket), the HITS on that face
 //                             while the count flag is set - every read, its card's or none's (cumulative: the measuring
-//                             arm cards.demandCount - a row's read rate per face, the settle law's lambda).
+//                             arm cards.demandCount - a row's read rate per face, the settle law's lambda);
+//   [S + 8194 + 8S .. + 6S)   per READER, per ITEM SLOT, per face bucket (entry 3 x ( reader x S + slot ) + bucket / 2,
+//                             its pair (x, y) or (z, w)): THE REST INDEX MASK, the decision's rank (HISTORY-1 stage 3) -
+//                             the epoch (the cache frame of the rest's index 1) and bit index - 1 of each index a hit
+//                             marked the face at (the gather's from its rest span alone, JAH_CARD_FACE_GATE): jahCardRestIndex.
 // A reader defines JAH_CARD_DEMAND (its index: 0 the reflection, 1 the gather) before including jah_rq_card.glsl;
 // the parity harness does not, and writes nothing.
 //

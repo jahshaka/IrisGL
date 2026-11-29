@@ -156,6 +156,39 @@ void jahCardDemandStamp( uint e, uint k, uint stamp )
 	if( jahCardInstances[e][k] != stamp )
 		jahCardInstances[e][k] = stamp;
 }
+/// THE REST INDEX (HISTORY-1 stage 3, the lead's rulings 2026-11-29; jah_rq_card_bindings.glsl's layout): entry e's
+/// pair - (x, y), or (z, w) when `hi` - holds the EPOCH (the cache frame of the rest's index 1: stamp - index + 1) and
+/// the MASK (bit index - 1 for each index a hit marked the face at). A read first keeps a hot face to plain loads once
+/// its bit is in; a NEWER epoch REPLACES the mask (every writer of one frame sets the same bit, so an OR racing the
+/// replace leaves the same word), an equal one ORs into it. Index 0 (a stale reader, or past the 32nd): none.
+void jahCardRestIndex( uint e, bool hi, uint index, uint stamp )
+{
+	if( index == 0u || index > 32u )
+		return;
+	const uint epoch = stamp - ( index - 1u );
+	const uint bit = 1u << ( index - 1u );
+	const uvec4 cur = jahCardInstances[e];
+	const uvec2 pair = hi ? cur.zw : cur.xy;
+	if( pair.x == epoch && ( pair.y & bit ) != 0u )
+		return;
+	const uint was = hi ? atomicMax( jahCardInstances[e].z, epoch ) : atomicMax( jahCardInstances[e].x, epoch );
+	if( was > epoch )
+		return;   // (a newer rest's pair: never within one frame's single index)
+	if( hi )
+	{
+		if( was < epoch )
+			atomicExchange( jahCardInstances[e].w, bit );
+		else
+			atomicOr( jahCardInstances[e].w, bit );
+	}
+	else
+	{
+		if( was < epoch )
+			atomicExchange( jahCardInstances[e].y, bit );
+		else
+			atomicOr( jahCardInstances[e].y, bit );
+	}
+}
 void jahCardDemand( uint slot, JahCardPick pick, vec3 facing )
 {
 	const uint S = JAH_CARD_SLOTS;
@@ -186,22 +219,24 @@ void jahCardDemand( uint slot, JahCardPick pick, vec3 facing )
 	// THE TWO JOBS OF THE MARK (PHOTON-7 8B, the lead's ruling): every hit marks its reader's block - the ADMISSION path,
 	// the window's offers (a face the rays read is in the cache while they read it: a still view's settling cells
 	// admitted nothing through the gate alone - gi.card_closed_form's sixth face, a rest declared on a missing card) -
-	// and a gated reader marks the REST SPAN's block (2) too, the one the decision ranks: JAH_CARD_FACE_GATE
+	// and the REST INDEX it was made at, the one the decision ranks (a gated reader's from its rest span alone:
+	// JAH_CARD_FACE_GATE) - jahCardRestIndex
 	if( stamps )
 	{
 		const uint b = jahCardBucket( facing );
 		const uint w = 8u * reader + b;
-		jahCardDemandStamp( S + 8194u + 6u * slot + ( w >> 2u ), w & 3u, head.x );
+		jahCardDemandStamp( S + 8194u + 4u * slot + ( w >> 2u ), w & 3u, head.x );
 #ifdef JAH_CARD_FACE_GATE
 		if( JAH_CARD_FACE_GATE )
-			jahCardDemandStamp( S + 8194u + 6u * slot + 4u + ( b >> 2u ), b & 3u, head.x );
 #endif
+			jahCardRestIndex( S + 8194u + 8u * S + 3u * ( reader * S + slot ) + ( b >> 1u ), ( b & 1u ) != 0u,
+							  reader == 0u ? head.z : head.w, head.x );
 	}
 	if( head.y != 0u )
 	{
 		// THE FACE'S HITS (the measuring arm): EVERY read of the face, its card's or none's - the settle law's lambda
 		const uint w = 8u * reader + jahCardBucket( facing );
-		const uint e = S + 8194u + 6u * S + 4u * slot + ( w >> 2u );
+		const uint e = S + 8194u + 4u * S + 4u * slot + ( w >> 2u );
 		const uint k = w & 3u;
 		if( k == 0u )
 			atomicAdd( jahCardInstances[e].x, 1u );
