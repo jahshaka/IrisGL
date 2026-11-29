@@ -4658,9 +4658,11 @@ void OgreEngine::ensureHlms() {
     // files are found only now that registerCommonMaterials registered the compute media: SHADER-SYSTEM-1 F1), and their
     // code compiled on the async compiler that now runs - off every frame, in the REPLAY class (7.5: taken after every
     // other class, a frame that needs one boosts it; the startup gate's settle never waits on it). The replay-hold door
-    // is pushed here too: the replay is submitted at the scene's first creation, before any frame top pushes it.
+    // is pushed here too: the replay is submitted at the scene's first creation, before any frame top latches the arms
+    // and pushes it - so this reads the PENDING value (measured: read latched, the door was 0 here and all 68 of a
+    // warm boot's replay jobs ran before frame 0's publish, spikes/shader-system-1/w2/w75-gate/probe-replay.txt).
     mRoot->getHlmsManager()->getAsyncCompiler()->_jahReplayHoldFrames(
-        Ogre::uint32(mArms.value(ArmId::ShaderReplayHold)));
+        Ogre::uint32(mArms.pending(ArmId::ShaderReplayHold)));
     mShaderCache.prewarmCompute();
     // THE STAGED MEDIA IS THIS BUILD'S, OR THE ENGINE STOPS HERE (FORWARD-ONLY-1
     // D2) — before the blue noise, the overlay and the shadow node, and

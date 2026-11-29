@@ -2352,6 +2352,9 @@ public:
     /// The latched value / its truth (anything but 0).
     double value(ArmId a) const { return mLive[unsigned(a)]; }
     bool on(ArmId a) const { return mLive[unsigned(a)] != 0.0; }
+    /// The value the next latch takes: what a site BEFORE THE FIRST FRAME reads (no latch has run yet - the replay's
+    /// submit at the device's birth, SHADER-SYSTEM-1 7.5); a frame's own sites read value().
+    double pending(ArmId a) const { return mPending[unsigned(a)]; }
     /// The top of a frame: what was set since the last frame takes effect now.
     void latch() { mLive = mPending; }
     std::vector<ArmInfo> list() const;
