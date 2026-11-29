@@ -22,7 +22,10 @@
 //       selection's pick, cleared by POST: an active brick without it was carried); bit 10 CLEARED (PHOTON-7 stage 5,
 //       5-4: the shift brought it in, or a whole injection wrote it - its old store words are not this world point's;
 //       its first pass measures its move against what a reader read there before, the next cascade out's total: the
-//       pass clears it); bit 11 r MEASURED (PHOTON-7 stage 5's read A2: [2] holds a ratio of two real moves, not the prior)
+//       pass clears it); bit 11 r MEASURED (PHOTON-7 stage 5's read A2: [2] holds a ratio of two real moves, not the prior);
+//       bits 13..20 its AGE (MATERIAL-SWAP-1 stage 2): the light frames since its last LISTING (saturating at 255) - CLEAR
+//       counts it once a light frame, a listing (SELECT, REGION) zeroes it, every other writer of word 0 carries it (a
+//       SHIFT merge the oldest; a slab brick, fresh, 0); stage 3's pool reads it
 //   [1] its last pass's move (relative: the brick mask's word 1, float bits)
 //   [2] r, its contraction (float bits; kept over a stop for the resume test): MEASURED, the ratio of its last two moves
 //       both above zero (under the write hold a nonzero move is at least a store step), else the last measured value
@@ -30,7 +33,9 @@
 //       any channel (the pass's atomicMax at each pass until bit 11): a bounce's gain never exceeds it (the gather returns
 //       at most what reaches it), so the prior only resumes a brick earlier and stops it more strictly - passes, never
 //       error. Never 0 for a brick that re-emits: 0 set the resume threshold 1 - r to a full code (the deaf brick)
-//   [3] the would-move ACCUMULATED since its stop, in FIXED POINT: FB_ACC_ONE units a code (uint, saturating). It
+//   [3] the would-move ACCUMULATED - a stopped brick's since its stop (POST's stop zeroes it), an active brick's since
+//       its last listing (its PENDING move, MATERIAL-SWAP-1 stage 2: read by nothing yet) - in FIXED POINT: FB_ACC_ONE
+//       units a code (uint, saturating); [3] and [6] are zeroed by the stop and by an active brick's listing alone. It
 //       decides the resume, so it is an integer sum across the frames' accumulations - exact, and each accumulation's
 //       float sum runs over a list in the selection's brick-index order (SELECT), never an atomic's order (a float sum
 //       over an atomic's order put a borderline brick's resume on another frame in another process: gi.walk L1/L2).
@@ -130,6 +135,9 @@ vulkan( }; )
 // THE STATE'S WORDS A BRICK (the header's [0] .. [9]; every reader of the state strides by it)
 #define FB_W 10u
 #define FB_R_MEASURED 2048u
+// THE AGE (word 0's bits 13..20) and its unit
+#define FB_AGE 0x1FE000u
+#define FB_AGE_ONE 8192u
 @property( !jah_brick_copy )
 shared uint fbSScan[64];
 shared uint fbSScan2[64];
@@ -172,7 +180,7 @@ void main()
 	const uint i = gl_LocalInvocationIndex + gl_WorkGroupID.x * 64u;
 	if( mode == 0u )
 	{
-		// CLEAR: the frame's brick mask (both words) and the arguments.
+		// CLEAR: the frame's brick mask (both words) and the arguments; every brick's AGE counts the light frame.
 		if( i == 0u )
 		{
 			for( uint k = 0u; k < 17u; ++k )
@@ -184,6 +192,9 @@ void main()
 			fbMask[2u * i + 1u] = 0u;
 			fbState[FB_W * i + 7u] = 0u;
 			fbState[FB_W * i + 9u] = 0u;
+			const uint w0 = fbState[FB_W * i];
+			if( ( w0 & FB_AGE ) != FB_AGE )
+				fbState[FB_W * i] = w0 + FB_AGE_ONE;
 		}
 		return;
 	}
@@ -255,7 +266,10 @@ void main()
 			if( listed )
 			{
 				fbList[pos] = fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
-				fbState[FB_W * idx] |= FB_RAN;
+				// (listed: its age and its pending move start again - the pass sees every move made before it)
+				fbState[FB_W * idx] = ( fbState[FB_W * idx] & ~FB_AGE ) | FB_RAN;
+				fbState[FB_W * idx + 3u] = 0u;
+				fbState[FB_W * idx + 6u] = 0u;
 				fbState[FB_W * idx + 4u] = 0u;
 				fbState[FB_W * idx + 5u] = 0u;
 				fbState[FB_W * idx + 8u] = 0u;
@@ -373,7 +387,15 @@ void main()
 				const uint sw = FB_W * idx;
 				fbMask[2u * idx + 1u] = 0u;   // (this pass's move, alone: the next call's convergence test reads it)
 				fbList[pos] = fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
-				fbState[sw] |= FB_RAN;
+				// (listed: its age starts again; an ACTIVE brick's pending move too, as SELECT's - a STOPPED brick keeps its
+				// would-move since its stop, which its resume test reads: the stop alone zeroes that, as before)
+				const uint w0 = fbState[sw];
+				fbState[sw] = ( w0 & ~FB_AGE ) | FB_RAN;
+				if( ( w0 & 1u ) != 0u )
+				{
+					fbState[sw + 3u] = 0u;
+					fbState[sw + 6u] = 0u;
+				}
 				fbState[sw + 4u] = 0u;
 				fbState[sw + 5u] = 0u;
 				fbState[sw + 8u] = 0u;
@@ -425,15 +447,9 @@ void main()
 		const bool start = direct || ( met && !cannotMove );
 		if( met && !start && ( flags & 1u ) == 0u )
 			atomicAdd( fbArgs[16], 1u );
+		// (a start keeps the age and the would-move: its listing zeroes them - MATERIAL-SWAP-1 stage 2)
 		if( start )
-		{
-			if( ( flags & 1u ) == 0u )
-			{
-				fbState[s + 3u] = 0u;
-				fbState[s + 6u] = 0u;
-			}
-			flags = 1u | ( flags & ( FB_CLEARED | FB_R_MEASURED ) );
-		}
+			flags = 1u | ( flags & ( FB_CLEARED | FB_R_MEASURED | FB_AGE ) );
 		if( ( flags & 1u ) != 0u )
 			atomicAdd( fbArgs[9], 1u );
 		fbState[s] = flags & ~FB_RAN;
@@ -471,27 +487,28 @@ void main()
 			fbState[s + 2u] = fbU( r );
 			// (a move is the store's own: the pass reads back what it wrote, so a voxel at the store's fixed point moves 0)
 			const bool stop = !( d > 0.0 ) || ( n >= 2u && 100.0 * d * r < 1.0 - r );
+			// (the STOP zeroes the would-move: a stopped brick's resume test reads its sources' moves from its stop on -
+			// the frame's own pending move is dropped, as before: MATERIAL-SWAP-1 stage 3's two questions)
 			if( stop )
 			{
-				flags = ( n << 1u ) | ( flags & FB_R_MEASURED );
+				flags = ( n << 1u ) | ( flags & ( FB_R_MEASURED | FB_AGE ) );
 				fbState[s + 3u] = 0u;
 				fbState[s + 6u] = 0u;
 				atomicAdd( fbArgs[13], 1u );
 			}
 			else
 			{
-				flags = 1u | ( n << 1u ) | ( flags & FB_R_MEASURED );
+				flags = 1u | ( n << 1u ) | ( flags & ( FB_R_MEASURED | FB_AGE ) );
 			}
 		}
 		else
 		{
 			const float accum = float( fbState[s + 3u] ) / FB_ACC_ONE;
 			const float r = fbF( fbState[s + 2u] );
+			// (a resume keeps the age and the would-move: its listing zeroes them)
 			if( accum >= 1.0 - r )
 			{
-				flags = 1u | ( flags & FB_R_MEASURED );
-				fbState[s + 3u] = 0u;
-				fbState[s + 6u] = 0u;
+				flags = 1u | ( flags & ( FB_R_MEASURED | FB_AGE ) );
 				atomicAdd( fbArgs[14], 1u );
 			}
 		}
@@ -504,7 +521,8 @@ void main()
 	}
 	if( mode == 3u )
 	{
-		// ACCUM: a stopped brick adds what the source's listed bricks' moves this frame (pass and injection) could move it by - each move
+		// ACCUM: EVERY brick (MATERIAL-SWAP-1 stage 2: an active one too - its PENDING move since its listing, which stage 3's
+		// pool reads; a stopped one's decides its resume) adds what the source's listed bricks' moves this frame (pass and injection) could move it by - each move
 		// weighted by a BOUND of the share of the brick's gather it can fill, times its sensitivity (codes per unit of
 		// radiance). THE BOUND (PHOTON-7 stage 4's read R3): a source brick of side a moving by m changes the irradiance a
 		// receiver point gathers by at most m x its projected solid angle / pi; the brick's silhouette from any direction is
@@ -512,8 +530,6 @@ void main()
 		// away, so the share is at most min( 1, sqrt(3) a^2 / ( pi d^2 ) ) - 1 for bricks that touch (the distance between
 		// CENTRES with one face's area gave a neighbour 1 / pi: it resumed ~3x late and rested ~2-3 codes off, measured by
 		// gi.bounce_series' resume arm). Occlusion ignored: a bound.
-		if( ( flags & 1u ) != 0u )
-			return;
 		const float sens = fbF( fbState[s + 5u] );
 		if( !( sens > 0.0 ) )
 			return;
@@ -591,7 +607,7 @@ void main()
 				fbState[s + k] = 0u;
 			return;
 		}
-		uint anyActive = 0u, anyMeasured = 0u, nMin = 255u;
+		uint anyActive = 0u, anyMeasured = 0u, nMin = 255u, ageMax = 0u;
 		uint acc = 0u;
 		float mv = 0.0, rr = 0.0, sn = 0.0;
 		for( int z = bl.z; z <= bh.z; ++z )
@@ -603,12 +619,13 @@ void main()
 					anyActive |= f & 1u;
 					anyMeasured |= f & FB_R_MEASURED;
 					nMin = min( nMin, ( f >> 1u ) & 255u );
+					ageMax = max( ageMax, f & FB_AGE );   // (the oldest: its age bound passes it no later)
 					mv = max( mv, fbF( fbOldState[oi + 1u] ) );
 					rr = max( rr, fbF( fbOldState[oi + 2u] ) );
 					acc = max( acc, fbOldState[oi + 3u] );
 					sn = max( sn, fbF( fbOldState[oi + 5u] ) );
 				}
-		fbState[s] = anyActive | anyMeasured | ( nMin << 1u );
+		fbState[s] = anyActive | anyMeasured | ( nMin << 1u ) | ( ageMax & FB_AGE );
 		fbState[s + 1u] = fbU( mv );
 		fbState[s + 2u] = fbU( rr );
 		fbState[s + 3u] = acc;
