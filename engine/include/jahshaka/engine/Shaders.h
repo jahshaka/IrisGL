@@ -218,6 +218,10 @@ struct ShaderCacheStats {
     ///                     broken-pipeline-cache workaround makes load and save
     ///                     no-ops (OgreVulkanDevice.cpp), and every launch on
     ///                     such a device pays full PSO creation
+    ///   "guard"           the driver died loading the blob last launch (its
+    ///                     marker, pipeline.cache.loading, was found): the
+    ///                     layer was dropped alone and starts cold once; the
+    ///                     other layers stood
     std::string pipelineCacheReason = "absent";
     bool     microcodeLoaded = false;       ///< SPIR-V microcode map read back (the directory's layer or the seed's)
     unsigned microcodeEntries = 0;          ///< entries in the live microcode map

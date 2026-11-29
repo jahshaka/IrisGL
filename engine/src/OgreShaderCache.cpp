@@ -116,6 +116,9 @@ constexpr const char *kManifest = "cache-manifest.txt";
 /// never in the manifest (a launch that only moved a stamp writes this file alone).
 constexpr const char *kEntryUses = "entry-uses.bin";
 constexpr const char *kLockFile = "cache.lock";
+/// THE CRASH GUARD's MARKER (SHADER-SYSTEM-1 7.9): an EMPTY file the writer keeps beside pipeline.cache for exactly the
+/// length of the one driver call that reads the blob; never in the manifest. Found at a load = the driver died in that call.
+constexpr const char *kPipelineLoading = "pipeline.cache.loading";
 
 /// How long a save waits for a write that is still in flight (FSYNC-1). Thirty
 /// seconds is not a latency budget — no caller is expected to wait at all — it
@@ -962,6 +965,25 @@ void ShaderCache::load(Ogre::Root *root) {
     std::vector<Entry> files;
     if (!readManifest(files)) { if (mayWipe()) wipe(); loadSeed(); return; }
 
+    // THE CRASH GUARD (SHADER-SYSTEM-1 7.9): a marker left from the last launch means the driver died loading the blob.
+    // The pipeline layer is dropped ALONE, before any file is verified (its absence never sends the whole generation
+    // cold); the writer removes the marker and the blob and forces the next save, which writes the layer afresh (cold
+    // once). A read-only run skips the layer and deletes nothing: only the writer deletes, and it may be loading now.
+    if (::access(path(kPipelineLoading).c_str(), F_OK) == 0) {
+        files.erase(std::remove_if(files.begin(), files.end(), [](const Entry &e) { return e.name == "pipeline.cache"; }),
+                    files.end());
+        mPipelineReason = "guard";
+        if (mWriter) {
+            ::unlink(path(kPipelineLoading).c_str());
+            ::unlink(path("pipeline.cache").c_str());
+            mForceSave = true;
+            logLine("pipeline.cache: the driver died loading it last launch — dropped, the other layers stand (cold once)");
+        } else {
+            logLine("pipeline.cache: its load marker is present (a writer died loading it, or is loading it now) — this "
+                    "read-only run skips the layer and deletes nothing");
+        }
+    }
+
     // A LAYER WHOSE KEY MOVED IS DROPPED ALONE (CS-1): its file is not read and
     // — by the writer, the only process that may delete — removed now; the
     // other layers load. The next save writes the dropped layer afresh.
@@ -1017,7 +1039,13 @@ void ShaderCache::load(Ogre::Root *root) {
             // cannot inherit the first one's answer.
             if (mCounter) mCounter->pipeline.store(Counter::PipelineVerdict::Silent);
             mPipelineReason = "silent";
+            // THE GUARD's MARKER for the length of the driver's read (7.9), the writer's alone; a throw leaves it to the
+            // catch's wipe below
+            const int marker = mWriter ? ::open(path(kPipelineLoading).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)
+                                       : -1;
+            if (marker >= 0) ::close(marker);
             rs->loadPipelineCache(s);
+            if (marker >= 0) ::unlink(path(kPipelineLoading).c_str());
             if (mCounter) {
                 switch (mCounter->pipeline.load()) {
                 case Counter::PipelineVerdict::Accepted:
@@ -1520,9 +1548,11 @@ bool ShaderCache::runWrite(PendingWrite &job) {
             serialize("pipeline.cache", [&](Ogre::DataStreamPtr &s) { job.rs->savePipelineCache(s); });
             const auto it = out.find("pipeline.cache");
             if (it != out.end())
+                // (the same bytes ON DISK: the crash guard, 7.9, removes the blob and leaves the manifest's entry -
+                // equal bytes then are no reason to skip the write)
                 for (const Entry &p : previous)
                     if (p.name == it->first && p.key == layerKeyFor(p.name) && p.bytes == it->second.size() &&
-                        p.hash == hex128(it->second.data(), it->second.size())) {
+                        p.hash == hex128(it->second.data(), it->second.size()) && ::access(path(p.name).c_str(), F_OK) == 0) {
                         out.erase(it);
                         break;
                     }
