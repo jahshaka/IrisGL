@@ -10,11 +10,8 @@ if(POLICY CMP0116)
     cmake_policy(SET CMP0116 NEW)
 endif()
 set(JAHSHAKA_ENGINE_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePrivate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/BuildProgress.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/RenderThread.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/SyncGetters.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/RenderThread.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreChain.cpp
@@ -48,17 +45,9 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVideoReadback.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVoxelReaderParity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreEnvironmentCones.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuScene.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuSceneSubstrate.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonDispatch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonGi.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonInjectBoxes.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/SkinCache.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuVoxelGather.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuCull.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuScene.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomDraw.cpp
@@ -66,22 +55,17 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomIdPass.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomDensity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomCasterPass.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/AlphaMasks.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAlphaMasks.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/HlmsAtom.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/HlmsAtom.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/AtomPass.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomPass.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuVoxelGather.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQuery.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreScreenProbeGather.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQueryHitSet.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreSurfaceCache.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreScreenIntegrate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVrSession.cpp
     # PHOTON'S VOXEL GI, OURS (OWN-GI-1): the voxel cascades, their voxeliser and
@@ -89,29 +73,27 @@ set(JAHSHAKA_ENGINE_SOURCES
     # copy of what was Ogre-Next's Vct/IrradianceField component, the way an
     # application owns Terra — and the listener half that binds them to every
     # PBS-family pass (HlmsPbs never holds them).
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonPassBinding.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonPassBinding.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelizerSourceBase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelizerSourceBase.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelizer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelizer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonMipChain.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonMipChain.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelScroll.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelScroll.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelMaterial.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelMaterial.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonSpecularAlbedoBuffer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonSpecularAlbedoBuffer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelLighting.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelLighting.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelVisualizer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelVisualizer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonIrradianceField.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonIrradianceField.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonIfdProbeVisualizer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonIfdProbeVisualizer.cpp)
 set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
+# THE ENGINE's PRIVATE HEADERS ARE ITS SOURCES TOO, AND INPUTS OF ITS BUILD ID (SHADER-SYSTEM-1, launch 8): every header of
+# each directory the sources above live in, by a glob - never a hand list (27 of them, BuildSets.h and ShaderCacheKeys.h
+# among them, were in no list: an edit of one alone left JAHSHAKA_ENGINE_BUILD_ID where it was, and a cache keyed on it
+# was served stale). The script host's src/script/ is not one of them (JAHSHAKA_ENGINE_SCRIPT_SOURCES below says why).
+# source.script_build_id B4 holds it: every file the id's sources include, transitively, is an input.
+file(GLOB JAHSHAKA_ENGINE_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/*.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h)
+list(SORT JAHSHAKA_ENGINE_PRIVATE_HEADERS)
 # THE ENGINE'S SCRIPT HOST (SCRIPT-IN-ENGINE-1; include/jahshaka/engine/Script.h): the value and the registry, the host,
 # and the ONE file that names the JavaScript engine (js_quickjs.cpp: source.script_neutral). ITS OWN ARCHIVE,
 # JahshakaScript (below; 2b), AND OUTSIDE THE ENGINE BUILD ID (2a a3; _build_id_inputs below): a command is a HOST of the engine - it calls only the
@@ -865,11 +847,12 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_ogre_head_inpu
 # script keeps an unchanged value from cascading a rebuild.
 file(GLOB JAHSHAKA_ENGINE_BUILD_ID_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/jahshaka/engine/*.h)
 # Script.h: the script host's public header stays OUT of the id like its sources (above: a command edit never re-keys the
-# caches; source.script_build_id B1 holds it)
-list(FILTER JAHSHAKA_ENGINE_BUILD_ID_HEADERS EXCLUDE REGEX "/(EngineInspect|Stillness|ProcessExit|Script)\\.h$")
+# caches; source.script_build_id B1 holds it). EngineInspect.h, Stillness.h and ProcessExit.h are IN (SHADER-SYSTEM-1
+# launch 8): the engine's sources include them, so an edit of one changes the engine (B4 holds it)
+list(FILTER JAHSHAKA_ENGINE_BUILD_ID_HEADERS EXCLUDE REGEX "/Script\\.h$")
 list(SORT JAHSHAKA_ENGINE_BUILD_ID_HEADERS)
 # (the script host's sources are NOT inputs: JAHSHAKA_ENGINE_SCRIPT_SOURCES above says why; source.script_build_id)
-set(_build_id_inputs ${JAHSHAKA_ENGINE_SOURCES} ${JAHSHAKA_ENGINE_BUILD_ID_HEADERS})
+set(_build_id_inputs ${JAHSHAKA_ENGINE_SOURCES} ${JAHSHAKA_ENGINE_PRIVATE_HEADERS} ${JAHSHAKA_ENGINE_BUILD_ID_HEADERS})
 # THE C++ THAT WRITES THE HLMS LAYER's BYTES (JAHSHAKA_SHADER_CACHE_CODE_ID): the container alone. A source of ours that
 # puts shader SOURCE text into an Hlms entry other than through properties and pieces is listed here too
 # (source.shader_cache_key reds an unlisted one).
@@ -965,7 +948,7 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/Stillness.cpp
 # the frame after a stop (ReadbackDecode.h).
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/ReadbackDecode.cpp
     PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
-add_library(JahshakaEngine STATIC ${JAHSHAKA_ENGINE_SOURCES})
+add_library(JahshakaEngine STATIC ${JAHSHAKA_ENGINE_SOURCES} ${JAHSHAKA_ENGINE_PRIVATE_HEADERS})
 add_dependencies(JahshakaEngine JahshakaEngineBuildId)
 jahshaka_engine_generated_deps(JahshakaEngine)
 jahshaka_engine_ray_query(JahshakaEngine)
