@@ -1096,9 +1096,9 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
     JAH_TRY {
         // THE ONE DRAIN (U0 3a): the frame's input lands before anything of the frame reads it — the cause the
         // monitor's record opens with just below, the pace each scene is handed, every scene's environment and
-        // every view's camera. BEFORE the VR frame (the 3a read, A): the session notes its own cause (WarmUp) and
-        // writes the head pose onto the session view, and both are the engine's — a host's record (the driver's
-        // Driver cause; the eyes' part carries no pose) must land under them, never over them.
+        // every view's camera. BEFORE the VR frame (the 3a read, A): the session writes the head pose onto the
+        // session view, and it is the engine's — a host's record (the eyes' part carries no pose) must land under
+        // it, never over it.
         // THE PRESENTATION'S FRAME OPENS (U3 stage 5; decision 56): inside a FREE frame's drain the node records leave
         // the write to the interpolation, which each scene runs right after its records (applySceneStream).
         ++mPresentFrame;
@@ -2569,6 +2569,12 @@ void OgreEngine::setVrOrigin(const Vec3 &position, float yawDegrees) {
     // previous one's origin would put the next wearer wherever the last one
     // walked to. A host sets it right after beginVrSession().
     if (mVrSession) vrSessionSetOrigin(mVrSession, position, yawDegrees);
+}
+
+void OgreEngine::setVrLoadCover(bool on) {
+    // THE HOST'S CALL IS A MESSAGE of the engine's stream (U3 stage 4a, decision 39 c), applied at the drain.
+    if (postedAsMessage([=](OgreEngine &e) { e.setVrLoadCover(on); return true; })) return;
+    if (mVrSession) vrSessionSetLoadCover(mVrSession, on);
 }
 
 void OgreEngine::advanceResources() {

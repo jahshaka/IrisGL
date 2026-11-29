@@ -8891,6 +8891,8 @@ void    vrSessionSetMirror(VrSession *, OgreView *);
 /// Places the reference space in the world (Engine::setVrOrigin). Position and
 /// a heading in degrees about +Y; never a pitch or a roll.
 void    vrSessionSetOrigin(VrSession *, const Vec3 &position, float yawDegrees);
+/// THE OPEN's COVER (Engine::setVrLoadCover): no eye drawn, every frame ended with no layer while on.
+void    vrSessionSetLoadCover(VrSession *, bool on);
 /// RE-CHECKS THE MIRROR against the view it is painting onto, mid-frame.
 ///
 /// The frame applies pending window RESIZES (OgreView::applyPendingResize)
@@ -9132,6 +9134,7 @@ public:
     }
     bool beginVrSession(Scene *scene, const VrConfig &cfg) override;
     void endVrSession() override;
+    void setVrLoadCover(bool on) override;
     VrState vrState() const override;
     VrState vrStateNow() const;   ///< the uncounted read vrStatus() composes from
     const VrStatus &vrStatus() const override;
@@ -9553,8 +9556,6 @@ public:
     unsigned popMonitorEvents(std::vector<MonitorEvent> &out) override;
     void noteMonitorEvent(const MonitorEvent &event) override;
     void noteHostStage(const std::string &name, float ms) override;
-    /// An engine-internal request for the NEXT frame's cause (the VR warm-up): a record field for a host.
-    void noteNextFrameCause(FrameCause cause) { mNextFrameCause = cause; }
     bool framePaceOwesWork() const;
     StreamingWork streamingWork() const;
     bool captureSnapshot(EngineSnapshot &out, const std::string &label,

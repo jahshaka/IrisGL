@@ -2318,6 +2318,12 @@ public:
     /// session the runtime or the headset dropped leaves
     /// `vrInfo().failure == ConnectionLost`. Safe when none is running.
     virtual void endVrSession() = 0;
+    /// THE OPEN's COVER IN THE HEADSET (SHADER-SYSTEM-1 7.6, a named VR difference): while on, the session draws NO
+    /// eye and ends every XR frame with NO layer - the runtime's black at the headset's rate - so an open's world
+    /// builds on the shader service behind it and the wearer never sees a frame wait on a compile. The host's open
+    /// owns it: on at the open's step start (the session begun there), off at THE REVEAL. Counted in
+    /// VrStatus::framesCovered. No session: a no-op; a new session starts uncovered.
+    virtual void setVrLoadCover(bool on) = 0;
     /// The runtime's lifecycle state (VrState::Unavailable when no session).
     virtual VrState vrState() const = 0;
     /// Everything a caller can ask about the live session without an Ogre or
@@ -2963,7 +2969,7 @@ public:
     /// frame. Ignored when the monitor is off.
     virtual void noteHostStage(const std::string &name, float ms) = 0;
     // (Why the next frame renders is FrameInput::cause: the driver's tick, a
-    // script's `editor.frame`, an offscreen readback, the warm-up gate. Drained
+    // script's `editor.frame`, an offscreen readback, the Player. Drained
     // by the next renderOneFrame and reset to Driver.)
 
     // ---- streaming a world in (SPECS/OPEN_COVER_SPEC.md §2.1) -------------
@@ -3089,17 +3095,6 @@ public:
     /// Deletes every cached file. The next launch is cold. Always safe: the
     /// running process keeps its in-memory shaders.
     virtual bool clearShaderCache() = 0;
-    // ---- Recorded warm-up sets: DELETED (WARMUPSET-2, 2026-09-21) --------
-    // `recordWarmUpSet` / `saveWarmUpSet` / `applyWarmUpSet` are gone, and so
-    // is the file they wrote. A warm-up SET records one representative MATERIAL
-    // NAME per permutation and resolves it by name in the NEXT process — and
-    // this engine names datablocks from a process-unique counter ("pbr_18",
-    // "unlit_21"), so a recorded name could never resolve: measured, seven
-    // "Can't find HLMS datablock" lines and eight shaders compiled for the
-    // DEFAULT datablock on every warm launch, none of them ever bound. What
-    // warms this renderer is the background compile service an open's frames
-    // feed (SHADER-SYSTEM-1 7.1) and the persistent shader cache.
-
     /// THE BACKGROUND COMPILE SERVICE (ASYNC-SHADERS-1): see AsyncShaderStats and
     /// View::setAsyncShaders. `setAsyncShaderThreads(0)` stops it (everything pending is
     /// dropped and rebuilt by whoever needs it next); the engine starts it with

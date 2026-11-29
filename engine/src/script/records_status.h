@@ -27,7 +27,7 @@ JAH_ENUM_NAMES(VrFailure, {JAH_ENUMERATOR(VrFailure, None), JAH_ENUMERATOR(VrFai
 JAH_ENUM_NAMES(GiArmStage, {JAH_ENUMERATOR(GiArmStage, None), JAH_ENUMERATOR(GiArmStage, ProbeScout), JAH_ENUMERATOR(GiArmStage, ProbeFit), JAH_ENUMERATOR(GiArmStage, ProbeFinish), JAH_ENUMERATOR(GiArmStage, Field)});
 JAH_ENUM_NAMES(GpuFault, {JAH_ENUMERATOR(GpuFault, None), JAH_ENUMERATOR(GpuFault, DeviceLost), JAH_ENUMERATOR(GpuFault, OutOfMemoryInFrame)});
 JAH_ENUM_NAMES(MonitorLevel, {JAH_ENUMERATOR(MonitorLevel, Off), JAH_ENUMERATOR(MonitorLevel, Review)});
-JAH_ENUM_NAMES(FrameCause, {JAH_ENUMERATOR(FrameCause, Unknown), JAH_ENUMERATOR(FrameCause, Driver), JAH_ENUMERATOR(FrameCause, Scripted), JAH_ENUMERATOR(FrameCause, Offscreen), JAH_ENUMERATOR(FrameCause, WarmUp), JAH_ENUMERATOR(FrameCause, Player)});
+JAH_ENUM_NAMES(FrameCause, {JAH_ENUMERATOR(FrameCause, Unknown), JAH_ENUMERATOR(FrameCause, Driver), JAH_ENUMERATOR(FrameCause, Scripted), JAH_ENUMERATOR(FrameCause, Offscreen),JAH_ENUMERATOR(FrameCause, Player)});
 JAH_ENUM_NAMES(PassBucket, {JAH_ENUMERATOR(PassBucket, Other), JAH_ENUMERATOR(PassBucket, Main), JAH_ENUMERATOR(PassBucket, Post), JAH_ENUMERATOR(PassBucket, ShadowView), JAH_ENUMERATOR(PassBucket, ShadowReflect), JAH_ENUMERATOR(PassBucket, ShadowProbe), JAH_ENUMERATOR(PassBucket, Planar), JAH_ENUMERATOR(PassBucket, ProbeFace)});
 JAH_ENUM_NAMES(CacheKind, {JAH_ENUMERATOR(CacheKind, Probe), JAH_ENUMERATOR(CacheKind, ShadowMap), JAH_ENUMERATOR(CacheKind, Gi), JAH_ENUMERATOR(CacheKind, Planar), JAH_ENUMERATOR(CacheKind, Shader), JAH_ENUMERATOR(CacheKind, Texture), JAH_ENUMERATOR(CacheKind, Atmosphere), JAH_ENUMERATOR(CacheKind, Cull), JAH_ENUMERATOR(CacheKind, Video)});
 JAH_ENUM_NAMES(WorkReason, {JAH_ENUMERATOR(WorkReason, None), JAH_ENUMERATOR(WorkReason, Build), JAH_ENUMERATOR(WorkReason, Rebuild), JAH_ENUMERATOR(WorkReason, Refresh), JAH_ENUMERATOR(WorkReason, Sweep), JAH_ENUMERATOR(WorkReason, Moved), JAH_ENUMERATOR(WorkReason, Caster), JAH_ENUMERATOR(WorkReason, Light), JAH_ENUMERATOR(WorkReason, Material), JAH_ENUMERATOR(WorkReason, Sky), JAH_ENUMERATOR(WorkReason, Ambient), JAH_ENUMERATOR(WorkReason, Fog), JAH_ENUMERATOR(WorkReason, Mobility), JAH_ENUMERATOR(WorkReason, Added), JAH_ENUMERATOR(WorkReason, Removed), JAH_ENUMERATOR(WorkReason, Bounds), JAH_ENUMERATOR(WorkReason, Resolution), JAH_ENUMERATOR(WorkReason, Camera), JAH_ENUMERATOR(WorkReason, Permutation), JAH_ENUMERATOR(WorkReason, Request)});
@@ -71,7 +71,7 @@ JAH_RECORD_COUNT(PublishedFrame::NodePose, 3);
 JAH_RECORD_COUNT(ViewFrames, 14);
 JAH_RECORD_COUNT(PublishedEngineFrame, 33);
 JAH_RECORD_COUNT(FrameInputStatus, 23);
-JAH_RECORD_COUNT(VrStatus, 38);
+JAH_RECORD_COUNT(VrStatus, 37);
 JAH_RECORD_COUNT(VrPose, 3);
 JAH_RECORD_COUNT(VrHandState, 15);
 JAH_RECORD_COUNT(VrProfileName, 1);

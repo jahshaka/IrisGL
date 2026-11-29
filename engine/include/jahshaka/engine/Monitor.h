@@ -275,9 +275,9 @@ struct FrameStage {
 
 /// Why this frame was rendered. Set by the caller through
 /// `FrameInput::cause` (Engine::submitFrame) — the driver tick, a script's `editor.frame`, an
-/// offscreen readback, the warm-up gate — so analysis can tell a frame nobody
+/// offscreen readback, the Player — so analysis can tell a frame nobody
 /// saw from one the owner watched.
-enum class FrameCause { Unknown, Driver, Scripted, Offscreen, WarmUp, Player };
+enum class FrameCause { Unknown, Driver, Scripted, Offscreen, Player };
 
 enum class FramePace {
     /// Do everything this frame needs, now. The default and the contract.
