@@ -1786,6 +1786,8 @@ ShaderCacheStats ShaderCache::stats(Ogre::Root *root) const {
     s.microcodeLoaded = mMicrocodeLoaded;
     s.hlmsCachesLoaded = mHlmsLoaded;
     s.microcodeEntries = static_cast<unsigned>(mMicrocodeAtLoad);
+    if (Ogre::GpuProgramManager *gpm = Ogre::GpuProgramManager::getSingletonPtr())
+        s.microcodeUsedThisRun = static_cast<unsigned>(gpm->_jahUsedMicrocodeCount());
     s.seedDir = mSeedDir;
     s.seedState = mSeedState;
     s.seedEntries = mSeedEntries;

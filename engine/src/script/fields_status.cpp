@@ -1510,6 +1510,7 @@ const Table<ShaderCacheStats> &Record<ShaderCacheStats>::table()
         JAH_FIELD(ShaderCacheStats, pipelineCacheReason),
         JAH_FIELD(ShaderCacheStats, microcodeLoaded),
         JAH_FIELD(ShaderCacheStats, microcodeEntries),
+        JAH_FIELD(ShaderCacheStats, microcodeUsedThisRun),
         JAH_FIELD(ShaderCacheStats, seedDir),
         JAH_FIELD(ShaderCacheStats, seedState),
         JAH_FIELD(ShaderCacheStats, seedEntries),

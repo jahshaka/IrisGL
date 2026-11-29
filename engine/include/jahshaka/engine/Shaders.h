@@ -251,6 +251,9 @@ struct ShaderCacheStats {
     std::string pipelineCacheReason = "absent";
     bool     microcodeLoaded = false;       ///< SPIR-V microcode map read back (the directory's layer or the seed's)
     unsigned microcodeEntries = 0;          ///< entries in the live microcode map
+    /// microcode entries USED since the map was loaded - a draw's or a dispatch's find or add; a cache's replay marks
+    /// none (its recipe's first find by a draw marks its programs): what the cache's next write stamps as used
+    unsigned microcodeUsedThisRun = 0;
     /// THE SEED (EngineConfig::shaderCacheSeedDir), resolved whether or not it exists; empty = no seed.
     std::string seedDir;
     /// What the load did with the seed:

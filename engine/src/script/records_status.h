@@ -93,7 +93,7 @@ JAH_RECORD_COUNT(FramePass, 22);
 JAH_RECORD_COUNT(CacheWork, 15);
 JAH_RECORD_COUNT(MonitorEvent, 8);
 JAH_RECORD_COUNT(FrameSubmitStatus, 6);
-JAH_RECORD_COUNT(ShaderCacheStats, 39);
+JAH_RECORD_COUNT(ShaderCacheStats, 40);
 JAH_RECORD_COUNT(AtomDrawStatus, 79);
 JAH_RECORD_COUNT(AtomCasterMapStats, 16);
 
