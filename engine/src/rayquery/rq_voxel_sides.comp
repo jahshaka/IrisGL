@@ -272,6 +272,57 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 	return taken > 0.0 ? min( sum * ( 1.0 / taken ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }
 
+/// HALF q's SLOT of a six-half local (the gathered light, the escape share, the coverage weight) by literal-case
+/// switches only (DYN-INDEX-1: a local array indexed by a non-constant is the driver's miscompile class); q < 6.
+vec3 jahHalf3( vec3 a[6], int q )
+{
+	switch( q )
+	{
+		case 0: return a[0];
+		case 1: return a[1];
+		case 2: return a[2];
+		case 3: return a[3];
+		case 4: return a[4];
+		case 5: default: return a[5];
+	}
+}
+float jahHalf1( float a[6], int q )
+{
+	switch( q )
+	{
+		case 0: return a[0];
+		case 1: return a[1];
+		case 2: return a[2];
+		case 3: return a[3];
+		case 4: return a[4];
+		case 5: default: return a[5];
+	}
+}
+void jahHalfSet3( inout vec3 a[6], int q, vec3 v )
+{
+	switch( q )
+	{
+		case 0: a[0] = v; break;
+		case 1: a[1] = v; break;
+		case 2: a[2] = v; break;
+		case 3: a[3] = v; break;
+		case 4: a[4] = v; break;
+		case 5: default: a[5] = v; break;
+	}
+}
+void jahHalfSet1( inout float a[6], int q, float v )
+{
+	switch( q )
+	{
+		case 0: a[0] = v; break;
+		case 1: a[1] = v; break;
+		case 2: a[2] = v; break;
+		case 3: a[3] = v; break;
+		case 4: a[4] = v; break;
+		case 5: default: a[5] = v; break;
+	}
+}
+
 void main()
 {
 	// THE JUDGE (p.judge.w = 1; GATHER-TRUTH-1 stage 1's one writer of the mark): the box of bricks from p.judge.xyz, 8
@@ -322,7 +373,7 @@ void main()
 		{
 			const int a = q % 3, h = q / 3;
 			const float o = h == 0 ? covP[a] : covN[a];
-			halfK[q] = min( o, 1.0 );
+			jahHalfSet1( halfK, q, min( o, 1.0 ) );
 			if( !( o > 0.0 ) )
 				continue;
 			const float pO = h == 0 ? posP[a] : posN[a];
@@ -349,7 +400,11 @@ void main()
 					hiddenMask |= 1u << uint( q );
 			}
 			else
-				gathered[q] = jahSideGatherTlas( P, origin, nWorld, c, shares[q] );
+			{
+				float share;
+				jahHalfSet3( gathered, q, jahSideGatherTlas( P, origin, nWorld, c, share ) );
+				jahHalfSet1( shares, q, share );
+			}
 		}
 	}
 	if( jahJudge )
@@ -365,11 +420,13 @@ void main()
 		float most = 0.0, sum = 0.0, wSum = 0.0;
 		for( int q = 0; q < 6; ++q )
 		{
-			if( !( halfK[q] > 0.0 ) )
+			const float k = jahHalf1( halfK, q );
+			if( !( k > 0.0 ) )
 				continue;
-			most = max( most, shares[q] );
-			sum += halfK[q] * shares[q];
-			wSum += halfK[q];
+			const float s = jahHalf1( shares, q );
+			most = max( most, s );
+			sum += k * s;
+			wSum += k;
 		}
 		const float mean = wSum > 0.0 ? sum / wSum : 0.0;
 		const uint w = p.cascade.y * 8u, h = p.cascade.z * 8u;
@@ -391,7 +448,8 @@ void main()
 			// (gi.card_lamp_shadow: c1 brick 838's two halves, never at rest). At 13 bits T moves by under 2^-13 / 2^-10 x 2 =
 			// 1/4 of a store step for a G code (G's binade at most twice T's over reemit k <= 1): under the 0.5 step past
 			// round-to-nearest that the least hold (1 step) leaves, so no orbit lives on the carried G.
-			const uvec3 g21 = min( ( ( floatBitsToUint( gathered[q] ) & uvec3( 0x7FFFFFFFu ) ) + uvec3( 0x200u ) ) >> 10u,
+			const vec3 g = jahHalf3( gathered, q );
+			const uvec3 g21 = min( ( ( floatBitsToUint( g ) & uvec3( 0x7FFFFFFFu ) ) + uvec3( 0x200u ) ) >> 10u,
 								   uvec3( 0x1FFFFFu ) );
 			jahSideGather[base + 2u * uint( q )] = g21.x | ( g21.y << 21u );
 			jahSideGather[base + 2u * uint( q ) + 1u] =
