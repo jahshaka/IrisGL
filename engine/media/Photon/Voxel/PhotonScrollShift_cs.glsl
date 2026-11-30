@@ -58,18 +58,22 @@ void main()
 	const int m = s > 0 ? s : -s;
 	const int b = min( m, 8 );
 	const JAH_TEXEL clearValue = JAH_TEXEL( JAH_CLEAR );
+	// the batch's eight slots written out, every slot a literal index (DYN-INDEX-1: a local array indexed by a loop
+	// counter is the driver's miscompile class); a batch's reads all come before its writes, as before
 	JAH_TEXEL buf[8];
 	if( s > 0 )
 	{
 		for( int n = 0; n < len - m; n += b )
 		{
 			const int cnt = min( b, len - m - n );
-			for( int k = 0; k < 8; ++k )
-				if( k < cnt )
-					buf[k] = imageLoad( volume, p0 + d * ( n + k + m ) );
-			for( int k = 0; k < 8; ++k )
-				if( k < cnt )
-					imageStore( volume, p0 + d * ( n + k ), buf[k] );
+			@foreach( 8, jk )
+			if( @jk < cnt )
+				buf[@jk] = imageLoad( volume, p0 + d * ( n + @jk + m ) );
+			@end
+			@foreach( 8, jk )
+			if( @jk < cnt )
+				imageStore( volume, p0 + d * ( n + @jk ), buf[@jk] );
+			@end
 		}
 		for( int n = max( len - m, 0 ); n < len; ++n )
 			imageStore( volume, p0 + d * n, clearValue );
@@ -79,12 +83,14 @@ void main()
 		for( int n = len - 1; n >= m; n -= b )
 		{
 			const int cnt = min( b, n - m + 1 );
-			for( int k = 0; k < 8; ++k )
-				if( k < cnt )
-					buf[k] = imageLoad( volume, p0 + d * ( n - k - m ) );
-			for( int k = 0; k < 8; ++k )
-				if( k < cnt )
-					imageStore( volume, p0 + d * ( n - k ), buf[k] );
+			@foreach( 8, jk )
+			if( @jk < cnt )
+				buf[@jk] = imageLoad( volume, p0 + d * ( n - @jk - m ) );
+			@end
+			@foreach( 8, jk )
+			if( @jk < cnt )
+				imageStore( volume, p0 + d * ( n - @jk ), buf[@jk] );
+			@end
 		}
 		for( int n = 0; n < min( m, len ); ++n )
 			imageStore( volume, p0 + d * n, clearValue );
