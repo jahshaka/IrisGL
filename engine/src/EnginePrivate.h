@@ -4640,6 +4640,9 @@ public:
     unsigned applyNodeRecords(const std::vector<NodeRecord> &records, unsigned long long stepSerial);
     /// The close of a frame the engine drew: what the document reads without asking (PublishedFrame).
     void publishFrame(unsigned long long frame, unsigned long long serial);
+    /// THE SETTLE's START (USAGE-STATS-1 stage 3, stamp A): this frame broke GI's rest (a view's gather restart or
+    /// moved frame, the field's write); publishFrame moves the scene's settle start to it. One store, render thread.
+    void noteGiRestBroken() const { mGiRestBroken = true; }
     /// Called by the drain after applyNodeRecords: a planar reflector asked for on a DOCUMENT node is measured and
     /// armed at the pose its record just landed (a refusal names itself in the error sink).
     void armDeferredReflectors();
@@ -6819,6 +6822,11 @@ private:
     /// THE SCENE'S PUBLISHED FRAME (Scene::published, PublishedFrame): a whole-frame SWAP (Engine.h's contract) —
     /// publishFrame writes the buffer published() is not returning, then flips the index.
     mutable SnapshotBuffers<PublishedFrame> mPublished;   ///< three buffers and the host's latch (U3 stage 5)
+    /// THE SETTLE (USAGE-STATS-1 stage 3; GiStatus::settles): stamp A's flag and the start it moves, the last
+    /// published rest, and the cumulative counts publishFrame copies into every published GiStatus.
+    mutable bool mGiRestBroken = false;
+    bool mGiAtRestLast = true;
+    unsigned long long mGiSettleStart = 0, mGiSettles = 0, mGiSettleLast = 0, mGiSettleTotal = 0, mGiSettleMax = 0;
     /// Planar reflectors asked for on DOCUMENT nodes this frame, armed at the drain once their poses landed.
     std::vector<NodeId> mReflectorsToArm;
     /// The nodes riding a bone tag right now (attachToBone / releaseBoneTag): publishFrame's whole walk.

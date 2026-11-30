@@ -8993,6 +8993,7 @@ void PhotonComponent::planField(FrameWork &w) {
         if (mIfd->getIntegrations() != mIfdIntegrationsSeen) {
             mIfdIntegrationsSeen = mIfd->getIntegrations();
             mIfdWriteFrame = giWriterFrame();
+            mScene.noteGiRestBroken();   // THE SETTLE's START (USAGE-STATS-1, stamp A): the field's write
         }
         mIfd->harvestMarks(giWriterFrame());
         mIfd->setMarkRingHold(mEngine && mEngine->armRegistry().on(ArmId::GiFieldMarkRingFull));

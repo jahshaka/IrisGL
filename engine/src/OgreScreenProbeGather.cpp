@@ -1887,6 +1887,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         v.historyFramesLast = historyFramesOf(in.tuning);
         if (!restStill || inputs) v.lastInputFrame = v.frame;
         if (!restStill) v.lastMovedFrame = v.frame;
+        if (restart || !restStill) in.scene->noteGiRestBroken();   // THE SETTLE's START (USAGE-STATS-1, stamp A)
         // EVERY CELL HOLDS: the last retired frame's clock counted no active cell, and no input came since it (a held
         // cell resumes only on an input) - nothing is dispatched; the last traced frame's targets are re-bound.
         v.heldLast = restStill && !inputs && v.clockKnown && v.cellsActive == 0u && v.cellsHeld > 0u &&
