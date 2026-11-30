@@ -801,6 +801,23 @@ struct InjectionRows final : Ogre::PhotonVoxelLighting::PhaseListener {
 // its own frame, so when a commit lands is a function of the frames, never of a compile's wall time.
 bool PhotonComponent::commitShaderAsync() const { return mScene.computeOnService(); }   // the fork decides by the pace
 
+// THE CELLS INJECTED UNJUDGED (VctCascade::markOwed) in the cascade's present placement, 4-aligned (the injection's
+// groups); false where none of them is inside it.
+bool PhotonComponent::markOwedCells(const VctCascade &c, std::array<int, 6> &out) {
+    const float cell = c.cell();
+    if (!c.markOwed || !(cell > 0.0f)) return false;
+    const int res = int(c.resolution);
+    const Ogre::Vector3 corner = c.centre - Ogre::Vector3(c.halfSize);
+    for (int a = 0; a < 3; ++a) {
+        const int l = std::max(0, int(std::floor((c.markOwedBox.getMinimum()[a] - corner[a]) / cell + 0.5f)));
+        const int h = std::min(res, int(std::floor((c.markOwedBox.getMaximum()[a] - corner[a]) / cell + 0.5f)));
+        if (h <= l) return false;
+        out[size_t(a)] = l / 4 * 4;
+        out[size_t(a) + 3u] = std::min(res, (h + 3) / 4 * 4);
+    }
+    return true;
+}
+
 bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *commit) {
     Ogre::PhotonVoxelLighting *lighting = i < mVctCascades.size() ? mVctCascades[i].lighting : nullptr;
     if (!lighting) return false;
@@ -839,10 +856,71 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
         return found ? mScene.gatherVoxelSides(t, index) : 0;
     });
     lighting->setLightFrame(frame);
+    // THE HIDDEN HALVES JUDGED BEFORE THE LIGHT (GATHER-TRUTH-1 stage 1, the lead's ruling F1): the mark is a function of
+    // the geometry, and every write of a voxel's geometry (a whole build, a scroll's entering slab, a region) leaves it
+    // UNJUDGED (PhotonVoxelizerSourceBase::kHalfMarkUnjudged) - so the judge (the mark's one writer, rq_voxel_sides.comp)
+    // runs here, over this injection's own cells, before the injection reads the mark: no half's light ever depends on how
+    // far the feedback's cursor has got (gi.scroll_slab's walk = teleport). Judged voxels are left as they are (the judge
+    // traces only the unjudged ones). THE NOT-READY CASE: a judge that does not trace (the ray tier waits) leaves those
+    // voxels unjudged, so this injection gives them NO light (LightInjection_piece_cs.any: an unjudged voxel's halves
+    // (0, 0, 0, 0)) and its cells are OWED (markOwed): carried into the next injection of this cascade, which judges them
+    // first - and injected by relightAndFeedback the frame no other injection comes.
+    const Ogre::PhotonCommitLight *light = commit;
+    Ogre::PhotonCommitLight carried;
+    {
+        const int res = int(c.resolution);
+        const float cell = c.cell();
+        const Ogre::Vector3 corner = c.centre - Ogre::Vector3(c.halfSize);
+        const bool whole = !commit || commit->numInjectBoxes == 0u;
+        std::vector<std::array<int, 6>> boxes;
+        if (!whole)
+            for (Ogre::uint32 b = 0; b < commit->numInjectBoxes; ++b)
+                boxes.push_back({ int(commit->injectLo[b][0]), int(commit->injectLo[b][1]), int(commit->injectLo[b][2]),
+                                  int(commit->injectHi[b][0]), int(commit->injectHi[b][1]), int(commit->injectHi[b][2]) });
+        std::array<int, 6> owed{};
+        const bool owedIn = markOwedCells(c, owed);
+        if (owedIn) boxes.push_back(owed);
+        if (owedIn && !whole) {   // (the owed cells ride this delta)
+            detail::foldInjectBoxes(boxes, Ogre::PhotonCommitLight::kMaxInjectBoxes);
+            carried = *commit;
+            carried.numInjectBoxes = 0u;
+            for (const auto &b : boxes) {
+                const Ogre::uint32 k = carried.numInjectBoxes++;
+                for (int a = 0; a < 3; ++a) {
+                    carried.injectLo[k][a] = Ogre::uint32(b[size_t(a)]);
+                    carried.injectHi[k][a] = Ogre::uint32(b[size_t(a) + 3u]);
+                }
+            }
+            light = &carried;
+        }
+        Ogre::uint32 lo[3] = { Ogre::uint32(res), Ogre::uint32(res), Ogre::uint32(res) }, hi[3] = { 0u, 0u, 0u };
+        if (whole) {
+            lo[0] = lo[1] = lo[2] = 0u;
+            hi[0] = hi[1] = hi[2] = Ogre::uint32(res);
+        } else {
+            for (const auto &b : boxes)
+                for (int a = 0; a < 3; ++a) {
+                    lo[a] = std::min(lo[a], Ogre::uint32(std::max(0, b[size_t(a)])));
+                    hi[a] = std::max(hi[a], Ogre::uint32(std::max(0, b[size_t(a) + 3u])));
+                }
+        }
+        if (hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]) {
+            if (lighting->judgeHalfMarks(lo, hi) == 1) {
+                c.markOwed = false;
+            } else {
+                const Ogre::Aabb w = Ogre::Aabb::newFromExtents(
+                    corner + Ogre::Vector3(float(lo[0]), float(lo[1]), float(lo[2])) * cell,
+                    corner + Ogre::Vector3(float(hi[0]), float(hi[1]), float(hi[2])) * cell);
+                if (c.markOwed) c.markOwedBox.merge(w);
+                else c.markOwedBox = w;
+                c.markOwed = true;
+            }
+        }
+    }
     // A WHOLE INJECTION (a first build, a jump, a new placement) WRITES THE TOTAL FROM ITS DIRECT TERM: the volume's
     // light starts there and every brick resumes the feedback; a DELTA keeps what the feedback built (setCommitLight).
     if (!commit) lighting->resetBrickState();
-    lighting->setCommitLight(commit);
+    lighting->setCommitLight(light);
     {
         InjectionRows rows;
         rows.rs = mRoot->getRenderSystem();
@@ -870,7 +948,7 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
     }
     mGiInjectionsPeak = std::max(mGiInjectionsPeak, ++mGiInjectionsThisFrame);
     // where its light changed (PHOTON-7 stage 3) - a lamp's relight is the Lamp region its spheres already are
-    if (!mInjectingRelight) listInjectionRegion(i, commit);
+    if (!mInjectingRelight) listInjectionRegion(i, light);
     // THE DELTA'S SHADER, ASKED FOR AT THE CASCADE'S FIRST INJECTION (ASYNC-SHADERS-1): the delta injection's
     // permutation goes to the background compiler long before a walk's first commit or a lamp's delta needs it (a commit
     // that finds it still building waits a frame: recordCascades). Once per cascade.
@@ -7387,6 +7465,31 @@ void PhotonComponent::relightAndFeedback() {
             }
             // (a refused injection keeps the credit it had: the frame paid nothing, so it accrued nothing)
             if (ok) relightLeft -= std::min(relightLeft, paidRelightSlab(i, slab));
+        }
+        // (2') THE CELLS INJECTED UNJUDGED (GATHER-TRUTH-1 stage 1, F1; injectCascade's not-ready case): a cascade no
+        //      injection reached this frame injects its owed cells now - its judge runs first, so they take their light
+        //      the frame the ray tier can judge them (a judge that waits again keeps them owed)
+        for (size_t i = n; i-- > 0;) {
+            VctCascade &c = mVctCascades[i];
+            if (!c.markOwed || !c.lighting || !c.built || injectedThisFrame(i)) continue;
+            std::array<int, 6> o{};
+            if (!markOwedCells(c, o)) {   // (it left this cascade's box: nothing of it is here to light)
+                c.markOwed = false;
+                continue;
+            }
+            Ogre::PhotonCommitLight d;
+            d.delta = true;
+            for (int a = 0; a < 3; ++a) {
+                d.keepHi[a] = Ogre::uint32(c.resolution);
+                d.injectLo[0][a] = Ogre::uint32(o[size_t(a)]);
+                d.injectHi[0][a] = Ogre::uint32(o[size_t(a) + 3u]);
+            }
+            d.numInjectBoxes = 1u;
+            if (!sceneGraphCurrent) {
+                giUpdateSceneGraph(mSceneMgr);   // an injection reads the lights' DERIVED poses
+                sceneGraphCurrent = true;
+            }
+            injectCascade(i, &d);
         }
         // THE JACOBI REFERENCE (the measuring door gi.bounceJacobi, set to N): the innermost N cascades (every one when N
         // is the chain's count or more) restarted from their direct terms where it comes on, then every brick of them a

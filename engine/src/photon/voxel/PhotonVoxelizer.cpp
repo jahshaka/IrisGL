@@ -819,7 +819,9 @@ namespace Ogre
             jahshaka::engine::detail::photonClearUavFloat( mComputeTools, mHalfSideVox[a], fClearValue );
             jahshaka::engine::detail::photonClearUavFloat( mComputeTools, mHalfNrmVox[a], fClearHalfNrm );
         }
-        jahshaka::engine::detail::photonClearUavUint( mComputeTools, mHalfMarkVox, uClearValue );   // (nothing marked)
+        // (every voxel UNJUDGED: its geometry is new - the judge marks it before the injection lights it)
+        const uint32 uUnjudged[4] = { kHalfMarkUnjudged, 0u, 0u, 0u };
+        jahshaka::engine::detail::photonClearUavUint( mComputeTools, mHalfMarkVox, uUnjudged );
         OgreProfileGpuEnd( "VCT Voxelization Clear" );
     }
     //-------------------------------------------------------------------------

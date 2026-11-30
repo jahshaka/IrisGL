@@ -449,6 +449,11 @@ public:
         /// re-marched whole on the next frame (`relightWhole`), the latch allowing. The frame it was owed in; 0 none.
         unsigned long long remarchOwedFrame = 0ull;
         Ogre::Aabb relightBox = Ogre::Aabb::BOX_NULL;
+        /// THE CELLS INJECTED UNJUDGED (GATHER-TRUTH-1 stage 1, the lead's ruling F1; injectCascade): the world box of an
+        /// injection whose mark judge did not trace (the ray tier not ready) - its unjudged voxels took no light - owed to
+        /// the next injection of this cascade, which judges them first (relightAndFeedback injects it when none comes).
+        bool markOwed = false;
+        Ogre::Aabb markOwedBox = Ogre::Aabb::BOX_NULL;
         /// THE REGION REBUILD'S DEBT (PHOTON-7 stage 8A; PhotonComponent::serviceRegions): the WORLD boxes whose geometry
         /// this cascade re-voxelises IN PLACE - the box's cells cleared and built from the GPU scene's table - at the first
         /// writer point after `frame` (the table that point reads is the one committed after the change). `mover`: the
@@ -1310,6 +1315,7 @@ private:
     /// `commit` (PHOTON-7 stage 2): a scroll's commit light - the direct term as a delta, the passes over a region
     /// (Ogre::PhotonCommitLight); null a whole injection.
     bool injectCascade(size_t i, const Ogre::PhotonCommitLight *commit = nullptr);
+    static bool markOwedCells(const VctCascade &c, std::array<int, 6> &out);
     /// THE INNER RE-MARCH'S REGION (PHOTON-7 stage 4's read R4): the boxes of inner cascade `j`'s cells whose direct
     /// visibility march can read a change of outer cascade `idx` inside the world boxes `changed` (a commit's moved
     /// faces, a whole rebuild's edit) - into `light` (a delta, its boxes) and `world` (the same boxes in the world).

@@ -54,6 +54,9 @@ namespace Ogre
             DebugVisualizationEmissive,
             DebugVisualizationNone
         };
+        /// THE MARK's UNJUDGED BIT (mHalfMarkVox; rq_voxel_sides.comp, LightInjection_piece_cs.any read it by value):
+        /// what every write of a voxel's geometry clears its mark to
+        static constexpr uint32 kHalfMarkUnjudged = 64u;
 
     protected:
         TextureGpu *mAlbedoVox;
@@ -89,10 +92,13 @@ namespace Ogre
         TextureGpu *mHalfSideVox[3] = {};
         TextureGpu *mHalfNrmVox[3] = {};
         /// GATHER-TRUTH-1 stage 1: THE HIDDEN HALVES' MARK (R8_UINT, level 0, a voxel's bit q = 3 h + a set where that
-        /// half's ray origin lies INSIDE closed geometry - rq_voxel_sides.comp's winding test). Written by the side job
-        /// (the one judge, it traces), read by the light injection (a marked half's two stores stay zero through every
-        /// relight). A volume of the voxeliser's set, so it lives with the geometry it judges: cleared by every build
-        /// and region clear, shifted by a scroll, an entering slab unmarked until the side job passes it.
+        /// half's ray origin lies INSIDE closed geometry - rq_voxel_sides.comp's winding test - and bit 6,
+        /// kHalfMarkUnjudged, where no judge has passed it since its geometry was written). ONE WRITER: the side job's
+        /// JUDGE (judgeHalfMarks), dispatched before every injection over the injection's cells
+        /// (PhotonComponent::injectCascade) - so a voxel is judged before any light is injected into it; read by the
+        /// light injection (a marked or unjudged half's two stores are zero) and by the bounce's gather. A volume of the
+        /// voxeliser's set, so it lives with the geometry it judges: every whole build, region clear and scroll's
+        /// entering slab writes it UNJUDGED; a scroll shifts the judged rest.
         TextureGpu *mHalfMarkVox = nullptr;
 
         RenderSystem      *mRenderSystem = nullptr;

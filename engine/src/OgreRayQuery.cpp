@@ -2255,6 +2255,8 @@ private:
         unsigned long long sharesWrites = 0ull;
         uint32_t  sharesFrame = 0u;
         float     sharesOrigin[3] = {}, sharesCell[3] = {};
+        /// THE JUDGE's stand-ins for the list and the scratch it never reads or writes (GATHER-TRUTH-1 stage 1, F1)
+        RawBuffer judgeStandIn[2];
     };
     bool makeVoxelSidePipeline(std::string &err) {   // (the ahead build's answer, else the build now: aheadOr)
         return aheadOr(kAheadVoxelSides, err, [this](std::string &e) { return makeVoxelSidePipelineNow(e); });
@@ -12136,6 +12138,7 @@ struct VoxelSideParams {
     HitSetParams hit;          ///< THE HIT SET'S UNIFORMS (hitSetParams)
     float knobs[4] = {};       ///< the rays a side, the reach, the start's lift, the ray mask
     uint32_t cascade[4] = {};  ///< the cascade's place in the hit set's chain, its bricks along x and y
+    uint32_t judge[4] = {};    ///< THE MARK's JUDGE (w = 1): its box's first brick (GATHER-TRUTH-1 stage 1, F1)
 };
 /// The job's own four (the params, the list, the scratch, the counts), the hit set at 0 and 5..36 (the cards'
 /// gather's slots) and the escape shares at 37 (PHOTON-7 11-2 (6)).
@@ -12241,7 +12244,11 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     VoxelSideView &v = mVoxelSides[scene];
     const auto wait = [&v]() { ++v.total.waits; return 2; };
     if (!isOpen() || !scene->rayTracingResolved() || mVsFailed) return wait();
-    if (!job.list || !job.args || !job.scratch) return wait();
+    // (THE JUDGE, GATHER-TRUTH-1 stage 1 F1: the mark's one writer - its box of bricks, no list, no scratch)
+    const bool judge = job.judge;
+    if (judge ? !(job.judgeHi[0] > job.judgeLo[0] && job.judgeHi[1] > job.judgeLo[1] && job.judgeHi[2] > job.judgeLo[2])
+              : (!job.list || !job.args || !job.scratch))
+        return wait();
     // THE NEED's DOOR (ORPHAN-REDS-1), before its members are read: in flight in a scene that compiles in the
     // background, the pass WAITS (counted)
     if (!aheadReady(kAheadVoxelSides, scene)) return wait();
@@ -12340,7 +12347,7 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     // grid's voxel dims; re-made, zeroed, when they change); every other cascade binds the same buffer and writes nothing
     {
         const uint32_t dims[3] = { job.brickDims[0] * 8u, job.brickDims[1] * 8u, job.brickDims[2] * 8u };
-        if (cascade == 0u && (dims[0] != v.sharesDims[0] || dims[1] != v.sharesDims[1] || dims[2] != v.sharesDims[2])) {
+        if (!judge && cascade == 0u && (dims[0] != v.sharesDims[0] || dims[1] != v.sharesDims[1] || dims[2] != v.sharesDims[2])) {
             if (v.shares.buffer) retire(v.shares);
             const VkDeviceSize bytes = std::max<VkDeviceSize>(VkDeviceSize(dims[0]) * dims[1] * dims[2] * 4u, 1024u);
             if (!makeBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, v.shares, err)) return wait();
@@ -12351,7 +12358,7 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
             if (!makeBuffer(1024u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, v.shares, err)) return wait();
             std::memset(v.shares.mapped, 0, 1024u);
         }
-        pp.cascade[3] = cascade == 0u && v.sharesDims[0] ? 1u : 0u;
+        pp.cascade[3] = !judge && cascade == 0u && v.sharesDims[0] ? 1u : 0u;   // (the judge writes no share)
         if (pp.cascade[3]) {
             ++v.sharesWrites;
             v.sharesFrame = frameNow();
@@ -12361,6 +12368,12 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
                 v.sharesCell[k] = inv > 0.0f ? 1.0f / (inv * float(dims[k])) : 0.0f;
             }
         }
+    }
+    if (judge) {
+        for (int k = 0; k < 3; ++k) pp.judge[k] = job.judgeLo[k];
+        pp.judge[3] = 1u;
+        for (RawBuffer &sb : v.judgeStandIn)
+            if (!sb.buffer && !makeBuffer(1024u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, sb, err)) return wait();
     }
     std::memcpy(v.params[slot].mapped, &pp, sizeof(pp));
 
@@ -12378,8 +12391,16 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
         info.range = b->getTotalSizeBytes();
         return info;
     };
-    VkDescriptorBufferInfo ub{}, lb = bufInfo(job.list), sb = bufInfo(job.scratch), cb{};
-    const VkDescriptorBufferInfo ab = bufInfo(job.args);
+    const auto standIn = [](const RawBuffer &r) {
+        VkDescriptorBufferInfo info{};
+        info.buffer = r.buffer;
+        info.range = r.size;
+        return info;
+    };
+    VkDescriptorBufferInfo ub{}, cb{};
+    const VkDescriptorBufferInfo lb = judge ? standIn(v.judgeStandIn[0]) : bufInfo(job.list);
+    const VkDescriptorBufferInfo sb = judge ? standIn(v.judgeStandIn[1]) : bufInfo(job.scratch);
+    const VkDescriptorBufferInfo ab = judge ? VkDescriptorBufferInfo{} : bufInfo(job.args);
     ub.buffer = v.params[slot].buffer;
     ub.range = sizeof(VoxelSideParams);
     cb.buffer = v.counts[slot].buffer;
@@ -12425,9 +12446,11 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
         Ogre::ResourceTransitionArray trans;
         hitSetTransitions(solver, trans, hs);
         if (instances) solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, computeStage);
-        solver.resolveTransition(trans, job.list, Ogre::ResourceAccess::Read, computeStage);
-        solver.resolveTransition(trans, job.args, Ogre::ResourceAccess::Read, computeStage);
-        solver.resolveTransition(trans, job.scratch, Ogre::ResourceAccess::Write, computeStage);
+        if (!judge) {
+            solver.resolveTransition(trans, job.list, Ogre::ResourceAccess::Read, computeStage);
+            solver.resolveTransition(trans, job.args, Ogre::ResourceAccess::Read, computeStage);
+            solver.resolveTransition(trans, job.scratch, Ogre::ResourceAccess::Write, computeStage);
+        }
         for (unsigned i = 0; i < 3u; ++i) {   // VOXEL-R13 stage 1: the halves' own faces, read
             if (job.halfSide[i])
                 solver.resolveTransition(trans, job.halfSide[i], Ogre::ResourceLayout::Texture,
@@ -12436,9 +12459,10 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
                 solver.resolveTransition(trans, job.halfNrm[i], Ogre::ResourceLayout::Texture,
                                          Ogre::ResourceAccess::Read, computeStage);
         }
-        // (the mark: each voxel's word written whole by its own invocation - the light injection reads it later)
-        solver.resolveTransition(trans, job.halfMark, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
-                                 computeStage);
+        // (the mark: the judge reads each voxel's word and writes it whole by its own invocation - the light injection
+        // reads it after; the gather reads it)
+        solver.resolveTransition(trans, job.halfMark, Ogre::ResourceLayout::Uav,
+                                 judge ? Ogre::ResourceAccess::ReadWrite : Ogre::ResourceAccess::Read, computeStage);
         mRs->executeResourceTransition(trans);
     }
     VkCommandBuffer cmd = frameCmd();
@@ -12458,11 +12482,16 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
                              nullptr, 0, nullptr);
     }
     {
-        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Sweep, 0, "voxel.sides", mRs, scene);
+        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Sweep, 0, judge ? "voxel.marks" : "voxel.sides", mRs,
+                                         scene);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mVsPipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mVsPipeLayout, 0, 1, &v.sets[slot], 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
-        vkCmdDispatchIndirect(cmd, ab.buffer, ab.offset);
+        if (judge)   // (8 groups a brick along x: the gather's octants)
+            vkCmdDispatch(cmd, 8u * (job.judgeHi[0] - job.judgeLo[0]), job.judgeHi[1] - job.judgeLo[1],
+                          job.judgeHi[2] - job.judgeLo[2]);
+        else
+            vkCmdDispatchIndirect(cmd, ab.buffer, ab.offset);
     }
     {
         VkMemoryBarrier hb{};

@@ -1427,6 +1427,34 @@ namespace Ogre
         return runFeedbackPass();
     }
     //-------------------------------------------------------------------------
+    int PhotonVoxelLighting::judgeHalfMarks( const uint32 cellLo[3], const uint32 cellHi[3] )
+    {
+        TextureGpu *mark = mVoxelizer->getHalfMarkVox();
+        if( !mSideTracer || !mark )
+            return 0;
+        PhotonVoxelSideTrace job;
+        job.lighting = this;
+        job.judge = true;
+        const uint32 res[3] = { mark->getWidth(), mark->getHeight(), mark->getDepthOrSlices() };
+        for( size_t a = 0u; a < 3u; ++a )
+        {
+            job.judgeLo[a] = std::min( cellLo[a], res[a] ) / 8u;
+            job.judgeHi[a] = ( std::min( cellHi[a], res[a] ) + 7u ) / 8u;
+            job.brickDims[a] = ( res[a] + 7u ) / 8u;
+            if( job.judgeHi[a] <= job.judgeLo[a] )
+                return 1;   // (no cell: nothing to judge)
+        }
+        job.reach = mCacheRayShell;
+        job.lift = mCacheRayBias;
+        for( size_t a = 0u; a < 3u; ++a )
+        {
+            job.halfSide[a] = mVoxelizer->getHalfSideVox( a );
+            job.halfNrm[a] = mVoxelizer->getHalfNrmVox( a );
+        }
+        job.halfMark = mark;
+        return mSideTracer( job );
+    }
+    //-------------------------------------------------------------------------
     void PhotonVoxelLighting::feedbackRegionPasses( const PhotonFeedbackActivation &boxes, uint32 passes,
                                                     PhotonVoxelLighting *chain )
     {

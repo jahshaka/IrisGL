@@ -78,12 +78,14 @@ namespace Ogre
                                                       "HalfSideZ", "HalfNrmX",  "HalfNrmY",  "HalfNrmZ",
                                                       "HalfMark" };
         /// What a whole build clears each volume to (PhotonVoxelizer::clearVoxels): zero, the halves' normals 0.5
-        /// (a half's own axis, VOXEL-R13).
+        /// (a half's own axis, VOXEL-R13), the mark (an integer volume: the clear's float value converted) UNJUDGED - its
+        /// geometry is new (GATHER-TRUTH-1 stage 1, F1).
         const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         const float kHalfNrmClear[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+        const float kMarkClear[4] = { float( PhotonVoxelizerSourceBase::kHalfMarkUnjudged ), 0.0f, 0.0f, 0.0f };
         const float *clearOf( size_t i )
         {
-            return i >= 13u && i < 16u ? kHalfNrmClear : kZero;
+            return i == 16u ? kMarkClear : i >= 13u && i < 16u ? kHalfNrmClear : kZero;
         }
 
         /// The copy job's parameters, EVERY one each dispatch (a clone keeps its last values): `clear` null = a copy,
@@ -330,11 +332,14 @@ namespace Ogre
         for( size_t i = 0u; i < kVolumes; ++i )
             mComputeTools->prepareForUavClear( mResourceTransitions, dst[i] );
         mRenderSystem->executeResourceTransition( mResourceTransitions );
-        const uint32 uZero[4] = { 0u, 0u, 0u, 0u };
         for( size_t i = 0u; i < kVolumes; ++i )
         {
             if( PixelFormatGpuUtils::isInteger( dst[i]->getPixelFormat() ) )
-                jahshaka::engine::detail::photonClearUavUint( mComputeTools, dst[i], uZero );
+            {
+                const float *cf = clearOf( i );   // (as the copy job converts it: setCopyParams)
+                const uint32 u[4] = { uint32( cf[0] ), uint32( cf[1] ), uint32( cf[2] ), uint32( cf[3] ) };
+                jahshaka::engine::detail::photonClearUavUint( mComputeTools, dst[i], u );
+            }
             else
                 jahshaka::engine::detail::photonClearUavFloat( mComputeTools, dst[i], clearOf( i ) );
         }

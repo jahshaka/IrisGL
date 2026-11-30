@@ -29,8 +29,12 @@
 // over the ray's bin. THE WORLD, movers in it (kRayMaskStill | kRayMaskMover, PHOTON-7 8A A4: a mover is GI geometry,
 // in the store - a ray that hits it reads its voxels; the hit's own sun rays every caster).
 // THE COUNTS: nine (rays, a card, a cascade, a back face, no sample, the sky, the sides gathered, sides with no sample,
-// the BURIED sides - jahRayOriginBuried) a dispatch, read back (GiStatus::voxelSides) - inside a watertight room the sky
-// stays 0.
+// the BURIED sides - jahRayOriginBuried, counted by the mark's judge) a dispatch, read back (GiStatus::voxelSides) - inside
+// a watertight room the sky stays 0.
+// THE JUDGE (GATHER-TRUTH-1 stage 1, the lead's ruling F1): the same job in its second mode writes the hidden halves' mark
+// - the ONE writer of it, dispatched before every injection over the injection's cells (PhotonComponent::injectCascade):
+// a voxel whose geometry was written since its last judge (a whole build, a scroll's entering slab, a region) is judged
+// BEFORE any light is injected into it.
 
 layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
 
@@ -43,6 +47,7 @@ layout( std140, set = 0, binding = 1 ) uniform Params
 	JahHitParams hit;   // THE HIT SET'S UNIFORMS (the one text)
 	vec4 knobs;		// x = the rays a side N, y = the reach (metres), z = the start's lift (the finest cell, metres), w = the mask
 	uvec4 cascade;	// x = this cascade's place in the hit set's chain, yz = its bricks along x and y, w = write the escape shares
+	uvec4 judge;	// THE MARK's JUDGE (w = 1): xyz the first brick of the box judged, the dispatch's groups (8 a brick) over it
 } p;
 #include "jah_world_exit.glsl"
 
@@ -66,8 +71,11 @@ layout( set = 0, binding = 41 ) uniform sampler3D halfNrmX;
 layout( set = 0, binding = 42 ) uniform sampler3D halfNrmY;
 layout( set = 0, binding = 43 ) uniform sampler3D halfNrmZ;
 /// GATHER-TRUTH-1 stage 1: THIS CASCADE's HIDDEN HALVES' MARK (PhotonVoxelizerSourceBase.h): a voxel's bit q set where half q's
-/// origin lies inside closed geometry (jahSideHidden); every listed voxel's word written whole, the light injection reads it
-layout( r8ui, set = 0, binding = 44 ) uniform writeonly uimage3D jahHalfMark;
+/// origin lies inside closed geometry, bit 6 (kHalfMarkUnjudged) where no judge has passed it since its geometry was
+/// written. ONE WRITER: this job's JUDGE (p.judge.w = 1, dispatched before every injection over its cells) writes a
+/// judged voxel's word whole; the bounce's gather (p.judge.w = 0) reads it - a marked or an unjudged half gathers nothing.
+layout( r8ui, set = 0, binding = 44 ) uniform uimage3D jahHalfMark;
+const uint kHalfMarkUnjudged = 64u;
 
 // ---- THE HIT SET (ScreenProbeGather.h HitSetSources; RayQueryTier::gatherCards' kCardGatherHitSlots) ----------------
 layout( set = 0, binding = 5 ) uniform sampler3D voxelHalf[kMaxCascades];   // VOXEL-R13: the half store
@@ -167,31 +175,31 @@ bool jahSideInside( vec3 o, vec3 n )
 	return inside;
 }
 
+/// THE JUDGE OF A HALF (the mark's one writer, main's judge mode): HIDDEN where its start (the gather's own origin, the
+/// lift along n from world point P) is BURIED (jahRayOriginBuried: the lift crosses a front face - the origin behind a
+/// surface; `pointError` its stored position's quantum along n) or lies INSIDE closed geometry (jahSideInside) - the
+/// lift's form and the winding's form of one law. ONE call site.
+bool jahSideHidden( vec3 P, vec3 n, float pointError, inout uint c[9] )
+{
+	const vec3 origin = jahRayOrigin( P, n, 0.0, p.knobs.z );
+	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ) ) )
+	{
+		++c[kCountBuried];
+		return true;
+	}
+	return jahSideInside( origin, n );
+}
+
 /// THE SIDE'S GATHER (the head of this file): the mean of the N rays' answers from world point P along the side's
-/// world normal n; `sky` counts the misses. A BURIED side (jahRayOriginBuried: its lift crosses a front face - its
-/// origin behind a surface, inside a solid) gathers nothing; `pointError` its stored position's quantum along n.
-/// `hidden`: the half is HIDDEN (jahSideInside, or buried - the lift's own form of the same law: its origin behind a
-/// surface) - it gathers nothing and the bounce writes it out of both stores.
-vec3 jahSideGatherTlas( vec3 P, vec3 n, float pointError, inout uint c[9], out float share, out bool hidden )
+/// world normal n; `sky` counts the misses. A half the mark holds hidden (or unjudged) is never gathered (main).
+vec3 jahSideGatherTlas( vec3 P, vec3 n, inout uint c[9], out float share )
 {
 	share = 0.0;
-	hidden = false;
 	// THE RAYS AT THEIR LAW (GATHER-HANG-1 stage 2; CODING_RULES section 2): each ray a trip, each tracing one - the host
 	// writes max( rays, 1 ), the tier's count or the door gi.truthRays' at most 4096 (OgreFrameMonitor.cpp); the float
 	// tested by its bits before it steers
 	const int rays = finite1( p.knobs.x ) ? clamp( int( min( p.knobs.x, 4096.0 ) ), 1, 4096 ) : 1;
 	const vec3 origin = jahRayOrigin( P, n, 0.0, p.knobs.z );
-	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ) ) )
-	{
-		++c[kCountBuried];
-		hidden = true;
-		return vec3( 0.0 );
-	}
-	if( jahSideInside( origin, n ) )
-	{
-		hidden = true;
-		return vec3( 0.0 );
-	}
 	const mat3 basis = jahConeBasisWorld( n );
 	const float binCos = 1.0 - 1.0 / float( rays );
 	const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
@@ -268,16 +276,21 @@ vec3 jahSideGatherTlas( vec3 P, vec3 n, float pointError, inout uint c[9], out f
 
 void main()
 {
+	// THE JUDGE (p.judge.w = 1; GATHER-TRUTH-1 stage 1's one writer of the mark): the box of bricks from p.judge.xyz, 8
+	// groups a brick along x - no list, no scratch, no shares; it judges the voxels still UNJUDGED and leaves the rest.
+	const bool jahJudge = p.judge.w != 0u;
 	// THE LIST'S LAW (NONDET-1 D, R8-1): the group's row inside the list's buffer and the scratch's rows (6144 words a
 	// slot), its brick inside the cascade's bricks (its resolution over 8) - the whole group returns, before any subgroup op
-	if( gl_WorkGroupID.y >= uint( jahFbList.length() ) || ( gl_WorkGroupID.y + 1u ) * 6144u > uint( jahSideGather.length() ) )
+	if( !jahJudge &&
+		( gl_WorkGroupID.y >= uint( jahFbList.length() ) || ( gl_WorkGroupID.y + 1u ) * 6144u > uint( jahSideGather.length() ) ) )
 		return;
-	const uint packed = jahFbList[gl_WorkGroupID.y];
-	const uvec3 brick = uvec3( packed & 1023u, ( packed >> 10u ) & 1023u, packed >> 20u );
+	const uint packed = jahJudge ? 0u : jahFbList[gl_WorkGroupID.y];
+	const uvec3 brick = jahJudge ? p.judge.xyz + uvec3( gl_WorkGroupID.x / 8u, gl_WorkGroupID.y, gl_WorkGroupID.z )
+								 : uvec3( packed & 1023u, ( packed >> 10u ) & 1023u, packed >> 20u );
 	const int cc = int( p.cascade.x );
 	if( any( greaterThanEqual( brick, uvec3( textureSize( voxelCovP[cc], 0 ) ) / 8u ) ) )
 		return;
-	const uint sub = gl_WorkGroupID.x;
+	const uint sub = gl_WorkGroupID.x % 8u;
 	const uvec3 cell = brick * 8u + uvec3( sub & 1u, ( sub >> 1u ) & 1u, sub >> 2u ) * 4u + gl_LocalInvocationID.xyz;
 	const uvec3 inBrick = cell - brick * 8u;
 	const uint base = ( gl_WorkGroupID.y * 512u + inBrick.x + 8u * inBrick.y + 64u * inBrick.z ) * 12u;
@@ -290,11 +303,18 @@ void main()
 	vec3 gathered[6] = vec3[6]( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) );
 	float shares[6] = float[6]( 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 );
 	float halfK[6] = float[6]( 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 );
-	uint hiddenMask = 0u;   // (bit q: half q hidden - a bitmask, never a local array indexed by data)
 	const ivec3 ic = ivec3( cell );
-	const vec4 covP = texelFetch( voxelCovP[cc], ic, 0 ), covN = texelFetch( voxelCovN[cc], ic, 0 );
+	// THE MARK: the judge's input (is this voxel still unjudged?) and the gather's (bit q: half q hidden - a bitmask,
+	// never a local array indexed by data; an UNJUDGED voxel's six halves gather nothing - none holds light until judged)
+	const uint mark = imageLoad( jahHalfMark, ic ).x;
+	const bool unjudged = ( mark & kHalfMarkUnjudged ) != 0u;
+	uint hiddenMask = jahJudge ? 0u : unjudged ? 63u : ( mark & 63u );
+	// (the judge reads nothing more of a judged voxel)
+	const bool reads = unjudged || !jahJudge;
+	const vec4 covP = reads ? texelFetch( voxelCovP[cc], ic, 0 ) : vec4( 0.0 );
+	const vec4 covN = reads ? texelFetch( voxelCovN[cc], ic, 0 ) : vec4( 0.0 );
 	const float coverage = max( max( max( covP.x, covP.y ), covP.z ), max( max( covN.x, covN.y ), covN.z ) );
-	if( coverage > 0.0 )
+	if( coverage > 0.0 && reads )
 	{
 		const vec3 invSize = p.hit.voxelInvSize[cc].xyz;
 		const vec3 invRes = invSize * p.hit.voxelInvSize[cc].w;   // 1 / the resolution per axis
@@ -322,13 +342,22 @@ void main()
 			const float posQ = cellW * ( 0.5 / 65535.0 + 0.5 / 1023.0 * clamp( pO / o, 0.0, 1.0 ) ) / o +
 							   cellW * ( 0.5 / 512.0 ) / max( o, 1.0 / 512.0 ) *
 								   ( 1.0 - abs( nWorld[a] ) );
-			bool hidden;
-			gathered[q] = jahSideGatherTlas( P, nWorld, posQ, c, shares[q], hidden );
-			if( hidden )
-				hiddenMask |= 1u << uint( q );
+			if( jahJudge )
+			{
+				if( jahSideHidden( P, nWorld, posQ, c ) )
+					hiddenMask |= 1u << uint( q );
+			}
+			else if( ( ( hiddenMask >> uint( q ) ) & 1u ) == 0u )
+				gathered[q] = jahSideGatherTlas( P, nWorld, c, shares[q] );
 		}
 	}
-	if( p.cascade.w == 1u && coverage > 0.0 )
+	if( jahJudge )
+	{
+		// (the judged word whole: the six bits, the unjudged bit cleared - a voxel with no coverage judged empty)
+		if( unjudged )
+			imageStore( jahHalfMark, ic, uvec4( hiddenMask, 0u, 0u, 0u ) );
+	}
+	else if( p.cascade.w == 1u && coverage > 0.0 )
 	{
 		// THE ESCAPE SHARES per voxel (the openings' instrument; VOXEL-R13 stage 2: per half - the most any half's rays
 		// exit, and the halves' coverage-weighted mean)
@@ -348,14 +377,16 @@ void main()
 			jahSideShare[idx] = uint( round( clamp( most, 0.0, 1.0 ) * 255.0 ) ) |
 								( uint( round( clamp( mean, 0.0, 1.0 ) * 255.0 ) ) << 8u ) | ( 1u << 16u );
 	}
-	for( int q = 0; q < 6; ++q )
+	if( !jahJudge )
 	{
-		jahSideGather[base + 2u * uint( q )] = packHalf2x16( gathered[q].xy );
-		// (the second word's high half: the half's HIDDEN mark for the bounce that follows - 1 or 0)
-		jahSideGather[base + 2u * uint( q ) + 1u] =
-			packHalf2x16( vec2( gathered[q].z, ( ( hiddenMask >> uint( q ) ) & 1u ) != 0u ? 1.0 : 0.0 ) );
+		for( int q = 0; q < 6; ++q )
+		{
+			jahSideGather[base + 2u * uint( q )] = packHalf2x16( gathered[q].xy );
+			// (the second word's high half: the half's HIDDEN mark for the bounce that follows - 1 or 0)
+			jahSideGather[base + 2u * uint( q ) + 1u] =
+				packHalf2x16( vec2( gathered[q].z, ( ( hiddenMask >> uint( q ) ) & 1u ) != 0u ? 1.0 : 0.0 ) );
+		}
 	}
-	imageStore( jahHalfMark, ic, uvec4( hiddenMask, 0u, 0u, 0u ) );
 	for( uint k = 0u; k < 9u; ++k )
 	{
 		const uint s = subgroupAdd( c[k] );

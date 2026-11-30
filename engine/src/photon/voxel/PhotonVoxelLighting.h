@@ -66,8 +66,13 @@ namespace Ogre
         /// starts on its faces along their normal
         TextureGpu *halfSide[3] = { nullptr, nullptr, nullptr };
         TextureGpu *halfNrm[3] = { nullptr, nullptr, nullptr };
-        /// GATHER-TRUTH-1 stage 1: the cascade's hidden halves' mark (PhotonVoxelizerSourceBase.h), the job writes it
+        /// GATHER-TRUTH-1 stage 1: the cascade's hidden halves' mark (PhotonVoxelizerSourceBase.h): the gather reads it
         TextureGpu *halfMark = nullptr;
+        /// ...and THE JUDGE (the lead's ruling F1): the job in its mode that WRITES the mark - the one writer - over the
+        /// bricks [judgeLo, judgeHi) (no list, no arguments, no scratch: PhotonVoxelLighting::judgeHalfMarks)
+        bool judge = false;
+        uint32 judgeLo[3] = { 0u, 0u, 0u };
+        uint32 judgeHi[3] = { 0u, 0u, 0u };
     };
 
     class PhotonVoxelizerSourceBase;
@@ -513,6 +518,11 @@ namespace Ogre
         /// 1 traced, 0 the scene does not trace (the voxel rays: the no-ray route), 2 the scene traces but its structure
         /// is not there (the voxel rays this pass, counted by the tracer).
         void setSideTracer( std::function<int( const PhotonVoxelSideTrace & )> tracer ) { mSideTracer = std::move( tracer ); }
+        /// THE HIDDEN HALVES' JUDGE (GATHER-TRUTH-1 stage 1, the lead's ruling F1): the side tracer in its judge mode over
+        /// the bricks holding the cells [cellLo, cellHi) - every voxel there still UNJUDGED (its geometry written since its
+        /// last judge: PhotonVoxelizerSourceBase.h kHalfMarkUnjudged) gets its mark; a judged one is left. The tracer's
+        /// answer (1 judged; 0 or 2 not: the caller keeps the cells owed - PhotonComponent::injectCascade).
+        int judgeHalfMarks( const uint32 cellLo[3], const uint32 cellHi[3] );
         /// the chain's side-gather scratch for at least `bricks` listed bricks (the frame's brick-pass count; grown once a
         /// frame BEFORE the selections, on the innermost cascade)
         void ensureSideGather( uint32 bricks );

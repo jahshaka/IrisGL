@@ -641,9 +641,12 @@
 	// term's), and the fused step 0's input below (the directional level 0 is composited from the same values). Level 0
 	// holds nothing else: the two sides the store held are deleted (VOXEL-R13 stage 2).
 	// A HIDDEN HALF (GATHER-TRUTH-1 stage 1: its bit in the mark, rq_voxel_sides.comp's winding test - its origin inside
-	// closed geometry) holds nothing in either store: written (0, 0, 0, 0) by every injection, whole or delta, so no
-	// relight restores what the bounce zeroed (the mark lives with the voxeliser's geometry: a build clears it)
-	const uint jahHiddenMask = texelFetch( voxelHalfMark, int3( voxelId ), 0 ).x;
+	// closed geometry) holds nothing in either store: written (0, 0, 0, 0) by every injection, whole or delta. The mark's
+	// judge runs before every injection over its cells (PhotonComponent::injectCascade); a voxel it could not judge yet
+	// (its bit 6, kHalfMarkUnjudged: the judge waited) is injected NO light - its six halves (0, 0, 0, 0) - and its cells
+	// stay owed to an injection after its judge, so no light ever enters a half whose mark is unjudged
+	const uint jahMarkWord = texelFetch( voxelHalfMark, int3( voxelId ), 0 ).x;
+	const uint jahHiddenMask = ( jahMarkWord & 64u ) != 0u ? 63u : jahMarkWord;
 	float4 jahHalfVal[6];
 	@foreach( 2, jh )
 	@foreach( 3, ja )
