@@ -1509,10 +1509,6 @@ constexpr ArmDef kArms[] = {
       "passes a brick whose injection moved it this frame - it is carried - and the stopped bricks accumulate the "
       "selection's carried section alone (the passed bricks' moves unread): a carried brick's injection is then the "
       "only route to its stopped neighbours. 0 = shipped." },
-    { ArmId::GiVoxelSideRingWide, 0.0, 0.0, 1.0,
-      "A MEASURING ARM (MATERIAL-SWAP-1 stage 5 (b), the lead's word; its own commit, reverted after the one "
-      "measurement): 1 = the voxel sides' TLAS gather takes its call slots from a ring of 384 (128 a frame in "
-      "flight), so a four-cascade mover's region passes never wait for a slot. 0 = shipped (96 slots)." },
     { ArmId::ShadowCasterCull, 1.0, 0.0, 1.0,
       "THE CASTER CULL BY THE LIGHT'S OWN DEPTH (ENGINE-UPGRADE-U5 stage 4): 1 = shipped, a sun map's Atom "
       "casters are tested against the previous frame's depth pyramid of that map, the rejected tested again "

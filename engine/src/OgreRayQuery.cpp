@@ -2240,8 +2240,7 @@ public:
 
 private:
     /// a scene's ring of call slots (a frame records one call a cascade pass: kVoxelSideRing covers its frames in flight)
-    static constexpr unsigned kVoxelSideRing = 384u;   // MEASURING ARM gi.voxelSideRingWide: 96 used unless it is set
-    unsigned voxelSideRingUsed() const { return arm(ArmId::GiVoxelSideRingWide, false) ? kVoxelSideRing : 96u; }
+    static constexpr unsigned kVoxelSideRing = 96u;
     struct VoxelSideView {
         VkDescriptorSet sets[kVoxelSideRing] = {};
         RawBuffer       params[kVoxelSideRing];
@@ -12315,7 +12314,7 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     if (!inputsMade("the voxel sides", halfViews, 6u) || !inputsMade("the voxel sides (the mark)", &markView, 1u) || !hitSetInputsMade(*this, "the voxel sides (its hit set)", hs))
         return wait();
     foldVoxelSideCounts(v);
-    const unsigned slot = v.call % voxelSideRingUsed();
+    const unsigned slot = v.call % kVoxelSideRing;
     if (v.countsPending[slot]) return wait();   // a call slot still in flight (more passes a frame than the ring holds)
     std::string err;
     if ((!v.params[slot].buffer &&
