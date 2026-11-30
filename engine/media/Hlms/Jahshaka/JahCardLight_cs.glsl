@@ -130,14 +130,6 @@ struct CardRelight
 	uvec4 lampIds[12];
 };
 layout( std430, ogre_U0 ) readonly restrict buffer relightLayout { CardRelight relights[]; };
-/// The table slot of a lamp's world id, or -1: the lamp is past the table (its visibility the overflow's byte).
-int jahCardLampSlot( uvec4 ids[12], uint id )
-{
-	for( int k = 0; k < int( kJahCardLampTable ); ++k )
-		if( ids[k >> 2][k & 3] == id )
-			return k;
-	return -1;
-}
 
 // ONE LIGHT, in WORLD space, in the pass buffer's own layout (OgreHlmsPbs.cpp's
 // light0Buf writer): position.xyz = the position, or the direction TOWARDS a

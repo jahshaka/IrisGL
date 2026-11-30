@@ -94,13 +94,8 @@ vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float
 			L = d / dist;
 			// ITS OWN BIT: its world id (word 31) in the card's lamp table, or the overflow's byte past it
 			const uint id = T.u[o + 31u];
-			float lampVis = jahSunVisRest( lampBits );
-			for( int q = 0; q < int( kJahCardLampTable ); ++q )
-				if( lampIds[q >> 2][q & 3] == id )
-				{
-					lampVis = jahSunVisLamp( lampBits, uint( q ) );
-					break;
-				}
+			const int slot = jahCardLampSlot( lampIds, id );
+			const float lampVis = slot >= 0 ? jahSunVisLamp( lampBits, uint( slot ) ) : jahSunVisRest( lampBits );
 			vis = lampVis * jahLightAttenuation( dist, v1.w, v2.w );
 			if( type == 2 )
 			{

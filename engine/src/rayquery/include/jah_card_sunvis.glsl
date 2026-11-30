@@ -35,6 +35,51 @@ float jahSunVisLamp( uvec4 t, uint j )
 {
 	return jahSunVisBit( jahSunVisMask( t ), j ) ? 1.0 : jahSunVisBit( jahSunVisThroughMask( t ), j ) ? jahSunVisThrough( t ) : 0.0;
 }
+/// THE TABLE SLOT of a lamp's world id in a card's lamp table, or -1: the lamp is past the table (its visibility the
+/// overflow's byte). The LOWEST slot holding the id wins. The table is read by literal indices only (DYN-INDEX-1: a local
+/// array indexed by a non-constant is the driver's miscompile class), its twelve words scanned from the last to the first.
+int jahCardLampSlot( uvec4 ids[12], uint id )
+{
+	int slot = -1;
+	bvec4 e;
+	e = equal( ids[11], uvec4( id ) );
+	if( any( e ) )
+		slot = 44 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[10], uvec4( id ) );
+	if( any( e ) )
+		slot = 40 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[9], uvec4( id ) );
+	if( any( e ) )
+		slot = 36 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[8], uvec4( id ) );
+	if( any( e ) )
+		slot = 32 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[7], uvec4( id ) );
+	if( any( e ) )
+		slot = 28 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[6], uvec4( id ) );
+	if( any( e ) )
+		slot = 24 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[5], uvec4( id ) );
+	if( any( e ) )
+		slot = 20 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[4], uvec4( id ) );
+	if( any( e ) )
+		slot = 16 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[3], uvec4( id ) );
+	if( any( e ) )
+		slot = 12 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[2], uvec4( id ) );
+	if( any( e ) )
+		slot = 8 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[1], uvec4( id ) );
+	if( any( e ) )
+		slot = 4 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	e = equal( ids[0], uvec4( id ) );
+	if( any( e ) )
+		slot = 0 + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	return slot;
+}
 uint jahSunVisByte( float v ) { return uint( clamp( v, 0.0, 1.0 ) * 255.0 + 0.5 ); }
 /// The texel: `sun`, `rest` and `through` in [0, 1] (8-bit each), `mask` and `throughMask` 48 bits each.
 uvec4 jahSunVisPack( float sun, float rest, float through, uvec2 mask, uvec2 throughMask )
