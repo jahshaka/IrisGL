@@ -150,6 +150,8 @@ vec4 jahCardLobe( float v, float r )
 #define JAH_RAY_ORIGIN_INSIDE_REACH( o, d ) jahWorldExitT( ( o ), ( d ), p.knobs.y )
 #include "jah_ray_origin.glsl"
 #include "jah_voxel_halves.glsl"
+// THE GATHER's TRIPS: the cosine set and the NEE draws, self-normalised (GATHER-TRUTH-1 stage 4; the card gather's the same)
+#include "jah_gather_trip.glsl"
 
 const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, kCountNoSample = 4u, kCountSky = 5u,
 		   kCountTexels = 6u, kCountEmpty = 7u, kCountBuried = 8u;
@@ -194,13 +196,19 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 	const int rays = finite1( p.knobs.x ) ? clamp( int( min( p.knobs.x, 4096.0 ) ), 1, 4096 ) : 1;
 	const mat3 basis = jahConeBasisWorld( n );
 	const float binCos = 1.0 - 1.0 / float( rays );
-	const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
-	const float spread = sqrt( 2.0 / float( rays ) );
+	const float setTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
+	const float setSpread = sqrt( 2.0 / float( rays ) );
 	vec3 sum = vec3( 0.0 );
 	float taken = 0.0;
-	for( int i = 0; i < rays; ++i )
+	// THE TRIPS (jah_gather_trip.glsl): the cosine set, then the NEE draws where a target reaches (self-normalised)
+	float W;
+	const int M = jahGatherDraws( origin, n, W );
+	for( int i = 0; i < rays + M; ++i )
 	{
-		const vec3 dir = normalize( basis * jahRayCosineDir( i, rays ) );
+		vec3 dir;
+		float w, binTan, spread;
+		if( !jahGatherTrip( i, rays, M, W, origin, n, basis, setTan, setSpread, dir, w, binTan, spread ) )
+			continue;
 		++c[kCountRays];
 		const float tMax = jahWorldExitT( origin, dir, p.knobs.y );   // a miss is an EXIT (10-3 R4)
 		JahRq rq;
@@ -211,7 +219,7 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 		JAH_RQ_PROCEED_PANES( rq, panes, cut )
 		if( cut )
 		{
-			taken += 1.0;   // a cut ray answers as a black hit at the ray's end (jah_rq_alpha.glsl THE BOUND)
+			taken += M > 0 ? w : 1.0;   // a cut ray answers as a black hit at the ray's end (jah_rq_alpha.glsl THE BOUND)
 			continue;
 		}
 		// THE PANES IN FRONT (PHOTON-7 10-4 R7): their own light and the throughput past them (jah_rq_panes.glsl) - on a
@@ -223,9 +231,9 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 			paneLight = jahPanesOwnLight( panes, origin, dir, through );
 		if( !committed )
 		{
-			sum += paneLight + through * jahEnvCone( dir, binTan );
-			taken += 1.0;
-			share += 1.0 / float( rays );   // an exit: the sky (the escape share, 11-2 (6))
+			jahGatherTake( sum, taken, paneLight + through * jahEnvCone( dir, binTan ), w, M );
+			if( i < rays )
+				share += 1.0 / float( rays );   // an exit: the sky (the escape share, 11-2 (6): the cosine set's; a draw adds none)
 			++c[kCountSky];
 			continue;
 		}
@@ -239,8 +247,7 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 		const bool known = jahHitWoundNormal( slot, geomIdx, prim, toWorld, wound );
 		if( known && dot( wound, dir ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
 		{
-			sum += paneLight;
-			taken += 1.0;
+			jahGatherTake( sum, taken, paneLight, w, M );
 			++c[kCountBack];
 			continue;
 		}
@@ -256,8 +263,7 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 			++c[kCountNoSample];
 			continue;
 		}
-		sum += paneLight + through * radiance;
-		taken += 1.0;
+		jahGatherTake( sum, taken, paneLight + through * radiance, w, M );
 		++c[source == 1u ? kCountCard : kCountVoxel];
 	}
 	++c[kCountTexels];
