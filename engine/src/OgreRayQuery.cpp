@@ -13671,6 +13671,10 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
     }
     VkCommandBuffer cmd = frameCmd();
     if (!cmd) return;
+    // THE STAND-INS' FIRST CLEAR (as every other reader of them records it): with no fog volume the air reads
+    // mDummyVolume, made UNDEFINED by ensureDummyImages - a frame whose hit list is live before any reflection or
+    // gather ran (the startup gate's world) bound it unwritten (VUID-vkCmdDraw-None-09600 under the validation layer)
+    clearDummyImages(cmd);
     // The traces' writes to the mean and the atlas (compute, before the decode
     // pass) are read and rewritten here.
     {
