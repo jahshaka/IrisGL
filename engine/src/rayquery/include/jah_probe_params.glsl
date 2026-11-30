@@ -282,9 +282,9 @@ struct JahProbeRecord
 	/// projected onto the nine real spherical harmonics L0..L2 over WORLD axes,
 	/// already CONVOLVED with the clamped cosine and divided by pi, its DC
 	/// coefficient ANCHORED so that the SH at the probe's own normal is the exact
-	/// quadrature there (rq_probe_filter.comp says why) — so
-	/// jahProbeShEval( record, n ) IS E(n)/pi, the unit `envColourD` takes, at
-	/// the normal n. Coefficient k, channel c lives at flat float 3k + c of the
+	/// quadrature there (rq_probe_filter.comp says why) — so the record's SH
+	/// evaluated at the normal n (rq_probe_integrate.comp's shEvalAt) IS E(n)/pi,
+	/// the unit `envColourD` takes. Coefficient k, channel c lives at flat float 3k + c of the
 	/// seven vec4s (27 floats; the 28th is unused).
 	vec4 sh[7];
 	/// xyz = THE DRAWN SURFACE'S GEOMETRIC NORMAL at the probe (jah_geometric_normal.glsl at its placement; the shading
@@ -317,41 +317,23 @@ float jahShCosineOverPi( int k )
 	return k == 0 ? 1.0 : ( k < 4 ? 2.0 / 3.0 : 0.25 );
 }
 
-/// Coefficient k of a record's SH (rgb).
-vec3 jahProbeShCoeff( JahProbeRecord r, int k )
-{
-	const int f = 3 * k;
-	return vec3( r.sh[( f ) >> 2][( f ) & 3], r.sh[( f + 1 ) >> 2][( f + 1 ) & 3],
-				 r.sh[( f + 2 ) >> 2][( f + 2 ) & 3] );
-}
-
-/// E(n)/pi from a record's SH at the unit normal n, over the first `bands`
-/// coefficients (9 = L0..L2; 4 = L0..L1). Clamped at zero: a band-limited
-/// reconstruction rings below zero where the radiance has a hard edge, and a
-/// negative irradiance is not light.
-vec3 jahProbeShEval( JahProbeRecord r, vec3 n, int bands )
-{
-	float y[9];
-	jahShBasis9( n, y );
-	vec3 e = vec3( 0.0 );
-	for( int k = 0; k < 9; ++k )
-	{
-		if( k >= bands )
-			break;
-		e += jahProbeShCoeff( r, k ) * y[k];
-	}
-	return max( e, vec3( 0.0 ) );
-}
-
-/// ...the same sum WITHOUT the clamp — the anchor needs the raw value the DC
-/// coefficient corrects.
+/// E(n)/pi from a record's SH at the unit normal n over the nine coefficients, WITHOUT the clamp — the anchor needs the
+/// raw value the DC coefficient corrects. Coefficient k is read at the record's flat floats 3k..3k+2 by literal swizzles
+/// (DYN-INDEX-1: no local array indexed by a non-constant), summed in k's order.
 vec3 jahProbeShEval9Raw( JahProbeRecord r, vec3 n )
 {
 	float y[9];
 	jahShBasis9( n, y );
 	vec3 e = vec3( 0.0 );
-	for( int k = 0; k < 9; ++k )
-		e += jahProbeShCoeff( r, k ) * y[k];
+	e += vec3( r.sh[0].x, r.sh[0].y, r.sh[0].z ) * y[0];
+	e += vec3( r.sh[0].w, r.sh[1].x, r.sh[1].y ) * y[1];
+	e += vec3( r.sh[1].z, r.sh[1].w, r.sh[2].x ) * y[2];
+	e += vec3( r.sh[2].y, r.sh[2].z, r.sh[2].w ) * y[3];
+	e += vec3( r.sh[3].x, r.sh[3].y, r.sh[3].z ) * y[4];
+	e += vec3( r.sh[3].w, r.sh[4].x, r.sh[4].y ) * y[5];
+	e += vec3( r.sh[4].z, r.sh[4].w, r.sh[5].x ) * y[6];
+	e += vec3( r.sh[5].y, r.sh[5].z, r.sh[5].w ) * y[7];
+	e += vec3( r.sh[6].x, r.sh[6].y, r.sh[6].z ) * y[8];
 	return e;
 }
 
