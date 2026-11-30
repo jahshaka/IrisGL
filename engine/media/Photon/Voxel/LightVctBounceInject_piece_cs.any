@@ -246,12 +246,16 @@
 		bool hiddenHalf = false;
 		if( jahGathers )
 		{
-			const float2 jahRg = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q )] ) : float2( 0, 0 );
-			const float2 jahB = jahRowIn ? unpackHalf2x16( jahSideGather[jahBase + 2u * uint( q ) + 1u] ) : float2( 0, 0 );
-			hiddenHalf = jahB.y > 0.5f;
+			// (the gather at 21 bits a channel - an f32's bits 30..10 - and the hidden mark in bit 31: rq_voxel_sides.comp's
+			// write says why never a half)
+			const uint jahW0 = jahRowIn ? jahSideGather[jahBase + 2u * uint( q )] : 0u;
+			const uint jahW1 = jahRowIn ? jahSideGather[jahBase + 2u * uint( q ) + 1u] : 0u;
+			const float3 jahG = uintBitsToFloat( uint3( jahW0 & 0x1FFFFFu, ( jahW0 >> 21u ) | ( ( jahW1 & 0x3FFu ) << 11u ),
+														( jahW1 >> 10u ) & 0x1FFFFFu ) << 10u );
+			hiddenHalf = ( jahW1 >> 31u ) != 0u;
 			const float k = min( q < 3 ? jahCovP[q % 3] : jahCovN[q % 3], 1.0f );
 			if( k > 0.0f )
-				target.xyz += reemit * float3( jahRg.x, jahRg.y, jahB.x ) * k;
+				target.xyz += reemit * jahG * k;
 		}
 		if( hiddenHalf )
 		{

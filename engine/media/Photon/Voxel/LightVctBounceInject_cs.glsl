@@ -76,8 +76,8 @@ layout( std430, ogre_U2 ) restrict coherent buffer jahBrickLayout { uint jahBric
 layout( std430, ogre_U3 ) restrict readonly buffer jahFbListLayout { uint jahFbList[]; };
 layout( std430, ogre_U4 ) restrict coherent buffer jahFbStateLayout { uint jahFbState[]; };
 // PHOTON-7 stage 10, 10-2b: THE SIDES' GATHER BY TLAS RAYS (rayquery/rq_voxel_sides.comp, dispatched before this job over the
-// same list): per listed brick slot, per voxel of it (x + 8 y + 64 z), per side, the gathered radiance as two
-// packHalf2x16 words.
+// same list): per listed brick slot, per voxel of it (x + 8 y + 64 z), per half, the gathered radiance at 21 bits a channel
+// and the half's hidden mark, two words (rq_voxel_sides.comp's write).
 layout( std430, ogre_U5 ) restrict readonly buffer jahSideGatherLayout { uint jahSideGather[]; };
 // MATERIAL-SWAP-1 stage 4, THE BAND's OPERATOR BOUND: the feedback's arguments (PhotonBrickFeedback_cs.glsl's fbArgs; this
 // pass's indirect dispatch reads its words 0..2) - word [17] the largest prior a' this cascade's passes met since its last
