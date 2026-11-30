@@ -22,6 +22,8 @@
 #ifndef JAH_RQ_EMITTERS_GLSL
 #define JAH_RQ_EMITTERS_GLSL
 
+#include "jah_gather_nee.glsl"   // (the cone's draw, jahConeDraw)
+
 /// The words a target (OgreRayQuery.cpp kEmitterWords) and the most a shader walks (the tier's cap is at most this:
 /// GiQualityFacts::emitterTargets; a corrupt count is clamped here, the bounded-loop law).
 const uint kJahEmitterWords = 12u;
@@ -34,11 +36,18 @@ const uint kJahPortalSlot = 0xFFFFFFFFu;
 /// the mirror's plane, its sphere the lamp's widened by the mirror's lobe - C2's image draw takes these alone; its words
 /// 5 / 6 hold the mirror's instance slot and the lamp's index in the light table (uint bits), word 4 its weight
 const uint kJahImageSlot = 0xFFFFFFFEu;
-/// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters (the reflection's NEE), the sky's portals (C2's sky NEE)
-const uint kJahNeeKindEmitters = 0u, kJahNeeKindPortals = 1u, kJahNeeKindImages = 2u;
+/// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters (the reflection's NEE), the sky's portals (C2's sky NEE);
+/// kJahNeeKindGather the emitters BY THE GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: words 8-11, the mesh's true
+/// radius; the world caches' gathers, jah_gather_trip.glsl)
+const uint kJahNeeKindEmitters = 0u, kJahNeeKindPortals = 1u, kJahNeeKindImages = 2u, kJahNeeKindGather = 3u;
 uint jahEmitterKindOf( uint slot )
 {
 	return slot == kJahPortalSlot ? kJahNeeKindPortals : ( slot == kJahImageSlot ? kJahNeeKindImages : kJahNeeKindEmitters );
+}
+/// A target of `slot` is one strategy `kind` draws.
+bool jahNeeKindTakes( uint kind, uint slot )
+{
+	return jahEmitterKindOf( slot ) == ( kind == kJahNeeKindGather ? kJahNeeKindEmitters : kind );
 }
 
 uint jahEmitterCount()
@@ -50,7 +59,7 @@ uint jahEmitterCount()
 	return min( T.u[6], kJahEmitterMax );
 }
 
-/// ONE TARGET: its sphere, its radiance's largest channel, its slot.
+/// ONE TARGET: its sphere (the reflection's, or the gather's tight one), its radiance's largest channel, its slot.
 struct JahEmitter
 {
 	vec3 c;
@@ -58,13 +67,14 @@ struct JahEmitter
 	float lmax;
 	uint slot;
 };
-JahEmitter jahEmitterAt( uint i )
+JahEmitter jahEmitterAt( uint i, bool gatherSphere )
 {
 	JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
 	const uint b = T.u[5] + i * kJahEmitterWords;
+	const uint s = b + ( gatherSphere ? 8u : 0u );
 	JahEmitter e;
-	e.c = uintBitsToFloat( uvec3( T.u[b], T.u[b + 1u], T.u[b + 2u] ) );
-	e.r = uintBitsToFloat( T.u[b + 3u] );
+	e.c = uintBitsToFloat( uvec3( T.u[s], T.u[s + 1u], T.u[s + 2u] ) );
+	e.r = uintBitsToFloat( T.u[s + 3u] );
 	const vec3 L = uintBitsToFloat( uvec3( T.u[b + 4u], T.u[b + 5u], T.u[b + 6u] ) );
 	e.lmax = max( max( L.x, L.y ), L.z );
 	e.slot = T.u[b + 7u];
@@ -142,6 +152,27 @@ struct JahNeePick
 	float pdfL;   // p_l( L )
 	uint slot;    // the chosen target's (the hit-rate counter's)
 };
+/// THE TARGETS' WALK (the pick's (1) and (3), and the gather's cosine rays' density, jah_gather_trip.glsl): W, the sum of
+/// Lmax_e Omega_e over the kind's gated targets, and - returned - the sum of Lmax_e over those whose set holds L (haveL):
+/// p_l( L ) = that sum / W.
+float jahNeeWalk( vec3 x, vec3 g, vec3 R, float alpha, vec3 L, bool haveL, uint kind, out float W )
+{
+	W = 0.0;
+	float sum = 0.0;
+	const uint n = jahEmitterCount();
+	const bool gatherSphere = kind == kJahNeeKindGather;
+	for( uint i = 0u; i < n; ++i )
+	{
+		const JahEmitter e = jahEmitterAt( i, gatherSphere );
+		const JahEmitterCone k = jahEmitterConeFrom( e, x );
+		if( !jahNeeKindTakes( kind, e.slot ) || !( e.lmax > 0.0 ) || !jahEmitterGate( k, g, R, alpha ) )
+			continue;
+		W += e.lmax * k.omega;
+		if( haveL && jahEmitterConeHolds( k, g, L ) )
+			sum += e.lmax;
+	}
+	return sum;
+}
 JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb, vec3 u, uint kind )
 {
 	JahNeePick o;
@@ -154,18 +185,9 @@ JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb
 	const uint n = jahEmitterCount();
 	if( n == 0u )
 		return o;
+	const bool gatherSphere = kind == kJahNeeKindGather;
 	// (1) W and the BRDF direction's sum
-	float sumB = 0.0;
-	for( uint i = 0u; i < n; ++i )
-	{
-		const JahEmitter e = jahEmitterAt( i );
-		const JahEmitterCone k = jahEmitterConeFrom( e, x );
-		if( jahEmitterKindOf( e.slot ) != kind || !( e.lmax > 0.0 ) || !jahEmitterGate( k, g, R, alpha ) )
-			continue;
-		o.W += e.lmax * k.omega;
-		if( haveLb && jahEmitterConeHolds( k, g, Lb ) )
-			sumB += e.lmax;
-	}
+	const float sumB = jahNeeWalk( x, g, R, alpha, Lb, haveLb, kind, o.W );
 	if( !( o.W > 0.0 ) || !( o.W < 3.0e38 ) )
 		return o;
 	o.pdfB = sumB / o.W;
@@ -177,9 +199,9 @@ JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb
 	JahEmitterCone chosen;
 	for( uint i = 0u; i < n && !picked; ++i )
 	{
-		const JahEmitter e = jahEmitterAt( i );
+		const JahEmitter e = jahEmitterAt( i, gatherSphere );
 		const JahEmitterCone k = jahEmitterConeFrom( e, x );
-		if( jahEmitterKindOf( e.slot ) != kind || !( e.lmax > 0.0 ) || !jahEmitterGate( k, g, R, alpha ) )
+		if( !jahNeeKindTakes( kind, e.slot ) || !( e.lmax > 0.0 ) || !jahEmitterGate( k, g, R, alpha ) )
 			continue;
 		acc += e.lmax * k.omega;
 		chosen = k;
@@ -193,24 +215,13 @@ JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb
 		// uniform in the cone around its axis (cos theta uniform on [cosMax, 1]), or in the hemisphere above g
 		const vec3 axis = chosen.inside ? g : chosen.axis;
 		const float cosMax = chosen.inside ? 0.0 : chosen.cosMax;
-		const float ct = 1.0 - u.y * ( 1.0 - cosMax );
-		const float st = sqrt( max( 1.0 - ct * ct, 0.0 ) );
-		const float phi = 6.2831853 * u.z;
 		vec3 T, B;
 		jahReflectFrame( axis, T, B );
-		o.L = normalize( ( cos( phi ) * st ) * T + ( sin( phi ) * st ) * B + ct * axis );
+		o.L = jahConeDraw( axis, T, B, cosMax, u.y, u.z );
 	}
 	// (3) p_l( L ) over every set holding it
-	float sumL = 0.0;
-	for( uint i = 0u; i < n; ++i )
-	{
-		const JahEmitter e = jahEmitterAt( i );
-		const JahEmitterCone k = jahEmitterConeFrom( e, x );
-		if( jahEmitterKindOf( e.slot ) != kind || !( e.lmax > 0.0 ) || !jahEmitterGate( k, g, R, alpha ) )
-			continue;
-		if( jahEmitterConeHolds( k, g, o.L ) )
-			sumL += e.lmax;
-	}
+	float Wl;
+	const float sumL = jahNeeWalk( x, g, R, alpha, o.L, true, kind, Wl );
 	o.pdfL = sumL / o.W;
 	o.ok = o.pdfL > 0.0;
 	return o;

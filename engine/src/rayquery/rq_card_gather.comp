@@ -137,6 +137,8 @@ CardRec gnCard;
 // THE BURIED ORIGIN (jah_ray_origin.glsl's second part: after the hit table's functions)
 #define JAH_RAY_ORIGIN_BURIED
 #include "jah_ray_origin.glsl"
+// THE GATHER's TRIPS: the cosine set and the NEE draws, self-normalised (GATHER-TRUTH-1 stage 4; the sides' the same)
+#include "jah_gather_trip.glsl"
 
 const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, kCountNoSample = 4u, kCountSky = 5u,
 		   kCountTexels = 6u, kCountEmpty = 7u, kCountReadsOver = 8u, kCountBuried = 9u;
@@ -195,19 +197,25 @@ void main()
 		const mat3 basis = jahConeBasisWorld( Ncone );
 		// the bin's cone (the voxel ray's escape): a solid angle 2 pi / N
 		const float binCos = 1.0 - 1.0 / float( n );
-		const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
-		const float spread = sqrt( 2.0 / float( n ) );
+		const float setTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
+		const float setSpread = sqrt( 2.0 / float( n ) );
 		vec3 sum = vec3( 0.0 );
 		float taken = 0.0;
+		// THE TRIPS (jah_gather_trip.glsl): the cosine set, then the NEE draws where a target reaches (self-normalised)
+		float W;
+		const int M = jahGatherDraws( origin, Ncone, W );
 		// the cards this texel's rays read: their slots and how many of its rays each answered (16 cards at most: one
 		// more is the block's overflow)
 		uint readSlot[16];
 		uint readRays[16];
 		uint reads = 0u;
 		bool readsOver = false;
-		for( int i = 0; i < n; ++i )
+		for( int i = 0; i < n + M; ++i )
 		{
-			const vec3 dir = normalize( basis * jahRayCosineDir( i, n ) );
+			vec3 dir;
+			float w, binTan, spread;
+			if( !jahGatherTrip( i, n, M, W, origin, Ncone, basis, setTan, setSpread, dir, w, binTan, spread ) )
+				continue;
 			++c[kCountRays];
 			const float tMax = jahWorldExitT( origin, dir, p.knobs.y );   // a miss is an EXIT (10-3 R4)
 			JahRq rq;
@@ -218,7 +226,7 @@ void main()
 			JAH_RQ_PROCEED_PANES( rq, panes, cut )
 			if( cut )
 			{
-				taken += 1.0;   // a cut ray answers as a black hit at the ray's end (jah_rq_alpha.glsl THE BOUND)
+				taken += M > 0 ? w : 1.0;   // a cut ray answers as a black hit at the ray's end (jah_rq_alpha.glsl THE BOUND)
 				continue;
 			}
 			// THE PANES IN FRONT (PHOTON-7 10-4 R7): their own light and the throughput past them (jah_rq_panes.glsl) -
@@ -231,8 +239,7 @@ void main()
 				paneLight = jahPanesOwnLight( panes, origin, dir, through );
 			if( !committed )
 			{
-				sum += paneLight + through * jahEnvCone( dir, binTan );
-				taken += 1.0;
+				jahGatherTake( sum, taken, paneLight + through * jahEnvCone( dir, binTan ), w, M );
 				++c[kCountSky];
 				continue;
 			}
@@ -248,8 +255,7 @@ void main()
 			// kGpuTwoSided: a CULL_NONE macroblock draws both faces, and both are its surface)
 			if( known && dot( wound, dir ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
 			{
-				sum += paneLight;
-				taken += 1.0;
+				jahGatherTake( sum, taken, paneLight, w, M );
 				++c[kCountBack];
 				continue;
 			}
@@ -284,8 +290,7 @@ void main()
 				++c[kCountNoSample];
 				continue;
 			}
-			sum += paneLight + through * radiance;
-			taken += 1.0;
+			jahGatherTake( sum, taken, paneLight + through * radiance, w, M );
 			++c[source == 1u ? kCountCard : kCountVoxel];
 			if( source == 1u && jahCardPicked < JAH_CARD_RECORDS )
 			{
@@ -307,7 +312,8 @@ void main()
 			}
 		}
 		// THE TEXEL'S READS INTO ITS CARD'S BLOCK (the head of this file): each read card's share of the texel's samples,
-		// the block's largest kept (a card's largest texel share bounds every texel's change by its move)
+		// the block's largest kept (a card's largest texel share bounds every texel's change by its move; a ray counts whole
+		// against the trips' weight sum, w <= 1: never under its share)
 		if( reads > 0u && taken > 0.0 )
 		{
 			const uint base = ( ( uint( r.rect.y ) >> 4u ) * 128u + ( uint( r.rect.x ) >> 4u ) ) * kCardReadsBlock;
