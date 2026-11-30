@@ -242,18 +242,20 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
 	JAH_RQ_LOOP_END_
 
-/// THE CROSSINGS LOOP (GATHER-TRUTH-1 stage 1: a line's winding number, rq_voxel_sides.comp jahSideInside) - a query
+/// THE CROSSINGS LOOP (GATHER-TRUTH-1 stage 1: a line's winding number, jah_ray_origin.glsl jahRayOriginInside) - a query
 /// started with JAH_RQ_FLAGS_NO_OPAQUE hands back EVERY triangle on the ray as a candidate, each once (every bottom-level
 /// structure carries NO_DUPLICATE_ANY_HIT), none confirmed: each one counted into the int `w` by its wound facing along
 /// the ray's direction `d` - a back face +1 (the ray leaves a solid), a front face -1 (it enters one), a two-sided sheet
-/// 0 (it bounds none); bounded like every other, `cut` a bool the caller declares and reads (a cut count judges nothing).
-#define JAH_RQ_PROCEED_CROSSINGS( q, d, w, cut )                                                  \
+/// 0 (it bounds none) - and every face of the instance slot `own` counts nothing (rule W: the point is never inside the
+/// solid its own face bounds; kJahRqNoSlot counts every slot); bounded like every other, `cut` a bool the caller declares
+/// and reads (a cut count judges nothing).
+#define JAH_RQ_PROCEED_CROSSINGS( q, d, own, w, cut )                                             \
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
 		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE )                                     \
 		{                                                                                         \
 			const uint jahXSlot_ = uint( jahRqCustomIndex( q, false ) );                             \
 			vec3 jahXWound_;                                                                      \
-			if( ( jahHitFlags( jahXSlot_ ) & kJahHitGpuTwoSided ) == 0u &&                           \
+			if( jahXSlot_ != ( own ) && ( jahHitFlags( jahXSlot_ ) & kJahHitGpuTwoSided ) == 0u &&    \
 				jahHitWoundNormal( jahXSlot_, uint( jahRqGeometry( q, false ) ),                       \
 								   uint( jahRqPrimitive( q, false ) ), jahRqObjectToWorld( q, false ), jahXWound_ ) ) \
 			{                                                                                     \
@@ -266,9 +268,15 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 /// THE FRONT-FACE LOOP (the buried origin, jah_ray_origin.glsl jahRayOriginBuried) - a query started with
 /// JAH_RQ_FLAGS_NO_OPAQUE over a segment along the unit `n` hands back every triangle on it, each once: the bool `front`
 /// turns true at the first SOLID one (its alpha mask's) whose wound normal faces against `n` - a front face, in whatever
-/// order the traversal meets them; a back face (the point's own) is passed. The query ends there; bounded like every
-/// other, `cut` a bool the caller declares and reads.
-#define JAH_RQ_PROCEED_FRONT( q, n, front, cut )                                                  \
+/// order the traversal meets them; a back face (the point's own) is passed - and the uint `own` takes the instance slot
+/// of the back face nearest the distance `at` (the point itself on the segment: its OWN face, rule W's excluded solid;
+/// kJahRqNoSlot when none). The query ends at a front face; bounded like every other, `cut` a bool the caller declares
+/// and reads.
+const uint kJahRqNoSlot = 0xFFFFFFFFu;
+#define JAH_RQ_PROCEED_FRONT( q, n, at, own, front, cut )                                         \
+	{                                                                                             \
+	float jahFOwnD_ = 3.0e38;                                                                     \
+	( own ) = kJahRqNoSlot;                                                                       \
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
 		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                        \
 			jahAlphaSolid( uint( jahRqCustomIndex( q, false ) ), uint( jahRqInstanceId( q, false ) ),   \
@@ -278,14 +286,22 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 			vec3 jahFWound_;                                                                      \
 			if( jahHitWoundNormal( uint( jahRqCustomIndex( q, false ) ), uint( jahRqGeometry( q, false ) ), \
 								   uint( jahRqPrimitive( q, false ) ), jahRqObjectToWorld( q, false ),     \
-								   jahFWound_ ) &&                                                    \
-				dot( jahFWound_, ( n ) ) < 0.0 )                                                  \
+								   jahFWound_ ) )                                                     \
 			{                                                                                     \
-				( front ) = true;                                                                 \
-				jahRqTerminate( q );                                                              \
+				if( dot( jahFWound_, ( n ) ) < 0.0 )                                              \
+				{                                                                                 \
+					( front ) = true;                                                             \
+					jahRqTerminate( q );                                                          \
+				}                                                                                 \
+				else if( dot( jahFWound_, ( n ) ) > 0.0 && abs( jahRqT( q, false ) - ( at ) ) < jahFOwnD_ ) \
+				{                                                                                 \
+					jahFOwnD_ = abs( jahRqT( q, false ) - ( at ) );                                \
+					( own ) = uint( jahRqCustomIndex( q, false ) );                                \
+				}                                                                                 \
 			}                                                                                     \
 		}                                                                                         \
-	JAH_RQ_LOOP_END_
+	JAH_RQ_LOOP_END_                                                                              \
+	}
 
 /// THE LOOP every ray query runs in place of `while( jahRqProceed( q ) ) {}`:
 /// a triangle candidate (only an alpha-tested instance makes one) is confirmed

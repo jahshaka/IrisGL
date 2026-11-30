@@ -11459,12 +11459,14 @@ namespace {
 struct CardMoverParams {
     float toSun[4] = {};
     float knobs[4] = {};
-    uint32_t geom[4] = {};   ///< x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5))
+    uint32_t geom[4] = {};   ///< x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5));
+                             ///< w = the instance table's entries (its flags: rule W's two-sided sheet, binding 13)
 };
 /// ...0-8 the trace's own, 9 / 10 the geometry rows (the buried test's wound normal), 11 THE OPEN FRACTION
 /// (PHOTON-7 11-2 (5), SurfaceCache's open layer: written by the still mode, read by the other two) and 12 THE SPECULAR
-/// LAYER (the lamps' diffuse shape: the coupled lobe's light factor, MATERIAL-ENERGY-1 stage 4)
-constexpr unsigned kCardMoverBindings = 13u;
+/// LAYER (the lamps' diffuse shape: the coupled lobe's light factor, MATERIAL-ENERGY-1 stage 4), 13 THE GPU SCENE's
+/// INSTANCE TABLE (the open fraction's inside test, rule W: a two-sided sheet bounds no solid - GATHER-TRUTH-1 8 (f))
+constexpr unsigned kCardMoverBindings = 14u;
 /// The job's three modes' views (movers, still, lamps), each a ring of sets per scene: the pool holds them all.
 constexpr unsigned kCardMoverModes = 3u;
 /// The records ring's capacity: the relight list's (kMaxRelights, 80 B a card).
@@ -11507,6 +11509,7 @@ bool RayQueryTier::makeCardMoverPipelineNow(std::string &err) {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 10 the geometry rows
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 11 the open fraction (11-2 (5))
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 12 cardSpecular (the lamps' diffuse shape)
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 13 the GPU scene's instance table (rule W's two-sided flag)
     };
     for (unsigned i = 0; i < kCardMoverBindings; ++i) {
         b[i].binding = i;
@@ -11558,6 +11561,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     // background, the false below' "not traced this frame" (the cards hold the still world's sun term)
     if (!aheadReady(kAheadCardMovers, scene)) return false;
     Ogre::UavBufferPacked *geomRowsSrc = nullptr;   // (the buried test's rows, when bound: the solver's read below)
+    Ogre::UavBufferPacked *instancesSrc = nullptr;  // (the inside test's flags, when bound: the same)
     SceneAs *saP = asOf(scene);
     if (!saP) return false;
     SceneAs &sa = *saP;
@@ -11663,7 +11667,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     openInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     // ...AND THE GEOMETRY ROWS for its buried test (the hit set's two: the per-slot table copied into this ring's
     // buffer, the GPU scene's rows); without them a small zeroed table and slot count 0 - nothing reads as buried
-    VkDescriptorBufferInfo rowOfSlotInfo{}, geomRowsInfo{};
+    VkDescriptorBufferInfo rowOfSlotInfo{}, geomRowsInfo{}, instancesInfo{};
     {
         HitSetSources hs;
         hitSetOf(scene, sa, hs);
@@ -11685,6 +11689,19 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
             geomRowsInfo = rowOfSlotInfo;
         }
         pp.geom[0] = slots;
+        // ...AND THE GPU SCENE's INSTANCE TABLE for its inside test (rule W, rq_card_movers.comp: a two-sided sheet
+        // counts no crossing); without it the small table and 0 entries - no instance reads as two-sided
+        detail::GpuScene &gs = scene->gpuScene();
+        instancesSrc = gs.live() ? gs.instanceBuffer() : nullptr;
+        if (instancesSrc) {
+            auto *bi = static_cast<Ogre::VulkanBufferInterface *>(instancesSrc->getBufferInterface());
+            instancesInfo.buffer = bi->getVboName();
+            instancesInfo.offset = VkDeviceSize(instancesSrc->_getFinalBufferStart()) * instancesSrc->getBytesPerElement();
+            instancesInfo.range = instancesSrc->getTotalSizeBytes();
+        } else {
+            instancesInfo = rowOfSlotInfo;
+        }
+        pp.geom[3] = instancesSrc ? uint32_t(gs.slotCount()) : 0u;
         // THE STORE'S TABLE through the hit table's address (the lamps' diffuse shape; 0 = none: the factor 1)
         const uint64_t h = hitTableOf(scene);
         pp.geom[1] = uint32_t(h & 0xFFFFFFFFu);
@@ -11725,6 +11742,8 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     wds[11].pImageInfo = &openInfo;
     wds[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wds[12].pImageInfo = &specular;
+    wds[13].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    wds[13].pBufferInfo = &instancesInfo;
     vkUpdateDescriptorSets(mVk, kCardMoverBindings, wds, 0, nullptr);
 
     // THE LAYOUTS through Ogre's own solver, before the command buffer is taken:
@@ -11759,6 +11778,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
         solver.resolveTransition(trans, job.open, Ogre::ResourceLayout::Uav,
                                  job.still ? Ogre::ResourceAccess::ReadWrite : Ogre::ResourceAccess::Read, computeStage);
         if (geomRowsSrc) solver.resolveTransition(trans, geomRowsSrc, Ogre::ResourceAccess::Read, computeStage);
+        if (instancesSrc) solver.resolveTransition(trans, instancesSrc, Ogre::ResourceAccess::Read, computeStage);
         for (Ogre::TextureGpu *t : { job.depth, job.normal, job.specular })
             solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture,
                                      Ogre::ResourceAccess::Read, computeStage);

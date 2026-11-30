@@ -68,7 +68,8 @@ layout( set = 0, binding = 1 ) uniform Params
 	vec4 toSun;		// xyz = the unit direction TOWARDS the sun, w = the ray's length
 	vec4 knobs;		// x = the mask, y = the mode (0 movers, 1 still), zw = the alpha table's address (float bits)
 	uvec4 geom;		// x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5)); yz = the ray
-					// tier's hit table's device address (the store's table: the lamps' diffuse shape), 0 = none
+					// tier's hit table's device address (the store's table: the lamps' diffuse shape), 0 = none; w = the
+					// instance table's entries (binding 13: the inside test's two-sided sheet)
 } p;
 
 /// A CUT-OUT CASTS ITS HOLES ON A CARD TOO (REFLECT-MOVERS-2, jah_rq_alpha.glsl).
@@ -128,7 +129,8 @@ layout( std430, set = 0, binding = 7 ) readonly buffer Lamps
 };
 layout( rgba32ui, set = 0, binding = 8 ) uniform uimage2D sunVis;   // jah_card_sunvis.glsl's texel
 // THE TEXEL'S OPEN FRACTION (PHOTON-7 11-2 (5), the lead's ruling: a card texel is a radiance cache sampled by AREA):
-// the still mode writes it once per capture - four sub-points of the texel by the one origin law's buried test - as
+// the still mode writes it once per capture - four sub-points of the texel by the one origin law's buried test and rule
+// W's inside test (jah_ray_origin.glsl: a covered sub-point is buried OR inside a solid) - as
 // ( 1 - f, the open sub-points' centroid offset u, v + 0.5, 1 = written ); every positional reader takes the texel at
 // that centroid (jah_card_open.glsl) and the relight scales its outgoing light by f: the area mean in the limit.
 layout( rgba8, set = 0, binding = 11 ) uniform image2D cardOpen;
@@ -142,6 +144,11 @@ layout( std430, set = 0, binding = 10 ) readonly buffer JahGeomRows { uvec4 jahG
 #define JAH_GEOM_ROW_OF( slot ) jahGeomRowOfSlot[slot]
 #define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
 #include "jah_rq_geom.glsl"
+// THE GPU SCENE's INSTANCE TABLE (the inside test's two-sided sheet, rule W: jah_ray_origin.glsl jahRayOriginInside)
+layout( std430, set = 0, binding = 13 ) readonly buffer JahHitInstances { uvec4 jahHitInstances[]; };
+#define JAH_HIT_INSTANCE( s, k ) jahHitInstances[( s ) * 10u + ( k )]
+#define JAH_HIT_INSTANCES p.geom.w
+#include "jah_rq_hit_flags.glsl"
 /// A lamp's ray stops this far short of its source (beyond its source radius): its own bulb is not its shadow.
 const float kLampEnd = 0.05;
 // THE AREA LIGHT'S STRATA (PHOTON-7 stage 7, 7-A): one text with the pixel's trace - the key, the one origin function,
@@ -186,6 +193,9 @@ vec3 cardPoint( CardRec r, ivec2 t, float depth )
 /// Depth layer - metres from the capture's near plane, R16F (10 stored mantissa bits), 0 = nothing captured; the
 /// depth is linear under the capture's orthographic camera, so a plane is affine in it as the include requires.
 #define JAH_RAY_ORIGIN_BURIED
+// RULE W's HALF-LINE (jahRayOriginInside): the sun ray's length - the sun at infinity, past every triangle of the world
+#define JAH_RAY_ORIGIN_INSIDE
+#define JAH_RAY_ORIGIN_INSIDE_REACH( o, d ) p.toSun.w
 #include "jah_ray_origin.glsl"
 #include "jah_card_open.glsl"
 CardRec gnCard;
@@ -346,7 +356,9 @@ void main()
 		const vec3 nV = texelFetch( cardNormal, at, 0 ).xyz * 2.0 - 1.0;
 		const vec3 N = normalize( r.axisU.xyz * nV.x + r.axisV.xyz * nV.y + r.axisD.xyz * nV.z );
 		const vec3 L = p.toSun.xyz;
-		// THE OPEN FRACTION (the still mode, once per capture: jah_card_open.glsl): the four sub-points' buried tests
+		// THE OPEN FRACTION (the still mode, once per capture: jah_card_open.glsl): the four sub-points' buried and
+		// inside tests (one origin law: a sub-point whose lift crosses a front face, or that lies inside another solid by
+		// rule W - the floor rising into a block it touches, spikes/gt1/GT1-LAUNCH37.md (M1) - is covered)
 		vec3 open = vec3( 1.0, 0.0, 0.0 );
 		if( p.knobs.y > 0.5 )
 		{
@@ -360,7 +372,10 @@ void main()
 			{
 				const vec2 o = jahCardOpenSub( k );
 				const vec3 q = cardPointF( r, vec2( t ) + 0.5 + o, depth );
-				if( !jahRayOriginBuried( q, Ngc, jahRayOrigin( q, Ngc, depth, r.rect.w ), err, uint( p.knobs.x ) ) )
+				const vec3 qo = jahRayOrigin( q, Ngc, depth, r.rect.w );
+				uint own;
+				if( !jahRayOriginBuried( q, Ngc, qo, err, uint( p.knobs.x ), own ) &&
+					!jahRayOriginInside( q, Ngc, own, uint( p.knobs.x ) ) )
 				{
 					nOpen += 1.0;
 					sumOff += o;

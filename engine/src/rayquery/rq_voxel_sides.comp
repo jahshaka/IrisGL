@@ -144,38 +144,15 @@ vec4 jahCardLobe( float v, float r )
 // THE BURIED ORIGIN (jah_ray_origin.glsl's second part: after the hit table's functions)
 #define JAH_RAY_ORIGIN_BURIED
 #define JAH_RAY_ORIGIN_BEHIND
+// RULE W (a hidden half, GATHER-TRUTH-1 stage 1; its text jah_ray_origin.glsl jahRayOriginInside): each half-line to the
+// world's exit
+#define JAH_RAY_ORIGIN_INSIDE
+#define JAH_RAY_ORIGIN_INSIDE_REACH( o, d ) jahWorldExitT( ( o ), ( d ), p.knobs.y )
 #include "jah_ray_origin.glsl"
 #include "jah_voxel_halves.glsl"
 
 const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, kCountNoSample = 4u, kCountSky = 5u,
 		   kCountTexels = 6u, kCountEmpty = 7u, kCountBuried = 8u;
-
-/// A HIDDEN HALF (GATHER-TRUTH-1 stage 1; CODING_RULES 1, what blocks blocks - the lead's ruling on spikes/m1d/DIAGNOSTIC-4.md):
-/// its ray ORIGIN lies INSIDE CLOSED GEOMETRY - no light reaches a point inside a solid, so the half is no surface anything
-/// sees. THE TEST IS THE WINDING NUMBER along the line through the origin o on the half's own normal: on each half-line
-/// (+n, then -n) to the world's exit, every triangle it crosses counted by its wound facing - a back face (the ray leaves
-/// a solid) +1, a front face (it enters one) -1, a two-sided sheet 0 (it bounds no solid) - each candidate once (a forced
-/// non-opaque query; every bottom-level structure carries NO_DUPLICATE_ANY_HIT, OgreRayQuery.cpp). Through a union of
-/// closed solids the count is the number of them o lies in, however they overlap (the box's slabs: a point inside a
-/// wall below the ceiling slab's overlap crosses that slab's underside, a front face, first - the closest hit's facing
-/// alone misses it). INSIDE where BOTH half-lines count > 0: an open one-sided surface counts on one side of it only (the
-/// floor under an open quad sees its back: +1 up, 0 down - visible, gi.feedback_closed_box.open). A cut traversal (the
-/// seam's bound) judges nothing: the half is kept. ONE call site; the two half-lines its own loop.
-bool jahSideInside( vec3 o, vec3 n )
-{
-	bool inside = true;
-	for( int s = 0; s < 2 && inside; ++s )
-	{
-		const vec3 d = s == 0 ? n : -n;
-		JahRq q;
-		JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, uint( p.knobs.w ), o, 0.0, d, jahWorldExitT( o, d, p.knobs.y ) );
-		int w = 0;
-		bool cut;
-		JAH_RQ_PROCEED_CROSSINGS( q, d, w, cut )
-		inside = !cut && w > 0;
-	}
-	return inside;
-}
 
 /// THE HALF's START (the judge's and the gather's one origin): world point P lifted along n by THE LIFT's LAW
 /// (GATHER-TRUTH-1 stage 6): lift >= posQ + the level's bound + s_h - a lift under the point's own error or its distance
@@ -191,16 +168,18 @@ vec3 jahSideOrigin( vec3 P, vec3 n, float pointError, float cellW )
 
 /// THE JUDGE OF A HALF (the mark's one writer, main's judge mode): HIDDEN where its start (`origin`: jahSideOrigin, the
 /// gather's own) is BURIED (jahRayOriginBuried: the lift crosses a front face - the origin behind a surface;
-/// `pointError` its stored position's quantum along n) or lies INSIDE closed geometry (jahSideInside) - the lift's form
-/// and the winding's form of one law. ONE call site.
+/// `pointError` its stored position's quantum along n) or its point lies INSIDE closed geometry (rule W,
+/// jahRayOriginInside: no light reaches a point inside a solid, so the half is no surface anything sees; judged against
+/// the solids other than its own face's, `own`) - the lift's form and the winding's form of one law. ONE call site.
 bool jahSideHidden( vec3 P, vec3 n, vec3 origin, float pointError, inout uint c[9] )
 {
-	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ) ) )
+	uint own;
+	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ), own ) )
 	{
 		++c[kCountBuried];
 		return true;
 	}
-	return jahSideInside( origin, n );
+	return jahRayOriginInside( P, n, own, uint( p.knobs.w ) );
 }
 
 /// THE SIDE'S GATHER (the head of this file): the mean of the N rays' answers from world point P along the side's
