@@ -817,6 +817,9 @@ struct GiStatus {
         /// THE BURIED SIDES (PHOTON-7 stage 10-3: jahRayOriginBuried - the side's lift crosses a front face, its origin
         /// inside a solid, a two-sided cell's back at a wall's corner or a contact face): they gather nothing
         unsigned long long buried = 0ull;
+        /// THE RING's ORDER (MATERIAL-SWAP-1 stage 5): of `waits`, the mark judge's and the frame's own feedback passes'
+        /// (the region rebuilds' in-frame passes are the rest) - both 0 on a warm drag: those two classes are served first
+        unsigned long long judgeWaits = 0ull, feedbackWaits = 0ull;
     } voxelSides;
 };
 

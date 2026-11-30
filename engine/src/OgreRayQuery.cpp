@@ -2249,6 +2249,9 @@ private:
         uint32_t        countsFrame[kVoxelSideRing] = {};
         bool            countsPending[kVoxelSideRing] = {};
         unsigned call = 0;
+        /// THE RING's ORDER (MATERIAL-SWAP-1 stage 5, the lead's ruling (i)): the region passes' calls this frame
+        uint32_t regionFrame = 0u;
+        unsigned regionCalls = 0u;
         GiStatus::VoxelSideCounts total;
         /// THE ESCAPE SHARES (PHOTON-7 11-2 (6)): cascade 0's one word a voxel, host-visible (rq_voxel_sides.comp
         /// binding 37), at the grid's voxel dims; reallocated (zeroed) when they change
@@ -12258,7 +12261,13 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     // (published below) - WAITS (counted: the pass writes nothing and the store keeps its last value)
     if (!scene) return 2;
     VoxelSideView &v = mVoxelSides[scene];
-    const auto wait = [&v]() { ++v.total.waits; return 2; };
+    // (each wait counted by its class: the judge's and the frame's own feedback's apart - the ring's order's law)
+    const auto wait = [&v, &job]() {
+        ++v.total.waits;
+        if (job.judge) ++v.total.judgeWaits;
+        else if (!job.region) ++v.total.feedbackWaits;
+        return 2;
+    };
     if (!isOpen() || !scene->rayTracingResolved() || mVsFailed) return wait();
     // (THE JUDGE, GATHER-TRUTH-1 stage 1 F1: the mark's one writer - its box of bricks, no list, no scratch)
     const bool judge = job.judge;
@@ -12314,6 +12323,20 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     if (!inputsMade("the voxel sides", halfViews, 6u) || !inputsMade("the voxel sides (the mark)", &markView, 1u) || !hitSetInputsMade(*this, "the voxel sides (its hit set)", hs))
         return wait();
     foldVoxelSideCounts(v);
+    // THE RING's ORDER (MATERIAL-SWAP-1 stage 5, the lead's ruling (i)): a frame's calls fit the ring when they are at most
+    // kVoxelSideRing / framesInFlight (each slot is free again framesInFlight frames after its call). The judge and the
+    // frame's own feedback come first: at most one judge a cascade a frame (one an injection, and the one-writer latch
+    // lets a cascade take one injection a frame: PhotonComponent::injectCascade) and one feedback pass a cascade a frame
+    // (PhotonComponent::runFeedback) - 2 x the cascades RESERVED; a REGION rebuild's in-frame passes take the rest, and one
+    // past it WAITS (it writes nothing: the store keeps its last value, today's picture of a pass that waited).
+    if (job.region) {
+        const uint32_t now = frameNow();
+        if (v.regionFrame != now) { v.regionFrame = now; v.regionCalls = 0u; }
+        const unsigned perFrame = kVoxelSideRing / std::max(1u, unsigned(framesInFlight()));
+        const unsigned reserved = 2u * unsigned(hs.cascadeCount);
+        if (v.regionCalls + reserved >= perFrame) return wait();
+        ++v.regionCalls;
+    }
     const unsigned slot = v.call % kVoxelSideRing;
     if (v.countsPending[slot]) return wait();   // a call slot still in flight (more passes a frame than the ring holds)
     std::string err;

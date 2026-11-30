@@ -590,6 +590,8 @@ const Table<GiStatus::VoxelSideCounts> &Record<GiStatus::VoxelSideCounts>::table
         JAH_FIELD(GiStatus::VoxelSideCounts, emptySides),
         JAH_FIELD(GiStatus::VoxelSideCounts, waits),
         JAH_FIELD(GiStatus::VoxelSideCounts, buried),
+        JAH_FIELD(GiStatus::VoxelSideCounts, judgeWaits),
+        JAH_FIELD(GiStatus::VoxelSideCounts, feedbackWaits),
     });
     return t;
 }

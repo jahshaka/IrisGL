@@ -48,7 +48,7 @@ JAH_RECORD_COUNT(CardCacheStatus, 103);
 JAH_RECORD_COUNT(CardCacheStatus::GatherCounts, 11);
 JAH_RECORD_COUNT(CardCacheStatus::Refused, 4);
 JAH_RECORD_COUNT(CardCacheStatus::WorkRoot, 2);
-JAH_RECORD_COUNT(GiStatus::VoxelSideCounts, 11);
+JAH_RECORD_COUNT(GiStatus::VoxelSideCounts, 13);
 JAH_RECORD_COUNT(PublishedFrame::Atmosphere, 7);
 JAH_RECORD_COUNT(HeightFogStatus, 3);
 JAH_RECORD_COUNT(PublishedFrame::Completeness, 4);

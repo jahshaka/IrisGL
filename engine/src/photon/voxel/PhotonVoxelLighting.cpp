@@ -1211,6 +1211,7 @@ namespace Ogre
                 job.rays = std::max( mCacheRays, 1u );
                 job.reach = mCacheRayShell;
                 job.lift = mCacheRayBias;
+                job.region = mRegionPasses;   // (the ring's last class: a region rebuild's in-frame pass)
                 for( size_t a = 0u; a < 3u; ++a )
                 {
                     job.halfSide[a] = mVoxelizer->getHalfSideVox( a );
@@ -1480,7 +1481,9 @@ namespace Ogre
             // runs over the same list.
             if( traced )
                 dispatchFeedback( 6u, nullptr, &boxes, nullptr, p == 0u ? first : list );
+            mRegionPasses = true;
             traced = runFeedbackPass();
+            mRegionPasses = false;
         }
         if( traced )
             dispatchFeedback( 6u, nullptr, &boxes, nullptr, fold );   // REGION: the last pass folded

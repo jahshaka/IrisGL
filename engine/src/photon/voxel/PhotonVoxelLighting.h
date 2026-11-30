@@ -73,6 +73,9 @@ namespace Ogre
         bool judge = false;
         uint32 judgeLo[3] = { 0u, 0u, 0u };
         uint32 judgeHi[3] = { 0u, 0u, 0u };
+        /// MATERIAL-SWAP-1 stage 5 (the lead's ruling (i)): a REGION rebuild's in-frame pass - the ring's last class,
+        /// served only from what the judge's and the frame's own feedback's calls leave (RayQueryTier::gatherVoxelSides)
+        bool region = false;
     };
 
     class PhotonVoxelizerSourceBase;
@@ -220,6 +223,8 @@ namespace Ogre
         std::function<int( const PhotonVoxelSideTrace & )> mSideTracer;
         /// the chain's innermost cascade, as the frame's selection named it (feedbackSelect): its scratch is the one bound
         PhotonVoxelLighting *mFeedbackChain = nullptr;
+        /// set while feedbackRegionPasses runs its passes: their side gathers are the ring's last class (MATERIAL-SWAP-1 S5)
+        bool mRegionPasses = false;
 
         /// THE FEEDBACK (PHOTON-7 stage 4; PhotonBrickFeedback_cs.glsl): the bricks' solver state (kFbWords a brick, two
         /// buffers - a scroll commit's SHIFT reads one and writes the other), the frame's list of ACTIVE bricks, the
