@@ -44,6 +44,11 @@ add_library(IrisDocument SHARED
     export.h
     format/format.cpp
     format/format.h
+    format/materialcodec.cpp
+    format/materialcodec.h
+    format/names.cpp
+    format/names.h
+    format/shapes.h
     format/worldstored.cpp
     format/worldstored.h
     input/inputmap.cpp
@@ -96,6 +101,8 @@ add_library(IrisDocument SHARED
     scenegraph/skybake.h
     scenegraph/socket.cpp
     scenegraph/socket.h
+    scenegraph/vrworldrows.cpp
+    scenegraph/vrworldrows.h
     scenegraph/worldmodes.cpp
     scenegraph/worldmodes.h
     srgbcolor.h
