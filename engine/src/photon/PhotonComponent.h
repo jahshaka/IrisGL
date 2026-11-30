@@ -481,6 +481,8 @@ public:
         /// ...and the passes its own bounce took in their frames before its convergence (read back; cumulative and the last)
         unsigned long long regionBouncePasses = 0;
         unsigned regionBounceLast = 0;
+        /// ...and the region rebuilds that recorded those passes (the host's count, cumulative)
+        unsigned long long regionBounceRuns = 0;
         /// THE RELIGHT'S SWEEP (PHOTON-7 stage 4's hitch fix: the voxels a frame relights are the tier's count,
         /// GiQualityFacts::lightWorkFrames): the owed box is relit in slabs of 4-cell planes along z, one sweep from the
         /// cursor (`relightCursor`, the world z of the next plane; NaN = the box's first) round the box once

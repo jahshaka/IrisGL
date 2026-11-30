@@ -1197,6 +1197,7 @@ GiStatus PhotonComponent::giStatus() const {
             cs.marchOwed = unsigned(c.marchOwed.size());
             cs.regionBouncePasses = c.regionBouncePasses;
             cs.regionBounceLast = c.regionBounceLast;
+            cs.regionBounceRuns = c.regionBounceRuns;
             cs.pending    = c.pending;
             cs.scrolls      = c.scrolls;
             cs.scrollFrames = c.scrollFrames;
@@ -6073,7 +6074,7 @@ void PhotonComponent::serviceRegions() {
         if (!graphCurrent) giUpdateSceneGraph(mSceneMgr);
         graphCurrent = true;
     };
-    // (each cascade's re-voxelised cells this frame: its own passes, phase 3)
+    // (each cascade's re-voxelised cells this frame that take their own passes, phase 3: a Material region's never do)
     std::vector<std::vector<std::array<int, 6>>> rebuilt(n);
     // ---- 1. THE GEOMETRY ------------------------------------------------------------------------------------------
     for (size_t i = 0; i < n; ++i) {
@@ -6157,7 +6158,10 @@ void PhotonComponent::serviceRegions() {
         }
         c.lastCpuMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         mRegionActivations.insert(mRegionActivations.end(), changed.begin(), changed.end());
-        rebuilt[i] = cells;
+        // A MATERIAL REGION TAKES NO IN-FRAME PASSES (MATERIAL-SWAP-1 stage 5): its swap moved no occluder and no
+        // surface, so its bricks' bounce is a light change the feedback converges a pass a frame from its activation (the
+        // relight's way); a mover's region, whose new surfaces have no bounce yet, and an edit's keep theirs
+        if (!material) rebuilt[i] = cells;
         ++c.regionRebuilds;
         if (mover) ++c.moverRegionRebuilds;
         else ++c.rebuilds;   // AN EDIT'S counts as the rebuild it replaces (the lighting serial moves: the contract)
@@ -6303,6 +6307,7 @@ void PhotonComponent::regionBounce(size_t j, const std::vector<std::array<int, 6
                                 kRegionBounceRowNames[std::min(j, size_t(7))], mRoot->getRenderSystem());
         row.setUnits(k);   // (a plain row: every pass's dispatch is its own time - the region's price)
         c.lighting->feedbackRegionPasses(act, k, chain);
+        ++c.regionBounceRuns;
     } JAH_CATCH(mError, );
 }
 

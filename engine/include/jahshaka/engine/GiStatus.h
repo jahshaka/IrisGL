@@ -584,6 +584,10 @@ struct GiStatus {
         /// them (read back with the feedback's readings; cumulative, and the last frame's - at most 32 a rebuild).
         unsigned long long regionBouncePasses = 0;
         unsigned regionBounceLast = 0;
+        /// ...and the region rebuilds that RAN those in-frame passes, counted on the host when they are recorded (the
+        /// reading above is a frame's, lost when its cascade ends no feedback that frame; a Material region runs none:
+        /// MATERIAL-SWAP-1 stage 5).
+        unsigned long long regionBounceRuns = 0;
         /// THE LAG (PHOTON-7 stage 2): the frames from the frame the camera's step test first owed this cascade a
         /// move to the rebuild (a scroll's commit, or a whole rebuild) that placed it for the camera - the last one
         /// and the most since the chain was built.

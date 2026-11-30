@@ -279,6 +279,7 @@ const Table<GiStatus::CascadeStatus> &Record<GiStatus::CascadeStatus>::table()
         JAH_FIELD(GiStatus::CascadeStatus, marchOwed),
         JAH_FIELD(GiStatus::CascadeStatus, regionBouncePasses),
         JAH_FIELD(GiStatus::CascadeStatus, regionBounceLast),
+        JAH_FIELD(GiStatus::CascadeStatus, regionBounceRuns),
         JAH_FIELD(GiStatus::CascadeStatus, lagLast),
         JAH_FIELD(GiStatus::CascadeStatus, lagMax),
         JAH_FIELD(GiStatus::CascadeStatus, items),
