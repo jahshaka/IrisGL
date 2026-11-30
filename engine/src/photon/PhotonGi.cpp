@@ -904,7 +904,8 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
                     hi[a] = std::max(hi[a], Ogre::uint32(std::max(0, b[size_t(a) + 3u])));
                 }
         }
-        if (hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]) {
+        const bool judgeOff = mEngine && mEngine->armRegistry().on(ArmId::GiMarkJudgeOff);   // (the measuring arm)
+        if (!judgeOff && hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]) {
             if (lighting->judgeHalfMarks(lo, hi) == 1) {
                 c.markOwed = false;
             } else {

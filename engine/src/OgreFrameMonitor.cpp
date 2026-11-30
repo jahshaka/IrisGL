@@ -1544,6 +1544,9 @@ constexpr ArmDef kArms[] = {
       "THE RELIGHT CREDIT'S TEST DOOR (stage 5's read B1; gi.relight_credit): while set, every cascade's owed relight "
       "waits as it does while its delta shader builds - a frame that cannot pay, where its floor credit must not "
       "bank. Off, the first paying frame relights at most its credit's cap plus the frame's pool." },
+    { ArmId::GiMarkJudgeOff, 0.0, 0.0, 1.0,
+      "A MEASURING ARM (b5 fixes, measured once and reverted): the hidden halves' judge is skipped at every injection - "
+      "the B arm of its GPU cost (the picture is wrong under it: unjudged voxels take no light)." },
     { ArmId::ShaderForceParamsMisfit, 0.0, 0.0, 1.0,
       "THE MISFIT COUNTER'S NEGATIVE CONTROL (stage 5's read W5; shader.async_after_open): each time the arm comes on, "
       "the next compute dispatch is refused and counted as a parameters misfit (app.asyncShaders().paramsMisfits) - "
