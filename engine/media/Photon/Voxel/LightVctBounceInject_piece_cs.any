@@ -267,7 +267,7 @@
 		const float3 step = exp2( floor( log2( max( max( abs( target.xyz ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
 		// (a) THE WRITE HOLD: max( 1, 0.5 / (1 - r) ) steps, CAPPED at 0.8 of a code at the value's own level (a code: 1 %
 		// of the value over the store's floor kGiBrickFloor) - never over a code anywhere; at the floor, where a code IS
-		// one step, the hold stays the one step and the scheduler's rule (ii) takes the orbit
+		// one step, the hold stays the one step (the no-move (ii) below holds under this same cap)
 		const float3 code = 0.01 * max( max( abs( target.xyz ), abs( stored.xyz ) ), float3( 5.9604645e-6 ) );
 		const float3 hold = step * max( float3( 1.0 ), min( float3( jahOrbitSteps ), 0.8 * code / step ) );
 		for( int k = 0; k < 3; ++k )
@@ -275,27 +275,35 @@
 			if( !jahJacobiDoor && !hiddenHalf && abs( target[k] - stored[k] ) < hold[k] )
 				target[k] = stored[k];
 		}
-		// (ii) THE NO-MOVE IS A HOLD, NEVER A DROPPED STEP (GT1-REDS, the lead's ruling): a channel whose ROUNDED new value
-		// lies within 0.5 / (1 - r) steps of the store keeps the store's value - it is not written - so every value the
-		// store takes is a move its readers are told whole. A rule that wrote the step and reported none let a slow drift
-		// sum unseen past every reader's mark (gi.field_oracle (1): a kept probe 1.254 codes off its oracle). Inside the
-		// Jacobi door the write is never held (the passes iterate the operator itself) and the rule reads the move alone.
-		const float4 rounded = jahRoundHalf( target );
-		const float3 stepN = exp2( floor( log2( max( max( abs( rounded.xyz ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
-		bvec3 noMove = bvec3( false, false, false );
+		// (ii) THE NO-MOVE IS A HOLD, NEVER A DROPPED STEP (GT1-REDS, the lead's rulings): a channel whose value AS THE
+		// STORE WILL HOLD IT (jahHalfStored: the rounded value truncated as the rgba16f store converts) lies within
+		// 0.5 / (1 - r) steps of the store keeps the store's value - it is not written - so every value the store takes is a
+		// move its readers are told whole. A rule that wrote the step and reported none let a slow drift sum unseen past
+		// every reader's mark (gi.field_oracle (1): a kept probe 1.254 codes off its oracle). THE HOLD TAKES (a)'s CAP: the
+		// held deviation is never over max( 1 step, 0.8 of a code ) - never over a code anywhere (a code is at least one
+		// step: at the floor exactly one) - past it the write goes through.
+		const float3 kept = jahHalfStored( target.xyz );
+		const float3 stepN = exp2( floor( log2( max( max( abs( kept ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
+		const float3 codeN = 0.01 * max( max( abs( kept ), abs( stored.xyz ) ), float3( 5.9604645e-6 ) );
+		const float3 holdN = min( jahOrbitSteps * stepN, max( stepN, 0.8 * codeN ) );
 		for( int k = 0; k < 3; ++k )
 		{
-			noMove[k] = !hiddenHalf && abs( rounded[k] - stored[k] ) <= jahOrbitSteps * stepN[k];
-			if( noMove[k] && !jahJacobiDoor )
+			if( !jahJacobiDoor && !hiddenHalf && abs( kept[k] - stored[k] ) <= holdN[k] )
 				target[k] = stored[k];
 		}
 		imageStore( lightVoxel, t, jahStoreLight( target ) );
 		const float4 now = imageLoad( lightVoxel, t );
 		float3 moved = now.xyz;
-		for( int k = 0; k < 3; ++k )
+		// Inside the Jacobi door the write is never held (the passes iterate the operator itself) and (ii) reads the move
+		// alone: within 0.5 / (1 - r) steps of the store the read-back reports no move
+		if( jahJacobiDoor )
 		{
-			if( noMove[k] && jahJacobiDoor )
-				moved[k] = stored[k];
+			const float3 stepD = exp2( floor( log2( max( max( abs( now.xyz ), abs( stored.xyz ) ), jahFloor ) ) ) - 10.0 );
+			for( int k = 0; k < 3; ++k )
+			{
+				if( abs( moved[k] - stored[k] ) <= jahOrbitSteps * stepD[k] )
+					moved[k] = stored[k];
+			}
 		}
 		// (the weight the move is read over: the larger of the old and the new - a half that becomes hidden moves from
 		// (D k, k) to 0, a move the new weight alone would not see)
