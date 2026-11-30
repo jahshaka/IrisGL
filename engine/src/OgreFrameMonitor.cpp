@@ -28,6 +28,7 @@
 // arrive through the render loop's hand-over slot (RenderThread::noteHostStage — never written into the current
 // record from the host's thread), and finished records leave through the ring, the one locked structure.
 #include "EnginePrivate.h"
+#include "OwnTimeLaw.h"
 #include "photon/voxel/PhotonPassBinding.h"
 #include "photon/PhotonDispatch.h"
 #include "OgreVulkanRenderSystem.h"
@@ -327,7 +328,7 @@ void FrameMonitor::forgetRow(unsigned id) {
     mRowBubble.erase(id);
 }
 
-void FrameMonitor::noteGpuSample(unsigned sampleId, float ms) {
+void FrameMonitor::noteGpuSample(unsigned sampleId, float ms, double beginMs) {
     auto it = mGpuSampleIndex.find(sampleId);
     auto key = mSampleKeys.find(sampleId);
     if (it == mGpuSampleIndex.end()) {           // its frame already aged out
@@ -359,6 +360,7 @@ void FrameMonitor::noteGpuSample(unsigned sampleId, float ms) {
             rec.frameGpuMs = ms;
         } else if (where.kind == SampleKind::Cache) {
             if (where.row < rec.cacheWork.size()) rec.cacheWork[where.row].gpuMs = ms;
+            pf.sampleBegin[sampleId] = beginMs;
             // THE STATUS READOUT'S VALUE (lastGpuMs): one frame's rows of a key
             // summed, a later frame's replacing them.
             if (key != mSampleKeys.end()) {
@@ -368,6 +370,7 @@ void FrameMonitor::noteGpuSample(unsigned sampleId, float ms) {
             }
         } else if (where.row < rec.passes.size()) {
             rec.passes[where.row].gpuMs = ms;
+            pf.sampleBegin[sampleId] = beginMs;
         }
     }
     if (key != mSampleKeys.end()) mSampleKeys.erase(key);
@@ -442,7 +445,13 @@ void FrameMonitor::retirePending(bool all) {
         // EACH ROW'S OWN TIME (PHOTON-7's naming step): its GPU time less its direct children's, and whether its own
         // stretches crossed a submission (a bubble, not unnamed work)
         {
-            std::unordered_map<unsigned, double> childMs, childBubble;
+            std::unordered_map<unsigned, double> childBubble;
+            std::unordered_map<unsigned, std::vector<OwnTimeSpan>> childSpans;   // a parent's timed children
+            const auto spanOf = [&](unsigned id, float ms) {
+                const auto b = pf.sampleBegin.find(id);
+                const double begin = b != pf.sampleBegin.end() ? b->second : 0.0;
+                return OwnTimeSpan{ begin, begin + double(ms) };
+            };
             const auto bubbleOf = [&](unsigned id) {
                 const auto b = mRowBubble.find(id);
                 return b != mRowBubble.end() ? b->second : 0.0;
@@ -456,7 +465,7 @@ void FrameMonitor::retirePending(bool all) {
                 const double b = ms < 0.0f ? -1.0 : bubbleOf(id);
                 double &cb = childBubble[p->second];
                 cb = (b < 0.0 || cb < 0.0) ? -1.0 : cb + b;
-                if (ms >= 0.0f) childMs[p->second] += double(ms);
+                if (ms >= 0.0f) childSpans[p->second].push_back(spanOf(id, ms));
             };
             for (size_t i = 0; i < pf.rec.passes.size() && i < pf.passSampleIds.size(); ++i)
                 addChild(pf.passSampleIds[i], pf.rec.passes[i].gpuMs);
@@ -469,12 +478,12 @@ void FrameMonitor::retirePending(bool all) {
                 }
                 if (!id) return;
                 if (ms >= 0.0f) {
-                    // The children's pairs lie inside the row's: a negative within the rounding (kSelfEpsilonMs) is 0;
-                    // past it the children overrun their parent (an overlap or a double count) - REPORTED as it stands.
-                    const auto c = childMs.find(id);
-                    double d = double(ms) - (c != childMs.end() ? c->second : 0.0);
-                    if (d < 0.0 && d > -double(FramePass::kSelfEpsilonMs)) d = 0.0;
-                    self = float(d);
+                    // The row's span less the UNION of its children's intervals (OwnTimeLaw.h: TOP_OF_PIPE siblings
+                    // overlap, so their sum may pass the span); a child outside the row beyond the rounding
+                    // (kSelfEpsilonMs) - a misparented or double-counted sample - is NEGATIVE: REPORTED as it stands.
+                    const auto c = childSpans.find(id);
+                    self = float(ownTimeMs(spanOf(id, ms), c != childSpans.end() ? c->second : std::vector<OwnTimeSpan>{},
+                                           double(FramePass::kSelfEpsilonMs)));
                     measured = true;
                 }
                 const auto s = mRowSubmitted.find(id);
@@ -2245,9 +2254,9 @@ void OgreEngine::gpuFrameBegin() {
         std::vector<std::pair<Ogre::uint32, float>> bubbles;
         rs->getCustomAttribute("JahGpuBubbleResults", &bubbles);
         for (const auto &b : bubbles) mMonitor->noteGpuBubble(unsigned(b.first), b.second);
-        std::vector<std::pair<Ogre::uint32, float>> results;
+        std::vector<Ogre::VulkanRenderSystem::JahGpuSampleResult> results;
         rs->getCustomAttribute("JahGpuSampleResults", &results);
-        for (const auto &r : results) mMonitor->noteGpuSample(unsigned(r.first), r.second);
+        for (const auto &r : results) mMonitor->noteGpuSample(unsigned(r.sample), r.ms, r.beginMs);
         mMonitor->openFrameSample(rs);
         mMonitor->mTurnedOver = true;
     } catch (...) {

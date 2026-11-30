@@ -2365,6 +2365,9 @@ public:
         std::vector<unsigned> gapIds;             ///< the frame pair's gaps (registered at its close)
         bool                  gapLost = false;    ///< a gap's sample never answered
         unsigned              outstanding = 0u; ///< sample ids not yet answered
+        /// Each timed row sample's BEGIN, ms on the device's timestamp clock: a row's own time is its span less the
+        /// union of its children's intervals (OwnTimeLaw.h), which their durations alone cannot give
+        std::unordered_map<unsigned, double> sampleBegin;
     };
     /// Frames published before every sample answered (kMaxHeldFrames).
     unsigned long long mGpuFramesAgedOut = 0ull;
@@ -2512,8 +2515,9 @@ public:
     /// sample id -> the key its answer updates (cache rows that named an owner).
     std::unordered_map<unsigned, std::pair<std::string, const void *>> mSampleKeys;
     /// Files a GPU result against the pass that asked for it. Unknown ids (a
-    /// frame that already aged out) are dropped.
-    void noteGpuSample(unsigned sampleId, float ms);
+    /// frame that already aged out) are dropped. `beginMs` is the sample's begin on the device's timestamp clock
+    /// (meaningful only for a timed sample, ms >= 0).
+    void noteGpuSample(unsigned sampleId, float ms, double beginMs);
     /// Files one flush's measured bubble against a row open across it (the fork's JahGpuBubbleResults, read before
     /// the samples' results of the same pools). Ids that are not rows (the frame's pair, the gaps) are dropped.
     void noteGpuBubble(unsigned sampleId, float ms);
