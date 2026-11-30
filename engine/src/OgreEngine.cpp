@@ -2393,6 +2393,14 @@ void OgreEngine::noteDevice() {
     // creates it, or at the end of a headless init, whose NULL system names no device at all.
     if (info.renderSystem.empty()) return;
     mDeviceInfo = info;
+    // THE DEVICE'S MEMORY (USAGE-STATS-1 stage 2): the device-local heaps' sum, from the device's own properties; the
+    // NULL render system has no device and leaves 0.
+    auto *vkRs = dynamic_cast<Ogre::VulkanRenderSystem *>(mRoot->getRenderSystem());
+    if (vkRs && vkRs->getVulkanDevice()) {
+        const VkPhysicalDeviceMemoryProperties &mem = vkRs->getVulkanDevice()->mDeviceMemoryProperties;
+        for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+            if (mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) mDeviceInfo.vramBytes += mem.memoryHeaps[i].size;
+    }
     // THE ONE PREDICATE (RayPredicate.h): a rendering device without ray query is THE HARD ERROR - said once, critical,
     // here at the first view's device; prepareDevice refuses with the same sentence (NO-RAY-CUT-1 ruling e).
     const RayQueryAnswer rays = rayQueryAnswer(mHeadless, deviceRayQuery());
