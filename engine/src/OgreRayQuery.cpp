@@ -707,8 +707,8 @@ private:
         /// address - a device address is the process's allocation, not the picture's input.
         unsigned long long alphaGen = 0ull, hitGen = 0ull;
         /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a; updateEmitterTable): the reflection's NEE targets, a section of
-        /// the hit table (its u[5] / u[6]). `emitterWords` the section as last derived (kEmitterWords a target, ordered
-        /// by slot); the inputs it was derived from (the GPU scene's writes, slot count and mesh set, the rows' serial,
+        /// the hit table (its u[5] / u[6]). `emitterWords` the section as last derived (kEmitterWords a target, the
+        /// brightest first); the inputs it was derived from (the GPU scene's writes, slot count and mesh set, the rows' serial,
         /// the material edits, the tier's cap) - re-derived only when one of them moved; `emitterSetKey` the SET's
         /// words (slot + radiance, never the bounds: a move is no new set) and its serial.
         std::vector<uint32_t> emitterWords, emitterSetKey;
@@ -8638,9 +8638,11 @@ namespace {
 constexpr unsigned kHitLightWords = 32u;
 /// The header's words: u[0..4] above, u[5] = the first word of the EMITTER TABLE, u[6] = its targets (PHOTON-7 11-1a).
 constexpr uint32_t kHitHeaderWords = 7u;
-/// AN EMITTER TARGET (PHOTON-7 stage 11, 11-1a; jah_rq_emitters.glsl reads it): the world bounding sphere's centre
-/// and radius (vec4), the row's emissive radiance (xyz) and the instance's SLOT (w, its bits).
-constexpr uint32_t kEmitterWords = 8u;
+/// AN EMITTER TARGET (PHOTON-7 stage 11, 11-1a; jah_rq_emitters.glsl reads it): the reflection's world bounding
+/// sphere's centre and radius (vec4), the row's emissive radiance (xyz) and the instance's SLOT (w, its bits), then THE
+/// GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: its centre and radius, vec4; a portal's and an image's repeat their
+/// first vec4). Three vec4: the stride every reader takes (kJahEmitterWords).
+constexpr uint32_t kEmitterWords = 12u;
 /// A PORTAL's slot word (PHOTON-7 11-2 (6); jah_rq_emitters.glsl kJahPortalSlot): a target that is an opening to the sky
 constexpr uint32_t kPortalSlot = 0xFFFFFFFFu;
 /// the most portals a scene's table holds (the largest openings by power first)
@@ -8660,7 +8662,9 @@ constexpr double kSphereLobeK = 0.777;
 /// measure the cone strategy samples by - the rest counted (reflectEmittersOver), never silent. A target is the world
 /// bounding sphere of the instance's world box (the cone the NEE ray is drawn in: any emitter shape, the sample's pdf
 /// exact from the table alone) and the row's radiance (the pick's weight; the E a ray takes is the hit's own row and map).
-/// ORDERED BY SLOT (never by a container's or a pointer's order: a run repeats). The SET's serial (slots and radiance -
+/// ONE ORDER (GATHER-TRUTH-1 stage 4): the brightest by power first, ties by slot (never a container's or a pointer's
+/// order: a run repeats). Each target also carries THE GATHER's TIGHT SPHERE (the mesh's true radius: its third vec4).
+/// The SET's serial (slots and radiance in slot order -
 /// never the bounds: a moving emitter is a mover, which the rest follows per texel) is published; it is NOT in the rest
 /// key, whose material edits, rows and slot count already carry every change of the set (reflectRestKey says why).
 /// Re-derived only when its inputs moved (the GPU scene's writes, its slot count and mesh set, the rows, the edits,
@@ -8838,12 +8842,15 @@ PortalScanOut scanPortals(const PortalScanIn &in) {
     auto bits = [](float f) { uint32_t u; std::memcpy(&u, &f, sizeof u); return u; };
     for (const Portal &pt : portals) {
         const uint32_t e[kEmitterWords] = { bits(pt.c[0]), bits(pt.c[1]), bits(pt.c[2]), bits(pt.r),
-                                            bits(pt.L[0]), bits(pt.L[1]), bits(pt.L[2]), kPortalSlot };
+                                            bits(pt.L[0]), bits(pt.L[1]), bits(pt.L[2]), kPortalSlot,
+                                            bits(pt.c[0]), bits(pt.c[1]), bits(pt.c[2]), bits(pt.r) };
         out.words.insert(out.words.end(), e, e + kEmitterWords);
         RayQueryStatus::ReflectEmitter pub;
         pub.slot = kPortalSlot;
         for (int c2 = 0; c2 < 3; ++c2) { pub.centre[c2] = pt.c[c2]; pub.radiance[c2] = pt.L[c2]; }
         pub.radius = pt.r;
+        for (int c2 = 0; c2 < 3; ++c2) pub.gatherCentre[c2] = pt.c[c2];
+        pub.gatherRadius = pt.r;
         out.table.push_back(pub);
     }
     out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scanStart).count();
@@ -8907,7 +8914,8 @@ void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
     sa.emitterSlotCount = slotCount;
     sa.emitterCap = cap;
 
-    struct Target { uint32_t slot = 0u; float c[3] = {}; float r = 0.0f; float L[3] = {}; double power = 0.0; };
+    struct Target { uint32_t slot = 0u; float c[3] = {}; float r = 0.0f; float L[3] = {}; double power = 0.0;
+                    float gc[3] = {}; float gr = 0.0f; };
     std::vector<Target> all;
     const detail::GpuInstance *m = gs.mirrorData();
     if (m && store) {
@@ -8938,17 +8946,43 @@ void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
             }
             t.r = float(0.5 * std::sqrt(d2));
             if (!std::isfinite(t.r) || !(t.r > 0.0f) || !std::isfinite(t.c[0] + t.c[1] + t.c[2])) continue;
+            // THE GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4): the mesh's true radius about its box's centre
+            // (Mesh::getBoundingSphereRadius, OgreMesh.cpp's trueRadius) under the world matrix - the centre carried, the
+            // radius by the matrix's largest axis; the box's sphere where that is the smaller bound (both bound it)
+            for (int k = 0; k < 3; ++k) t.gc[k] = t.c[k];
+            t.gr = t.r;
+            {
+                uint32_t meshIndex;
+                std::memcpy(&meshIndex, &m[i].boundsMin[3], sizeof(meshIndex));
+                const Ogre::MeshPtr &mesh = gs.meshAt(meshIndex);
+                if (mesh) {
+                    const Ogre::Vector3 lc = mesh->getAabb().mCenter;
+                    const float *W = m[i].world;   // (rows 0..2 of the 4x4, row-major)
+                    double axis2 = 0.0;
+                    float wc[3];
+                    for (int r = 0; r < 3; ++r)
+                        wc[r] = W[4 * r] * lc.x + W[4 * r + 1] * lc.y + W[4 * r + 2] * lc.z + W[4 * r + 3];
+                    for (int col = 0; col < 3; ++col)
+                        axis2 = std::max(axis2, double(W[col]) * W[col] + double(W[4 + col]) * W[4 + col] +
+                                                    double(W[8 + col]) * W[8 + col]);
+                    const float gr = float(double(mesh->getBoundingSphereRadius()) * std::sqrt(axis2));
+                    if (std::isfinite(gr) && gr > 0.0f && gr < t.r && std::isfinite(wc[0] + wc[1] + wc[2])) {
+                        for (int k = 0; k < 3; ++k) t.gc[k] = wc[k];
+                        t.gr = gr;
+                    }
+                }
+            }
             t.slot = i;
             t.power = double(std::max({ t.L[0], t.L[1], t.L[2] })) * 3.14159265358979 * double(t.r) * double(t.r);
             all.push_back(t);
         }
     }
-    // THE CAP: the brightest by power (ties by slot: deterministic), then back into slot order.
+    // THE ONE ORDER (GATHER-TRUTH-1 stage 4, the lead's signing ruling): the brightest by power first, ties by slot
+    // (the slots are gathered ascending: deterministic) - every reader walks it so; THE CAP keeps the first `cap`.
+    std::stable_sort(all.begin(), all.end(), [](const Target &a, const Target &b) { return a.power > b.power; });
     if (all.size() > cap) {
-        std::stable_sort(all.begin(), all.end(), [](const Target &a, const Target &b) { return a.power > b.power; });
         sa.st.reflectEmittersOver = unsigned(all.size() - cap);
         all.resize(cap);
-        std::sort(all.begin(), all.end(), [](const Target &a, const Target &b) { return a.slot < b.slot; });
     } else {
         sa.st.reflectEmittersOver = 0u;
     }
@@ -8959,15 +8993,21 @@ void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
     sa.st.reflectEmitterTable.clear();
     for (const Target &t : all) {
         const uint32_t e[kEmitterWords] = { bits(t.c[0]), bits(t.c[1]), bits(t.c[2]), bits(t.r),
-                                            bits(t.L[0]), bits(t.L[1]), bits(t.L[2]), t.slot };
+                                            bits(t.L[0]), bits(t.L[1]), bits(t.L[2]), t.slot,
+                                            bits(t.gc[0]), bits(t.gc[1]), bits(t.gc[2]), bits(t.gr) };
         words.insert(words.end(), e, e + kEmitterWords);
-        const uint32_t k[4] = { t.slot, bits(t.L[0]), bits(t.L[1]), bits(t.L[2]) };
-        setKey.insert(setKey.end(), k, k + 4);
         RayQueryStatus::ReflectEmitter pub;
         pub.slot = t.slot;
-        for (int c = 0; c < 3; ++c) { pub.centre[c] = t.c[c]; pub.radiance[c] = t.L[c]; }
+        for (int c = 0; c < 3; ++c) { pub.centre[c] = t.c[c]; pub.radiance[c] = t.L[c]; pub.gatherCentre[c] = t.gc[c]; }
         pub.radius = t.r;
+        pub.gatherRadius = t.gr;
         sa.st.reflectEmitterTable.push_back(pub);
+    }
+    // (the SET's key in SLOT order: a rotation that re-orders by power is a move, never a new set)
+    std::sort(all.begin(), all.end(), [](const Target &a, const Target &b) { return a.slot < b.slot; });
+    for (const Target &t : all) {
+        const uint32_t k[4] = { t.slot, bits(t.L[0]), bits(t.L[1]), bits(t.L[2]) };
+        setKey.insert(setKey.end(), k, k + 4);
     }
     sa.st.reflectEmitters = int(all.size());
     // ...AND THE SKY's PORTALS after them (PHOTON-7 11-2 (6), updatePortals: slot kPortalSlot; the reflection's emitter
@@ -9172,7 +9212,8 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
                     const float r = float(dl * std::tan(theta) + lp.radius);
                     const float weight = float(lp.power / std::max(dl2, 1e-4));
                     const uint32_t e[kEmitterWords] = { bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r),
-                                                        bits(weight), i, lp.index, kImageSlot };
+                                                        bits(weight), i, lp.index, kImageSlot,
+                                                        bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r) };
                     w.insert(w.end(), e, e + kEmitterWords);
                     ++images;
                 }

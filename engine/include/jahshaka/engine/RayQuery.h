@@ -135,16 +135,15 @@ struct RayQueryStatus {
     /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a: the reflection's NEE targets, published in the hit table): the
     /// emissive traced instances it holds (-1: no table made yet), those left out by the tier's cap
     /// (GiQualityFacts::reflectEmitters), the serial of its SET (moves when an emitter enters, leaves or changes its
-    /// radiance - never on a move), and the table itself as uploaded, ordered by slot: the slot, the world bounding
-    /// sphere (the instance's world box's) and the row's emissive radiance.
+    /// radiance - never on a move), the table as uploaded, brightest by power first: slot, world box sphere, radiance,
+    /// THE GATHER's TIGHT SPHERE (GT-1 stage 4: the mesh's true radius x the world's largest axis, or the box's if less).
     int reflectEmitters = -1;
     unsigned reflectEmittersOver = 0u;
     unsigned long long reflectEmitterSetSerial = 0ull;
     struct ReflectEmitter {
         unsigned slot = 0u;
         float centre[3] = {};
-        float radius = 0.0f;
-        float radiance[3] = {};
+        float radius = 0.0f, radiance[3] = {}, gatherCentre[3] = {}, gatherRadius = 0.0f;
     };
     std::vector<ReflectEmitter> reflectEmitterTable;
     /// THE SKY's PORTALS (PHOTON-7 11-2 (6)): the openings the voxel sides' escape shares show, as C2's sky NEE targets

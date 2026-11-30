@@ -2,7 +2,8 @@
 // ray, the balance heuristic) - the reflection's next-event estimation toward emissive geometry.
 //
 // THE TABLE is the hit table's section at u[5] (its first word) / u[6] (its targets), RayQueryTier::updateEmitterTable:
-// eight words a target - the world bounding sphere's centre and radius, the row's emissive radiance (rgb) and the slot.
+// twelve words a target - the reflection's world bounding sphere's centre and radius, the row's emissive radiance (rgb)
+// and the slot, then the gather's tight sphere (GATHER-TRUTH-1 stage 4: the mesh's true radius); brightest first.
 //
 // THE STRATEGY. From a shading point x with geometric normal g a target e is the CONE of its bounding sphere (inside the
 // sphere: the hemisphere above g), solid angle Omega_e; a direction is drawn uniformly in it. The pick takes e with
@@ -23,7 +24,7 @@
 
 /// The words a target (OgreRayQuery.cpp kEmitterWords) and the most a shader walks (the tier's cap is at most this:
 /// GiQualityFacts::reflectEmitters; a corrupt count is clamped here, the bounded-loop law).
-const uint kJahEmitterWords = 8u;
+const uint kJahEmitterWords = 12u;
 const uint kJahEmitterMax = 96u;   // (the tier cap 64 emitters + kMaxPortals 16 portals + 16 lamp images, 11-2 (8))
 /// A PORTAL (PHOTON-7 11-2 (6), RayQueryTier::updatePortals): an opening to the sky in the table's emitter form, slot
 /// this word - the reflection's emitter NEE skips it, C2's sky NEE (jah_rq_hit_radiance.glsl) takes portals alone; each

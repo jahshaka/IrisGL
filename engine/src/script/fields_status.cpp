@@ -774,6 +774,8 @@ const Table<RayQueryStatus::ReflectEmitter> &Record<RayQueryStatus::ReflectEmitt
         JAH_FIELD(RayQueryStatus::ReflectEmitter, centre),
         JAH_FIELD(RayQueryStatus::ReflectEmitter, radius),
         JAH_FIELD(RayQueryStatus::ReflectEmitter, radiance),
+        JAH_FIELD(RayQueryStatus::ReflectEmitter, gatherCentre),
+        JAH_FIELD(RayQueryStatus::ReflectEmitter, gatherRadius),
     });
     return t;
 }

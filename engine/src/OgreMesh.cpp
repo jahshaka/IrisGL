@@ -58,6 +58,17 @@ namespace jahshaka { namespace engine { namespace detail {
 // third of the lines is a third of the pixels an error covers.
 namespace {
 
+/// THE MESH's TRUE BOUNDING RADIUS (GATHER-TRUTH-1 stage 4, the lead's ruling on the false premise): the farthest of
+/// `count` xyz positions from the box's centre - Mesh::getBoundingSphereRadius() holds this, never the box's
+/// half-diagonal (sqrt(3) r for a sphere). Nothing of Ogre culls by it (Item's local radius is its box's, OgreItem.cpp);
+/// the gather's emitter targets read it (RayQueryTier::updateEmitterTable), centred on the box's centre.
+float trueRadius(const float *xyz, size_t count, const Ogre::Aabb &box) {
+    float r2 = 0.0f;
+    for (size_t v = 0; v < count; ++v)
+        r2 = std::max(r2, (Ogre::Vector3(xyz[3 * v], xyz[3 * v + 1], xyz[3 * v + 2]) - box.mCenter).squaredLength());
+    return std::sqrt(r2);
+}
+
 class JahWorldErrorLodStrategy final : public Ogre::LodStrategy
 {
 public:
@@ -493,7 +504,7 @@ bool OgreScene::updateMeshVertices(MeshId id, const std::vector<float> &position
         // Culling reads bounds cached per Item, not the mesh's: refresh both.
         const Ogre::Aabb aabb = Ogre::Aabb::newFromExtents(mn, mx);
         rec.mesh->_setBounds(aabb, false);
-        rec.mesh->_setBoundingSphereRadius(aabb.getRadius());
+        rec.mesh->_setBoundingSphereRadius(trueRadius(positions.data(), nv, aabb));
         for (auto &kv : mNodes)
             if (kv.second.meshRef == id && kv.second.item) {
                 kv.second.item->setLocalAabb(aabb);
@@ -570,7 +581,8 @@ MeshId OgreScene::createLineMesh(const std::vector<Vec3> &points, bool strip, Me
         sub->mVao[Ogre::VpShadow].push_back(vao);
         const Ogre::Aabb aabb = Ogre::Aabb::newFromExtents(mn, mx);
         rec.mesh->_setBounds(aabb, false);
-        rec.mesh->_setBoundingSphereRadius(std::max(aabb.getRadius(), 0.001f));
+        static_assert(sizeof(Vec3) == 3 * sizeof(float), "the points are xyz triples");
+        rec.mesh->_setBoundingSphereRadius(std::max(trueRadius(&points[0].x, nv, aabb), 0.001f));
         if (!id) ++mChangeStats.engineAssignedIds;
         const MeshId mid = id ? id : reserveMeshId();
         mMeshes[mid] = std::move(rec);
@@ -601,8 +613,11 @@ bool OgreScene::appendSubmesh(MeshId into, MeshId from) {
         }
         Ogre::Aabb box = ma->getAabb();
         box.merge(mb->getAabb());
+        // (each part's true sphere about its own box's centre, carried to the merged box's: a bounding sphere of both)
+        const float r = std::max(ma->getAabb().mCenter.distance(box.mCenter) + ma->getBoundingSphereRadius(),
+                                 mb->getAabb().mCenter.distance(box.mCenter) + mb->getBoundingSphereRadius());
         ma->_setBounds(box, false);
-        ma->_setBoundingSphereRadius(std::max(box.getRadius(), 0.001f));
+        ma->_setBoundingSphereRadius(std::max(r, 0.001f));
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -1180,7 +1195,7 @@ Ogre::MeshPtr OgreScene::buildMeshV2(const std::string &name, const MeshData &da
     }
     const Ogre::Aabb aabb = Ogre::Aabb::newFromExtents(mn, mx);
     mesh->_setBounds(aabb, false);
-    mesh->_setBoundingSphereRadius(aabb.getRadius());
+    mesh->_setBoundingSphereRadius(trueRadius(data.positions.data(), nv, aabb));
     return mesh;
 }
 
