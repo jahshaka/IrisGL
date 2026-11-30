@@ -42,6 +42,10 @@ add_library(IrisDocument SHARED
     assets/vertexlayout.cpp
     assets/vertexlayout.h
     export.h
+    format/format.cpp
+    format/format.h
+    format/worldstored.cpp
+    format/worldstored.h
     input/inputmap.cpp
     input/inputmap.h
     input/keyvaluestore.h
