@@ -8657,7 +8657,7 @@ constexpr double kSphereLobeK = 0.777;
 /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a): the instances the reflection's next-event estimation aims at. An
 /// emitter is a TRACED instance (kGpuRayTraced: what a ray can hit) whose material row (GpuInstance::ids.y, the
 /// voxeliser's row - the same E a ray hit adds, unclamped fp32) emits: any channel of its emissive above zero. A light
-/// is a light at any radiance: the floor is zero, and the tier's CAP (GiQualityFacts::reflectEmitters, a count)
+/// is a light at any radiance: the floor is zero, and the CAP (GiQualityFacts::emitterTargets, a count)
 /// keeps the brightest by POWER - the radiance's largest channel x the bounding sphere's cross-section pi r^2, the
 /// measure the cone strategy samples by - the rest counted (reflectEmittersOver), never silent. A target is the world
 /// bounding sphere of the instance's world box (the cone the NEE ray is drawn in: any emitter shape, the sample's pdf
@@ -8901,7 +8901,7 @@ void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
     const unsigned long long edits = scene->photon().materialEditSerial();
     const unsigned long long meshes = gs.meshSetSerial();
     const uint32_t slotCount = gs.live() ? gs.slotCount() : 0u;
-    const uint32_t cap = giQualityFacts(scene->giParams().quality).reflectEmitters;
+    const uint32_t cap = giQualityFacts(scene->giParams().quality).emitterTargets;
     if (writes == sa.emitterWrites && rowsSerial == sa.emitterRows && edits == sa.emitterEdits &&
         meshes == sa.emitterMeshes && slotCount == sa.emitterSlotCount && cap == sa.emitterCap &&
         sa.portalSerial == sa.emitterPortalSerial)

@@ -23,7 +23,7 @@
 #define JAH_RQ_EMITTERS_GLSL
 
 /// The words a target (OgreRayQuery.cpp kEmitterWords) and the most a shader walks (the tier's cap is at most this:
-/// GiQualityFacts::reflectEmitters; a corrupt count is clamped here, the bounded-loop law).
+/// GiQualityFacts::emitterTargets; a corrupt count is clamped here, the bounded-loop law).
 const uint kJahEmitterWords = 12u;
 const uint kJahEmitterMax = 96u;   // (the tier cap 64 emitters + kMaxPortals 16 portals + 16 lamp images, 11-2 (8))
 /// A PORTAL (PHOTON-7 11-2 (6), RayQueryTier::updatePortals): an opening to the sky in the table's emitter form, slot

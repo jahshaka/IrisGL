@@ -536,11 +536,12 @@ struct GiQualityFacts {
     /// square, is the ceiling.
     unsigned cardIndirectTexels = 32768u;
     /// THE INDIRECT HALF'S RAYS A TEXEL (PHOTON-7 stage 10, 10-1; L9): the card's indirect is gathered by this many
-    /// fixed, world-keyed, cosine-distributed occupancy rays through the voxel chain (jah_voxel_ray.glsl) - a hit reads
-    /// the voxel's side facing the ray, an escape the sky over the ray's bin, an exhausted ray is no sample.
+    /// fixed, world-keyed, cosine-distributed rays traced against the scene's TLAS (rq_card_gather.comp) - a hit reads
+    /// the hit's store (jahHitRadianceStore), an escape the sky over the ray's bin, a hit with no sample is none.
     unsigned cardIndirectRays = 16u;
     /// THE BOUNCE'S RAYS A VOXEL SIDE (PHOTON-7 stage 10, 10-1; L9): the feedback's passes gather each side of a surface
-    /// voxel by this many occupancy rays from the side's own surface position - the same estimator as the cards'.
+    /// voxel by this many TLAS rays from the side's own surface position (rq_voxel_sides.comp) - the same estimator as
+    /// the cards'.
     unsigned voxelBounceRays = 16u;
     /// THE VOXEL LIGHT'S WORK A FRAME (PHOTON-7 stage 4's hitch fix; L7: a budget is a count): a lamp's or the sun's
     /// relight of the voxels' direct term and the feedback's bounce passes each spend, every frame, the chain's whole
@@ -598,12 +599,14 @@ struct GiQualityFacts {
     /// rest converges in about (2N + its measured samples) / k + 8 frames, then holds. 4 where the rays are the
     /// reflection (the preflight's simulated stop: ~100 frames on photon-glass against the deleted K_max's 513), 1 else.
     unsigned reflectRestRays = 1u;
-    /// THE EMITTER TABLE'S CAP (PHOTON-7 stage 11, 11-1a/d): at most this many emissive traced instances are the
-    /// reflection's NEE targets (the brightest by power, the bounding sphere's cross-section x its radiance; the rest
-    /// stay the BRDF sample's alone and are counted as RayQueryStatus::reflectEmittersOver, never silently). A
-    /// count, not milliseconds (L7): each NEE sample's pick walks the table once. 0 where the rays are not the
-    /// reflection.
-    unsigned reflectEmitters = 0u;
+    /// THE EMITTER TABLE'S CAP (PHOTON-7 stage 11, 11-1a/d; GATHER-TRUTH-1 stage 4: ONE cap, every ray tier): at most
+    /// this many emissive traced instances are the NEE targets - the gather's and the reflection's (the brightest by
+    /// power, the bounding sphere's cross-section x its radiance; the rest stay the cosine or BRDF sample's alone and are
+    /// counted as RayQueryStatus::reflectEmittersOver, never silently). A count, not milliseconds (L7): each NEE
+    /// sample's pick walks the table. MEASURED on two scenes (spikes/photon-7/stage11/11-1d): Bistro Exterior's table
+    /// holds 59 emissive traced instances, Bistro Interior's 18 - 64 keeps every one of both; the reflection's trace
+    /// at 59 targets 0.230 -> 0.251 ms (1080p Epic, ABBA). Many emitters is the many-lights problem (reservoirs).
+    unsigned emitterTargets = 64u;
     /// THE IRRADIANCE FIELD, what `GiParams::ddgi`'s Auto resolves to: ON at every
     /// quality (owner option (b), 2026-09-09 — the field is the one diffuse arm
     /// that is right in open and sealed scenes alike). The Studio tier table's
@@ -731,13 +734,6 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.rayReflections = true;        // no probe grid where the machine traces (F12-PCC)
         f.reflectTrace = quality == GiQuality::Epic ? 2 : 1;   // the SSR row's High/Epic columns
         f.reflectRestRays = 4u;
-        // THE EMITTER CAP (PHOTON-7 11-1d), MEASURED on two scenes (spikes/photon-7/stage11/11-1d): Bistro Exterior's table
-        // holds 59 emissive traced instances, Bistro Interior's 18 - 64 keeps every one of both (none over). Its price:
-        // each NEE sample walks the table three times (W, the pick, p_l of the drawn direction); at 59 targets the
-        // trace moved 0.230 -> 0.251 ms (1080p Epic, ABBA, Bistro Exterior's walk). Past 64 the dimmest by power are
-        // counted over (reflectEmittersOver) and stay the BRDF's alone - many emitters is the many-lights problem whose
-        // general answer (reservoirs) is out of this stage.
-        f.reflectEmitters = 64u;
         f.probeGridBudgetBytes = quality == GiQuality::Epic ? (1024ull << 20) : (512ull << 20);
         break;
     default:   // Medium: the same reach as High, at its own resolution

@@ -134,7 +134,7 @@ struct RayQueryStatus {
     unsigned long long hitTableBuffers = 0ull;
     /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a: the reflection's NEE targets, published in the hit table): the
     /// emissive traced instances it holds (-1: no table made yet), those left out by the tier's cap
-    /// (GiQualityFacts::reflectEmitters), the serial of its SET (moves when an emitter enters, leaves or changes its
+    /// (GiQualityFacts::emitterTargets), the serial of its SET (moves when an emitter enters, leaves or changes its
     /// radiance - never on a move), the table as uploaded, brightest by power first: slot, world box sphere, radiance,
     /// THE GATHER's TIGHT SPHERE (GT-1 stage 4: the mesh's true radius x the world's largest axis, or the box's if less).
     int reflectEmitters = -1;
