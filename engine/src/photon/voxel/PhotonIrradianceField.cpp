@@ -551,11 +551,9 @@ namespace Ogre
         // Jahshaka (PHOTON-ENV-1): + the environment cube, last, while the lighting
         // has one (the job property jah_env declares it).
         TextureGpu *envCube = mVctLighting->getEnvironmentCube();
-        {
-            const int32 envOn = envCube ? 1 : 0;
-            if( mGenerationJob->getProperty( "jah_env" ) != envOn )
-                mGenerationJob->setProperty( "jah_env", envOn );
-        }
+        // (written every time, SHADER-REDS (5): a guard on 0 left it absent until a cube set it, then present 0 - one
+        // program under two keys by history; the job's setProperty is change-guarded)
+        mGenerationJob->setProperty( "jah_env", envCube ? 1 : 0 );
         const uint8 numTexUnits =
             static_cast<uint8>( 1u + numVolumes * numCascades + ( envCube ? 1u : 0u ) );
         if( mGenerationJob->getNumTexUnits() != numTexUnits )

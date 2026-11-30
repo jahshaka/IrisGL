@@ -2939,8 +2939,9 @@ void OgreScene::bindCloudInjection(Ogre::PhotonVoxelLighting *lighting) {
                                           : Ogre::uint8(Ogre::PhotonVoxelLighting::kInjectChainUnit + 5u);
         const Ogre::uint8 units = Ogre::uint8(base + (on ? 1u : 0u));
         if (job->getNumTexUnits() != units) job->setNumTexUnits(units);
-        if (job->getProperty("jah_cloud_shadow") != (on ? 1 : 0))
-            job->setProperty("jah_cloud_shadow", on ? 1 : 0);
+        // WRITTEN EVERY TIME (SHADER-REDS (5)): a guard on 0 leaves it absent until a layer sets it, then present 0 -
+        // one program under two keys by history (PhotonVoxelLighting::bindInjectionUavs' jah_inject_delta, measured)
+        job->setProperty("jah_cloud_shadow", on ? 1 : 0);
         if (!on) return;
         Ogre::DescriptorSetTexture2::TextureSlot slot(
             Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());

@@ -842,11 +842,8 @@ namespace Ogre
 
         // Jahshaka (PHOTON-ENV-1): the environment cube, sampled with the probes'
         // trilinear sampler (a separate sampler object on Vulkan).
-        {
-            const int32 envOn = mEnvCube ? 1 : 0;
-            if( mLightVctBounceInject->getProperty( "jah_env" ) != envOn )
-                mLightVctBounceInject->setProperty( "jah_env", envOn );
-        }
+        // (written every time, SHADER-REDS (5): bindInjectionUavs' note)
+        mLightVctBounceInject->setProperty( "jah_env", mEnvCube ? 1 : 0 );
         if( mEnvCube )
         {
             texSlot.texture = mEnvCube;
@@ -944,9 +941,7 @@ namespace Ogre
         /// texture data (these do: Voxelizer.material.json), setProperty only on a change of value.
         void setBrickListMode( HlmsComputeJob *job, UavBufferPacked *list, UavBufferPacked *args, uint8 textureUavs )
         {
-            const int32 on = list ? 1 : 0;
-            if( job->getProperty( "jah_brick_list" ) != on )
-                job->setProperty( "jah_brick_list", on );
+            job->setProperty( "jah_brick_list", list ? 1 : 0 );   // (every time: bindInjectionUavs' note)
             const uint8 units = static_cast<uint8>( textureUavs + ( list ? 1u : 0u ) );
             if( job->getNumUavUnits() != units )
                 job->setNumUavUnits( units );
@@ -2056,11 +2051,10 @@ namespace Ogre
         if( mLightInjectionJob->getNumUavUnits() != numUavsNeeded )
             mLightInjectionJob->setNumUavUnits( numUavsNeeded );
         mLightInjectionJob->setProperty( "vct_keep_direct", keepDirect ? 1 : 0 );
-        {
-            const int32 d = delta ? 1 : 0;
-            if( mLightInjectionJob->getProperty( "jah_inject_delta" ) != d )
-                mLightInjectionJob->setProperty( "jah_inject_delta", d );
-        }
+        // WRITTEN EVERY TIME, never change-guarded (SHADER-REDS (5)): a guard on 0 left the property ABSENT until a
+        // delta set it, then PRESENT 0 - one program under two keys, chosen by the injections' order (a warm launch
+        // re-parsed the template 3 times, spikes/shader-reds/arm5/); the job's own setProperty is change-guarded.
+        mLightInjectionJob->setProperty( "jah_inject_delta", delta ? 1 : 0 );
         DescriptorSetUav::TextureSlot uavSlot( DescriptorSetUav::TextureSlot::makeEmpty() );
         uavSlot.access = deltaAccess;
         uavSlot.pixelFormat = jahLightVoxelUavFormat();

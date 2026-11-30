@@ -2775,15 +2775,15 @@ void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool
         mLightJob->setProperty("hlms_num_vct_cascades", Ogre::int32(numCascades));
     // THE GATHER LAYER (10-2a): bound wherever the ray tier made it (its UAV 10, read by the mode bit 4)
     gatherBound = mGather != nullptr;
-    if (mLightJob->getProperty("jah_card_gather") != (gatherBound ? 1 : 0))
-        mLightJob->setProperty("jah_card_gather", gatherBound ? 1 : 0);
+    // (the two switches below WRITTEN EVERY TIME, SHADER-REDS (5): a guard on 0 leaves a property absent until it is
+    // first 1, then present 0 - one program under two keys by history; the job's setProperty is change-guarded)
+    mLightJob->setProperty("jah_card_gather", gatherBound ? 1 : 0);
     mLightJob->setNumUavUnits(gatherBound ? 13u : 12u);   // (11: the open fraction, 12: the gather layer)
     // THE CLOUD FIELD, the LAST texture unit (after the four layers), with the field's own wrapped sampler.
     const Ogre::HlmsSamplerblock *cloudWrap = mCloudField
         ? detail::FogHlmsListener::acquireWrapSampler(root.getHlmsManager()) : nullptr;
     const bool cloud = mCloudField && cloudWrap;
-    if (mLightJob->getProperty("jah_cloud_shadow") != (cloud ? 1 : 0))
-        mLightJob->setProperty("jah_cloud_shadow", cloud ? 1 : 0);
+    mLightJob->setProperty("jah_cloud_shadow", cloud ? 1 : 0);
     // The four layers the job SAMPLES (the Albedo and Normal are its UAVs 6, 7): the
     // specular lobe's last (ENGINE-POLISH-PHOTON-1 stage 3).
     constexpr unsigned kRelightTexLayers = 4u;
