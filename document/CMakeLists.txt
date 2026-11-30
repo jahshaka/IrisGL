@@ -48,7 +48,11 @@ add_library(IrisDocument SHARED
     format/materialcodec.h
     format/names.cpp
     format/names.h
+    format/scenecodec.cpp
+    format/scenecodec.h
     format/shapes.h
+    format/treecodec.cpp
+    format/treecodec.h
     format/worldstored.cpp
     format/worldstored.h
     input/inputmap.cpp
