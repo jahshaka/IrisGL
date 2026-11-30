@@ -79,6 +79,10 @@ layout( std430, ogre_U4 ) restrict coherent buffer jahFbStateLayout { uint jahFb
 // same list): per listed brick slot, per voxel of it (x + 8 y + 64 z), per side, the gathered radiance as two
 // packHalf2x16 words.
 layout( std430, ogre_U5 ) restrict readonly buffer jahSideGatherLayout { uint jahSideGather[]; };
+// MATERIAL-SWAP-1 stage 4, THE BAND's OPERATOR BOUND: the feedback's arguments (PhotonBrickFeedback_cs.glsl's fbArgs; this
+// pass's indirect dispatch reads its words 0..2) - word [17] the largest prior a' this cascade's passes met since its last
+// whole build (CLEAR never clears it; PhotonVoxelLighting::resetBrickState does)
+layout( std430, ogre_U6 ) restrict coherent buffer jahFbArgsLayout { uint jahFbArgs[]; };
 
 layout( local_size_x = @value( threads_per_group_x ),
         local_size_y = @value( threads_per_group_y ),

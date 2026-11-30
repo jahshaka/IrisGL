@@ -57,6 +57,7 @@ THE SOFTWARE.
 #include "Vao/OgreUavBufferPacked.h"
 #include "OgreDescriptorSetUav.h"
 
+#include <cstring>
 #include <map>
 #include "jahshaka/engine/Ids.h"
 
@@ -854,7 +855,7 @@ namespace Ogre
 
         // VOXEL-R13 stage 2: u0 the pass's target in the half store's layout, u1 the half store's direct terms (read, and
         // zeroed for a hidden half: GATHER-TRUTH-1 stage 1); the buffers follow them: u2 the mask, u3 the list, u4 the
-        // state, u5 the TLAS gather's scratch at the ray tier.
+        // state, u5 the TLAS gather's scratch and u6 the feedback's arguments at the ray tier.
         if( mLightVctBounceInject->getNumUavUnits() != 5u )
             mLightVctBounceInject->setNumUavUnits( 5u );
 
@@ -1227,7 +1228,7 @@ namespace Ogre
                 renderSystem->debugAnnotationPop();
                 return false;
             }
-            mLightVctBounceInject->setNumUavUnits( 6u );
+            mLightVctBounceInject->setNumUavUnits( 7u );
             {
                 DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
                 bufSlot.offset = 0u;
@@ -1235,6 +1236,11 @@ namespace Ogre
                 bufSlot.buffer = scratch;
                 bufSlot.sizeBytes = scratch->getTotalSizeBytes();
                 mLightVctBounceInject->_setUavBuffer( 5u, bufSlot );
+                // (MATERIAL-SWAP-1 stage 4: the arguments' word [17], the band's a' - the dispatch reads words 0..2)
+                bufSlot.access = ResourceAccess::ReadWrite;
+                bufSlot.buffer = mBrickArgs;
+                bufSlot.sizeBytes = mBrickArgs->getTotalSizeBytes();
+                mLightVctBounceInject->_setUavBuffer( 6u, bufSlot );
             }
         }
 
@@ -1544,6 +1550,11 @@ namespace Ogre
         out.carried = w[9] > w[8] ? w[9] - w[8] : 0u;
         out.regionPasses = w[3];   // (PHOTON-7 8A: the region rebuilds' own passes this frame, their convergence's count)
         out.refused = w[16];
+        {
+            float a = 0.0f;
+            std::memcpy( &a, &w[17], sizeof( a ) );
+            out.bandPrior = a;
+        }
         r.ticket->unmap();
         r.ticket.reset();
         mFeedbackNextTake = ( mFeedbackNextTake + 1u ) % kFeedbackReadingSlots;
@@ -1568,6 +1579,9 @@ namespace Ogre
             zeros[b] = 1024u;
         for( UavBufferPacked *b : mBrickState )
             b->upload( zeros.data(), 0u, zeros.size() );
+        // (...and the band's a': a whole build starts its operator bound again - args [17])
+        const uint32 noPrior = 0u;
+        mBrickArgs->upload( &noPrior, 17u, 1u );
         mVoxelizer->getRenderSystem()->endCopyEncoder();
     }
     //-------------------------------------------------------------------------
@@ -2114,7 +2128,7 @@ namespace Ogre
             mBrickState[k] = vaoManager->createUavBuffer( zeros.size(), sizeof( uint32 ), 0, zeros.data(), false );
         mBrickStateCur = 0u;
         mBrickList = vaoManager->createUavBuffer( std::max<size_t>( bricks, 1u ), sizeof( uint32 ), 0, zeros.data(), false );
-        const uint32 args[kFbArgWords] = { 8u, 0u, 1u, 0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+        const uint32 args[kFbArgWords] = { 8u, 0u, 1u, 0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
         mBrickArgs = vaoManager->createUavBuffer( kFbArgWords, sizeof( uint32 ), 0, const_cast<uint32 *>( args ), false );
         {
             uint32 chainZeros[kFbChainWords] = {};

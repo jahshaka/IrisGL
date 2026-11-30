@@ -135,6 +135,9 @@ namespace Ogre
         /// ...and the STOPPED bricks the frame's activation met and left stopped: they cannot move - no voxel re-emitted
         /// at their last pass (MATERIAL-SWAP-1 stage 1: PhotonBrickFeedback_cs.glsl's PRE, args [16]) - a door.
         uint32 refused = 0u;
+        /// ...and THE BAND's r: the largest operator bound a' (a voxel's most re-emitted of what it gathers) the passes met
+        /// since the cascade's last whole build (MATERIAL-SWAP-1 stage 4: LightVctBounceInject's args [17]).
+        float bandPrior = 0.0f;
     };
 
     class PhotonVoxelLighting : public IdObject, public TextureGpuListener
@@ -235,8 +238,9 @@ namespace Ogre
         static constexpr uint32 kFbChainWords = 65u;
         /// The feedback's state words a brick (PhotonBrickFeedback_cs.glsl's FB_W: [0] .. [9]; every reader strides by it).
         static constexpr uint32 kFbWords = 10u;
-        /// The arguments' and counts' words (PhotonBrickFeedback_cs.glsl's THE ARGUMENTS: [0] .. [16]; CLEAR's loop).
-        static constexpr uint32 kFbArgWords = 17u;
+        /// The arguments' and counts' words (PhotonBrickFeedback_cs.glsl's THE ARGUMENTS: [0] .. [16], CLEAR's loop; [17] the
+        /// band's a' - LightVctBounceInject's, cleared by resetBrickState alone).
+        static constexpr uint32 kFbArgWords = 18u;
         struct FeedbackTicket
         {
             AsyncTicketPtr ticket;

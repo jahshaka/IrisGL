@@ -16,6 +16,7 @@
 // keep their names by the rename's own mapping rule.
 #include "EnginePrivate.h"
 #include "FeedbackBudgetLaw.h"   // MATERIAL-SWAP-1 stage 3: the feedback's count, floors and pool
+#include "FeedbackRestLaw.h"     // MATERIAL-SWAP-1 stage 4: the published band
 #include "HlmsAtom.h"
 #include "photon/voxel/PhotonPassBinding.h"
 #include "SurfaceCache.h"   // SURFACE-CACHE phase 2: giStatus copies the Component's counters
@@ -1245,6 +1246,9 @@ GiStatus PhotonComponent::giStatus() const {
             cs.feedbackReadings  = c.fbReadings;
             cs.feedbackCarried   = c.fbCarried;
             cs.feedbackRefused   = c.fbRefused;
+            cs.bandCodes         = c.fbBandPrior > 0.0f
+                                       ? jahshaka::engine::detail::restlaw::bandCodes(std::min(double(c.fbBandPrior), 0.999))
+                                       : 0.0;
             cs.relightCarried    = c.relightCarried;
             cs.relightRounds     = c.relightRounds;
             cs.relightVoxels     = c.relightVoxels;
@@ -7784,6 +7788,7 @@ void PhotonComponent::harvestFeedback() {
             c.fbSaturated += r.saturated;
             c.fbCarried += r.carried;
             c.fbRefused += r.refused;
+            c.fbBandPrior = r.bandPrior;   // (the device's max since the whole build: the latest reading is the band's r)
             if (r.regionPasses) {   // (the passes the frame's region rebuilds took before their convergence stopped them)
                 c.regionBouncePasses += r.regionPasses;
                 c.regionBounceLast = r.regionPasses;

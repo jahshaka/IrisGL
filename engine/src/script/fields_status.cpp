@@ -268,6 +268,7 @@ const Table<GiStatus::CascadeStatus> &Record<GiStatus::CascadeStatus>::table()
         JAH_FIELD(GiStatus::CascadeStatus, feedbackCarried),
         JAH_FIELD(GiStatus::CascadeStatus, relightCarried),
         JAH_FIELD(GiStatus::CascadeStatus, feedbackRefused),
+        JAH_FIELD(GiStatus::CascadeStatus, bandCodes),
         JAH_FIELD(GiStatus::CascadeStatus, relightRounds),
         JAH_FIELD(GiStatus::CascadeStatus, relightVoxels),
         JAH_FIELD(GiStatus::CascadeStatus, relightSlab),

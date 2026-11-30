@@ -510,6 +510,8 @@ public:
         unsigned fbLastActive = 0, fbLastOnPrior = 0;
         unsigned long long fbPasses = 0, fbBricksRan = 0, fbStops = 0, fbResumes = 0, fbSaturated = 0, fbReadings = 0,
                            fbCarried = 0, fbRefused = 0;
+        /// THE BAND's r (MATERIAL-SWAP-1 stage 4): the last landed reading's a' (GiStatus::CascadeStatus::bandCodes)
+        float        fbBandPrior = 0.0f;
         float        lastCpuMs = -1.0f;
         /// The camera position this cascade was last BUILT for. The scroll test
         /// quantises BOTH on an absolute world lattice of `step * (1 -

@@ -562,6 +562,10 @@ struct GiStatus {
         /// ...THE WAKES REFUSED (MATERIAL-SWAP-1 stage 1): the stopped bricks a region or a whole activation met and left
         /// stopped because they cannot move - no voxel re-emitted at their last pass (cumulative; a door).
         unsigned long long feedbackRefused = 0;
+        /// ...THE STORE's REST BAND B in codes (MATERIAL-SWAP-1 stage 4; the rest law (A), FeedbackRestLaw.h bandCodes):
+        /// 2 q + h / (1 - r) at r = the largest operator bound a' its passes met since the cascade's last whole build -
+        /// a resting cell sits within B of its fixed point, two histories within 2 B. 0 = no pass landed yet.
+        double bandCodes = 0.0;
         /// ...and the relight's rounds completed: its sweep went round the owed box once (cumulative).
         unsigned long long relightRounds = 0;
         /// ...THE RELIGHT'S SPEND (stage 5's read B1): the voxels the spread relit (cumulative), and the cap of its

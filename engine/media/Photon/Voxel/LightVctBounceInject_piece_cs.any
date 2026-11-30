@@ -355,5 +355,9 @@
 			atomicMax( jahFbState[10u * jahIdx + 5u], jahSensShared );
 		if( jahPriorShared != 0u && ( jahFbState[10u * jahIdx] & 2048u ) == 0u )
 			atomicMax( jahFbState[10u * jahIdx + 2u], jahPriorShared );
+		// THE BAND's r (MATERIAL-SWAP-1 stage 4; FeedbackRestLaw.h bandCodes): the operator's bound a' over every pass
+		// since the cascade's whole build, measured or not (a non-negative float's bits order as the float)
+		if( jahPriorShared != 0u )
+			atomicMax( jahFbArgs[17], jahPriorShared );
 	}
 @end
