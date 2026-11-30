@@ -454,6 +454,10 @@ public:
         /// the next injection of this cascade, which judges them first (relightAndFeedback injects it when none comes).
         bool markOwed = false;
         Ogre::Aabb markOwedBox = Ogre::Aabb::BOX_NULL;
+        /// ...and the owed cells' LANDINGS: the injections whose judge traced while cells were owed - their light arrives
+        /// in that frame, a change of what every reader of the store reads (giLightingSerial folds it: a reflection's rest
+        /// begun on the unlit store restarts there - rtreflect.hit_area_shadow's control under-read its spot by 10 %)
+        unsigned long long markLandings = 0;
         /// THE REGION REBUILD'S DEBT (PHOTON-7 stage 8A; PhotonComponent::serviceRegions): the WORLD boxes whose geometry
         /// this cascade re-voxelises IN PLACE - the box's cells cleared and built from the GPU scene's table - at the first
         /// writer point after `frame` (the table that point reads is the one committed after the change). `mover`: the

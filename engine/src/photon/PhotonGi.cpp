@@ -906,6 +906,7 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
         }
         if (hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]) {
             if (lighting->judgeHalfMarks(lo, hi) == 1) {
+                if (c.markOwed) ++c.markLandings;   // (the owed cells' light lands now: giLightingSerial)
                 c.markOwed = false;
             } else {
                 const Ogre::Aabb w = Ogre::Aabb::newFromExtents(
@@ -1365,6 +1366,7 @@ unsigned long long PhotonComponent::giLightingSerial() const {
     fold(mGiFeedbackRests);   // the feedback came to rest: the chain's radiance finished moving (PHOTON-7 stage 4)
     for (const VctCascade &c : mVctCascades) {
         fold(c.rebuilds);
+        fold(c.markLandings);   // an injection that lit cells owed since an unjudged one (F1's not-ready case)
         fold((unsigned long long)c.latticeX);
         fold((unsigned long long)c.latticeY);
         fold((unsigned long long)c.latticeZ);
