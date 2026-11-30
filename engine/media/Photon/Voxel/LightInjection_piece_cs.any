@@ -2,12 +2,11 @@
 //#include "SyntaxHighlightingMisc.h"
 
 @piece( JahInjectionReader )
-	@insertpiece( JahVoxelFaces )
-	// THE ONE VOXEL READER'S TEXT (jah_voxel_sample.glsl, the piece JahVoxelSample) over this
-	// job's chain: the shadow march calls its origin gate (jahVoxelOriginGate) and its tent
-	// instead of carrying a copy of either. The job reads the coverage and the position per
-	// half only (it WRITES the light), so every light read is absent: the reader's light macros
-	// stand at zero here and nothing in this job calls a function that reads them.
+	// THE ONE VOXEL READER'S TEXT (jah_voxel_sample.glsl, the piece JahVoxelSample) and THE OCCUPANCY RAY
+	// (jah_voxel_ray.glsl, the piece JahVoxelRay) over this job's chain FROM ITS OWN CASCADE ON (cascade c of the
+	// reader is the chain's entry p_chainSelf + c): the lamp's shadow ray is the gathers' ray (GATHER-TRUTH-1 stage 7).
+	// The job reads the coverage and the position per half only (it WRITES the light), so every light read is absent:
+	// the reader's light macros stand at zero here, and the ray's hit radiance with them (a shadow ray reads none).
 	#define JAH_VOX_SAMPLE_ISO( c, u, l ) float4( 0.0f, 0.0f, 0.0f, 0.0f )
 	#define JAH_VOX_SAMPLE_X( c, u, l ) float4( 0.0f, 0.0f, 0.0f, 0.0f )
 	#define JAH_VOX_SAMPLE_Y( c, u, l ) float4( 0.0f, 0.0f, 0.0f, 0.0f )
@@ -142,12 +141,30 @@
 #endif
 		return OGRE_SampleLevel( chainPosN[0], voxelAlbedoSampler, u, l );
 	}
-	#define JAH_VOX_SAMPLE_COVP( c, u, l ) jahInjSampleCovP( uint( c ), u, l )
-	#define JAH_VOX_SAMPLE_COVN( c, u, l ) jahInjSampleCovN( uint( c ), u, l )
-	#define JAH_VOX_SAMPLE_POSP( c, u, l ) jahInjSamplePosP( uint( c ), u, l )
-	#define JAH_VOX_SAMPLE_POSN( c, u, l ) jahInjSamplePosN( uint( c ), u, l )
-	#define JAH_VOX_INVRES( c ) p_invVoxelResolution
+	#define JAH_VOX_SAMPLE_COVP( c, u, l ) jahInjSampleCovP( p_chainSelf + uint( c ), u, l )
+	#define JAH_VOX_SAMPLE_COVN( c, u, l ) jahInjSampleCovN( p_chainSelf + uint( c ), u, l )
+	#define JAH_VOX_SAMPLE_POSP( c, u, l ) jahInjSamplePosP( p_chainSelf + uint( c ), u, l )
+	#define JAH_VOX_SAMPLE_POSN( c, u, l ) jahInjSamplePosN( p_chainSelf + uint( c ), u, l )
+	// (each entry its OWN resolution: the chain's cascades differ - High 128, 128, 64, 64 - so the ray reads p_chainRes, never
+	// this cascade's p_invVoxelResolution for all)
+	#define JAH_VOX_INVRES( c ) ( float3( 1.0f, 1.0f, 1.0f ) / p_chainRes[p_chainSelf + uint( c )].xyz )
+	// THE RAY's CHAIN (jah_voxel_ray.glsl's names): the entries from this cascade outward, each one's normalised space
+	// from the previous one's by their boxes (p_chainOrigin: the corner, w the cell; the chain's cascades are cubes)
+	#define JAH_VOX_MAX_CASCADES JAH_INJ_CHAIN
+	#define JAH_VOX_COUNT ( int( JAH_INJ_CHAIN ) - int( p_chainSelf ) )
+	INLINE float jahInjBox( uint e ) { return p_chainOrigin[e].w * p_chainRes[e].x; }
+	INLINE float4 jahInjFromPrevScale( uint e ) { return float4( float3( jahInjBox( e - 1u ) / jahInjBox( e ) ), 0.0f ); }
+	INLINE float4 jahInjFromPrevOffset( uint e )
+	{
+		return float4( ( p_chainOrigin[e - 1u].xyz - p_chainOrigin[e].xyz ) / jahInjBox( e ), 0.0f );
+	}
+	#define JAH_VOX_FROM_PREV_SCALE( c ) jahInjFromPrevScale( p_chainSelf + uint( c ) )
+	#define JAH_VOX_FROM_PREV_OFFSET( c ) jahInjFromPrevOffset( p_chainSelf + uint( c ) )
+	// ...and A LAMP's SHADOW RAY: a face that casts no shadow stops nothing (FAR-SUN-1's caster share; the gathers'
+	// rays read every surface)
+	#define JAH_VOX_RAY_CASTERS
 	@insertpiece( JahVoxelSample )
+	@insertpiece( JahVoxelRay )
 
 	/// The PCG integer hash (jah_probe_params.glsl's jahPcg): the area strata's jitter (gi.voxelAreaStrata, below).
 	INLINE uint jahInjectPcg( uint v )
@@ -495,7 +512,7 @@
 			{
 				const int h = q / 3;
 				const int a = q - h * 3;
-				float o = 0.0f, pO = 0.0f, vA = 0.0f;
+				float o = 0.0f, pO = 0.0f;
 				float2 nEnc = float2( 0.0f, 0.0f ), side = float2( 0.0f, 0.0f );
 				float3 hl = float3( 0.0f, 0.0f, 0.0f );
 				switch( q )
@@ -504,7 +521,6 @@
 				case @ja:
 					o = covP0[@ja];
 					pO = posP0[@ja];
-					vA = float( voxelId[@ja] );
 					nEnc = jahHalfNrm[@ja].xy;
 					side = jahHalfSide[@ja].xy;
 					hl = halfLight[@ja];
@@ -512,7 +528,6 @@
 				case 3 + @ja:
 					o = covN0[@ja];
 					pO = posN0[@ja];
-					vA = float( voxelId[@ja] );
 					nEnc = jahHalfNrm[@ja].zw;
 					side = jahHalfSide[@ja].zw;
 					hl = halfLight[3 + @ja];
@@ -520,7 +535,6 @@
 				}
 				if( o > 0.0f )
 				{
-					const float hs = h == 0 ? 1.0f : -1.0f;
 					// the half's own normal (its faces' coverage-weighted mean, VoxelMerge_piece_cs.any)
 					const float3 nn = jahHalfNormalDecode( nEnc, a, h );
 					float cosL = dot( nn, lightDir );
@@ -538,10 +552,8 @@
 					@end
 					if( cosL > 0.0f )
 					{
-						// the half's face: its place in this voxel's own cell (PHOTON-7 stage 1), in this cascade's cells
-						// (the origin plane's coordinate) and in metres from its box's corner (the march's start)
-						const float pa = vA + pO / o;
-						// ...and across the axis where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
+						// the half's face in metres from its box's corner (the shadow ray's surface point): its place in this
+						// voxel's own cell along the axis (PHOTON-7 stage 1), and across it where its faces' centroid lies (VOXEL-R13: the cell's centre there let a
 						// coarse cell's half start outside the room its faces bound)
 						const float3 s = ( float3( voxelId ) + jahHalfFacePoint( a, o, pO, side ) ) * p_voxelCellSize;
 						// THE HALF's VISIBILITY, marched once per lamp: march 0 runs to the light's centre (the shipped
@@ -593,7 +605,7 @@
 								ek = sqrt( r2 );
 							}
 							@end
-							const float v = jahInjectVisibility( s, wk, ek, voxelId, a, pa, hs );
+							const float v = jahInjectVisibility( s, nn, wk, ek, ivec3( voxelId ) );
 							if( k == 0u )
 								vis = v;
 							@property( hlms_lights_area_ltc )

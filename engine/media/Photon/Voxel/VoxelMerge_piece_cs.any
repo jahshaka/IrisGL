@@ -189,7 +189,7 @@
 	/// accumulator's +27 (bit h x 3 + a a pane's face on half h, axis a; bit 6 + h x 3 + a an occluder's), and the
 	/// answer is three bits a half: axes x and y in the coverage's ALPHA (R10G10B10A2's two bits, unused before: the
 	/// value bits / 3), axis z in the surface position's SIXTEENTH BIT (above the caster share's fifteen, which no
-	/// reader of it sees: jahInjectCasterShare masks its fields). A store without panes is the store it was, bit for bit.
+	/// reader of it sees: jahVoxelNonCasterMask masks its fields). A store without panes is the store it was, bit for bit.
 	INLINE uint voxelMergePaneAxes( uint kinds, uint h )
 	{
 		const uint pane = ( kinds >> ( 3u * h ) ) & 7u, occluder = ( kinds >> ( 6u + 3u * h ) ) & 7u;
@@ -321,16 +321,16 @@
 	}
 	/// THE CASTER SHARE, PER HALF-AXIS (FAR-SUN-1). Every surface is in the store - it bounces
 	/// light whether or not it casts a shadow - but only a shadow CASTER may stop a light's march
-	/// (the light injection's jahInjectVisibility), exactly as only a caster is drawn into the
+	/// (the light injection's shadow ray, jah_voxel_ray.glsl under JAH_VOX_RAY_CASTERS), exactly as only a caster is drawn into the
 	/// shadow maps (GpuScene.h kGpuCaster: castShadow AND a caster channel, the one set both read).
-	/// The march reads the half's CAPPED coverage o = min( S, 1 ) times this share, so the share is
+	/// The share scales the half's CAPPED coverage o = min( S, 1 ), so the share is
 	/// min( Sc, 1 ) / min( S, 1 ) - Sc the casters' coverage of the faces looking +a / -a (+18 and
 	/// +19, the coverage's own packing), S all of it - and o x share is min( Sc, 1 ): a casting wall
 	/// beside a non-casting panel in one cell stays opaque (a share of the RAW sums, 1 - S_nc / S,
 	/// scaled the capped coverage and let half the sun through it), and only the casters alone can
 	/// saturate it. The three shares of a half are packed 5 bits each into that half's SURFACE
-	/// POSITION alpha (16-bit UNORM, otherwise unused; the light injection's jahInjectCasterShare
-	/// unpacks them): 31 = 1.0 exactly when every surface casts, so an all-caster voxel marches as
+	/// POSITION alpha (16-bit UNORM, otherwise unused; the shadow ray's jahVoxelNonCasterMask
+	/// reads them: a half of share 0 stops nothing, any other is an occluder): 31 = 1.0 exactly when every surface casts, so an all-caster voxel marches as
 	/// before, bit for bit.
 	/// ...and THE PANE FACE of axis z in the sixteenth bit (THE PANE FACES above, PHOTON-7 10-4 R7).
 	INLINE float voxelMergeCasterShare( uint casterPacked, uint coveragePacked, uint paneZ )

@@ -1157,14 +1157,8 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_voxel_faces.glsl
             -DIN2=${JAH_VOXEL_READER_INCLUDE}/jah_voxel_ray.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
-    # THE FACES A RAY CROSSES IN ONE VOXEL (PHOTON-7 10-4 R7): the one model the occupancy ray's transmissive cells and
-    # the light injection's march share (jah_voxel_faces.glsl) - its own piece for the injection, which traces no ray.
-    COMMAND ${CMAKE_COMMAND} -DPIECE=JahVoxelFaces
-            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahVoxelFaces_piece_all.any
-            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_voxel_faces.glsl
-            -P "${JAH_WRAP_HLMS_PIECE}"
-    # THE VOXEL CHAIN'S SHADOW MARCH TO A LAMP (PHOTON-7 10-4 R9): one text for the light injection's direct term, the
-    # no-ray area strata and the colour passes' Forward+ lamps at the no-ray tier (jah_inject_visibility.glsl)
+    # THE LIGHT INJECTION's SHADOW RAY TO A LAMP (PHOTON-7 10-4 R9; GATHER-TRUTH-1 stage 7): the occupancy ray itself
+    # (the piece JahVoxelRay) over the injection's chain (jah_inject_visibility.glsl)
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahInjectVisibility
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahInjectVisibility_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_inject_visibility.glsl

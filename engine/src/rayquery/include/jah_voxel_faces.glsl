@@ -1,7 +1,7 @@
 // THE FACES A RAY CROSSES IN ONE VOXEL — ONE MODEL for every march that passes through what a voxel holds (PHOTON-7 10-4
-// R7; the lead's cell rule, 2026-10-27): the light injection's march to a lamp (LightInjection_piece_cs.any's
-// jahInjectVisibility, SUN-INJECTION-RES-1 / ENGINE-UPGRADE-U5 decision 22.2, where this model was born) and the
-// occupancy ray's TRANSMISSIVE cells (jah_voxel_ray.glsl: a cell whose every face is a pane's).
+// R7; the lead's cell rule, 2026-10-27): the occupancy ray's PANE faces (jah_voxel_ray.glsl's jahVoxelPaneCross) - the
+// gathers' rays and the light injection's shadow ray to a lamp alike (GATHER-TRUTH-1 stage 7). The model was born in
+// the injection's own march (SUN-INJECTION-RES-1 / ENGINE-UPGRADE-U5 decision 22.2), which that ray replaced.
 //
 // A ray that crosses a solid meets it twice - where it enters (a FRONT face, looking back at the ray) and where it leaves
 // (a BACK face, looking the ray's way) - and both faces carry the same coverage of the same rows of the cell. So the
@@ -16,7 +16,7 @@
 // The events: up to six (two a axis), each its crossing distance, its coverage (at most 1) and whether it is a front;
 // at one distance the front first (a face the ray enters there).
 //
-// THE AT-SIGN RULE: this file becomes Hlms input (the pieces JahVoxelFaces and JahVoxelRay), so no character of it may be
+// THE AT-SIGN RULE: this file becomes Hlms input (inside the piece JahVoxelRay), so no character of it may be
 // the Hlms directive mark, comments included.
 
 #ifndef JAH_VOXEL_FACES_GLSL

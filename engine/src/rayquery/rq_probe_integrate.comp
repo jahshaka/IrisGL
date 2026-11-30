@@ -523,7 +523,7 @@ vec3 fallbackRays( vec3 worldPos, vec3 worldNormal )
 	{
 		const vec3 d = normalize( basis * jahRayCosineDir( i, n ) );
 		const vec3 dLS = JAH_CONES_TO_LS( d );
-		const JahVoxelRayResult vr = jahVoxelRay( startLS, dLS, surfLS, nLS, epsC0, ivec4( 0 ), 0.0, 0.0, true );
+		const JahVoxelRayResult vr = jahVoxelRay( startLS, dLS, surfLS, nLS, epsC0, ivec4( 0 ), 0.0, 0.0, 0.0, true );
 		if( vr.exitReason == kJahRayHit )
 		{
 			// (its distance in metres: cascade 0's normalised units along dLS over the direction's scale)
