@@ -61,13 +61,11 @@ bool jahHitWoundNormal( uint slot, uint geometryIndex, uint primitive, mat4x3 ob
 	g.layout1 = JAH_GEOM_LANE( row, 2u );
 	if( ( g.addresses.x | g.addresses.y ) == 0u || ( g.addresses.z | g.addresses.w ) == 0u )
 		return false;
-	vec3 w[3];
-	for( uint k = 0u; k < 3u; ++k )
-	{
-		const uint vtx = geomIndex( g, primitive * 3u + k );
-		w[k] = objectToWorld * vec4( geomPosition( g, vtx ), 1.0 );
-	}
-	const vec3 c = cross( w[1] - w[0], w[2] - w[0] );
+	// the three corners by name (DYN-INDEX-1: no local array indexed by a loop counter)
+	const vec3 w0 = objectToWorld * vec4( geomPosition( g, geomIndex( g, primitive * 3u + 0u ) ), 1.0 );
+	const vec3 w1 = objectToWorld * vec4( geomPosition( g, geomIndex( g, primitive * 3u + 1u ) ), 1.0 );
+	const vec3 w2 = objectToWorld * vec4( geomPosition( g, geomIndex( g, primitive * 3u + 2u ) ), 1.0 );
+	const vec3 c = cross( w1 - w0, w2 - w0 );
 	const float len = length( c );
 	if( !( len > 1e-12 ) )
 		return false;
