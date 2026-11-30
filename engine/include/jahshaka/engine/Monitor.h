@@ -150,11 +150,10 @@ struct FramePass {
     /// A TOP-LEVEL row (not nested in another pass's timestamp pair: a shadow node's passes are their
     /// scene pass's children) — the rows whose gpuMs add up to the frame's.
     bool        topLevel = false;
-    /// ITS OWN TIME (PHOTON-7's naming step): gpuMs less the UNION of its DIRECT children's intervals (the passes and
-    /// rows whose pairs it encloses; siblings timed TOP_OF_PIPE..BOTTOM_OF_PIPE overlap, so never their sum) - the work
-    /// no child names; valid when `selfMeasured`. Within the timestamps' rounding (kSelfEpsilonMs) of 0 it reads 0;
-    /// NEGATIVE means a child lies outside its parent by that much - a misparented or double-counted sample - and it is
-    /// REPORTED as it stands, never clamped. `selfSubmitted`: the render system SUBMITTED inside the row's own stretches
+    /// ITS OWN TIME: gpuMs less the UNION of its DIRECT children's intervals (the pairs it encloses; TOP_OF_PIPE siblings
+    /// overlap, so never their sum: OwnTimeLaw.h) - the work no child names; valid when `selfMeasured`. Within the rounding
+    /// (kSelfEpsilonMs) of 0 it reads 0; NEGATIVE means a child lies outside its parent by that much (a misparented or
+    /// double-counted sample) - REPORTED as it stands, never clamped. `selfSubmitted`: the render system SUBMITTED inside the row's own stretches
     /// (outside its children), so its own time holds the GPU's wait for the CPU (a bubble) - not unnamed GPU work.
     /// CacheWork carries the same three.
     static constexpr float kSelfEpsilonMs = 1e-3f;
