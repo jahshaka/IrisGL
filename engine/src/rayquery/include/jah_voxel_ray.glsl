@@ -503,6 +503,11 @@ int jahVoxelRayCell( int c, ivec3 iv, vec3 invRes, bool own, bool crossing, bool
 /// cascade whose box holds the cell's segment - both its
 /// ends - to march that segment on its own finer cells: its hit is the answer, and a segment it proves empty lets the
 /// ray go on past the coarse cell. With no finer cascade holding it, the coarse cell's own rule answers.
+/// ...ONLY INSIDE THAT CASCADE's REACH (GATHER-TRUTH-1 stage 7; PHOTON-7 stage 1's L1, LIGHT IS A WORLD FUNCTION): a finer
+/// cascade k answers a segment that ends within its world shell D_k, the hand-over (two cells of cascade k + 1) and the
+/// face's offset (one of its own) from the start - the band light_is_world.py's reach() names. Past it, whether k's box
+/// holds the segment is WHERE THE BOX IS: a floor voxel's sun ray met a coarse c1 cell that c0 refined empty at one pin
+/// and c1 blocked whole at the other (gi.light_is_world: 36 voxels of c0 lit at one placement and dark at the other).
 /// THE LIFT STAYS IN THE AIR (VOXEL-R13 stage 3 (C)): a start lifted `eps` along the surface's normal (or a probe's
 /// along its ray) must not pass the face of another surface looking BACK at it - a metal panel's back face 1 cm before the wall it stands off: a lift of
 /// one 7.8 cm cell put the start inside the wall, whose rays then read its outer face (gi.sealed_sky_noray's crevice, 0.5 %
@@ -728,12 +733,14 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 					++itMain;
 #if JAH_VOX_MAX_CASCADES > 1
 					// F2: THE FINER CASCADE HOLDING THE POINT WINS (the header) - the finest whose box holds both ends of
-					// this cell's segment marches it on its own cells (each texture array indexed by a loop's own counter)
+					// this cell's segment, inside its reach, marches it on its own cells (each texture array indexed by a
+					// loop's own counter)
 					if( st == 1 && j > 0 )
 					{
 						vec3 q = posLS0, qs = surfLS0;
 						float s = 1.0;
 						int held = -1;
+						float shellK = 0.0;   // cascade k's world shell D_k, cascade 0's units from the start
 						for( int k = 0; k < JAH_VOX_COUNT && k < j && held < 0; ++k )
 						{
 							if( k > 0 )
@@ -744,6 +751,12 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 								qs = qs * sc.xyz + of.xyz;
 								s *= sc.x;
 							}
+							// ONLY INSIDE k's REACH (the header): D_k as the march sums it, the hand-over (two of cascade
+							// k + 1's cells) and the face's offset (one of k's) - past it, not k's to answer whatever its box holds
+							const float cellK = JAH_VOX_INVRES( k ).x / s;
+							shellK += k == 0 && firstShellC0 > 0.0 ? firstShellC0 : 8.0 * cellK;
+							if( tCell > shellK + 2.0 * JAH_VOX_INVRES( k + 1 ).x / ( s * JAH_VOX_FROM_PREV_SCALE( k + 1 ).x ) + cellK )
+								continue;
 							const vec3 e0 = q + dirLS * ( s * tIn ), e1 = q + dirLS * ( s * tCell );
 							if( any( lessThan( min( e0, e1 ), vec3( 0.0 ) ) ) || any( greaterThan( max( e0, e1 ), vec3( 1.0 ) ) ) )
 								continue;
