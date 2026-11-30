@@ -123,6 +123,10 @@ void registerNodeCommands(Host &host, const Commands &k)
          "Whether the node is an EDITOR HELPER (Scene::setNodeHelper): drawn in the views, never captured by a "
          "reflection probe, a shadow map or the GI. Not inherited: set on each node that carries helper geometry.",
          &Scene::setNodeHelper);
+    flag("engine.node.setCastShadow", "castShadow",
+         "Whether the node CASTS SHADOWS (Scene::setNodeCastShadow): drawn into the shadow maps and stopping the voxels' "
+         "lamp shadow rays (the GI's direct) only when it does; it is lit and bounces light either way. Not inherited.",
+         &Scene::setNodeCastShadow);
     r.add({"engine.node.setFaceCull",
            {Access::Changes, {target(handle("scene", kScene)), target(handle("node", kNode)), paramOf<FaceCull>("cull")},
             Kind::Null},

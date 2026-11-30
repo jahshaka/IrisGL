@@ -130,6 +130,7 @@ const uint kJahRayExhausted = 0u;	///< out of steps, or not a number: NO SAMPLE
 const uint kJahRayHit = 1u;			///< an occupied cell (not the origin's own)
 const uint kJahRayEscaped = 2u;		///< it left the last cascade: the sky's
 const uint kJahRayOutside = 3u;		///< no cascade held its start: the chain says nothing of its world (the caller's)
+const uint kJahRayReached = 4u;		///< it reached its end `endC0` (a shadow ray's lamp) with nothing stopping it
 
 struct JahVoxelRayResult
 {
@@ -168,11 +169,10 @@ vec3 jahVoxAxisSet( vec3 v, int b, float x )
 ///   still caught before it leaves the solid.
 ///   THE START CELL and THE OWN CELL holding faces on several axes (`crossing`): a face where the segment CROSSES its plane.
 ///   ANY OTHER CELL: occupancy - stopped by a face that LOOKS AT the ray (VOXEL-R13 stage 3 (A'): one looking away or
-///   parallel is never met from this side), or by both orientations on one axis (F2: the finer cascade decides).
+///   parallel is never met from this side) - and a coarse cascade's hit is the finer cascade's to decide (F2, the caller).
 bool jahVoxelRayFront( int c, vec3 uvw, ivec3 iv, bool surface, vec3 sJ, vec3 nLS, float epsJ, vec3 invRes,
-					   bool crossing, bool planar, vec3 pJ, vec3 dS, float tIn, float tOut, uint skip, out int bothAxis )
+					   bool crossing, bool planar, vec3 pJ, vec3 dS, float tIn, float tOut, uint skip )
 {
-	bothAxis = -1;
 	const vec3 an = abs( nLS );
 	const int dom = an.x >= an.y ? ( an.x >= an.z ? 0 : 2 ) : ( an.y >= an.z ? 1 : 2 );
 	// THE PANE FACES are not the occluder's (jahVoxelPaneMask; the caller crosses them): their coverage out of every test
@@ -222,14 +222,9 @@ bool jahVoxelRayFront( int c, vec3 uvw, ivec3 iv, bool surface, vec3 sJ, vec3 nL
 		return false;	// every face the surface's own
 	}
 	// several axes: occupancy, or (the start and own cells) the faces the segment crosses - in front of the plane
-	// (PHOTON-7 10-4 R7, F2: every face is read, so the caller learns of A CELL WHOSE FACES IN FRONT HOLD BOTH
-	// ORIENTATIONS ON ONE AXIS - a closed object under the cell, a wall's two faces: it has no plane to face, and the hit
-	// asks the finest cascade holding the cell's segment - its resolution, not a side rule (VOXEL-R13: the hit reads the
-	// half of the face it meets, jahVoxelRayHitSide); bothAxis that axis). The six half-axes in one loop, k = 3 h + b,
-	// each value taken by a select on the counter; `liveMask` bit k the face is live.
+	// (a coarse cascade's hit asks the finest cascade holding the cell's segment: the caller's F2). The six half-axes in
+	// one loop, k = 3 h + b, each value taken by a select on the counter.
 	bool hit = false;
-	uint liveMask = 0u;
-	int twoDepthAxis = -1;
 	for( int k = 0; k < 6; ++k )
 	{
 		const int h = k < 3 ? 0 : 1;
@@ -295,25 +290,8 @@ bool jahVoxelRayFront( int c, vec3 uvw, ivec3 iv, bool surface, vec3 sJ, vec3 nL
 				ahead = tx >= tIn - 1e-3 * irb / abs( dSb );
 			}
 			if( crossing || ( ahead && ( h == 0 ? dSb < 0.0 : dSb > 0.0 ) ) )
-			{
 				hit = true;
-				// A TWO-DEPTH HALF (VOXEL-R13 stage 3 (B'); VoxelMerge_piece_cs.any THE HALF'S DEPTHS): its faces lie at
-				// two depths of the cell - one value cannot be both - so the finer cascade marches the segment to find
-				// the face the ray meets (F2's rule); the flag rides the low bit of the half's position channel
-				if( !crossing && ( uint( posHB * 65535.0 + 0.5 ) & 1u ) != 0u )
-					twoDepthAxis = b;
-			}
-			liveMask |= 1u << uint( k );
 		}
-	}
-	if( hit && !crossing )
-	{
-		// F2 from every live face, as before - only for a cell the ray is stopped by (a face it can meet): a cell whose
-		// two orientations on an axis lie behind the ray, or look away from it, stops nothing (VOXEL-R13 stage 3: the
-		// rule that took such a cell for a hit read a passed roof's top under its ceiling, cascade 3's 24 %)
-		bothAxis = ( liveMask & 9u ) == 9u ? 0 : ( ( liveMask & 18u ) == 18u ? 1 : ( ( liveMask & 36u ) == 36u ? 2 : -1 ) );
-		if( bothAxis < 0 )
-			bothAxis = twoDepthAxis;
 	}
 	return hit;
 }
@@ -329,6 +307,28 @@ uint jahVoxelPaneMask( int c, vec3 uvw )
 				   ( ( uint( JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ).w * 65535.0 + 0.5 ) >> 15u ) << 2u );
 	return ( p & 7u ) | ( ( n & 7u ) << 3u );
 }
+
+#ifdef JAH_VOX_RAY_CASTERS
+/// THE FACES THAT CAST NO SHADOW (FAR-SUN-1; GATHER-TRUTH-1 stage 7, the lead's ruling (b)): bit h x 3 + a set where half
+/// h of axis a holds no shadow caster's face - its caster share 0 (5 bits an axis in the surface position's alpha, packed
+/// by VoxelMerge_piece_cs.any's voxelMergeCasterShare). Bound ONLY by a lamp's shadow ray (the light injection: what casts
+/// in the raster shadow map casts in the voxels' direct, a castShadows=false object never); the gathers' rays read every
+/// surface. A share above 0 is an occluder whole (the ray's occupancy: over-occlusion, never a leak).
+uint jahVoxelNonCasterMask( int c, vec3 uvw )
+{
+	const uint p = uint( JAH_VOX_SAMPLE_POSP( c, uvw, 0.0 ).w * 65535.0 + 0.5 );
+	const uint n = uint( JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ).w * 65535.0 + 0.5 );
+	uint m = 0u;
+	for( int b = 0; b < 3; ++b )
+	{
+		if( ( ( p >> uint( 5 * b ) ) & 31u ) == 0u )
+			m |= 1u << uint( b );
+		if( ( ( n >> uint( 5 * b ) ) & 31u ) == 0u )
+			m |= 1u << uint( 3 + b );
+	}
+	return m;
+}
+#endif
 
 /// THE PANE FACES A RAY CROSSES IN A CELL (PHOTON-7 10-4 R7; the lead's cell rule, 2026-10-27; VoxelMerge_piece_cs.any
 /// THE PANE FACES): a pane's face - a surface its material blends with what is behind it - TRANSMITS the ray, by the one
@@ -432,14 +432,13 @@ vec3 jahVoxelRayHitSide( int c, vec3 uvw, ivec3 iv, vec3 pJ, vec3 dirLS, float s
 /// ONE CELL OF THE MARCH (the chain's and a finer cascade's segment alike): cell `iv` of cascade `c` over the ray's
 /// segment [tIn, tCell] (cascade 0's units; `pJ`, `sJ` the start and the surface point in this cascade's space, `s0j`
 /// its scale). Returns 0 the ray PASSES the cell; 1 a HIT (`radiance` the panes' light + the throughput x the side it
-/// reads, `bothAxis` >= 0 where the cell is F2's); 2 a hit in the voxel side's OWN cell (dark: the panes' light alone);
+/// reads); 2 a hit in the voxel side's OWN cell (dark: the panes' light alone);
 /// 3 the PANES stopped it whole (their light alone). The pane faces cross by the one face model (jahVoxelPaneCross).
 int jahVoxelRayCell( int c, ivec3 iv, vec3 invRes, bool own, bool crossing, bool planar, bool surface, vec3 pJ, vec3 sJ,
 					 vec3 nLS, float epsJ, float s0j, vec3 dirLS, float tIn, float tCell, inout float paneT,
-					 inout float paneIn, inout vec3 paneLight, out vec3 radiance, out int bothAxis )
+					 inout float paneIn, inout vec3 paneLight, out vec3 radiance )
 {
 	radiance = vec3( 0.0, 0.0, 0.0 );
-	bothAxis = -1;
 	const vec3 uvw = ( vec3( iv ) + 0.5 ) * invRes;
 	// (an empty cell: no face on any axis - the coverage's; the light store keeps no per-cell opacity, VOXEL-R13)
 	{
@@ -449,20 +448,23 @@ int jahVoxelRayCell( int c, ivec3 iv, vec3 invRes, bool own, bool crossing, bool
 	}
 	// THE PANE FACES (jahVoxelPaneMask): out of the occluders' test, crossed after it (jahVoxelPaneCross)
 	const uint paneMask = jahVoxelPaneMask( c, uvw );
+	uint skipMask = paneMask;
+#ifdef JAH_VOX_RAY_CASTERS
+	skipMask |= jahVoxelNonCasterMask( c, uvw );	// (a lamp's shadow ray: the faces that cast no shadow stop nothing)
+#endif
 	bool occluders = true;
-	if( paneMask != 0u )
+	if( skipMask != 0u )
 	{
 		const vec4 cP = JAH_VOX_SAMPLE_COVP( c, uvw, 0.0 ), cN = JAH_VOX_SAMPLE_COVN( c, uvw, 0.0 );
 		occluders = false;
 		for( int b = 0; b < 3; ++b )
-			occluders = occluders || ( cP[b] > 0.0 && ( paneMask & ( 1u << uint( b ) ) ) == 0u ) ||
-						( cN[b] > 0.0 && ( paneMask & ( 1u << uint( 3 + b ) ) ) == 0u );
+			occluders = occluders || ( cP[b] > 0.0 && ( skipMask & ( 1u << uint( b ) ) ) == 0u ) ||
+						( cN[b] > 0.0 && ( skipMask & ( 1u << uint( 3 + b ) ) ) == 0u );
 	}
 	const bool front = occluders && jahVoxelRayFront( c, uvw, iv, surface, sJ, nLS, epsJ, invRes, crossing, planar, pJ,
-													  dirLS * s0j, tIn, tCell, paneMask, bothAxis );
+													  dirLS * s0j, tIn, tCell, skipMask );
 	if( !front )
 	{
-		bothAxis = -1;
 		if( paneMask != 0u )
 		{
 			paneLight += jahVoxelPaneCross( c, uvw, iv, paneMask, !own, surface, sJ, nLS, epsJ, invRes, pJ,
@@ -492,9 +494,13 @@ int jahVoxelRayCell( int c, ivec3 iv, vec3 invRes, bool own, bool crossing, bool
 /// - its point `surfLS0` and unit normal `nLS` (zero: a ray in free space, no surface) - and the voxel side's own cell
 /// `ownCell` (xyz in cascade 0's cells, w 1; w 0: none); the first cascade's world shell end `firstShellC0` (0 or
 /// less: its eight cells - the finest cascade's own D) and the last cascade's world shell `lastShellC0` (cascade 0's
-/// normalised units from the start; 0 or less: its box alone).
-/// A FINER CASCADE HOLDING THE POINT WINS (F2, the lead's cell rule): a hit in an F2 cell of cascade j > 0 (both
-/// orientations on one axis: jahVoxelRayHitSide) asks the finest cascade whose box holds the cell's segment - both its
+/// normalised units from the start; 0 or less: its box alone); `endC0` where the ray ENDS (a shadow ray's lamp, cascade 0's
+/// normalised units from the start; 0 or less: no end) - every shell stops there, a face past it is never read, and a ray
+/// that gets there is REACHED (GATHER-TRUTH-1 stage 7: the light injection's shadow ray is this ray, its lamp's distance).
+/// A FINER CASCADE HOLDING THE POINT WINS (F2, the lead's cell rule): EVERY hit in a cell of cascade j > 0 (GATHER-TRUTH-1
+/// stage 7: the gate on a cell with both orientations on one axis let a rim cell of one orientation block whole - a roof's
+/// bottom face in c2's row and its top in the next: a skylight's sun patch 27 % dark, gi.photon_window) asks the finest
+/// cascade whose box holds the cell's segment - both its
 /// ends - to march that segment on its own finer cells: its hit is the answer, and a segment it proves empty lets the
 /// ray go on past the coarse cell. With no finer cascade holding it, the coarse cell's own rule answers.
 /// THE LIFT STAYS IN THE AIR (VOXEL-R13 stage 3 (C)): a start lifted `eps` along the surface's normal (or a probe's
@@ -543,8 +549,16 @@ float jahVoxelFreeLift( vec3 surfLS, vec3 nLS, float eps )
 	return lift;
 }
 
+/// THE START's LIFT off a surface (the gathers' and the lamp's shadow ray's one form): jahVoxelFreeLift's - and a face
+/// looking back on the surface's own plane (its -1: a two-sided sheet's own back) lifts a sixty-fourth of the cell.
+float jahVoxelStartLift( vec3 surfLS, vec3 nLS, float eps )
+{
+	const float lift = jahVoxelFreeLift( surfLS, nLS, eps );
+	return lift < 0.0 ? JAH_VOX_INVRES( 0 ).x * ( 1.0 / 64.0 ) : lift;
+}
+
 JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, float epsC0, ivec4 ownCell,
-							   float firstShellC0, float lastShellC0, bool planeTest0 )
+							   float firstShellC0, float lastShellC0, float endC0, bool planeTest0 )
 {
 	JahVoxelRayResult r;
 	r.radiance = vec3( 0.0, 0.0, 0.0 );
@@ -554,7 +568,7 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 	r.steps = 0;
 	r.throughput = 1.0;
 	if( !finite3( posLS0 ) || !finite3( dirLS ) || !finite1( lastShellC0 ) || !finite3( surfLS0 ) || !finite3( nLS ) ||
-		!finite1( epsC0 ) || !finite1( firstShellC0 ) )
+		!finite1( epsC0 ) || !finite1( firstShellC0 ) || !finite1( endC0 ) )
 		return r;
 	const bool surface = dot( nLS, nLS ) > 0.0;
 	vec3 posJ = posLS0;		// the start, in cascade j's normalised space
@@ -604,6 +618,8 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 		}
 		else if( lastShellC0 > 0.0 )
 			tShell = lastShellC0;
+		if( endC0 > 0.0 )
+			tShell = min( tShell, endC0 );   // (the ray's end: no shell reads past it)
 		// THE DDA ON CASCADE j's LEVEL-0 CELLS: q = posJ x res + dq t, t in cascade 0's units
 		const vec3 qS = posJ * res;
 		const vec3 dq = dirLS * s0j * res;
@@ -634,7 +650,7 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 			float tIn = tCur;
 			bool through = false;
 			const int maxSteps = resI.x + resI.y + resI.z + 3;
-			// ONE CALL OF THE CELL RULE (jahVoxelRayCell), for this cascade's cells AND for an F2 cell's finer segment:
+			// ONE CALL OF THE CELL RULE (jahVoxelRayCell), for this cascade's cells AND for a coarse hit's finer segment:
 			// the march alternates between them in one loop (`sub` the segment's), so the rule - the faces, the panes,
 			// the hit's side - is compiled once, never once per march (the F2 segment's own call made every includer
 			// compile the rule twice over: rq_voxel_sides' pipeline 4.0 s cold against 1.0 s)
@@ -659,7 +675,6 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 				const int cc = sub ? subC : j;
 				const float s0c = sub ? s0k : s0j;
 				vec3 cellRad = vec3( 0.0 );
-				int bothAxis = -1;
 				int st = 0;
 				// (the cascades' textures are indexed by a LOOP's own counter - dynamically uniform among the lanes that
 				// run the body, wherever each lane's march stands - and the rule is still written once)
@@ -669,8 +684,7 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 						continue;
 					st = jahVoxelRayCell( c, sub ? ivK : iv, sub ? invResK : invRes, own, crossing, planeTest0 && c == 0,
 										  surface, sub ? pK : posJ, sub ? sK : surfJ, nLS, epsC0 * s0c, s0c, dirLS,
-										  sub ? tInK : tIn, sub ? tCellK : tCell, paneT, paneIn, paneLight, cellRad,
-										  bothAxis );
+										  sub ? tInK : tIn, sub ? tCellK : tCell, paneT, paneIn, paneLight, cellRad );
 				}
 				if( sub )
 				{
@@ -715,7 +729,7 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 #if JAH_VOX_MAX_CASCADES > 1
 					// F2: THE FINER CASCADE HOLDING THE POINT WINS (the header) - the finest whose box holds both ends of
 					// this cell's segment marches it on its own cells (each texture array indexed by a loop's own counter)
-					if( st == 1 && bothAxis >= 0 && j > 0 )
+					if( st == 1 && j > 0 )
 					{
 						vec3 q = posLS0, qs = surfLS0;
 						float s = 1.0;
@@ -806,6 +820,15 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 				return r;	// EXHAUSTED: no sample
 			tCur = tStop;
 			r.tC0 = tCur;
+		}
+		if( endC0 > 0.0 && entered && tCur >= endC0 )
+		{
+			// at its end with nothing stopping it: REACHED - the panes crossed, their own light and what they pass
+			r.exitReason = kJahRayReached;
+			r.cascade = j;
+			r.radiance = finite3( paneLight ) ? paneLight : vec3( 0.0, 0.0, 0.0 );
+			r.throughput = paneT;
+			return r;
 		}
 		if( last )
 		{

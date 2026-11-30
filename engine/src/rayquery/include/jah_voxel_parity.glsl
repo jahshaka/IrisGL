@@ -51,7 +51,7 @@ vec4 jahParityAnswer( int cone, int part )
 	{
 		const float eps = JAH_VOX_INVRES( 0 ).x;
 		const JahVoxelRayResult ray = jahVoxelRay( c0.xyz, c1.xyz, c0.xyz - c2.xyz * eps, c2.xyz, eps, ivec4( 0 ), 0.0, c3.y,
-												   true );
+												   0.0, true );
 		if( part == 0 )
 			return vec4( ray.radiance, float( ray.exitReason ) );
 		if( part == 1 )

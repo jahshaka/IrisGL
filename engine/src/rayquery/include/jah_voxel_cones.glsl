@@ -86,13 +86,7 @@ vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, iv
 					float firstShellC0, float lastShellC0, bool planeTest0 )
 {
 	const int n = max( rays, 1 );
-	epsC0 = jahVoxelFreeLift( surfLS, nLS, epsC0 );
-	if( epsC0 < 0.0 )
-	{
-		// a face looking back on the surface's own plane: a two-sided sheet's is its own back, and it lifts a sixty-fourth
-		// of the cell
-		epsC0 = JAH_VOX_INVRES( 0 ).x * ( 1.0 / 64.0 );
-	}
+	epsC0 = jahVoxelStartLift( surfLS, nLS, epsC0 );
 	const vec3 startLS = surfLS + nLS * epsC0;
 	const float binCos = 1.0 - 1.0 / float( n );
 	const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
@@ -102,7 +96,7 @@ vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, iv
 	{
 		const vec3 d = basis * jahRayCosineDir( i, n );
 		const JahVoxelRayResult r =
-			jahVoxelRay( startLS, JAH_CONES_TO_LS( d ), surfLS, nLS, epsC0, ownCell, firstShellC0, lastShellC0, planeTest0 );
+			jahVoxelRay( startLS, JAH_CONES_TO_LS( d ), surfLS, nLS, epsC0, ownCell, firstShellC0, lastShellC0, 0.0, planeTest0 );
 		if( r.exitReason == kJahRayHit )
 		{
 			sum += r.radiance;
@@ -194,7 +188,7 @@ JahRaySpecular jahRaySpecular( vec3 surfLS, vec3 nLS, vec3 R, vec3 N, float perc
 			continue;
 		}
 		const JahVoxelRayResult r = jahVoxelRay( startLS, JAH_CONES_TO_LS( JAH_CONES_TO_WORLD( L ) ), surfLS, nLS, epsC0,
-												 ivec4( 0 ), 0.0, lastShellC0, planeTest0 );
+												 ivec4( 0 ), 0.0, lastShellC0, 0.0, planeTest0 );
 		if( r.exitReason == kJahRayHit )
 		{
 			o.radiance += r.radiance * w;
