@@ -70,6 +70,52 @@
 // importance draw above, an unoccluded light exactly 1 a sample.
 #include "jah_area_strata.glsl"
 const uint kHitAreaStrata = 4u;
+/// Stratum k's weight in a light's table of the kHitAreaStrata^2 = 16 strata, read and written by literal-case switches
+/// only (DYN-INDEX-1: a local array indexed by a non-constant is the driver's miscompile class); k < 16 at every caller.
+float jahHitAreaF( float f[kHitAreaStrata * kHitAreaStrata], uint k )
+{
+	switch( int( k ) )
+	{
+		case 0: return f[0];
+		case 1: return f[1];
+		case 2: return f[2];
+		case 3: return f[3];
+		case 4: return f[4];
+		case 5: return f[5];
+		case 6: return f[6];
+		case 7: return f[7];
+		case 8: return f[8];
+		case 9: return f[9];
+		case 10: return f[10];
+		case 11: return f[11];
+		case 12: return f[12];
+		case 13: return f[13];
+		case 14: return f[14];
+		case 15: default: return f[15];
+	}
+}
+void jahHitAreaFSet( inout float f[kHitAreaStrata * kHitAreaStrata], uint k, float v )
+{
+	switch( int( k ) )
+	{
+		case 0: f[0] = v; break;
+		case 1: f[1] = v; break;
+		case 2: f[2] = v; break;
+		case 3: f[3] = v; break;
+		case 4: f[4] = v; break;
+		case 5: f[5] = v; break;
+		case 6: f[6] = v; break;
+		case 7: f[7] = v; break;
+		case 8: f[8] = v; break;
+		case 9: f[9] = v; break;
+		case 10: f[10] = v; break;
+		case 11: f[11] = v; break;
+		case 12: f[12] = v; break;
+		case 13: f[13] = v; break;
+		case 14: f[14] = v; break;
+		case 15: default: f[15] = v; break;
+	}
+}
 uint jahHitAreaSeq = 0u;
 int jahHitAreaCycle = -1;
 uint jahHitAreaCycleKey = 0u;
@@ -237,8 +283,11 @@ float jahHitQuadFormFactor( vec3 N, vec3 P, vec3 c0, vec3 c1, vec3 c2, vec3 c3, 
 		return 0.0;
 	if( n == 3 ) L[3] = L[0];
 	if( n == 4 ) L[4] = L[0];
-	for( int k = 0; k < 5; ++k )
-		L[k] = normalize( L[k] );
+	L[0] = normalize( L[0] );
+	L[1] = normalize( L[1] );
+	L[2] = normalize( L[2] );
+	L[3] = normalize( L[3] );
+	L[4] = normalize( L[4] );
 	F = jahHitEdgeVec( L[0], L[1] ) + jahHitEdgeVec( L[1], L[2] ) + jahHitEdgeVec( L[2], L[3] );
 	if( n >= 4 ) F += jahHitEdgeVec( L[3], L[4] );
 	if( n == 5 ) F += jahHitEdgeVec( L[4], L[0] );
@@ -328,11 +377,13 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 		float muL = clamp( cosL, 0.0, 1.0 );
 		if( type == 5 )
 		{
-			vec3 c[4];
-			for( uint k = 0u; k < 4u; ++k )
-				c[k] = uintBitsToFloat( uvec3( T.u[o + 16u + 4u * k], T.u[o + 17u + 4u * k], T.u[o + 18u + 4u * k] ) );
+			// the four corners by name (words 16 + 4k)
+			const vec3 q0 = uintBitsToFloat( uvec3( T.u[o + 16u], T.u[o + 17u], T.u[o + 18u] ) );
+			const vec3 q1 = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) );
+			const vec3 q2 = uintBitsToFloat( uvec3( T.u[o + 24u], T.u[o + 25u], T.u[o + 26u] ) );
+			const vec3 q3 = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) );
 			vec3 ffVec;
-			cosL = jahHitQuadFormFactor( N, P, c[0], c[1], c[2], c[3], v3.w > 0.5, ffVec );
+			cosL = jahHitQuadFormFactor( N, P, q0, q1, q2, q3, v3.w > 0.5, ffVec );
 			muL = abs( ffVec.z ) / max( length( ffVec ), 1e-12 );
 		}
 		if( !( cosL > 0.0 ) )
@@ -352,9 +403,10 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 			float clr2, reach;
 			for( uint k = 0u; k < n * n; ++k )
 			{
-				f[k] = jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, k, key, kAreaLampEnd, dq, clr2,
-										 oq, rq, reach );
-				sumF += f[k];
+				const float fk = jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, k, key, kAreaLampEnd, dq,
+												   clr2, oq, rq, reach );
+				jahHitAreaFSet( f, k, fk );
+				sumF += fk;
 			}
 			vis = 0.0;
 			if( sumF > 0.0 && jahHitAreaCycle >= 0 )
@@ -362,11 +414,12 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 				// (the rest's time-stratified draw: the cycle's stratum at its weight f_k S / sum f)
 				const uint S = n * n;
 				const uint pick = ( uint( jahHitAreaCycle ) + jahAreaPcg( jahHitAreaCycleKey ^ 0x51ED270Bu ) ) % S;
-				if( f[pick] > 0.0 )
+				const float fPick = jahHitAreaF( f, pick );
+				if( fPick > 0.0 )
 				{
 					jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, pick, key, kAreaLampEnd, dq, clr2,
 									  oq, rq, reach );
-					vis = ( reach > 0.0 ? jahSunRay( oq, rq, JAH_HIT_SUN_MASK, reach, reach ) : 1.0 ) * f[pick] *
+					vis = ( reach > 0.0 ? jahSunRay( oq, rq, JAH_HIT_SUN_MASK, reach, reach ) : 1.0 ) * fPick *
 						  float( S ) / sumF;
 				}
 			}
@@ -376,11 +429,12 @@ vec3 jahHitDirect( vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, vec4 me
 				uint pick = 0u;
 				for( ; pick + 1u < n * n; ++pick )
 				{
-					if( f[pick] > 0.0 && u < f[pick] )
+					const float fPick = jahHitAreaF( f, pick );
+					if( fPick > 0.0 && u < fPick )
 						break;
-					u -= f[pick];
+					u -= fPick;
 				}
-				while( !( f[pick] > 0.0 ) && pick > 0u )   // (a rounding walk past the last stratum that lights)
+				while( !( jahHitAreaF( f, pick ) > 0.0 ) && pick > 0u )   // (a rounding walk past the last stratum that lights)
 					--pick;
 				jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, pick, key, kAreaLampEnd, dq, clr2, oq,
 								  rq, reach );
@@ -468,9 +522,10 @@ uint jahHitAreaVisWord( vec3 P, vec3 N, float t, bool far )
 		float clr2, reach;
 		for( uint k = 0u; k < n * n; ++k )
 		{
-			f[k] = jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, k, key, kAreaLampEnd, dq, clr2, oq,
-									 rq, reach );
-			sumF += f[k];
+			const float fk = jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, k, key, kAreaLampEnd, dq, clr2,
+											   oq, rq, reach );
+			jahHitAreaFSet( f, k, fk );
+			sumF += fk;
 		}
 		float vis = 0.0;
 		if( sumF > 0.0 )
@@ -479,11 +534,12 @@ uint jahHitAreaVisWord( vec3 P, vec3 N, float t, bool far )
 			uint pick = 0u;
 			for( ; pick + 1u < n * n; ++pick )
 			{
-				if( f[pick] > 0.0 && u < f[pick] )
+				const float fPick = jahHitAreaF( f, pick );
+				if( fPick > 0.0 && u < fPick )
 					break;
-				u -= f[pick];
+				u -= fPick;
 			}
-			while( !( f[pick] > 0.0 ) && pick > 0u )
+			while( !( jahHitAreaF( f, pick ) > 0.0 ) && pick > 0u )
 				--pick;
 			jahAreaStratumAt( P, N, N, lift, c0, eu, ev, v2.xyz, twoSided, n, pick, key, kAreaLampEnd, dq, clr2, oq, rq,
 							  reach );
