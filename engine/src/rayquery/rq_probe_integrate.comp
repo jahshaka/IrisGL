@@ -629,6 +629,29 @@ vec3 fieldFallback( vec3 worldPos, vec3 worldNormal, vec3 toEye )
 	return r;
 }
 
+/// TAP t's PROBE AND WEIGHT (t < nTap <= 4) by literal-case switches (DYN-INDEX-1: a local array indexed by a
+/// non-constant is the driver's miscompile class; the lobes' loops stay rolled, their bodies are heavy).
+uint jahTapIdx( uint a[4], int t )
+{
+	switch( t )
+	{
+		case 0: return a[0];
+		case 1: return a[1];
+		case 2: return a[2];
+		case 3: default: return a[3];
+	}
+}
+float jahTapW( float a[4], int t )
+{
+	switch( t )
+	{
+		case 0: return a[0];
+		case 1: return a[1];
+		case 2: return a[2];
+		case 3: default: return a[3];
+	}
+}
+
 /// THE BILINEAR READ'S TAPS (GATHER-1a; one text for the diffuse's own read and the rough specular's lobe, 7-3): the
 /// four uniform probes whose cells bracket the pixel (the bracket's weights; a cell off the grid clamps onto the border
 /// cell), each weighed by THE PLANE TEST and kept only where the probe is SEEN FROM THE PIXEL ALONG ITS SURFACE (no
@@ -641,15 +664,18 @@ vec3 fieldFallback( vec3 worldPos, vec3 worldNormal, vec3 toEye )
 /// this frame (its ray records dropped by a full hit list, rq_probe_filter.comp's irradiance.w -1).
 int bilinearTaps( ivec2 c0, vec2 f, ivec2 cell, uint index, ivec2 cellOff, ivec2 gridEye, ivec2 grid, vec3 pixelWorld,
 				  vec3 pixelNormal, float pixelDist, vec2 local, JahEye thisEye, int eye, vec2 eyeSize,
-				  out uint tapIdx[5], out float tapW[5], out bool starved )
+				  out uint tapIdx[4], out float tapW[4], out bool starved )
 {
 	int n = 0;
 	starved = false;
-	for( int t = 0; t < 5; ++t )
-	{
-		tapIdx[t] = 0u;
-		tapW[t] = 0.0;
-	}
+	tapIdx[0] = 0u;
+	tapIdx[1] = 0u;
+	tapIdx[2] = 0u;
+	tapIdx[3] = 0u;
+	tapW[0] = 0.0;
+	tapW[1] = 0.0;
+	tapW[2] = 0.0;
+	tapW[3] = 0.0;
 	for( int k = 0; k < 4; ++k )
 	{
 		const ivec2 o = ivec2( k & 1, k >> 1 );
@@ -679,8 +705,14 @@ int bilinearTaps( ivec2 c0, vec2 f, ivec2 cell, uint index, ivec2 cellOff, ivec2
 		}
 		if( best <= 0.0 )
 			continue;
-		tapIdx[n] = bestIdx;
-		tapW[n] = best;
+		// (slot n by a literal index: n < 4, one push a corner)
+		switch( n )
+		{
+			case 0: tapIdx[0] = bestIdx; tapW[0] = best; break;
+			case 1: tapIdx[1] = bestIdx; tapW[1] = best; break;
+			case 2: tapIdx[2] = bestIdx; tapW[2] = best; break;
+			case 3: default: tapIdx[3] = bestIdx; tapW[3] = best; break;
+		}
 		++n;
 	}
 	return n;
@@ -696,11 +728,11 @@ int bilinearTaps( ivec2 c0, vec2 f, ivec2 cell, uint index, ivec2 cellOff, ivec2
 /// rest takes no sample where that fallback is the diffuse's "no sample" - roughLobeNow sets it, the lobes below).
 bool gLobeFellBack = false;
 
-vec3 probeLobe( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW[5], int nTap, float floorW, vec3 diffuse )
+vec3 probeLobe( vec3 N, vec3 V, float roughness, uint tapIdx[4], float tapW[4], int nTap, float floorW, vec3 diffuse )
 {
 	float tapSum = 0.0;
 	for( int t = 0; t < nTap; ++t )
-		tapSum += tapW[t];
+		tapSum += jahTapW( tapW, t );
 	if( tapSum < floorW )
 		return diffuse;
 	const vec3 d = jahEnvDominantDir( N, reflect( -V, N ), roughness * roughness );
@@ -715,7 +747,7 @@ vec3 probeLobe( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW[5], 
 	float wacc = 0.0;
 	for( int t = 0; t < nTap; ++t )
 	{
-		const uint pi = tapIdx[t];
+		const uint pi = jahTapIdx( tapIdx, t );
 		const vec3 n = records.r[pi].normalW.xyz;
 		vec3 T, B;
 		jahTangentFrame( n, T, B );
@@ -728,8 +760,8 @@ vec3 probeLobe( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW[5], 
 							textureLod( prefilteredAtlas, vec3( at, k0 + 1.0 ), 0.0 ).xyz, fk );
 		if( !finite3( L ) )
 			continue;
-		acc += L * tapW[t];
-		wacc += tapW[t];
+		acc += L * jahTapW( tapW, t );
+		wacc += jahTapW( tapW, t );
 	}
 	gLobeFellBack = !( wacc > 0.0 );
 	return wacc > 0.0 ? acc / wacc : diffuse;
@@ -750,11 +782,11 @@ float roughToDiffuse( float roughness )
 /// probe's FILTERED map (the layer after the levels) integrated texel by texel against the GGX BRDF at the pixel's own
 /// view - D G2 / ( 4 NoV ) times the texel's solid angle (the radiance the split sum's DFG term multiplies is the
 /// BRDF-weighted mean, so the weights are normalised) - the split sum's own error is the shipped read against this.
-vec3 probeLobeBrute( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW[5], int nTap, float floorW, vec3 diffuse )
+vec3 probeLobeBrute( vec3 N, vec3 V, float roughness, uint tapIdx[4], float tapW[4], int nTap, float floorW, vec3 diffuse )
 {
 	float tapSum = 0.0;
 	for( int t = 0; t < nTap; ++t )
-		tapSum += tapW[t];
+		tapSum += jahTapW( tapW, t );
 	if( tapSum < floorW )
 		return diffuse;
 	const float rc = max( roughness, p.roughLevels.x );
@@ -767,7 +799,7 @@ vec3 probeLobeBrute( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW
 	float wacc = 0.0;
 	for( int t = 0; t < nTap; ++t )
 	{
-		const uint pi = tapIdx[t];
+		const uint pi = jahTapIdx( tapIdx, t );
 		const vec3 n = records.r[pi].normalW.xyz;
 		vec3 T, B;
 		jahTangentFrame( n, T, B );
@@ -798,8 +830,8 @@ vec3 probeLobeBrute( vec3 N, vec3 V, float roughness, uint tapIdx[5], float tapW
 		}
 		if( !( wT > 0.0 ) )
 			continue;
-		acc += accT / wT * tapW[t];
-		wacc += tapW[t];
+		acc += accT / wT * jahTapW( tapW, t );
+		wacc += jahTapW( tapW, t );
 	}
 	gLobeFellBack = !( wacc > 0.0 );
 	return wacc > 0.0 ? acc / wacc : diffuse;
@@ -832,7 +864,7 @@ bool eyeViewMoved( JahEye a, JahEye b )
 /// FIRST and V LAST (so gLobeFellBack is V's - the rough rest's carrier reads it), each evaluator keeping its one call site
 /// (one call site for a heavy function); the gate reads the roughness alone (never the view), once. The update's law:
 /// RoughLobeCarry.h, engine.rough_lobe_transport.
-vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, uint tapIdx[5], float tapW[5], int nTap,
+vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, uint tapIdx[4], float tapW[4], int nTap,
 				   float floorW, vec3 diffuse, out vec3 delta )
 {
 	delta = vec3( 0.0 );
@@ -1069,8 +1101,8 @@ void main()
 	bool starved = false;
 	// THE BILINEAR TAPS (bilinearTaps): the diffuse's own read when the history is old enough, and the rough specular's
 	// lobe always (a young pixel's diffuse reads the wide neighbourhood below, its lobe these)
-	uint tapIdx[5];
-	float tapW[5];
+	uint tapIdx[4];
+	float tapW[4];
 	int nTap = 0;
 	bool tapsRead = false;
 	if( reach > 1.0 )
@@ -1141,10 +1173,10 @@ void main()
 		tapsRead = true;
 		for( int t = 0; t < nTap; ++t )
 		{
-			sum += shEvalAt( tapIdx[t], pixelNormal, bands ) * tapW[t];
-			skySum += records.r[tapIdx[t]].sh[6].w * tapW[t];
-			movingSum += probeMovingOf( tapIdx[t] ) * tapW[t];
-			wsum += tapW[t];
+			sum += shEvalAt( jahTapIdx( tapIdx, t ), pixelNormal, bands ) * jahTapW( tapW, t );
+			skySum += records.r[jahTapIdx( tapIdx, t )].sh[6].w * jahTapW( tapW, t );
+			movingSum += probeMovingOf( jahTapIdx( tapIdx, t ) ) * jahTapW( tapW, t );
+			wsum += jahTapW( tapW, t );
 		}
 	}
 	// ---- THE SILHOUETTE RULE (GA-EDGE, the fix round) --------------------------
