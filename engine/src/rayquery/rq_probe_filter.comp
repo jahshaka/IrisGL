@@ -376,16 +376,21 @@ void main()
 	if( onSurface && lane < rays )
 	{
 		const int levels = clamp( int( p.roughLevels.z + 0.5 ), 1, kRoughLevelsMax );
-		float a2[kRoughLevelsMax];
-		vec3 acc[kRoughLevelsMax];
-		float wacc[kRoughLevelsMax];
-		for( int k = 0; k < kRoughLevelsMax; ++k )
-		{
-			const float r = p.roughLevels.x + p.roughLevels.y * float( k );
-			a2[k] = r * r * r * r;   // alpha = r^2 (perceptual roughness), alpha^2 = r^4
-			acc[k] = vec3( 0.0 );
-			wacc[k] = 0.0;
-		}
+		// THE kRoughLevelsMax = 3 LEVELS WRITTEN OUT, each its own named accumulator (DYN-INDEX-1: no local array indexed
+		// by a loop counter); level k runs while levels > k (the old loops' break). alpha = r^2 (perceptual roughness),
+		// alpha^2 = r^4.
+		const float r0 = p.roughLevels.x + p.roughLevels.y * 0.0;
+		const float a2_0 = r0 * r0 * r0 * r0;
+		vec3 acc0 = vec3( 0.0 );
+		float wacc0 = 0.0;
+		const float r1 = p.roughLevels.x + p.roughLevels.y * 1.0;
+		const float a2_1 = r1 * r1 * r1 * r1;
+		vec3 acc1 = vec3( 0.0 );
+		float wacc1 = 0.0;
+		const float r2 = p.roughLevels.x + p.roughLevels.y * 2.0;
+		const float a2_2 = r2 * r2 * r2 * r2;
+		vec3 acc2 = vec3( 0.0 );
+		float wacc2 = 0.0;
 		for( uint t = 0u; t < rays; ++t )
 		{
 			const vec4 Lt = gTexL[t];
@@ -393,22 +398,42 @@ void main()
 			if( !( Lt.w > 0.0 ) || c <= 0.0 )
 				continue;
 			const float noh2 = 0.5 + 0.5 * c;
-			for( int k = 0; k < kRoughLevelsMax; ++k )
+			if( levels > 0 )
 			{
-				if( k >= levels )
-					break;
-				const float den = noh2 * ( a2[k] - 1.0 ) + 1.0;
+				const float den = noh2 * ( a2_0 - 1.0 ) + 1.0;
 				const float w = c * Lt.w / ( den * den );
-				acc[k] += Lt.xyz * w;
-				wacc[k] += w;
+				acc0 += Lt.xyz * w;
+				wacc0 += w;
+			}
+			if( levels > 1 )
+			{
+				const float den = noh2 * ( a2_1 - 1.0 ) + 1.0;
+				const float w = c * Lt.w / ( den * den );
+				acc1 += Lt.xyz * w;
+				wacc1 += w;
+			}
+			if( levels > 2 )
+			{
+				const float den = noh2 * ( a2_2 - 1.0 ) + 1.0;
+				const float w = c * Lt.w / ( den * den );
+				acc2 += Lt.xyz * w;
+				wacc2 += w;
 			}
 		}
-		for( int k = 0; k < kRoughLevelsMax; ++k )
+		if( levels > 0 )
 		{
-			if( k >= levels )
-				break;
-			const vec3 v = wacc[k] > 0.0 ? acc[k] / wacc[k] : vec3( 0.0 );
-			imageStore( prefilteredAtlas, ivec3( block + texel, k ), vec4( finite3( v ) ? v : vec3( 0.0 ), 0.0 ) );
+			const vec3 v = wacc0 > 0.0 ? acc0 / wacc0 : vec3( 0.0 );
+			imageStore( prefilteredAtlas, ivec3( block + texel, 0 ), vec4( finite3( v ) ? v : vec3( 0.0 ), 0.0 ) );
+		}
+		if( levels > 1 )
+		{
+			const vec3 v = wacc1 > 0.0 ? acc1 / wacc1 : vec3( 0.0 );
+			imageStore( prefilteredAtlas, ivec3( block + texel, 1 ), vec4( finite3( v ) ? v : vec3( 0.0 ), 0.0 ) );
+		}
+		if( levels > 2 )
+		{
+			const vec3 v = wacc2 > 0.0 ? acc2 / wacc2 : vec3( 0.0 );
+			imageStore( prefilteredAtlas, ivec3( block + texel, 2 ), vec4( finite3( v ) ? v : vec3( 0.0 ), 0.0 ) );
 		}
 		// THE QUADRATURE DOOR (a test door, p.roughLevels.w >= 1): the filtered map itself, in the layer after the levels
 		if( p.roughLevels.w > 0.5 )
@@ -421,17 +446,24 @@ void main()
 	const float dw = sampled ? solidAngle : 0.0;
 	if( !sampled )
 		cosine = 0.0;
-	float part[28];
-	for( int k = 0; k < 9; ++k )
-	{
-		const float c = y[k] * dw * jahShCosineOverPi( k );
-		part[3 * k + 0] = filtered.x * c;
-		part[3 * k + 1] = filtered.y * c;
-		part[3 * k + 2] = filtered.z * c;
-	}
-	part[27] = cosine * dw;
-	for( int v = 0; v < 7; ++v )
-		gSum[v][lane] = vec4( part[4 * v], part[4 * v + 1], part[4 * v + 2], part[4 * v + 3] );
+	// coefficient k's three products at the flat floats 3k..3k+2 of gSum[0..6], the 28th the cosine's (written out:
+	// DYN-INDEX-1, no local array indexed by a loop counter)
+	const float c0 = y[0] * dw * jahShCosineOverPi( 0 );
+	const float c1 = y[1] * dw * jahShCosineOverPi( 1 );
+	const float c2 = y[2] * dw * jahShCosineOverPi( 2 );
+	const float c3 = y[3] * dw * jahShCosineOverPi( 3 );
+	const float c4 = y[4] * dw * jahShCosineOverPi( 4 );
+	const float c5 = y[5] * dw * jahShCosineOverPi( 5 );
+	const float c6 = y[6] * dw * jahShCosineOverPi( 6 );
+	const float c7 = y[7] * dw * jahShCosineOverPi( 7 );
+	const float c8 = y[8] * dw * jahShCosineOverPi( 8 );
+	gSum[0][lane] = vec4( filtered.x * c0, filtered.y * c0, filtered.z * c0, filtered.x * c1 );
+	gSum[1][lane] = vec4( filtered.y * c1, filtered.z * c1, filtered.x * c2, filtered.y * c2 );
+	gSum[2][lane] = vec4( filtered.z * c2, filtered.x * c3, filtered.y * c3, filtered.z * c3 );
+	gSum[3][lane] = vec4( filtered.x * c4, filtered.y * c4, filtered.z * c4, filtered.x * c5 );
+	gSum[4][lane] = vec4( filtered.y * c5, filtered.z * c5, filtered.x * c6, filtered.y * c6 );
+	gSum[5][lane] = vec4( filtered.z * c6, filtered.x * c7, filtered.y * c7, filtered.z * c7 );
+	gSum[6][lane] = vec4( filtered.x * c8, filtered.y * c8, filtered.z * c8, cosine * dw );
 	gSum[7][lane] = vec4( dw, filtered * ( cosine * dw ) );
 	gMiss[lane] = missed ? cosine * dw : 0.0;
 	// The fixed-order tree: lane k adds lane k+s for s = 32, 16, 8, 4, 2, 1.
@@ -472,7 +504,17 @@ void main()
 				c.w = 0.0;
 			if( !( finite3( c.xyz ) && finite1( c.w ) ) )
 				c = vec4( 0.0 );
-			rec.sh[v] = c;
+			// the record's word v by a literal index (DYN-INDEX-1: rec is a local copy)
+			switch( v )
+			{
+				case 0: rec.sh[0] = c; break;
+				case 1: rec.sh[1] = c; break;
+				case 2: rec.sh[2] = c; break;
+				case 3: rec.sh[3] = c; break;
+				case 4: rec.sh[4] = c; break;
+				case 5: rec.sh[5] = c; break;
+				case 6: default: rec.sh[6] = c; break;
+			}
 		}
 		// THE ANCHOR. A nine-coefficient SH is a band-limited kernel, not the
 		// clamped cosine: evaluated at the probe's own normal it reads a
@@ -496,8 +538,13 @@ void main()
 			e = clamp( anchor, vec3( 0.0 ), vec3( kMaxRadiance ) );
 			if( !( finite3( rec.sh[0].xyz ) && finite3( e ) ) )
 			{
-				for( int v = 0; v < 7; ++v )
-					rec.sh[v] = vec4( 0.0 );
+				rec.sh[0] = vec4( 0.0 );
+				rec.sh[1] = vec4( 0.0 );
+				rec.sh[2] = vec4( 0.0 );
+				rec.sh[3] = vec4( 0.0 );
+				rec.sh[4] = vec4( 0.0 );
+				rec.sh[5] = vec4( 0.0 );
+				rec.sh[6] = vec4( 0.0 );
 				e = vec3( 0.0 );
 			}
 		}
