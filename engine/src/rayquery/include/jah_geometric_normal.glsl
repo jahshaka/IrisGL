@@ -55,41 +55,50 @@ bool jahGnDrawn( ivec2 q, ivec2 fullRes, out float raw )
 	return JAH_GN_DRAWN( raw );
 }
 
+/// The world step of the depth's plane through the pixel `px` along the pixel axis `e`: false where no plane continues
+/// through this pixel along this axis. (The two axes are two calls with literal axes: DYN-INDEX-1, no local array indexed
+/// by a loop counter.)
+bool jahGnAxisStep( ivec2 px, ivec2 fullRes, float raw0, vec3 world, ivec2 e, out vec3 axisStep )
+{
+	axisStep = vec3( 0.0 );
+	float rm1, rm2, rp1, rp2;
+	const bool m1 = jahGnDrawn( px - e, fullRes, rm1 ), m2 = jahGnDrawn( px - 2 * e, fullRes, rm2 );
+	const bool p1 = jahGnDrawn( px + e, fullRes, rp1 ), p2 = jahGnDrawn( px + 2 * e, fullRes, rp2 );
+	float best = 3.0e38;
+	int pick = 0;   // 1 = the +1 side, -1 = the -1 side, 2 = centred
+	if( p1 && p2 )
+	{
+		const float r = abs( 2.0 * rp1 - rp2 - raw0 );
+		if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rp1, rp2 ) ) ) && r < best ) { best = r; pick = 1; }
+	}
+	if( m1 && m2 )
+	{
+		const float r = abs( 2.0 * rm1 - rm2 - raw0 );
+		if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rm1, rm2 ) ) ) && r < best ) { best = r; pick = -1; }
+	}
+	if( m1 && p1 )
+	{
+		const float r = abs( rm1 + rp1 - 2.0 * raw0 );
+		if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rm1, rp1 ) ) ) && r < best ) { best = r; pick = 2; }
+	}
+	if( pick == 0 )
+		return false;
+	axisStep = pick == 1 ? JAH_GN_WORLD( px + e, rp1 ) - world
+			 : pick == -1 ? world - JAH_GN_WORLD( px - e, rm1 )
+						  : 0.5 * ( JAH_GN_WORLD( px + e, rp1 ) - JAH_GN_WORLD( px - e, rm1 ) );
+	return true;
+}
+
 /// The geometric normal at the pixel `px` of a `fullRes` target whose surface point is `world` at raw depth `raw0`,
 /// facing the viewer `V` (unit, toward the eye); `shadedN` where the depth has no plane through the pixel.
 vec3 jahGeometricNormal( ivec2 px, ivec2 fullRes, float raw0, vec3 world, vec3 shadedN, vec3 V )
 {
-	vec3 axisStep[2];
-	for( int a = 0; a < 2; ++a )
-	{
-		const ivec2 e = a == 0 ? ivec2( 1, 0 ) : ivec2( 0, 1 );
-		float rm1, rm2, rp1, rp2;
-		const bool m1 = jahGnDrawn( px - e, fullRes, rm1 ), m2 = jahGnDrawn( px - 2 * e, fullRes, rm2 );
-		const bool p1 = jahGnDrawn( px + e, fullRes, rp1 ), p2 = jahGnDrawn( px + 2 * e, fullRes, rp2 );
-		float best = 3.0e38;
-		int pick = 0;   // 1 = the +1 side, -1 = the -1 side, 2 = centred
-		if( p1 && p2 )
-		{
-			const float r = abs( 2.0 * rp1 - rp2 - raw0 );
-			if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rp1, rp2 ) ) ) && r < best ) { best = r; pick = 1; }
-		}
-		if( m1 && m2 )
-		{
-			const float r = abs( 2.0 * rm1 - rm2 - raw0 );
-			if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rm1, rm2 ) ) ) && r < best ) { best = r; pick = -1; }
-		}
-		if( m1 && p1 )
-		{
-			const float r = abs( rm1 + rp1 - 2.0 * raw0 );
-			if( r <= kGnQuantumUlps * jahGnUlp( max( raw0, max( rm1, rp1 ) ) ) && r < best ) { best = r; pick = 2; }
-		}
-		if( pick == 0 )
-			return shadedN;   // no plane continues through this pixel along this axis
-		axisStep[a] = pick == 1 ? JAH_GN_WORLD( px + e, rp1 ) - world
-					: pick == -1 ? world - JAH_GN_WORLD( px - e, rm1 )
-								 : 0.5 * ( JAH_GN_WORLD( px + e, rp1 ) - JAH_GN_WORLD( px - e, rm1 ) );
-	}
-	vec3 n = cross( axisStep[0], axisStep[1] );
+	vec3 stepX, stepY;
+	if( !jahGnAxisStep( px, fullRes, raw0, world, ivec2( 1, 0 ), stepX ) )
+		return shadedN;
+	if( !jahGnAxisStep( px, fullRes, raw0, world, ivec2( 0, 1 ), stepY ) )
+		return shadedN;
+	vec3 n = cross( stepX, stepY );
 	const float l2 = dot( n, n );
 	if( !( l2 > 0.0 ) || !( l2 < 3.0e38 ) )
 		return shadedN;
