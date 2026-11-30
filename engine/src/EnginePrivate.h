@@ -2480,6 +2480,7 @@ public:
     std::unordered_map<unsigned, bool> mRowSubmitted;
     std::unordered_map<unsigned, bool> mRowStaging;
     std::unordered_map<unsigned, bool> mRowChildSubmitted;   ///< a submission inside one of its children (any depth)
+    std::unordered_map<unsigned, bool> mRowAggregate;   ///< marked aggregate (OwnTimeLaw.h: its leading stretch is not its own)
     /// THE MEASURED BUBBLE (PHOTON-7 stage 10, urgent #64): the fork's JahGpuBubbleResults per row, summed in DOUBLE
     /// (the same float credits summed in a row and in its child cancel exactly) - absent = no flush crossed it; < 0 = a
     /// bubble the fork could not measure.

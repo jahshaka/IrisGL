@@ -2537,14 +2537,19 @@ void SurfaceCache::relightCards() {
 
     const size_t relightElems = kMaxRelights * kRelightFloats / 4u;   // vec4s
     const size_t lightElems = 1u + size_t(kMaxCardLights) * kLightFloats / 4u;
-    if (!mRelightBuffer)
-        mRelightBuffer = vao->createUavBuffer(relightElems, 16u, 0, mRelightCpu.data(), false);
-    else
-        mRelightBuffer->upload(mRelightCpu.data(), 0, mRelight.size() * kRelightFloats / 4u);
-    if (!mLightBuffer)
-        mLightBuffer = vao->createUavBuffer(lightElems, 16u, 0, mLightCpu.data(), false);
-    else
-        mLightBuffer->upload(mLightCpu.data(), 0, 1u + size_t(numLights) * kLightFloats / 4u);
+    {
+        // THE PHASE's OWN UPLOADS ARE A ROW (REDS-C): cards.light is an aggregate, so its first recorded command must be a
+        // child's - the stretch before it is excluded from the phase's own time (OwnTimeLaw.h)
+        detail::monitor::CacheScope upload(CacheKind::Gi, WorkReason::Light, 0, "cards.light.upload", rs, this);
+        if (!mRelightBuffer)
+            mRelightBuffer = vao->createUavBuffer(relightElems, 16u, 0, mRelightCpu.data(), false);
+        else
+            mRelightBuffer->upload(mRelightCpu.data(), 0, mRelight.size() * kRelightFloats / 4u);
+        if (!mLightBuffer)
+            mLightBuffer = vao->createUavBuffer(lightElems, 16u, 0, mLightCpu.data(), false);
+        else
+            mLightBuffer->upload(mLightCpu.data(), 0, 1u + size_t(numLights) * kLightFloats / 4u);
+    }
 
     // ---- THE LAMPS' VISIBILITY (PHOTON-7 stage 5, 5-3): every relit card's texels traced toward the list's point and
     // spot lights (rq_card_movers.comp's lamps mode, from the lifted point the still sun trace uses), into the SunVis

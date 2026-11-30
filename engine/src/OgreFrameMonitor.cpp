@@ -325,6 +325,7 @@ void FrameMonitor::forgetRow(unsigned id) {
     mRowSubmitted.erase(id);
     mRowStaging.erase(id);
     mRowChildSubmitted.erase(id);
+    mRowAggregate.erase(id);
     mRowBubble.erase(id);
 }
 
@@ -481,9 +482,11 @@ void FrameMonitor::retirePending(bool all) {
                     // The row's span less the UNION of its children's intervals (OwnTimeLaw.h: TOP_OF_PIPE siblings
                     // overlap, so their sum may pass the span); a child outside the row beyond the rounding
                     // (kSelfEpsilonMs) - a misparented or double-counted sample - is NEGATIVE: REPORTED as it stands.
+                    // An AGGREGATE's stretch before its first child is the earlier work's drain (OwnTimeLaw.h).
                     const auto c = childSpans.find(id);
+                    const auto ag = mRowAggregate.find(id);
                     self = float(ownTimeMs(spanOf(id, ms), c != childSpans.end() ? c->second : std::vector<OwnTimeSpan>{},
-                                           double(FramePass::kSelfEpsilonMs)));
+                                           double(FramePass::kSelfEpsilonMs), ag != mRowAggregate.end() && ag->second));
                     measured = true;
                 }
                 const auto s = mRowSubmitted.find(id);
@@ -671,6 +674,7 @@ void FrameMonitor::endRowSample(Ogre::RenderSystem *rs, const std::string &name)
         mRowSubmitted[r.id] = r.submitted;
         mRowStaging[r.id] = r.staging;
         mRowChildSubmitted[r.id] = r.childSubmitted;
+        mRowAggregate[r.id] = r.aggregate;
         if (!mRowStack.empty()) {
             mRowStack.back().tag = tag;   // the parent's own stretch resumes
             mRowStack.back().stagingAt = st;
