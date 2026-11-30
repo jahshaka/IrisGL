@@ -2119,7 +2119,6 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GiBounceJacobi, "gi.bounceJacobi") /* the bounces' JACOBI reference: the innermost N cascades restarted from their direct terms where the arm comes on (set to N), then every brick of them a pass every frame while set (a measuring door) */ \
     X(GiHitLevelMargin, "gi.hitLevelMargin") /* the hit read's level margin M in cells past the step (-1 = the measured default; a measuring door, PHOTON-7 stage 10, 10-2e) */ \
     X(GiFeedbackCarriedRoute, "gi.feedbackCarriedRoute") /* a brick its injection moved this frame is carried, never passed; the stopped bricks accumulate the carried section alone (a test door) */ \
-    X(GiFeedbackCursor, "gi.feedbackCursor") /* MEASURING ARM (MATERIAL-SWAP-1 stage 3's ABBA, reverted after it): the base's selection - the cursor, floors rounded down, no HIST */ \
     X(ShadowCasterCull, "shadow.casterCull") /* a sun map's Atom casters culled by the light's own depth (0: frustum only, the parity arm) */ \
     X(ShadowLightDepth, "shadow.lightDepth") /* a sun map's light-depth path: its pyramid, the late cut, the receiver grid (0: none of them built, the pre-U5 caster pass) */ \
     X(ShadowCasterPbsProbe, "shadow.casterPbsProbe") /* a sun map's PBS casters TESTED against the light's depth and counted (a measuring door) */ \

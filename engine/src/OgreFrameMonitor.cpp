@@ -1509,10 +1509,6 @@ constexpr ArmDef kArms[] = {
       "passes a brick whose injection moved it this frame - it is carried - and the stopped bricks accumulate the "
       "selection's carried section alone (the passed bricks' moves unread): a carried brick's injection is then the "
       "only route to its stopped neighbours. 0 = shipped." },
-    { ArmId::GiFeedbackCursor, 0.0, 0.0, 1.0,
-      "A MEASURING ARM (MATERIAL-SWAP-1 stage 3's ABBA at Epic; its own commit, reverted after the one measurement): 1 = "
-      "the base's selection - each cascade's floor (rounded down) and the pool listed in index order from its cursor, "
-      "no age histogram (HIST not dispatched). 0 = shipped (oldest first)." },
     { ArmId::ShadowCasterCull, 1.0, 0.0, 1.0,
       "THE CASTER CULL BY THE LIGHT'S OWN DEPTH (ENGINE-UPGRADE-U5 stage 4): 1 = shipped, a sun map's Atom "
       "casters are tested against the previous frame's depth pyramid of that map, the rejected tested again "

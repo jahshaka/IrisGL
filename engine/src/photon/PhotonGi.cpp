@@ -7633,16 +7633,12 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
     // THE FLOORS (GiQualityFacts::lightWorkFrames' law, PHOTON-7 stage 5's read A2): every cascade that runs selects
     // half its own share of the count, rounded up, whatever the others owe - an inner cascade under a sustained change
     // is passed every frame; the pool is the count less the floors
-    // (the measuring arm gi.feedbackCursor: the base's selection - its floors rounded down, the cursor, no HIST)
-    const bool cursorArm = mEngine && mEngine->armRegistry().value(ArmId::GiFeedbackCursor) >= 1.0;
     unsigned long long floorsSum = 0ull;
     std::vector<Ogre::uint32> floorOf(n, 0u);
     for (size_t i = 0; i < n; ++i) {
         if (!ran[i] || mJacobiOn) continue;
         const unsigned long long b = (unsigned long long)((mVctCascades[i].resolution + 7) / 8);
-        floorOf[i] = cursorArm ? Ogre::uint32(std::max<unsigned long long>(
-                                     1ull, chainBricks ? (unsigned long long)budget * b * b * b / (2ull * chainBricks) : 0ull))
-                               : budgetlaw::floorOf(budget, b * b * b, chainBricks);
+        floorOf[i] = budgetlaw::floorOf(budget, b * b * b, chainBricks);
         floorsSum += floorOf[i];
     }
     const Ogre::uint32 pool = mJacobiOn ? budget : budgetlaw::poolOf(budget, floorsSum);
@@ -7672,14 +7668,13 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         if (!ran[i]) continue;
         mVctCascades[i].lighting->setLightFrame(frame);
         mVctCascades[i].lighting->setCarriedRouteDoor(carriedRoute);
-        mVctCascades[i].lighting->feedbackActivate(acts[i], chain, first, pool, floorOf[i], cursorArm);
+        mVctCascades[i].lighting->feedbackActivate(acts[i], chain, first, pool, floorOf[i]);
         first = false;
     }
     first = true;
     for (size_t i = 0; i < n; ++i) {
         if (!ran[i]) continue;
-        mVctCascades[i].lighting->feedbackSelect(chain, first, pool, floorOf[i],
-                                                 cursorArm ? Ogre::uint32(1u + std::min<size_t>(i, 7u)) : 0u);
+        mVctCascades[i].lighting->feedbackSelect(chain, first, pool, floorOf[i]);
         first = false;
     }
     // (c) THE PASSES, outermost first (a pass reads the CURRENT totals: any order converges to the one fixed point)

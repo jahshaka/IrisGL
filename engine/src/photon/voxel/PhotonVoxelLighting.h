@@ -232,7 +232,7 @@ namespace Ogre
         /// 64-bin histogram of the bricks no floor takes): the INNERMOST cascade's is the chain's, every cascade's HIST and
         /// SELECT bind it; each volume keeps one so the slot is always bound to a buffer of its own outside a selection.
         UavBufferPacked  *mFbChain = nullptr;
-        static constexpr uint32 kFbChainWords = 65u + 8u;   // (+ the measuring arm gi.feedbackCursor's cursors, [65 + k])
+        static constexpr uint32 kFbChainWords = 65u;
         /// The feedback's state words a brick (PhotonBrickFeedback_cs.glsl's FB_W: [0] .. [9]; every reader strides by it).
         static constexpr uint32 kFbWords = 10u;
         /// The arguments' and counts' words (PhotonBrickFeedback_cs.glsl's THE ARGUMENTS: [0] .. [16]; CLEAR's loop).
@@ -589,9 +589,8 @@ namespace Ogre
             and resume rules, the read-backs). The host has set the environment the pass's escapes read
             (setEnvironment). */
         void feedbackActivate( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain, bool first,
-                               uint32 pool, uint32 floor, bool cursorArm );
-        /// cursorWord: the measuring arm gi.feedbackCursor's cursor (1 + the cascade's place; 0 = shipped)
-        void feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor, uint32 cursorWord );
+                               uint32 pool, uint32 floor );
+        void feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor );
         /// false: the pass WAITED (runFeedbackPass) - the caller treats the cascade as not run this frame (no accumulation
         /// from it, no POST: its bricks neither stop nor advance their series on a move the pass never made)
         bool feedbackRun();

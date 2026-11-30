@@ -157,9 +157,6 @@ shared uint fbSCutP;
 shared uint fbSPoolLeft;
 shared uint fbSBudget;
 shared uint fbSNext;
-// (the measuring arm gi.feedbackCursor's: the base's cursor and carried count)
-shared uint fbSStart;
-shared uint fbSCarry;
 @end
 
 uint fbPack( uint3 b ) { return b.x | ( b.y << 10u ) | ( b.z << 20u ); }
@@ -264,97 +261,6 @@ void main()
 			const uint w0 = fbState[FB_W * i];
 			if( ( w0 & 1u ) != 0u && ( w0 & FB_AGE ) != FB_AGE )
 				fbState[FB_W * i] = w0 + FB_AGE_ONE;
-		}
-		return;
-	}
-	if( mode == 5u && fbFlags.z != 0u )
-	{
-		// THE MEASURING ARM gi.feedbackCursor (MATERIAL-SWAP-1 stage 3's ABBA; reverted after it): the base's SELECT - the
-		// active bricks in index order from the cursor (fbChain[64 + fbFlags.z]), the first floor + pool of them listed
-		const uint lid = gl_LocalInvocationIndex;
-		if( lid == 0u )
-		{
-			if( fbFlags.x != 0u )
-				fbChain[0] = fbFlags.y;
-			fbSBudget = fbChain[0] + fbFlags.w;
-			fbSStart = numBricks > 0u ? fbChain[64u + fbFlags.z] % numBricks : 0u;
-			fbSNext = fbSStart;
-			fbSTaken = 0u;
-			fbSCarry = 0u;
-		}
-		memoryBarrierShared();
-		barrier();
-		for( uint base = 0u; base < numBricks; base += 64u )
-		{
-			const uint taken0 = fbSTaken;
-			const uint carry0 = fbSCarry;
-			const uint k = base + lid;
-			const uint idx = ( fbSStart + k ) % numBricks;
-			const bool isActive = k < numBricks && ( fbState[FB_W * idx] & 1u ) != 0u;
-			const bool injected = isActive && fbState[FB_W * idx + 7u] != 0u;
-			const bool act = isActive && !( fbSrcDims.w != 0u && injected );
-			fbSScan[lid] = act ? 1u : 0u;
-			memoryBarrierShared();
-			barrier();
-			for( uint off = 1u; off < 64u; off <<= 1u )
-			{
-				const uint v = lid >= off ? fbSScan[lid - off] : 0u;
-				memoryBarrierShared();
-				barrier();
-				fbSScan[lid] += v;
-				memoryBarrierShared();
-				barrier();
-			}
-			const uint pos = taken0 + fbSScan[lid] - 1u;
-			const uint end = min( fbSBudget, taken0 + fbSScan[63] );
-			const bool listed = act && pos < end;
-			const bool carriedMoved = injected && !listed;
-			fbSScan2[lid] = carriedMoved ? 1u : 0u;
-			memoryBarrierShared();
-			barrier();
-			for( uint off = 1u; off < 64u; off <<= 1u )
-			{
-				const uint v = lid >= off ? fbSScan2[lid - off] : 0u;
-				memoryBarrierShared();
-				barrier();
-				fbSScan2[lid] += v;
-				memoryBarrierShared();
-				barrier();
-			}
-			if( carriedMoved )
-				fbList[numBricks - 1u - ( carry0 + fbSScan2[lid] - 1u )] =
-					fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
-			if( listed )
-			{
-				fbList[pos] = fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
-				fbState[FB_W * idx] = ( fbState[FB_W * idx] & ~FB_AGE ) | FB_RAN;
-				fbState[FB_W * idx + 3u] = 0u;
-				fbState[FB_W * idx + 6u] = 0u;
-				fbState[FB_W * idx + 4u] = 0u;
-				fbState[FB_W * idx + 5u] = 0u;
-				fbState[FB_W * idx + 8u] = 0u;
-				if( pos + 1u == end )
-					fbSNext = ( idx + 1u ) % numBricks;
-			}
-			memoryBarrierShared();
-			barrier();
-			if( lid == 0u )
-			{
-				fbSTaken = end;
-				fbSCarry = carry0 + fbSScan2[63];
-			}
-			memoryBarrierShared();
-			barrier();
-		}
-		if( lid == 0u )
-		{
-			const uint taken = fbSTaken;
-			fbChain[0] = fbSBudget - max( taken, fbFlags.w );
-			fbChain[64u + fbFlags.z] = fbSNext;
-			fbArgs[1] = taken;
-			fbArgs[5] = taken;
-			fbArgs[8] = taken;
-			fbArgs[11] = fbSCarry;
 		}
 		return;
 	}
