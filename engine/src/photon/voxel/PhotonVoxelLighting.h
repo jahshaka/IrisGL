@@ -51,7 +51,7 @@ namespace Ogre
     class UavBufferPacked;
     /// THE SIDES' TLAS GATHER'S JOB (PHOTON-7 stage 10, 10-2b; rayquery/rq_voxel_sides.comp): a cascade's pass - its
     /// list and indirect arguments (8 groups of 4^3 a listed brick), its bricks along x and y, the chain's scratch - and
-    /// the rays (the count, the reach in metres, the start's lift: the finest cascade's cell in metres).
+    /// the rays (the count, the reach in metres, the start's lift: the cascade's level bound in metres).
     struct PhotonVoxelSideTrace
     {
         const PhotonVoxelLighting *lighting = nullptr;
@@ -61,7 +61,7 @@ namespace Ogre
         uint32 brickDims[3] = { 0u, 0u, 0u };
         uint32 rays = 16u;
         float reach = 0.0f;
-        float lift = 0.0f;
+        float lift = 0.0f;   ///< the cascade's level bound, metres (setCacheRays; the shader's knobs.z)
         /// VOXEL-R13 stage 1: the cascade's halves' own faces per axis (PhotonVoxelizerSourceBase.h) - each half's gather
         /// starts on its faces along their normal
         TextureGpu *halfSide[3] = { nullptr, nullptr, nullptr };
@@ -262,9 +262,10 @@ namespace Ogre
         /// THE HOST'S FRAME (setLightFrame): the frame the CLEAR and the readings' lag are counted in.
         uint64            mLightFrame = 0u;
         bool              mFeedbackOn = true;
-        /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1; setCacheRays): the last world shell, metres, and the rays a side.
+        /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1; setCacheRays): the last world shell, metres, the rays a side and the
+        /// cascade's level bound, metres.
         float             mCacheRayShell = 0.0f;
-        float             mCacheRayBias = 0.0f;
+        float             mCacheRayLevelBound = 0.0f;
         uint32            mCacheRays = 16u;
         /// One dispatch of the feedback job in `mode` (PhotonBrickFeedback_cs.glsl), one thread per brick unless the
         /// mode says otherwise; `source` and `activation` for ACCUM and PRE, `shift` for SHIFT.
@@ -515,13 +516,14 @@ namespace Ogre
         void setFeedbackOn( bool on ) { mFeedbackOn = on; }
         /// THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the side job gathers each half by `rays` TLAS rays
         /// (rq_voxel_sides.comp), read to the world shell `lastShellMetres` (the outermost cascade's guaranteed radius:
-        /// PhotonComponent::rayLastShellMetres), each started `biasMetres` off its surface (the finest cascade's cell,
-        /// at every cascade).
-        void setCacheRays( float lastShellMetres, uint32 rays, float biasMetres )
+        /// PhotonComponent::rayLastShellMetres); `levelBoundMetres` THIS cascade's voxelised level against the traced
+        /// level 0 (CascadeLevelBound.h), the host's term of each half's lift - the shader adds the half's own position
+        /// quantum and its distance behind its own surface (GATHER-TRUTH-1 stage 6).
+        void setCacheRays( float lastShellMetres, uint32 rays, float levelBoundMetres )
         {
             mCacheRayShell = lastShellMetres;
             mCacheRays = rays;
-            mCacheRayBias = biasMetres;
+            mCacheRayLevelBound = levelBoundMetres;
         }
         bool getFeedbackOn() const { return mFeedbackOn; }
         /// THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): the ray tier's trace of a pass's listed bricks

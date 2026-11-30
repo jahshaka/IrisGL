@@ -18,8 +18,9 @@
 // octant - the bounce's own dispatch shape), into the chain's SIDE-GATHER scratch the bounce then reads - per listed slot, per voxel (x + 8 y + 64 z inside the brick), per HALF (VOXEL-R13 stage 1: the six half
 // lights, jah_voxel_halves.glsl), two packHalf2x16 words.
 // THE HALF'S START: its own faces' point - along its axis their surface position over its coverage, across it their
-// centroid - in world metres, lifted along THEIR OWN mean normal by the surface bound, the finest cascade's cell (the ONE
-// origin law's third case, jah_ray_origin.glsl: the store keeps a half's faces as one mean position). A half with no
+// centroid - in world metres, lifted along THEIR OWN mean normal by THE LIFT's LAW (GATHER-TRUTH-1 stage 6): its own
+// position quantum + its cascade's level bound + its distance behind its own surface (s_h, jahRayOriginBehind), never a
+// cell (the ONE origin law's third case, jah_ray_origin.glsl: the store keeps a half's faces as one mean position). A half with no
 // coverage holds no face and gathers nothing. (The two sides' starts - the side normal's dominant half along it, the
 // cell's centre across - put some inside faces' gathers outside the room at a coarse cell's corner: VOXEL-R13 stage 0.)
 // A RAY'S ANSWER, the world caches' law (rq_card_gather.comp's head): a front face reads jahHitRadianceStore - THE
@@ -45,7 +46,7 @@ const int kMaxCascades = 4;
 layout( std140, set = 0, binding = 1 ) uniform Params
 {
 	JahHitParams hit;   // THE HIT SET'S UNIFORMS (the one text)
-	vec4 knobs;		// x = the rays a side N, y = the reach (metres), z = the start's lift (the finest cell, metres), w = the mask
+	vec4 knobs;		// x = the rays a side N, y = the reach (metres), z = this cascade's level bound (metres: CascadeLevelBound.h), w = the mask
 	uvec4 cascade;	// x = this cascade's place in the hit set's chain, yz = its bricks along x and y, w = write the escape shares
 	uvec4 judge;	// THE MARK's JUDGE (w = 1): xyz the first brick of the box judged, the dispatch's groups (8 a brick) over it
 } p;
@@ -142,6 +143,7 @@ vec4 jahCardLobe( float v, float r )
 #include "jah_ray_set.glsl"
 // THE BURIED ORIGIN (jah_ray_origin.glsl's second part: after the hit table's functions)
 #define JAH_RAY_ORIGIN_BURIED
+#define JAH_RAY_ORIGIN_BEHIND
 #include "jah_ray_origin.glsl"
 #include "jah_voxel_halves.glsl"
 
@@ -175,13 +177,24 @@ bool jahSideInside( vec3 o, vec3 n )
 	return inside;
 }
 
-/// THE JUDGE OF A HALF (the mark's one writer, main's judge mode): HIDDEN where its start (the gather's own origin, the
-/// lift along n from world point P) is BURIED (jahRayOriginBuried: the lift crosses a front face - the origin behind a
-/// surface; `pointError` its stored position's quantum along n) or lies INSIDE closed geometry (jahSideInside) - the
-/// lift's form and the winding's form of one law. ONE call site.
-bool jahSideHidden( vec3 P, vec3 n, float pointError, inout uint c[9] )
+/// THE HALF's START (the judge's and the gather's one origin): world point P lifted along n by THE LIFT's LAW
+/// (GATHER-TRUTH-1 stage 6): lift >= posQ + the level's bound + s_h - a lift under the point's own error or its distance
+/// behind its own face starts the rays behind it (black back faces; the winding test then counts the origin inside and
+/// hides a lit half). `pointError` its stored position's quantum along n, `cellW` its cell (the reach of its distance
+/// behind its own surface). ONE call site (main).
+vec3 jahSideOrigin( vec3 P, vec3 n, float pointError, float cellW )
 {
-	const vec3 origin = jahRayOrigin( P, n, 0.0, p.knobs.z );
+	const float behind = jahRayOriginBehind( P, n, cellW, uint( p.knobs.w ) );
+	const float levelBound = finite1( p.knobs.z ) ? max( p.knobs.z, 0.0 ) : 0.0;
+	return jahRayOrigin( P, n, 0.0, pointError + levelBound + behind );
+}
+
+/// THE JUDGE OF A HALF (the mark's one writer, main's judge mode): HIDDEN where its start (`origin`: jahSideOrigin, the
+/// gather's own) is BURIED (jahRayOriginBuried: the lift crosses a front face - the origin behind a surface;
+/// `pointError` its stored position's quantum along n) or lies INSIDE closed geometry (jahSideInside) - the lift's form
+/// and the winding's form of one law. ONE call site.
+bool jahSideHidden( vec3 P, vec3 n, vec3 origin, float pointError, inout uint c[9] )
+{
 	if( jahRayOriginBuried( P, n, origin, pointError, uint( p.knobs.w ) ) )
 	{
 		++c[kCountBuried];
@@ -191,15 +204,15 @@ bool jahSideHidden( vec3 P, vec3 n, float pointError, inout uint c[9] )
 }
 
 /// THE SIDE'S GATHER (the head of this file): the mean of the N rays' answers from world point P along the side's
-/// world normal n; `sky` counts the misses. A half the mark holds hidden (or unjudged) is never gathered (main).
-vec3 jahSideGatherTlas( vec3 P, vec3 n, inout uint c[9], out float share )
+/// world normal n, its rays from `origin` (jahSideOrigin); `sky` counts the misses. A half the mark holds hidden (or
+/// unjudged) is never gathered (main).
+vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float share )
 {
 	share = 0.0;
 	// THE RAYS AT THEIR LAW (GATHER-HANG-1 stage 2; CODING_RULES section 2): each ray a trip, each tracing one - the host
 	// writes max( rays, 1 ), the tier's count or the door gi.truthRays' at most 4096 (OgreFrameMonitor.cpp); the float
 	// tested by its bits before it steers
 	const int rays = finite1( p.knobs.x ) ? clamp( int( min( p.knobs.x, 4096.0 ) ), 1, 4096 ) : 1;
-	const vec3 origin = jahRayOrigin( P, n, 0.0, p.knobs.z );
 	const mat3 basis = jahConeBasisWorld( n );
 	const float binCos = 1.0 - 1.0 / float( rays );
 	const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
@@ -342,13 +355,16 @@ void main()
 			const float posQ = cellW * ( 0.5 / 65535.0 + 0.5 / 1023.0 * clamp( pO / o, 0.0, 1.0 ) ) / o +
 							   cellW * ( 0.5 / 512.0 ) / max( o, 1.0 / 512.0 ) *
 								   ( 1.0 - abs( nWorld[a] ) );
+			if( !jahJudge && ( ( hiddenMask >> uint( q ) ) & 1u ) != 0u )
+				continue;   // (a half the mark holds hidden or unjudged: no start, no gather)
+			const vec3 origin = jahSideOrigin( P, nWorld, posQ, cellW );
 			if( jahJudge )
 			{
-				if( jahSideHidden( P, nWorld, posQ, c ) )
+				if( jahSideHidden( P, nWorld, origin, posQ, c ) )
 					hiddenMask |= 1u << uint( q );
 			}
-			else if( ( ( hiddenMask >> uint( q ) ) & 1u ) == 0u )
-				gathered[q] = jahSideGatherTlas( P, nWorld, c, shares[q] );
+			else
+				gathered[q] = jahSideGatherTlas( P, origin, nWorld, c, shares[q] );
 		}
 	}
 	if( jahJudge )

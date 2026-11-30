@@ -154,4 +154,35 @@ bool jahRayOriginBuried( vec3 surface, vec3 geomN, vec3 origin, float pointError
 						   jahRqObjectToWorld( q, true ), wound );
 	return known && dot( wound, geomN ) < 0.0;   // a front face crossed (a back face - the point's own - ignored)
 }
+
+/// A CACHE POINT's DISTANCE BEHIND ITS OWN SURFACE (s_h; GATHER-TRUTH-1 stage 6, the lead's ruling on
+/// spikes/gt1/SH-DESIGN.md: design (A)): a voxel side's point is the COVERAGE-WEIGHTED MEAN of the surface its cell holds,
+/// not a point on it - on a convex patch it lies behind the surface by the sag (about w^2 / ( 8 R )), at a corner or a
+/// buried seam inside the solid. One ray from the point along its own normal over `reach` (the cell: the surface the
+/// point averages lies in it): the FIRST face met, when it is a ONE-SIDED face seen from behind (its wound normal along
+/// the ray - the face the point sits behind, or the solid's boundary it leaves by), is that distance; anything else is
+/// 0 - a front face (free space in front of the point), a two-sided sheet (it bounds no solid: its far side is shaded,
+/// never black, and the winding test counts it 0), nothing within the reach, or a cut traversal (the seam's bound: the
+/// winding test judges the origin). Exact for the real triangles, no constant, never past the reach. Defined where the
+/// includer asks (JAH_RAY_ORIGIN_BEHIND: it reads the hit record's two-sided flag).
+#if defined( JAH_RAY_ORIGIN_BEHIND )
+float jahRayOriginBehind( vec3 surface, vec3 geomN, float reach, uint mask )
+{
+	if( !( reach > 0.0 ) )
+		return 0.0;
+	JahRq q;
+	JAH_RQ_INIT( q, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), mask, surface, 0.0, geomN, reach );
+	bool cut;
+	JAH_RQ_PROCEED( q, cut )
+	if( cut || jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE )
+		return 0.0;
+	const uint slot = uint( jahRqCustomIndex( q, true ) );
+	if( ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) != 0u )
+		return 0.0;
+	vec3 wound;
+	const bool known = jahHitWoundNormal( slot, uint( jahRqGeometry( q, true ) ), uint( jahRqPrimitive( q, true ) ),
+										  jahRqObjectToWorld( q, true ), wound );
+	return known && dot( wound, geomN ) > 0.0 ? jahRqT( q, true ) : 0.0;
+}
+#endif
 #endif

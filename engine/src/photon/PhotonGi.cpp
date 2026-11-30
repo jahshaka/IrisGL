@@ -19,6 +19,7 @@
 #include "FeedbackRestLaw.h"     // MATERIAL-SWAP-1 stage 4: the published band
 #include "HlmsAtom.h"
 #include "photon/voxel/PhotonPassBinding.h"
+#include "photon/CascadeLevelBound.h"
 #include "SurfaceCache.h"   // SURFACE-CACHE phase 2: giStatus copies the Component's counters
 #include "photon/voxel/PhotonVoxelMaterial.h"
 #include "photon/voxel/PhotonVoxelScroll.h"
@@ -837,13 +838,14 @@ bool PhotonComponent::injectCascade(size_t i, const Ogre::PhotonCommitLight *com
     // THE BOUNCES ARE THE FEEDBACK'S (PHOTON-7 stage 4): bounces off is THE DIRECT STORE ALONE (BOUNCES-ZERO-1) - no
     // pass ever runs, so no surface re-emits the sky or another surface.
     lighting->setFeedbackOn(mGi.bounces);
-    // THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the bounce's rays a side and the world shell they read to
+    // THE CACHE RAYS (PHOTON-7 stage 10, 10-1): the bounce's rays a side, the world shell they read to and THIS cascade's
+    // level bound (GATHER-TRUTH-1 stage 6: the voxelised level against the traced level 0; CascadeLevelBound.h)
     {
         unsigned bounceRays =
             giQualityFacts(mGi.quality, mGiDriverStereo ? GiViewProfile::Vr : GiViewProfile::Desktop).voxelBounceRays;
         if (mEngine && mEngine->armRegistry().on(ArmId::GiTruthRays))   // THE TRUTH DOOR (gi.card_truth): the estimators' high-sample limit
             bounceRays = unsigned(std::max(1.0, mEngine->armRegistry().value(ArmId::GiTruthRays)));
-        lighting->setCacheRays(rayLastShellMetres(), bounceRays, mVctCascades.empty() ? 0.0f : mVctCascades.front().cell());
+        lighting->setCacheRays(rayLastShellMetres(), bounceRays, detail::cascadeLevelBound(c.cell(), mCascadeVoxelLod));
     }
     // THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): the ray tier traces a pass's listed bricks first; the
     // cascade's place in the hit set's chain is found from the lighting (PhotonComponent::volumes' order, innermost first)
@@ -5367,7 +5369,7 @@ void PhotonComponent::recentreCascadeAt(VctCascade &c, const long long lattice[3
 // voxelising the authored mesh, which at a 1.875 m cell is itself a crude
 // integral. The fraction bounds how far the proxy may move the picture we
 // already ship; it is not an error bound against light transport.
-static const float kCascadeLodCellFraction = 1.0f / 256.0f;
+using detail::kCascadeLodCellFraction;   // (its one home: photon/CascadeLevelBound.h - the cache rays' level bound reads it)
 
 // WHAT A CASCADE'S GATHER IS ASKED (ATOM P4b). The level rule is no CPU walk: its
 // terms are handed to the gather job, which applies them to every instance on the

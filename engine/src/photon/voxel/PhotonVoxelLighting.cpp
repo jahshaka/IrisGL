@@ -1210,7 +1210,7 @@ namespace Ogre
                 job.brickDims[2] = mBrickDims[2];
                 job.rays = std::max( mCacheRays, 1u );
                 job.reach = mCacheRayShell;
-                job.lift = mCacheRayBias;
+                job.lift = mCacheRayLevelBound;
                 job.region = mRegionPasses;   // (the ring's last class: a region rebuild's in-frame pass)
                 for( size_t a = 0u; a < 3u; ++a )
                 {
@@ -1451,7 +1451,7 @@ namespace Ogre
                 return 1;   // (no cell: nothing to judge)
         }
         job.reach = mCacheRayShell;
-        job.lift = mCacheRayBias;
+        job.lift = mCacheRayLevelBound;
         for( size_t a = 0u; a < 3u; ++a )
         {
             job.halfSide[a] = mVoxelizer->getHalfSideVox( a );
