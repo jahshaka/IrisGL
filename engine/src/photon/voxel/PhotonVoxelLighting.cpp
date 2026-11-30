@@ -1344,6 +1344,8 @@ namespace Ogre
             flags[0] = select[0];   // the frame's first call of the mode (HIST: the histogram's zero; SELECT: the pool's cut)
             flags[1] = select[1];   // the chain's POOL, brick-passes
             flags[3] = select[2];   // this cascade's FLOOR: the passes it selects whatever the pool holds (lightWorkFrames' law)
+            if( mode == 5u )
+                flags[2] = select[3];   // the measuring arm gi.feedbackCursor's cursor word (0 = shipped)
         }
         const PhotonVoxelLighting *src = source ? source : this;
         const Vector3 selfOrigin = mVoxelizer->getVoxelOrigin();
@@ -1403,21 +1405,24 @@ namespace Ogre
     }
     //-------------------------------------------------------------------------
     void PhotonVoxelLighting::feedbackActivate( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain,
-                                                bool first, uint32 pool, uint32 floor )
+                                                bool first, uint32 pool, uint32 floor, bool cursorArm )
     {
         beginLightFrame();
         dispatchFeedback( 1u, nullptr, &activation );   // PRE: the activations
         PhotonVoxelLighting *owner = chain ? chain : this;
         owner->ensureBrickMask();
-        const uint32 hist[3] = { first ? 1u : 0u, pool, floor };
+        if( cursorArm )
+            return;   // the measuring arm gi.feedbackCursor: the base had no HIST
+        const uint32 hist[4] = { first ? 1u : 0u, pool, floor, 0u };
         dispatchFeedback( 7u, nullptr, nullptr, nullptr, hist, owner->mFbChain );   // HIST: the bins past its floor
     }
     //-------------------------------------------------------------------------
-    void PhotonVoxelLighting::feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor )
+    void PhotonVoxelLighting::feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor,
+                                              uint32 cursorWord )
     {
         PhotonVoxelLighting *owner = chain ? chain : this;
         mFeedbackChain = owner;   // PHOTON-7 stage 7: its sides' gather is the one this frame's pass writes
-        const uint32 select[3] = { first ? 1u : 0u, pool, floor };
+        const uint32 select[4] = { first ? 1u : 0u, pool, floor, cursorWord };
         dispatchFeedback( 5u, nullptr, nullptr, nullptr, select, owner->mFbChain );   // SELECT: the list, budgeted
     }
     //-------------------------------------------------------------------------
