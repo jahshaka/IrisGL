@@ -112,7 +112,8 @@ namespace Ogre
         brick (`all`: a new placement, the sky or the sun changed), or the bricks [lo, hi) of up to kMaxBoxes boxes a
         listed region meets - beside the bricks whose direct term an injection changed this frame (the mask's own
         word, always). `freshBoxes`, bit b: box b is a MATERIAL SWAP's - its bricks' sensitivity measured the old
-        material, so PRE wakes them whatever it read (PhotonBrickFeedback_cs.glsl, the box's w word). */
+        material, so PRE marks them FRESH in their state (PhotonBrickFeedback_cs.glsl, the box's w word into FB_FRESH)
+        and wakes them whatever it read, until their next pass measures it; sent under `all` too (its only boxes). */
     struct PhotonFeedbackActivation
     {
         bool all = false;

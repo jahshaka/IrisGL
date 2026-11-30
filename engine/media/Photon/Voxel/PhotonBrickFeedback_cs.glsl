@@ -26,6 +26,9 @@
 //       5-4: the shift brought it in, or a whole injection wrote it - its old store words are not this world point's;
 //       its first pass measures its move against what a reader read there before, the next cascade out's total: the
 //       pass clears it); bit 11 r MEASURED (PHOTON-7 stage 5's read A2: [2] holds a ratio of two real moves, not the prior);
+//       bit 12 FRESH (the B6 train's final reads): a material swap's box met it, so its sensitivity [5] measured the old
+//       material - set by PRE from the box's w word whatever activation met the brick, kept by every writer of word 0 but
+//       POST's passed branch (its pass measured [5] again: the bit clears only there) and merged by SHIFT;
 //       bits 13..20 its AGE (MATERIAL-SWAP-1 stage 2): the light frames it was ACTIVE since its last LISTING (saturating
 //       at 255) - CLEAR counts it once a light frame for an active brick (stage 3: a stopped brick's age stands, so a
 //       resume is not aged by its rest), a listing (SELECT, REGION) zeroes it, every other writer of word 0 carries it (a
@@ -140,6 +143,7 @@ vulkan( }; )
 // THE STATE'S WORDS A BRICK (the header's [0] .. [9]; every reader of the state strides by it)
 #define FB_W 10u
 #define FB_R_MEASURED 2048u
+#define FB_FRESH 4096u
 // THE AGE (word 0's bits 13..20) and its unit
 #define FB_AGE 0x1FE000u
 #define FB_AGE_ONE 8192u
@@ -506,15 +510,18 @@ void main()
 		// 5), the store's words are this world point's (bit 10 clear: a fresh or whole-injected brick has had no pass) and
 		// no real move was measured (bit 11 clear); else the brick starts as before. A stopped brick left so is counted
 		// (args [16], a door).
-		// A MATERIAL SWAP MAKES ITS BRICKS FRESH (the B6 train's final read): word 5 measures the material that re-emits,
+		// A MATERIAL SWAP MAKES ITS BRICKS FRESH (the B6 train's final reads): word 5 measures the material that re-emits,
 		// so a brick a swap's box meets (its w word, fbBoxLo) has a sensitivity no pass measured yet - "cannot move" does
 		// not hold for it until its next pass measures it again (a black, non-specular surface swapped to a white one
-		// re-emits from that pass on; the swap's region takes no in-frame passes, MATERIAL-SWAP-1 stage 5)
+		// re-emits from that pass on; the swap's region takes no in-frame passes, MATERIAL-SWAP-1 stage 5). FRESH IS THE
+		// BRICK's OWN STATE (bit 12, FB_FRESH): set here whatever activation meets it - a box, a whole activation (an
+		// environment change on the swap's frame: the host sends the swap's boxes under `all` too) - and read on every
+		// frame until POST's pass clears it
 		const bool direct = fbMask[2u * i] != 0u;
 		bool met = fbFlags.x != 0u;
-		bool fresh = false;
+		bool fresh = ( flags & FB_FRESH ) != 0u;
 		// (the boxes' count at its law: the arrays hold 16, NONDET-1 D, R8-3)
-		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !fresh; ++k )
+		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !( met && fresh ); ++k )
 		{
 			const bool inBox = all( greaterThanEqual( b, fbBoxLo[k].xyz ) ) && all( lessThan( b, fbBoxHi[k].xyz ) );
 			met = met || inBox;
@@ -527,7 +534,9 @@ void main()
 			atomicAdd( fbArgs[16], 1u );
 		// (a start keeps the age and the would-move: its listing zeroes them - MATERIAL-SWAP-1 stage 2)
 		if( start )
-			flags = 1u | ( flags & ( FB_CLEARED | FB_R_MEASURED | FB_AGE ) );
+			flags = 1u | ( flags & ( FB_CLEARED | FB_R_MEASURED | FB_FRESH | FB_AGE ) );
+		if( fresh )
+			flags |= FB_FRESH;
 		if( ( flags & 1u ) != 0u )
 			atomicAdd( fbArgs[9], 1u );
 		fbState[s] = flags & ~FB_RAN;
@@ -570,6 +579,7 @@ void main()
 			// the totals before the moves of its own cascade's pass and of the inner cascades' later ones: the FO 1b defect).
 			// The brick's OWN move is not in it (ACCUM skips a passed brick's own entry): the stop's tail bound covers its own
 			// series, and with it the brick would stop just under its resume threshold 1 - r (stop / resume churn).
+			// (the pass measured word 5 again, under the material it has now: FB_FRESH is not kept - its one clear)
 			if( stop )
 			{
 				flags = ( n << 1u ) | ( flags & ( FB_R_MEASURED | FB_AGE ) );
@@ -587,7 +597,7 @@ void main()
 			// (a resume keeps the age and the would-move: its listing zeroes them)
 			if( accum >= 1.0 - r )
 			{
-				flags = 1u | ( flags & ( FB_R_MEASURED | FB_AGE ) );
+				flags = 1u | ( flags & ( FB_R_MEASURED | FB_FRESH | FB_AGE ) );
 				atomicAdd( fbArgs[14], 1u );
 			}
 		}
@@ -685,7 +695,7 @@ void main()
 				fbState[s + k] = 0u;
 			return;
 		}
-		uint anyActive = 0u, anyMeasured = 0u, nMin = 255u, ageMax = 0u;
+		uint anyActive = 0u, anyMeasured = 0u, anyFresh = 0u, nMin = 255u, ageMax = 0u;
 		uint acc = 0u;
 		float mv = 0.0, rr = 0.0, sn = 0.0;
 		for( int z = bl.z; z <= bh.z; ++z )
@@ -696,6 +706,7 @@ void main()
 					const uint f = fbOldState[oi];
 					anyActive |= f & 1u;
 					anyMeasured |= f & FB_R_MEASURED;
+					anyFresh |= f & FB_FRESH;   // (a swap's brick merged stays fresh: its word 5 is the old material's)
 					nMin = min( nMin, ( f >> 1u ) & 255u );
 					ageMax = max( ageMax, f & FB_AGE );   // (the oldest: its age bound passes it no later)
 					mv = max( mv, fbF( fbOldState[oi + 1u] ) );
@@ -703,7 +714,7 @@ void main()
 					acc = max( acc, fbOldState[oi + 3u] );
 					sn = max( sn, fbF( fbOldState[oi + 5u] ) );
 				}
-		fbState[s] = anyActive | anyMeasured | ( nMin << 1u ) | ( ageMax & FB_AGE );
+		fbState[s] = anyActive | anyMeasured | anyFresh | ( nMin << 1u ) | ( ageMax & FB_AGE );
 		fbState[s + 1u] = fbU( mv );
 		fbState[s + 2u] = fbU( rr );
 		fbState[s + 3u] = acc;

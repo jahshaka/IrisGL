@@ -7583,10 +7583,13 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         if (!c.lighting || !c.built) continue;
         Ogre::PhotonFeedbackActivation &act = acts[i];
         act.all = (forceAll && i < forceInner) || c.fbForce;
-        if (!act.all) {
+        {
             // THE REGIONS THAT MEET IT: a lamp's spheres (its direct changed there; whatever sees those walls changes) and
             // an edit's box. (A commit's Slab boxes are not activations - the commit's changed direct terms are the mask's
             // word 0, its fresh slab bricks start active, and a whole placement activates every brick: stage 3's read F4.)
+            // UNDER A WHOLE ACTIVATION (`all`: an environment change, a forced cascade) every brick is met, and the boxes
+            // carry the MATERIAL swaps' alone: their fresh marks (PRE writes them into the bricks' state) - a swap
+            // serviced on such a frame wakes as on any other (the B6 train's second final read)
             const Ogre::Aabb box(c.centre, Ogre::Vector3(c.halfSize));
             const Ogre::Vector3 corner = box.getMinimum();
             const float brick = 8.0f * c.cell();
@@ -7604,6 +7607,7 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
             for (const RegionEntry &e : sources) {
                 if (e.kind != GiRegionKind::Lamp && e.kind != GiRegionKind::Edit && e.kind != GiRegionKind::Material)
                     continue;
+                if (act.all && e.kind != GiRegionKind::Material) continue;
                 // AN EDIT'S BOX IS GEOMETRY, AND GEOMETRY OCCLUDES (PHOTON-7 stage 8A): what the changed cells now block
                 // or no longer block - the sky, another wall's bounce - changes the gather of every brick that SEES them,
                 // and a stopped brick's resume test bounds the radiance its sources move, not a visibility its sources
@@ -7612,7 +7616,8 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
                 // box occludes as it did (its coverage kept: setNodeMaterial): only its own bricks' light moved, and the
                 // bricks that see them follow by their resume test (MATERIAL-SWAP-1 stage 4, ruling 4) - its box alone.
                 // ITS BRICKS ARE FRESH (the B6 train's final read): their sensitivity measured the OLD material, so the
-                // feedback's refusal of a brick that cannot move waits for their next pass (PRE, the box's fresh bit)
+                // feedback's refusal of a brick that cannot move waits for their next pass (PRE: the box's fresh bit into
+                // the brick's own state, FB_FRESH, cleared by that pass)
                 const Ogre::Aabb act0 = e.kind == GiRegionKind::Edit ? editActivationBox(e.box) : e.box;
                 if (!box.intersects(act0)) continue;
                 all.merge(act0);
