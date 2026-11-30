@@ -8883,7 +8883,9 @@ bool PhotonComponent::giInputsOwed() const {
 bool PhotonComponent::chainWorkOwed() const {
     // (an edit's region rebuild not served yet is a rebuild owed; a MOVER's is not chain work - THE CONTRACT, stage 8A)
     bool cascadePending = mGiCascadeDirtyAll || !mGiCascadeDirtyBoxes.empty() || stillRegionOwed();
-    for (const VctCascade &c : mVctCascades) cascadePending = cascadePending || c.pending > 0;
+    // (and a cascade whose cells went in UNJUDGED - VctCascade::markOwed: their light lands at its next injection, so the
+    // store still moves; GATHER-TRUTH-1 stage 7, the B5 train's chainOwed finding)
+    for (const VctCascade &c : mVctCascades) cascadePending = cascadePending || c.pending > 0 || c.markOwed;
     const bool rebuildPending = mGiCachesDirty || mGiChainShapeDirty ||
                                 mGiBuildStage != GiBuildStage::Idle || cascadePending;
     // ...AND A RE-SOLVE THE SCHEDULER HOLDS PENDING IS NOT REST (ENGINE-UPGRADE-2B stage 4): it fires
