@@ -364,39 +364,86 @@ void jahPanesOverflow( inout JahPanes p, float t, uint w )
 	p.overMax = max( p.overMax, t );
 }
 
+/// ONE SLOT of the list, and its access BY LITERAL INDICES ONLY (DYN-INDEX-1: a local array indexed by a non-constant is
+/// the driver's miscompile class): jahPaneGet / jahPaneSet switch on the slot, eight literal cases (i < kJahPanesMax).
+struct JahPane
+{
+	float t;
+	uint word;
+	uint slotFar;
+	uint prim;
+	uint bary;
+};
+JahPane jahPaneGet( JahPanes p, int i )
+{
+	switch( i )
+	{
+		case 0: return JahPane( p.t[0], p.word[0], p.slotFar[0], p.prim[0], p.bary[0] );
+		case 1: return JahPane( p.t[1], p.word[1], p.slotFar[1], p.prim[1], p.bary[1] );
+		case 2: return JahPane( p.t[2], p.word[2], p.slotFar[2], p.prim[2], p.bary[2] );
+		case 3: return JahPane( p.t[3], p.word[3], p.slotFar[3], p.prim[3], p.bary[3] );
+		case 4: return JahPane( p.t[4], p.word[4], p.slotFar[4], p.prim[4], p.bary[4] );
+		case 5: return JahPane( p.t[5], p.word[5], p.slotFar[5], p.prim[5], p.bary[5] );
+		case 6: return JahPane( p.t[6], p.word[6], p.slotFar[6], p.prim[6], p.bary[6] );
+		case 7: default: return JahPane( p.t[7], p.word[7], p.slotFar[7], p.prim[7], p.bary[7] );
+	}
+}
+void jahPaneSet( inout JahPanes p, int i, JahPane s )
+{
+	switch( i )
+	{
+		case 0: p.t[0] = s.t; p.word[0] = s.word; p.slotFar[0] = s.slotFar; p.prim[0] = s.prim; p.bary[0] = s.bary; break;
+		case 1: p.t[1] = s.t; p.word[1] = s.word; p.slotFar[1] = s.slotFar; p.prim[1] = s.prim; p.bary[1] = s.bary; break;
+		case 2: p.t[2] = s.t; p.word[2] = s.word; p.slotFar[2] = s.slotFar; p.prim[2] = s.prim; p.bary[2] = s.bary; break;
+		case 3: p.t[3] = s.t; p.word[3] = s.word; p.slotFar[3] = s.slotFar; p.prim[3] = s.prim; p.bary[3] = s.bary; break;
+		case 4: p.t[4] = s.t; p.word[4] = s.word; p.slotFar[4] = s.slotFar; p.prim[4] = s.prim; p.bary[4] = s.bary; break;
+		case 5: p.t[5] = s.t; p.word[5] = s.word; p.slotFar[5] = s.slotFar; p.prim[5] = s.prim; p.bary[5] = s.bary; break;
+		case 6: p.t[6] = s.t; p.word[6] = s.word; p.slotFar[6] = s.slotFar; p.prim[6] = s.prim; p.bary[6] = s.bary; break;
+		case 7: default: p.t[7] = s.t; p.word[7] = s.word; p.slotFar[7] = s.slotFar; p.prim[7] = s.prim; p.bary[7] = s.bary; break;
+	}
+}
+
+/// A pane candidate's push (JAH_RQ_PANE_CANDIDATE): appended while the list has room; the list full, the farthest listed
+/// pane (the first of equal ones) is found and the farther of it and the candidate goes to the overflow, the nearer kept.
+void jahPanesPush( inout JahPanes p, JahPane s )
+{
+	if( p.n < kJahPanesMax )
+	{
+		jahPaneSet( p, p.n, s );
+		++p.n;
+		return;
+	}
+	int f = 0;
+	JahPane far = jahPaneGet( p, 0 );
+	for( int i = 1; i < kJahPanesMax; ++i )
+	{
+		const JahPane c = jahPaneGet( p, i );
+		if( c.t > far.t )
+		{
+			f = i;
+			far = c;
+		}
+	}
+	if( s.t < far.t )
+	{
+		jahPanesOverflow( p, far.t, far.word );
+		jahPaneSet( p, f, s );
+	}
+	else
+		jahPanesOverflow( p, s.t, s.word );
+}
+
 /// A pane candidate of query q (its word w nonzero): listed, skipped (the back of a one-sided pane), or - the list full
 /// - the nearest kept: the farther of it and the list's farthest goes to the overflow (applied, never confirmed).
 #define JAH_RQ_PANE_CANDIDATE( q, panes, w )                                                          \
 	{                                                                                                 \
 		if( ( ( w ) & kJahPaneTwoSided ) != 0u || jahRqFrontFace( q, false ) )                        \
 		{                                                                                             \
-			const float ct_ = jahRqT( q, false );                                                    \
-			int k_ = -1;                                                                              \
-			if( ( panes ).n < kJahPanesMax )                                                          \
-				k_ = ( panes ).n++;                                                                   \
-			else                                                                                      \
-			{                                                                                         \
-				int f_ = 0;                                                                           \
-				for( int i_ = 1; i_ < kJahPanesMax; ++i_ )                                            \
-					if( ( panes ).t[i_] > ( panes ).t[f_] ) f_ = i_;                                  \
-				if( ct_ < ( panes ).t[f_] )                                                           \
-				{                                                                                     \
-					jahPanesOverflow( panes, ( panes ).t[f_], ( panes ).word[f_] );                   \
-					k_ = f_;                                                                          \
-				}                                                                                     \
-				else                                                                                  \
-					jahPanesOverflow( panes, ct_, ( w ) );                                            \
-			}                                                                                         \
-			if( k_ >= 0 )                                                                             \
-			{                                                                                         \
-				( panes ).t[k_] = ct_;                                                                \
-				( panes ).word[k_] = ( w );                                                           \
-				( panes ).slotFar[k_] = ( uint( jahRqCustomIndex( q, false ) ) & 0xFFFFFFu ) |                              \
-					( ( uint( jahRqGeometry( q, false ) ) & 127u ) << 24u ) |                                 \
-					( ( uint( jahRqInstanceId( q, false ) ) & 1u ) << 31u );                                 \
-				( panes ).prim[k_] = uint( jahRqPrimitive( q, false ) );                              \
-				( panes ).bary[k_] = packHalf2x16( jahRqBary( q, false ) );                              \
-			}                                                                                         \
+			jahPanesPush( panes, JahPane( jahRqT( q, false ), ( w ),                                  \
+				( uint( jahRqCustomIndex( q, false ) ) & 0xFFFFFFu ) |                                    \
+					( ( uint( jahRqGeometry( q, false ) ) & 127u ) << 24u ) |                             \
+					( ( uint( jahRqInstanceId( q, false ) ) & 1u ) << 31u ),                              \
+				uint( jahRqPrimitive( q, false ) ), packHalf2x16( jahRqBary( q, false ) ) ) );            \
 		}                                                                                             \
 	}
 
@@ -456,31 +503,25 @@ JahPanes jahPanesNone()
 }
 
 /// THE PANES BETWEEN tStart AND tEnd (jahPanesInFront: nearer than tEnd), in crossing order (an insertion sort of the list in place; the ones past tEnd dropped):
-/// returns how many there are; the throughput past them all is jahPanesThroughput.
+/// returns how many there are; the overflow's factor is left in overApplied.
 int jahPanesBetween( inout JahPanes p, float tStart, float tEnd )
 {
 	int m = 0;
 	for( int i = 0; i < p.n; ++i )
 	{
-		if( !( p.t[i] < tEnd ) || p.t[i] < tStart )
+		const JahPane s = jahPaneGet( p, i );
+		if( !( s.t < tEnd ) || s.t < tStart )
 			continue;
-		const float t = p.t[i];
-		const uint w = p.word[i], sf = p.slotFar[i], pr = p.prim[i], b = p.bary[i];
 		int j = m - 1;
-		while( j >= 0 && p.t[j] > t )
+		while( j >= 0 )
 		{
-			p.t[j + 1] = p.t[j];
-			p.word[j + 1] = p.word[j];
-			p.slotFar[j + 1] = p.slotFar[j];
-			p.prim[j + 1] = p.prim[j];
-			p.bary[j + 1] = p.bary[j];
+			const JahPane sj = jahPaneGet( p, j );
+			if( !( sj.t > s.t ) )
+				break;
+			jahPaneSet( p, j + 1, sj );
 			--j;
 		}
-		p.t[j + 1] = t;
-		p.word[j + 1] = w;
-		p.slotFar[j + 1] = sf;
-		p.prim[j + 1] = pr;
-		p.bary[j + 1] = b;
+		jahPaneSet( p, j + 1, s );
 		++m;
 	}
 	p.n = m;
@@ -496,15 +537,11 @@ float jahPanesTransmit( JahPanes p, float tEnd )
 {
 	float T = p.overMin < tEnd ? p.overT : 1.0;
 	for( int i = 0; i < p.n; ++i )
-		if( p.t[i] < tEnd )
-			T *= jahPaneT( p.word[i] );
-	return T;
-}
-float jahPanesThroughput( JahPanes p )
-{
-	float T = p.overApplied;
-	for( int i = 0; i < p.n; ++i )
-		T *= jahPaneT( p.word[i] );
+	{
+		const JahPane s = jahPaneGet( p, i );
+		if( s.t < tEnd )
+			T *= jahPaneT( s.word );
+	}
 	return T;
 }
 

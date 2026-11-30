@@ -37,22 +37,23 @@ vec3 jahPanesOwnLight( JahPanes p, vec3 origin, vec3 dir, out float throughput )
 	// (never unrolled: the list's bound is a constant 8 and the body holds the card read)
 	[[dont_unroll]] for( int i = 0; i < p.n; ++i )
 	{
-		const uint w = p.word[i];
+		const JahPane s = jahPaneGet( p, i );
+		const uint w = s.word;
 		const float share = jahPaneOwn( w );
 		if( share > 0.0 && T > 0.0 )
 		{
-			const uint slot = p.slotFar[i] & 0xFFFFFFu;
-			const uint geom = ( p.slotFar[i] >> 24u ) & 127u;
-			const bool far = ( p.slotFar[i] >> 31u ) != 0u;
+			const uint slot = s.slotFar & 0xFFFFFFu;
+			const uint geom = ( s.slotFar >> 24u ) & 127u;
+			const bool far = ( s.slotFar >> 31u ) != 0u;
 			bool ok = false;
 			vec3 L = vec3( 0.0 );
 			// (a far copy's triangle is the coarsest level's: no near row, no card names it)
 			if( !far )
 			{
 				vec3 wound = -dir;
-				const bool known = jahHitWoundNormal( slot, geom, p.prim[i], jahPaneToWorld( slot ), wound );
+				const bool known = jahHitWoundNormal( slot, geom, s.prim, jahPaneToWorld( slot ), wound );
 				const vec3 hitN = known ? ( dot( wound, dir ) > 0.0 ? -wound : wound ) : -dir;
-				L = jahCardRadiance( slot, origin + dir * p.t[i], hitN, -dir, ok );
+				L = jahCardRadiance( slot, origin + dir * s.t, hitN, -dir, ok );
 			}
 			if( ok && finite3( L ) )
 				own += T * share * L;
