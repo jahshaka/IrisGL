@@ -397,19 +397,28 @@ vec3 shEvalAt( uint i, vec3 n, int bands )
 {
 	float y[9];
 	jahShBasis9( n, y );
-	const int vecs = bands > 4 ? 7 : 3;
-	float c[28];
-	for( int v = 0; v < 7; ++v )
-	{
-		const vec4 q = v < vecs ? records.r[i].sh[v] : vec4( 0.0 );
-		c[4 * v] = q.x; c[4 * v + 1] = q.y; c[4 * v + 2] = q.z; c[4 * v + 3] = q.w;
-	}
+	// coefficient k at the record's flat floats 3k..3k+2, read by literal swizzles in k's order (DYN-INDEX-1: no local
+	// array indexed by a non-constant); bands is 4 or 9 (main), so the L2 coefficients 4..8 and their vec4s 3..6 are
+	// read only when bands > 4
+	const vec4 s0 = records.r[i].sh[0];
+	const vec4 s1 = records.r[i].sh[1];
+	const vec4 s2 = records.r[i].sh[2];
 	vec3 e = vec3( 0.0 );
-	for( int k = 0; k < 9; ++k )
+	e += vec3( s0.x, s0.y, s0.z ) * y[0];
+	e += vec3( s0.w, s1.x, s1.y ) * y[1];
+	e += vec3( s1.z, s1.w, s2.x ) * y[2];
+	e += vec3( s2.y, s2.z, s2.w ) * y[3];
+	if( bands > 4 )
 	{
-		if( k >= bands )
-			break;
-		e += vec3( c[3 * k], c[3 * k + 1], c[3 * k + 2] ) * y[k];
+		const vec4 s3 = records.r[i].sh[3];
+		const vec4 s4 = records.r[i].sh[4];
+		const vec4 s5 = records.r[i].sh[5];
+		const vec4 s6 = records.r[i].sh[6];
+		e += vec3( s3.x, s3.y, s3.z ) * y[4];
+		e += vec3( s3.w, s4.x, s4.y ) * y[5];
+		e += vec3( s4.z, s4.w, s5.x ) * y[6];
+		e += vec3( s5.y, s5.z, s5.w ) * y[7];
+		e += vec3( s6.x, s6.y, s6.z ) * y[8];
 	}
 	return max( e, vec3( 0.0 ) );
 }
