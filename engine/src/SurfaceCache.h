@@ -801,6 +801,18 @@ private:
     /// copied, no card is marked, no residency moves.
     void planRequestOnly(const CardSceneView &view);
     void relightCards();
+    /// THE RELIGHT's TWO JOBS BOUND (SHADER-REDS: one binding for the relight's dispatch and its request ahead): CardLight's
+    /// properties (the cascades, the gather layer, the cloud field), its textures, UAVs and constant buffer, and
+    /// CardSensitivity's slots (`sensBound`: the job found) - what their permutations and descriptor sets read; the
+    /// counts a dispatch owes are its caller's. releaseRelightJobs unbinds them.
+    void bindRelightJobs(unsigned numCascades, bool &gatherBound, bool &sensBound);
+    void releaseRelightJobs(bool gatherBound, bool sensBound);
+    /// THE RELIGHT's JOBS ASKED AHEAD (SHADER-REDS, the lead's ruling 2026-11-30; planRequestOnly's pattern): a cache
+    /// whose captures compile in the background and whose cards were never relit asks the background compiler for the
+    /// relight's two jobs and the card-to-card accumulation at the scene's properties now, nothing dispatched - asked
+    /// again only while a request is pending or when the key (the cascades, the gather layer, the cloud field) moves.
+    void requestRelightJobs(unsigned numCascades);
+    unsigned mAskedRelightKey = ~0u;   ///< the key whose three jobs were all built (~0u: none)
     /// THE SUN ON THE CARDS, in the frame after the capture's copies and before the
     /// relight: the still world's term (the batch just captured, and the cards a
     /// sun change or a moved still caster made stale) and the movers' (the cards
@@ -1012,6 +1024,10 @@ private:
     static_assert(kCaptureBatch <= 8u, "the card-to-card accumulation takes a frame's arrivals eight at most");
     /// The card-to-card accumulation could not run (its job building): every card's indirect listed (the overflow rule).
     void cardToCardMoves(bool shaderReadyRelight);
+    /// THE CARD-TO-CARD ACCUMULATION's BUFFERS BOUND (one binding for its dispatch and the relight's request ahead);
+    /// releaseAccumJob unbinds the job's five buffers (every caller's).
+    void bindCardToCard(bool cardsRead);
+    void releaseAccumJob();
     std::vector<float> mCardBoxCpu;
     struct ReportTicket {
         Ogre::AsyncTicketPtr ticket;

@@ -666,6 +666,7 @@ void SurfaceCache::destroyAll() {
     mMovers.clear();
     mVct = nullptr;
     mLightJob = nullptr;
+    mAskedRelightKey = ~0u;
     for (unsigned i = 0; i < kCaptureBatch; ++i) mPassDef[i] = nullptr;
     for (unsigned i = 0; i < kCaptureBatch; ++i) {
         if (mCam[i] && mSceneMgr) mSceneMgr->destroyCamera(mCam[i]);
@@ -2320,7 +2321,17 @@ void SurfaceCache::relightCards() {
         mPlanRound = std::max(mPlanRound, c.round);
     }
     mFrameRoots[mFrame % 512u] = FrameRoots{ mFrame, mPlanRoots, mPlanRound };
-    if (mRelight.empty() || !mRadiance) { mVct = nullptr; return; }
+    if (mRelight.empty() || !mRadiance) {
+        // NO CARD RELIT YET, IN A SCENE THAT COMPILES IN THE BACKGROUND: the relight's jobs asked ahead, at the frame's
+        // environment (mVct, the relight's own reading of its cascades)
+        if (mRadiance && mAsyncShaders && !mRelights) {
+            Ogre::PhotonVoxelLighting *vct = mVct;
+            const bool voxels = vct && vct->getLightVoxelTextures() && vct->getLightVoxelTextures()[0];
+            requestRelightJobs(voxels ? unsigned(vct->getNumCascades()) : 0u);
+        }
+        mVct = nullptr;
+        return;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     Ogre::Root &root = Ogre::Root::getSingleton();
     Ogre::RenderSystem *rs = root.getRenderSystem();
@@ -2668,11 +2679,102 @@ void SurfaceCache::relightCards() {
     }
 
     // ---- THE DISPATCH: the job is shared process-wide by name, so every
-    // binding is set here and released after the dispatch is recorded.
+    // binding is set here (bindRelightJobs, the request ahead's one binding) and released after the dispatch is recorded.
+    bool gatherBound = false, sensBound = false;
+    bindRelightJobs(numCascades, gatherBound, sensBound);
+    mLightJob->setNumThreadGroups(kCardPageSize / 8u, kCardPageSize / 8u, unsigned(mRelight.size()));
+    // THE RELIGHT NEVER COMPILES IN THE FRAME (ASYNC-SHADERS-1). A permutation this job has
+    // not built (a new environment, the cloud field, another cascade count) is handed to the
+    // engine's background compiler and the relight is SKIPPED: every card keeps the radiance
+    // it has and stays owed (c.relight), so the next frame that finds the shader built
+    // relights exactly these. With no background service the answer is "ready" and the
+    // dispatch compiles as it always did.
+    // THE RELIT CARDS' SENSITIVITY (PHOTON-7 stage 5, 5-1; JahCardIndirect_cs.glsl): one workgroup a card, its lit
+    // texels' lowest radiance - the code its indirect's accumulation counts in - and a MARCHED card's accumulator
+    // restarts (its indirect is fresh). After the relight (its radiance read), in the same frame. THE RELIGHT AND ITS
+    // MEASUREMENT ARE ONE STEP: a card relit with no sensitivity measured would never be listed stale again, so the
+    // relight waits for both jobs built (each bound BEFORE its background compile is asked for: requestAsync builds the
+    // descriptor sets from the bound slots, an empty one a null dereference).
+    if (sensBound) {
+        Ogre::ShaderParams &params = mSensJob->getShaderParams("default");
+        if (Ogre::ShaderParams::Param *p = params.findParameter("caMode")) {
+            const Ogre::uint32 mode[4] = { 0u, Ogre::uint32(mRelight.size()), 0u, 0u };
+            p->setManualValue(mode, 4u);
+        }
+        params.setDirty();
+        mSensJob->setNumThreadGroupsBasedOn(Ogre::HlmsComputeJob::ThreadGroupsBasedOnNothing, 0u, 1u, 1u, 1u);
+        mSensJob->setNumThreadGroups(unsigned(mRelight.size()), 1u, 1u);
+    }
+    const bool lightReady =
+        !mAsyncShaders || hc->requestAsync(mLightJob) != Ogre::HlmsCompute::AsyncPending;
+    const bool sensReady =
+        sensBound && (!mAsyncShaders || hc->requestAsync(mSensJob) != Ogre::HlmsCompute::AsyncPending);
+    const bool shaderReady = lightReady && sensReady;
+    if (shaderReady) {
+        // THE RELIGHT'S MONITOR ROW (lane TEST-1, the perf audit's F1): it runs in
+        // this workspace's own end callback, after its passes closed, so no pass
+        // row holds it — and before, its GPU time lived only in the ray tier's
+        // private ring (absent at the no-ray tier). One row at every tier now.
+        detail::monitor::CacheScope relight(CacheKind::Gi, WorkReason::Light, 0, "cards.relight", rs, this);
+        relight.setUnits(unsigned(mRelight.size()));
+        // ...AND ITS INDIRECT SHARE (PHOTON-2 stage 0): the cards whose indirect half this dispatch re-marches
+        // (mode 1, the march through the cascades) — the per-card steps every commit or settle owes the whole
+        // resident set (OgreSurfaceCache.cpp planRelights' indirect signature). Inside the relight's own time.
+        unsigned indirect = 0u;
+        for (unsigned m : mRelightMode) indirect += m == 1u ? 1u : 0u;
+        if (indirect) detail::monitor::noteCacheWork(CacheKind::Gi, WorkReason::Sweep, 0, "cards.indirect", indirect);
+        detail::photonDispatch(hc, mLightJob, rs);   // the one door: its barriers, the witness
+        mRelitMeasured = gatherBound;   // (the frame's move words are written where the gather layer is bound)
+    }
+    if (shaderReady) detail::photonDispatch(hc, mSensJob, rs);   // (ready: the sensitivity bound)
+    // THE CARD-TO-CARD RE-LISTING (10-2c): the relight's moves into the cards that read the moved ones - after the
+    // sensitivity, which restarts a marched card's accumulator (a card gathered this frame read the radiance of BEFORE
+    // this relight: what moved in it is still its to gather) - then the moves cleared
+    if (shaderReady) cardToCardMoves(true);
+    releaseRelightJobs(gatherBound, sensBound);
+
+    for (size_t i = 0; shaderReady && i < mRelight.size(); ++i) {
+        CardRec &c = mCards[mRelight[i]];
+        // A CARD THE TRACE ADDED AFTER THE PLAN (PHOTON-7 stage 3): its instance is the next frame's region.
+        if (c.instance < mInstances.size() &&
+            std::find(mRelitInstances.begin(), mRelitInstances.end(), c.instance) == mRelitInstances.end()) {
+            mRelitInstances.push_back(c.instance);
+            mLateRelitBoxes.push_back(RelitBox{ Ogre::Aabb(mInstances[c.instance].centre, mInstances[c.instance].halfSize),
+                                                c.sceneCause });
+            c.sceneCause = false;
+        }
+        c.relight = lampsUntraced;   // its lamps unshadowed this once: relit again when the trace can run
+        c.lastRelit = mFrame;
+        ++mRelights;
+        ++mRelitLastFrame;
+        mRelitTexelsLastFrame += c.size * c.size;
+        if (mRelightMode[i] == 1u) {
+            c.relightIndirect = false;
+            if (!c.indirectValid) mTableDirty = true;  // the ray read takes the card from here
+            c.indirectValid = true;
+            c.lastIndirect = mFrame;
+            ++mIndirectRelights;
+            ++mIndirectLastFrame;
+            mIndirectTexelsLastFrame += c.size * c.size;
+        }
+        if (!c.relight && !c.relightIndirect) {   // its work done: its roots answered (R3 (c))
+            c.roots = 0ull;
+            c.round = 0u;
+        }
+    }
+    mRelight.clear();
+    mRelightMode.clear();
+    mVct = nullptr;
+    mLightMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool &sensBound) {
+    Ogre::Root &root = Ogre::Root::getSingleton();
+    Ogre::HlmsCompute *hc = root.getHlmsManager()->getComputeHlms();
     if (mLightJob->getProperty("hlms_num_vct_cascades") != Ogre::int32(numCascades))
         mLightJob->setProperty("hlms_num_vct_cascades", Ogre::int32(numCascades));
     // THE GATHER LAYER (10-2a): bound wherever the ray tier made it (its UAV 10, read by the mode bit 4)
-    const bool gatherBound = mGather != nullptr;
+    gatherBound = mGather != nullptr;
     if (mLightJob->getProperty("jah_card_gather") != (gatherBound ? 1 : 0))
         mLightJob->setProperty("jah_card_gather", gatherBound ? 1 : 0);
     mLightJob->setNumUavUnits(gatherBound ? 13u : 12u);   // (11: the open fraction, 12: the gather layer)
@@ -2767,21 +2869,8 @@ void SurfaceCache::relightCards() {
     mLightJob->setConstBuffer(
         0u, Ogre::PhotonSpecularAlbedo::constBuffer(Ogre::Root::getSingleton().getRenderSystem()->getVaoManager()));
     mLightJob->setThreadsPerGroup(8u, 8u, 1u);
-    mLightJob->setNumThreadGroups(kCardPageSize / 8u, kCardPageSize / 8u, unsigned(mRelight.size()));
-    // THE RELIGHT NEVER COMPILES IN THE FRAME (ASYNC-SHADERS-1). A permutation this job has
-    // not built (a new environment, the cloud field, another cascade count) is handed to the
-    // engine's background compiler and the relight is SKIPPED: every card keeps the radiance
-    // it has and stays owed (c.relight), so the next frame that finds the shader built
-    // relights exactly these. With no background service the answer is "ready" and the
-    // dispatch compiles as it always did.
-    // THE RELIT CARDS' SENSITIVITY (PHOTON-7 stage 5, 5-1; JahCardIndirect_cs.glsl): one workgroup a card, its lit
-    // texels' lowest radiance - the code its indirect's accumulation counts in - and a MARCHED card's accumulator
-    // restarts (its indirect is fresh). After the relight (its radiance read), in the same frame. THE RELIGHT AND ITS
-    // MEASUREMENT ARE ONE STEP: a card relit with no sensitivity measured would never be listed stale again, so the
-    // relight waits for both jobs built (each bound BEFORE its background compile is asked for: requestAsync builds the
-    // descriptor sets from the bound slots, an empty one a null dereference).
     if (!mSensJob) mSensJob = hc->findComputeJobNoThrow("Jahshaka/CardSensitivity");
-    const bool sensBound = mSensJob && ensureIndirectBuffers();
+    sensBound = mSensJob && ensureIndirectBuffers();
     const unsigned sensTex[2] = { 0u, 1u };
     if (sensBound) {
         Ogre::TextureGpu *tex[2] = { mRadiance, mAtlas[unsigned(CardLayer::Depth)] };
@@ -2798,94 +2887,61 @@ void SurfaceCache::relightCards() {
         b1.buffer = mCardSlotState;
         b1.access = Ogre::ResourceAccess::ReadWrite;
         mSensJob->_setUavBuffer(1u, b1);
-        Ogre::ShaderParams &params = mSensJob->getShaderParams("default");
-        if (Ogre::ShaderParams::Param *p = params.findParameter("caMode")) {
-            const Ogre::uint32 mode[4] = { 0u, Ogre::uint32(mRelight.size()), 0u, 0u };
-            p->setManualValue(mode, 4u);
-        }
-        params.setDirty();
-        mSensJob->setNumThreadGroupsBasedOn(Ogre::HlmsComputeJob::ThreadGroupsBasedOnNothing, 0u, 1u, 1u, 1u);
-        mSensJob->setNumThreadGroups(unsigned(mRelight.size()), 1u, 1u);
     }
-    const bool lightReady =
-        !mAsyncShaders || hc->requestAsync(mLightJob) != Ogre::HlmsCompute::AsyncPending;
-    const bool sensReady =
-        sensBound && (!mAsyncShaders || hc->requestAsync(mSensJob) != Ogre::HlmsCompute::AsyncPending);
-    const bool shaderReady = lightReady && sensReady;
-    if (shaderReady) {
-        // THE RELIGHT'S MONITOR ROW (lane TEST-1, the perf audit's F1): it runs in
-        // this workspace's own end callback, after its passes closed, so no pass
-        // row holds it — and before, its GPU time lived only in the ray tier's
-        // private ring (absent at the no-ray tier). One row at every tier now.
-        detail::monitor::CacheScope relight(CacheKind::Gi, WorkReason::Light, 0, "cards.relight", rs, this);
-        relight.setUnits(unsigned(mRelight.size()));
-        // ...AND ITS INDIRECT SHARE (PHOTON-2 stage 0): the cards whose indirect half this dispatch re-marches
-        // (mode 1, the march through the cascades) — the per-card steps every commit or settle owes the whole
-        // resident set (OgreSurfaceCache.cpp planRelights' indirect signature). Inside the relight's own time.
-        unsigned indirect = 0u;
-        for (unsigned m : mRelightMode) indirect += m == 1u ? 1u : 0u;
-        if (indirect) detail::monitor::noteCacheWork(CacheKind::Gi, WorkReason::Sweep, 0, "cards.indirect", indirect);
-        detail::photonDispatch(hc, mLightJob, rs);   // the one door: its barriers, the witness
-        mRelitMeasured = gatherBound;   // (the frame's move words are written where the gather layer is bound)
-    }
+}
+
+void SurfaceCache::releaseRelightJobs(bool gatherBound, bool sensBound) {
+    const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
     if (sensBound) {
-        if (shaderReady) detail::photonDispatch(hc, mSensJob, rs);
-        const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
         mSensJob->_setUavBuffer(0u, empty);
         mSensJob->_setUavBuffer(1u, empty);
-        for (unsigned i : sensTex)
+        for (unsigned i = 0u; i < 2u; ++i)
             mSensJob->setTexture(Ogre::uint8(i), Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty(), nullptr, false);
     }
-    // THE CARD-TO-CARD RE-LISTING (10-2c): the relight's moves into the cards that read the moved ones - after the
-    // sensitivity, which restarts a marched card's accumulator (a card gathered this frame read the radiance of BEFORE
-    // this relight: what moved in it is still its to gather) - then the moves cleared
-    if (shaderReady) cardToCardMoves(true);
-    {
-        const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
-        mLightJob->_setUavBuffer(0u, empty);
-        mLightJob->_setUavBuffer(1u, empty);
-        mLightJob->_setUavBuffer(2u, empty);
-        mLightJob->_setUavBuffer(3u, empty);
-        for (Ogre::uint8 k = 4u; k <= 11u; ++k)
-            mLightJob->_setUavTexture(k, Ogre::DescriptorSetUav::TextureSlot::makeEmpty());
-        if (gatherBound) mLightJob->_setUavTexture(12u, Ogre::DescriptorSetUav::TextureSlot::makeEmpty());
-        mLightJob->setConstBuffer(0u, nullptr);
-        mLightJob->setNumTexUnits(0u);
-    }
+    mLightJob->_setUavBuffer(0u, empty);
+    mLightJob->_setUavBuffer(1u, empty);
+    mLightJob->_setUavBuffer(2u, empty);
+    mLightJob->_setUavBuffer(3u, empty);
+    for (Ogre::uint8 k = 4u; k <= 11u; ++k)
+        mLightJob->_setUavTexture(k, Ogre::DescriptorSetUav::TextureSlot::makeEmpty());
+    if (gatherBound) mLightJob->_setUavTexture(12u, Ogre::DescriptorSetUav::TextureSlot::makeEmpty());
+    mLightJob->setConstBuffer(0u, nullptr);
+    mLightJob->setNumTexUnits(0u);
+}
 
-    for (size_t i = 0; shaderReady && i < mRelight.size(); ++i) {
-        CardRec &c = mCards[mRelight[i]];
-        // A CARD THE TRACE ADDED AFTER THE PLAN (PHOTON-7 stage 3): its instance is the next frame's region.
-        if (c.instance < mInstances.size() &&
-            std::find(mRelitInstances.begin(), mRelitInstances.end(), c.instance) == mRelitInstances.end()) {
-            mRelitInstances.push_back(c.instance);
-            mLateRelitBoxes.push_back(RelitBox{ Ogre::Aabb(mInstances[c.instance].centre, mInstances[c.instance].halfSize),
-                                                c.sceneCause });
-            c.sceneCause = false;
-        }
-        c.relight = lampsUntraced;   // its lamps unshadowed this once: relit again when the trace can run
-        c.lastRelit = mFrame;
-        ++mRelights;
-        ++mRelitLastFrame;
-        mRelitTexelsLastFrame += c.size * c.size;
-        if (mRelightMode[i] == 1u) {
-            c.relightIndirect = false;
-            if (!c.indirectValid) mTableDirty = true;  // the ray read takes the card from here
-            c.indirectValid = true;
-            c.lastIndirect = mFrame;
-            ++mIndirectRelights;
-            ++mIndirectLastFrame;
-            mIndirectTexelsLastFrame += c.size * c.size;
-        }
-        if (!c.relight && !c.relightIndirect) {   // its work done: its roots answered (R3 (c))
-            c.roots = 0ull;
-            c.round = 0u;
-        }
-    }
-    mRelight.clear();
-    mRelightMode.clear();
-    mVct = nullptr;
-    mLightMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+void SurfaceCache::requestRelightJobs(unsigned numCascades) {
+    // THE GATHER LAYER AS THE FIRST RELIGHT BINDS IT: at the ray tier (the gather hook) with the voxels on, a marched card
+    // makes it (relightCards' TLAS gather) - its 32 MB and the read lists made here instead, at the request
+    const bool gather = mGather || (numCascades && mMoverHooks.gather);
+    const unsigned key = numCascades * 4u + (gather ? 2u : 0u) + (mCloudField ? 1u : 0u);
+    if (key == mAskedRelightKey) return;
+    if (gather && !ensureGatherLayer()) return;
+    Ogre::Root &root = Ogre::Root::getSingleton();
+    Ogre::HlmsCompute *hc = root.getHlmsManager()->getComputeHlms();
+    Ogre::VaoManager *vao = root.getRenderSystem()->getVaoManager();
+    if (!hc || !vao) return;
+    if (!mLightJob) mLightJob = hc->findComputeJobNoThrow("Jahshaka/CardLight");
+    if (!mAccumJob) mAccumJob = hc->findComputeJobNoThrow("Jahshaka/CardAccumulate");
+    if (!mLightJob || !mAccumJob || !ensureIndirectBuffers() || !ensureLightBuffer()) return;
+    // (every slot bound before its request: an empty one is a null dereference in requestAsync. The relight's two
+    // buffers start at zero, written by the GPU - its first relight uploads into them)
+    const auto zeroed = [vao](size_t elements) {
+        Ogre::UavBufferPacked *b = vao->createUavBuffer(elements, 16u, 0, nullptr, false);
+        if (b) detail::photonFillBuffer(b, 0u);
+        return b;
+    };
+    if (!mRelightBuffer) mRelightBuffer = zeroed(size_t(kMaxRelights) * kRelightFloats / 4u);
+    if (!mGiBuffer) mGiBuffer = zeroed(kGiParamFloats / 4u);
+    if (!mRelightBuffer || !mGiBuffer) return;
+    bool gatherBound = false, sensBound = false;
+    bindRelightJobs(numCascades, gatherBound, sensBound);
+    bool pending = hc->requestAsync(mLightJob) == Ogre::HlmsCompute::AsyncPending;
+    if (sensBound) pending = hc->requestAsync(mSensJob) == Ogre::HlmsCompute::AsyncPending || pending;
+    releaseRelightJobs(gatherBound, sensBound);
+    bindCardToCard(mGather && mCardReads && mCardRecords);
+    pending = hc->requestAsync(mAccumJob) == Ogre::HlmsCompute::AsyncPending || pending;
+    releaseAccumJob();
+    if (!pending && sensBound) mAskedRelightKey = key;
 }
 
 // ---------------------------------------------------------------------------
@@ -2936,17 +2992,7 @@ void SurfaceCache::cardToCardMoves(bool shaderReadyRelight) {
     // AT THE RAY TIER a card reads other cards (its TLAS gather); elsewhere it reads the voxels alone and its readers'
     // lists do not exist - the moves are cleared all the same
     const bool cardsRead = mGather && mCardReads && mCardRecords;
-    const auto bufSlot = [](Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess a) {
-        Ogre::DescriptorSetUav::BufferSlot slot(Ogre::DescriptorSetUav::BufferSlot::makeEmpty());
-        slot.buffer = b;
-        slot.access = a;
-        return slot;
-    };
-    mAccumJob->_setUavBuffer(0u, bufSlot(cardsRead ? mCardReads : mCardBoxBuffer, Ogre::ResourceAccess::Read));
-    mAccumJob->_setUavBuffer(1u, bufSlot(mCardBoxBuffer, Ogre::ResourceAccess::Read));
-    mAccumJob->_setUavBuffer(2u, bufSlot(mCardSlotState, Ogre::ResourceAccess::ReadWrite));
-    mAccumJob->_setUavBuffer(3u, bufSlot(mCardReport, Ogre::ResourceAccess::ReadWrite));
-    mAccumJob->_setUavBuffer(4u, bufSlot(mCardMoves, Ogre::ResourceAccess::ReadWrite));
+    bindCardToCard(cardsRead);
     Ogre::ShaderParams &params = mAccumJob->getShaderParams("default");
     const auto setMode = [&params](const Ogre::uint32 mode[4]) {
         if (Ogre::ShaderParams::Param *p = params.findParameter("caMode")) p->setManualValue(mode, 4u);
@@ -3002,8 +3048,7 @@ void SurfaceCache::cardToCardMoves(bool shaderReadyRelight) {
             if (c.indirectValid) { c.relightIndirect = true; c.roots |= root; }
         ++mIndirectOverflows;
     }
-    const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
-    for (Ogre::uint8 k = 0u; k < 5u; ++k) mAccumJob->_setUavBuffer(k, empty);
+    releaseAccumJob();
     // (mode 4 carried the relight's words into the report: its ticket brings them back, or they count visible)
     if (shaderReadyRelight) {
         if (mRelitMeasured && cardsRead && ready) mMovesOwed = true;
@@ -3013,6 +3058,25 @@ void SurfaceCache::cardToCardMoves(bool shaderReadyRelight) {
     if (cardsRead && ready) endIndirectFrame(mPlanFrame);
     if (mMovesOwed && !mReportPending) { mMovesOwed = false; unmeasured(); }   // (no report will carry them)
     if (!mMovesOwed && !mPendingRelitBoxes.empty()) listPendingRelits();      // (no move owed to a report: at once)
+}
+
+void SurfaceCache::bindCardToCard(bool cardsRead) {
+    const auto bufSlot = [](Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess a) {
+        Ogre::DescriptorSetUav::BufferSlot slot(Ogre::DescriptorSetUav::BufferSlot::makeEmpty());
+        slot.buffer = b;
+        slot.access = a;
+        return slot;
+    };
+    mAccumJob->_setUavBuffer(0u, bufSlot(cardsRead ? mCardReads : mCardBoxBuffer, Ogre::ResourceAccess::Read));
+    mAccumJob->_setUavBuffer(1u, bufSlot(mCardBoxBuffer, Ogre::ResourceAccess::Read));
+    mAccumJob->_setUavBuffer(2u, bufSlot(mCardSlotState, Ogre::ResourceAccess::ReadWrite));
+    mAccumJob->_setUavBuffer(3u, bufSlot(mCardReport, Ogre::ResourceAccess::ReadWrite));
+    mAccumJob->_setUavBuffer(4u, bufSlot(mCardMoves, Ogre::ResourceAccess::ReadWrite));
+}
+
+void SurfaceCache::releaseAccumJob() {
+    const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
+    for (Ogre::uint8 k = 0u; k < 5u; ++k) mAccumJob->_setUavBuffer(k, empty);
 }
 
 bool SurfaceCache::ensureIndirectBuffers() {
@@ -3125,8 +3189,7 @@ void SurfaceCache::accumulateIndirect(Ogre::UavBufferPacked *brickState, const u
             if (c.indirectValid) { c.relightIndirect = true; c.roots |= root; }
         ++mIndirectOverflows;
     }
-    const Ogre::DescriptorSetUav::BufferSlot empty = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
-    for (Ogre::uint8 k = 0u; k < 5u; ++k) mAccumJob->_setUavBuffer(k, empty);
+    releaseAccumJob();
 }
 
 void SurfaceCache::endIndirectFrame(unsigned long long frame) {
