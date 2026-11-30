@@ -239,8 +239,9 @@
 		//For directional lights, pos.xyz contains -dir.xyz and pos.w = 0;
 		//For the rest of lights, pos.xyz contains pos.xyz and pos.w = 1;
 		float4 pos;
-		//uvwPos.w contains the light type (xyz unused: the chain march reads pos, in metres)
-		float4 uvwPos;
+		//kind.x = 1 when the light casts shadows (its shadow ray marched; 0: unshadowed, as the raster pass
+		//draws it), kind.w = the light type (yz unused)
+		float4 kind;
 
 		//Used by area lights: the rectangle's corners (xyz)
 		//points[0].w contains double sided info
@@ -256,7 +257,8 @@
 
 	#define lightRange diffuse.w
 	#define lightSourceRadius points[2].x
-	#define lightType uvwPos.w
+	#define lightType kind.w
+	#define lightCastsShadows kind.x
 	#define spotDirection points[0].xyz
 	#define spotParams points[1]
 	// JAHSHAKA fork 8f09c0cd4+155a56bf8 (was 0077): 1 / PI, WHICH IS WHAT THE NAME SAYS.
@@ -573,7 +575,11 @@
 							nk = 1u + an * an;
 						float sf = 0.0f, svf = 0.0f;
 						@end
-						float vis = 0.0f;
+						// A LIGHT THAT CASTS NO SHADOW (its castShadows off: the owner, 2026-11-30) takes no march: the half
+						// sees it whole, as the raster pass draws it unshadowed.
+						if( !( lights[lightIdx].lightCastsShadows > 0.5f ) )
+							nk = 0u;
+						float vis = 1.0f;
 						for( uint k = 0u; k < nk; ++k )
 						{
 							float3 wk = marchD;

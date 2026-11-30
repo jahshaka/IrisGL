@@ -72,8 +72,9 @@ namespace Ogre
         // For directional lights, pos.xyz contains -dir.xyz and pos.w = 0;
         // For the rest of lights, pos.xyz contains pos.xyz and pos.w = 1;
         float pos[4] = {};
-        // uvwPos.w contains the light type
-        float uvwPos[4] = {};
+        // kind.x = 1 when the light CASTS SHADOWS (its shadow ray marched; 0: unshadowed, as the
+        // raster pass draws it), kind.w = the light type (yz unused)
+        float kind[4] = {};
 
         // Used by area lights
         // points[0].w contains double sided info
@@ -436,11 +437,12 @@ namespace Ogre
         for( size_t i = 0; i < 4u; ++i )
             vctLight->pos[i] = static_cast<float>( light4dVec[i] );
 
-        // (uvwPos.xyz was the light in this box's normalised space, which the box-bound march read; PHOTON-7 stage 1's
-        // march runs in metres through the chain and reads pos. Only the type is left in it.)
-        for( size_t i = 0; i < 3u; ++i )
-            vctLight->uvwPos[i] = 0.0f;
-        vctLight->uvwPos[3] = static_cast<float>( lightType );
+        // THE LIGHT's OWN castShadows (GATHER-TRUTH-1 stage 7, the owner's word 2026-11-30): a light that casts no
+        // shadow in the raster pass is unshadowed in the voxels' direct too - the injection takes no shadow ray for it.
+        vctLight->kind[0] = light->getCastShadows() ? 1.0f : 0.0f;
+        vctLight->kind[1] = 0.0f;
+        vctLight->kind[2] = 0.0f;
+        vctLight->kind[3] = static_cast<float>( lightType );
 
         Vector3 rectPoints[4];
 
