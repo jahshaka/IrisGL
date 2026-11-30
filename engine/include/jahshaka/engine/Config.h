@@ -181,6 +181,7 @@ struct DeviceInfo {
     std::string deviceName;      ///< getDeviceName()
     std::string driverVersion;   ///< getDriverVersion().toString()
     std::string apiVersion;      ///< scraped; empty when the backend never says
+    unsigned long long vramBytes = 0;   ///< the device-local heaps' sum; 0 = not reported (the NULL render system)
 };
 
 /// What the monitor is doing. `Review` is the one recording level — the spec's
