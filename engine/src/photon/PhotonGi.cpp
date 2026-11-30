@@ -7657,9 +7657,10 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         }
     }
     // (b) THE FRAME'S LISTS UNDER ITS COUNT (GiQualityFacts::lightWorkFrames: the chain's bricks over that many frames, a
-    //     brick-pass each; FeedbackBudgetLaw.h): every running cascade takes its FLOOR of its own highest bins, the POOL
-    //     goes to the chain's largest pending moves wherever they are (PhotonBrickFeedback_cs.glsl HIST then SELECT, on the
-    //     GPU - the host never knows a frame's active count); the rest is carried. THE JACOBI DOOR passes its every brick a
+    //     brick-pass each; FeedbackBudgetLaw.h): every running cascade takes its FLOOR, its own OLDEST active bricks (the
+    //     age bins, fbAgeBin), and the POOL goes to the chain's oldest active bricks no floor took, wherever they are
+    //     (MATERIAL-SWAP-1 stage 3: PhotonBrickFeedback_cs.glsl HIST's age histogram then SELECT, on the GPU - the host
+    //     never knows a frame's active count); the rest is carried. THE JACOBI DOOR passes its every brick a
     //     frame: no budget under it (a reference).
     unsigned long long chainBricks = 0ull;
     for (const VctCascade &c : mVctCascades)
