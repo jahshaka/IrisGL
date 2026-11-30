@@ -778,10 +778,10 @@
 		// the -a texel (even) is read travelling +a: the faces looking -a (half 1); the +a one half 0
 		const uint hIdx = ( dir & 1u ) != 0u ? 0u : 1u;
 		// THE CHILDREN BY THEIR BITS, NO TABLE (NONDET-1 stage 4: a local array indexed by data is what the driver
-		// miscompiles). Child n of the 2^3 block has the bits x = n bit 2, y = n bit 1, z = n bit 0 and the offset 1 - bit
-		// (JAH_DIR_OFFSETS). Pair p's two off-axis bits (hi = p / 2, lo = p mod 2) are x: (y hi, z lo), y: (x hi,
-		// z hi xor lo), z: (x hi, y lo); the front child sets the axis bit when dir is even, the back one when it is odd -
-		// the pairs of JAH_DIR_FRONT / JAH_DIR_BACK (JahDirectionalComposite_piece_cs.any) in their order, for all 6 x 4.
+		// miscompiles). Child n of the 2^3 block has the bits x = n bit 2, y = n bit 1, z = n bit 0 and the offset 1 - bit.
+		// Pair p's two off-axis bits (hi = p / 2, lo = p mod 2) are x: (y hi, z lo), y: (x hi, z hi xor lo), z: (x hi,
+		// y lo); the front child sets the axis bit when dir is even, the back one when it is odd - the same pairs, in the
+		// same order, as AnisotropicMipVctStep0's closed form (spikes/dyn-index-1/closed_h9.py: all 6 x 4 against the old tables).
 		const uint3 eAxis = uint3( equal( uint3( axis, axis, axis ), uint3( 0u, 1u, 2u ) ) );
 		const uint frontBit = ( dir & 1u ) != 0u ? 0u : 1u;
 		float4 accumVal = float4( 0, 0, 0, 0 );
