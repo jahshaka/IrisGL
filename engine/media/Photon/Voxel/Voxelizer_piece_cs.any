@@ -426,14 +426,18 @@
 	uint  cKinds = 0u;
 	// VOXEL-R13 stage 1: THE HALF'S OWN FACES (VoxelMerge_piece_cs.any) - five sums a half q = h x 3 + a, at q x 5: the
 	// centroid across the axis (two), the normal along the half's direction and the two biased across it
+	// (both arrays are touched by literal indices only, every loop over them written out: DYN-INDEX-1, a local array
+	// indexed by a non-constant is the driver's miscompile class)
 	uint  cHalfFace[30];
-	for( uint jahK = 0u; jahK < 30u; ++jahK )
-		cHalfFace[jahK] = 0u;
+	@foreach( 30, jz )
+	cHalfFace[@jz] = 0u;
+	@end
 	// VOXEL-R13 stage 3 (B'): THE HALF'S DEPTHS - per half, the 32 bins along its own axis its faces occupy (the piece's
 	// triangle's extent along the axis inside the cell: a contiguous run of bins), OR-ed (VoxelMerge_piece_cs.any)
 	uint  cHalfDepth[6];
-	for( uint jahK = 0u; jahK < 6u; ++jahK )
-		cHalfDepth[jahK] = 0u;
+	@foreach( 6, jz )
+	cHalfDepth[@jz] = 0u;
+	@end
 @property( voxel_emissive_max )
 	// THE MAX PRE-PASS (PHOTON-7 stage 10-3, R2): the voxel's emissive BOUND - the brightest emissive constant of the
 	// materials whose triangles touch it (an emissive map scales it by at most one: the pool's maps are unorm) - the
@@ -585,13 +589,16 @@
 				// VOXEL-R13 stage 1: each half's share of this piece - its centroid across the half's axis and its normal
 				// as the half sees it (the a component the half's way: a one-sided face is in the half it looks to, a
 				// two-sided sheet in both, each side's own), weighted by the piece's coverage contribution to the half
-				for( uint q = 0u; q < 6u; ++q )
+				// (the six halves written out, q a constant; a half with no share is skipped by the if that the
+				// old loop's continue was: inside the written-out block a continue would skip the VOXEL loop's rest)
+				@foreach( 6, jq )
 				{
+					const uint q = @jqu;
 					const uint a = q % 3u;
 					const bool plusHalf = q < 3u;
 					const float w = plusHalf ? contribP[a] : contribN[a];
-					if( !( w > 0.0f ) )
-						continue;
+					if( w > 0.0f )
+					{
 					const int2 oa = jahHalfOtherAxes( int( a ) );
 					const float seen = ( plusHalf ? 1.0f : -1.0f ) * ( geoN[a] >= 0.0f ? 1.0f : -1.0f );
 					cHalfFace[q * 5u + 0u] = uint( clamp( w * cellLocal[oa.x], 0.0f, 2.0f ) * 512.0f + 0.5f );
@@ -611,7 +618,9 @@
 						cHalfDepth[q] = voxelMergeDepthBins( ( tLo - voxelLo[a] ) / p_voxelCellSize[a],
 															 ( tHi - voxelLo[a] ) / p_voxelCellSize[a] );
 					}
+					}
 				}
+				@end
 				// THE OTHER WINDING'S SUMS (PHOTON-5 stage 2): a two-sided piece is written as the
 				// two pieces the same sheet authored as two opposed windings writes, sum for sum -
 				// the halves above already hold both, every weighted mean takes the piece twice and
@@ -839,17 +848,15 @@
 								atomicAdd( g_voxelSums[7 * 64 + v], cRoughness );
 								atomicAdd( g_voxelSums[8 * 64 + v], cWeight );
 								// VOXEL-R13 stage 1: the halves' own faces at sums 44..73
-								for( uint jahK = 0u; jahK < 30u; ++jahK )
-								{
-									if( cHalfFace[jahK] != 0u )
-										atomicAdd( g_voxelSums[( 38u + jahK ) * 64u + v], cHalfFace[jahK] );
-								}
+								@foreach( 30, jz )
+								if( cHalfFace[@jz] != 0u )
+									atomicAdd( g_voxelSums[( 38u + @jzu ) * 64u + v], cHalfFace[@jz] );
+								@end
 								// VOXEL-R13 stage 3 (B'): the halves' depth bins at sums 68..73
-								for( uint jahK = 0u; jahK < 6u; ++jahK )
-								{
-									if( cHalfDepth[jahK] != 0u )
-										atomicOr( g_voxelSums[( 68u + jahK ) * 64u + v], cHalfDepth[jahK] );
-								}
+								@foreach( 6, jz )
+								if( cHalfDepth[@jz] != 0u )
+									atomicOr( g_voxelSums[( 68u + @jzu ) * 64u + v], cHalfDepth[@jz] );
+								@end
 							}
 						}
 					}
