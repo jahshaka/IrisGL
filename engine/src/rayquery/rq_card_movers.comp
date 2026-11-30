@@ -264,11 +264,9 @@ void main()
 					atten *= jahSpotAttenuation( spotCos, l.spotParams.xyz );
 				}
 				// its slot in the card's table, by its world id (-1: past the table, the overflow's)
-				int slot = -1;
+				// (the table read by literal indices: jah_card_sunvis.glsl, the lowest slot wins; an area light none)
 				const uint id = floatBitsToUint( l.spotParams.w );
-				for( int q = 0; q < int( kJahCardLampTable ) && slot < 0 && !area; ++q )
-					if( r.lampIds[q >> 2][q & 3] == id )
-						slot = q;
+				const int slot = area ? -1 : jahCardLampSlot( r.lampIds, id );
 				if( area )
 				{
 					// THE AREA LIGHT'S FRACTIONAL VISIBILITY (the head of this file)
