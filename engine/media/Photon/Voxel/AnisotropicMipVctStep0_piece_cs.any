@@ -33,9 +33,13 @@
 	// normal is deleted) - composited with the same pairs and the same coverages. The composite is linear in the colours
 	// for given coverages, so the sum is the composite of the sums; the opacity is the coverages' composite, as the
 	// injection's.
-	JAH_DIR_OFFSETS;
-	JAH_DIR_FRONT;
-	JAH_DIR_BACK;
+	// THE BLOCK'S CHILDREN AND PAIRS BY THEIR CLOSED FORMS OVER CONSTANTS (DYN-INDEX-1: a local array indexed by a
+	// non-constant is the driver's miscompile class; every loop below is written out, its counters literals). Child n
+	// = x 4 + y 2 + z (each bit its a-low side) sits at int3( 1, 1, 1 ) minus its bits. Travel direction dir (axis
+	// dir / 2; the -a texel, even dir, read travelling +a) pairs four (front, back) children as step 1 pairs texels:
+	// pair p's two off-axis bits (hi = p / 2, lo = p mod 2) are x: (y hi, z lo), y: (x hi, z hi xor lo), z: (x hi,
+	// y lo), its axis bit ( dir mod 2 ) xor e xor 1 for its front (e 0) and back (e 1) child.
+	// spikes/dyn-index-1/closed_h9.py checks both forms against the tables they replace over their whole domain.
 
 	// THE PASS'S TEXEL (PHOTON-7 stage 2): a region pass starts at p_regionOrigin (a whole pass at 0). PHOTON-7 stage 4:
 	// under the feedback's brick list, one group a listed brick - its texels of this level (a texel covers
@@ -66,36 +70,48 @@
 	const int jahHalfW = 2 * p_higherMipHalfWidth;
 	float3 coveragesP[8];
 	float3 coveragesN[8];
-	for( int n = 0; n < 8; ++n )
+	@foreach( 8, jn )
 	{
-		const int3 uvw = iSourceUvw + jahDirOffsets[n];
-		coveragesP[n] = OGRE_Load3D( inCoveragePTex, uvw, 0 ).xyz;
-		coveragesN[n] = OGRE_Load3D( inCoverageNTex, uvw, 0 ).xyz;
+		const int3 uvw = iSourceUvw + int3( 1 - ( @jn >> 2 ), 1 - ( ( @jn >> 1 ) & 1 ), 1 - ( @jn & 1 ) );
+		coveragesP[@jn] = OGRE_Load3D( inCoveragePTex, uvw, 0 ).xyz;
+		coveragesN[@jn] = OGRE_Load3D( inCoverageNTex, uvw, 0 ).xyz;
 	}
+	@end
 
 	wshort3 outIUvw;
-	for( int dir = 0; dir < 6; ++dir )
+	@foreach( 6, jd )
 	{
+		const int dir = @jd;
 		const int axis = dir >> 1;
 		// the -a texel (even) is read travelling +a: the faces looking -a; the +a one the +a faces
 		const bool plusHalf = ( dir & 1 ) != 0;
 		float4 accumVal = float4( 0, 0, 0, 0 );
-		for( int p = 0; p < 4; ++p )
+		@foreach( 4, jp )
 		{
-			float4 pair[2];
-			for( int e = 0; e < 2; ++e )
-			{
-				const int n = e == 0 ? jahDirFront[dir * 4 + p] : jahDirBack[dir * 4 + p];
-				const int3 t = jahHalfTexel( iSourceUvw + jahDirOffsets[n], plusHalf ? 0 : 1, axis, jahHalfW );
-				// (a HIDDEN half - GATHER-TRUTH-1 stage 1: its light (0, 0, 0, 0), no surface - weighs nothing, as in the
-				// level-0 read; a covered half otherwise by its coverage)
-				const float4 hl = OGRE_Load3D( inHalfLight, t, 0 );
-				const float k = hl.w > 0.0f ? min( plusHalf ? coveragesP[n][axis] : coveragesN[n][axis], 1.0f ) : 0.0f;
-				const float3 b = max( hl.xyz - OGRE_Load3D( inHalfDirect, t, 0 ).xyz, float3( 0, 0, 0 ) );
-				pair[e] = k > 0.0f ? float4( b, k ) : float4( 0, 0, 0, 0 );
-			}
-			accumVal += compositeAlongAxis( pair[0], pair[1] );
+			const int p = @jp;
+			// (a HIDDEN half - GATHER-TRUTH-1 stage 1: its light (0, 0, 0, 0), no surface - weighs nothing, as in the
+			// level-0 read; a covered half otherwise by its coverage)
+			const int nF = axis == 0 ? ( ( dir & 1 ) ^ 1 ) * 4 + p
+						 : ( axis == 1 ? ( p >> 1 ) * 4 + ( ( dir & 1 ) ^ 1 ) * 2 + ( ( p >> 1 ) ^ ( p & 1 ) )
+									   : p * 2 + ( ( dir & 1 ) ^ 1 ) );
+			const int3 tF = jahHalfTexel( iSourceUvw + int3( 1 - ( nF >> 2 ), 1 - ( ( nF >> 1 ) & 1 ), 1 - ( nF & 1 ) ),
+										  plusHalf ? 0 : 1, axis, jahHalfW );
+			const float4 hlF = OGRE_Load3D( inHalfLight, tF, 0 );
+			const float kF = hlF.w > 0.0f ? min( plusHalf ? coveragesP[nF][axis] : coveragesN[nF][axis], 1.0f ) : 0.0f;
+			const float3 bF = max( hlF.xyz - OGRE_Load3D( inHalfDirect, tF, 0 ).xyz, float3( 0, 0, 0 ) );
+			const float4 pairF = kF > 0.0f ? float4( bF, kF ) : float4( 0, 0, 0, 0 );
+			const int nB = axis == 0 ? ( dir & 1 ) * 4 + p
+						 : ( axis == 1 ? ( p >> 1 ) * 4 + ( dir & 1 ) * 2 + ( ( p >> 1 ) ^ ( p & 1 ) )
+									   : p * 2 + ( dir & 1 ) );
+			const int3 tB = jahHalfTexel( iSourceUvw + int3( 1 - ( nB >> 2 ), 1 - ( ( nB >> 1 ) & 1 ), 1 - ( nB & 1 ) ),
+										  plusHalf ? 0 : 1, axis, jahHalfW );
+			const float4 hlB = OGRE_Load3D( inHalfLight, tB, 0 );
+			const float kB = hlB.w > 0.0f ? min( plusHalf ? coveragesP[nB][axis] : coveragesN[nB][axis], 1.0f ) : 0.0f;
+			const float3 bB = max( hlB.xyz - OGRE_Load3D( inHalfDirect, tB, 0 ).xyz, float3( 0, 0, 0 ) );
+			const float4 pairB = kB > 0.0f ? float4( bB, kB ) : float4( 0, 0, 0, 0 );
+			accumVal += compositeAlongAxis( pairF, pairB );
 		}
+		@end
 		accumVal *= 0.25f;
 
 		outIUvw.xyz = wshort3( jahTexel );
@@ -113,4 +129,5 @@
 		else
 			OGRE_imageWrite3D4( outLightHigherMip2, outIUvw, jahStoreLight( accumVal ) );
 	}
+	@end
 @end
