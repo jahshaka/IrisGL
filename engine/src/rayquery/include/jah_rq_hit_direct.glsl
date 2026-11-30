@@ -494,33 +494,8 @@ uint jahHitAreaVisWord( vec3 P, vec3 N, float t, bool far )
 	return word;
 }
 
-/// THE STORE'S BOUNCE PART TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2; MATERIAL-ENERGY-1 stage 4). The store re-emits
-/// what a surface gathered by the lobes' HEMISPHERICAL albedos (LightVctBounceInject_piece_cs.any): rho ( 1 - Es-bar )
-/// for the coupled diffuse lobe (at the mean view) and S-bar = Es-bar = F0 A-bar( r ) + w B-bar( r ) for the specular
-/// one, per channel. The diffuse share is sent toward V by the coupled lobe's view factor (the card read's one factor,
-/// jah_card_view.glsl), the specular share kept as its integral (a gathered field's lobe, the PHOTON-3 ruling):
-/// bounce x ( rho ( 1 - Es( N.V ) ) + S-bar ) / ( rho ( 1 - Es-bar ) + S-bar ).
-#ifndef JAH_HIT_GATE_DECLARED
-#define JAH_HIT_GATE_DECLARED
-bool jahHitTracedLobe = false;   // (jah_rq_card.glsl states it)
-#endif
-vec3 jahHitBounceToward( vec3 bounce, vec3 albedo, float roughness, vec4 metal, float NdotV )
-{
-	float sa = 0.0, sb = 0.0, va = 0.0, vb = 0.0;
-	if( metal.w > 0.0 )
-	{
-		jahSpecularAlbedoHemi( roughness, sa, sb );
-		jahSpecularAlbedo( NdotV, roughness, va, vb );
-	}
-	const vec3 specLobe = metal.xyz * sa + metal.w * sb;
-	const vec3 whole = albedo * ( vec3( 1.0 ) - specLobe ) + specLobe;
-	// (C2: where the reader traces the lobe itself the bounce's specular share is left out - the traced lobe replaces it;
-	// and a NEAR-MIRROR sends none of it - a view-independent store holds no near-delta lobe, PHOTON-7 11-2 (7): its
-	// reflection is traced by the reader, C2's continuation)
-	const bool nearMirror = roughness * roughness <= 0.0011;
-	const vec3 toward = albedo * ( vec3( 1.0 ) - ( metal.xyz * va + metal.w * vb ) ) +
-						( jahHitTracedLobe || nearMirror ? vec3( 0.0 ) : specLobe );
-	return mix( bounce, bounce * toward / max( whole, vec3( 1e-12 ) ), greaterThan( whole, vec3( 0.0 ) ) );
-}
+// THE STORE'S BOUNCE PART TOWARD THE HIT'S VIEWER, jahHitBounceToward: the whole lobe's directional albedo A( N.V ) over
+// the store's a' (its law and its CPU row engine.bounce_toward: jah_hit_bounce.glsl)
+#include "jah_hit_bounce.glsl"
 
 #endif   // JAH_RQ_HIT_DIRECT_GLSL

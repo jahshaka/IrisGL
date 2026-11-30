@@ -18,9 +18,13 @@
 // alpha keep the capture's 1).
 //
 // WHAT THE READ NEEDS, per texel: the Radiance layer (direct + indirect + flat) and the FLAT layer (the emissive plus
-// the specular lobe's re-emission of the GATHERED light, which the factor leaves as it is - ENGINE-POLISH-PHOTON-1
+// the specular lobe's re-emission of the GATHERED light at the mean view, Es-bar times the field - ENGINE-POLISH-PHOTON-1
 // stage 3; the lights' lobe is evaluated toward the ray beside it, PHOTON-3: jah_rq_card_lights.glsl): the lit part
-// is their difference; the Indirect layer for the cut of a reader that traces the lobe; the stored normal, the
+// is their difference; the Indirect layer for the lobe's share - cut by a reader that traces the lobe (C2), else sent
+// toward V by Es( N.V ) / Es-bar (GATHER-TRUTH-1 stage 3: a view-independent store assumes its field isotropic, and an
+// isotropic field returns toward V the WHOLE lobe's directional albedo, A( mu ) = rho ( 1 - Es( mu ) ) + Es( mu ) -
+// the specular part Es( N.V ) times the field, the quantity C2's traced lobe estimates; jah_hit_bounce.glsl states the
+// same law for the voxel answer); the stored normal, the
 // roughness and the specular texel (F0 kS, kS) for the table's read at N.V. THE NORMAL both sides take is the
 // plane-snapped one (the relight's and the read's alike).
 //
@@ -92,29 +96,33 @@ void jahCardStoreTerms( uint mode, vec3 irradiance, vec3 cachedIn, vec3 direct, 
 /// RADIANCE `R`, INDIRECT `stored` and FLAT `F` layers (F.w the texel's open fraction, the factor the relight's terms
 /// carry: jahCardStoreTerms), the albedo, the specular texel `spec` (F0's encoding, w), the GGX alpha and THE TABLE's
 /// `lobe` = ( A( N.V ), B( N.V ), A-bar, B-bar ) at the texel's roughness (the caller reads it: every read takes it).
-/// The lit part takes the coupled lobe's view factor (jahCardViewRadiance). `traced`: the reader traces the hit's lobe
-/// itself (jahHitTracedLobe, C2) - the lobe's INDIRECT share is left out (`cutLobe`, handed back) from the radiance and
-/// the flat term alike, so the direct half is untouched: F.w x jahCardLobeShare( the layer ), THE FLAT TERM'S OWN LOBE
-/// PART (the same layer, the same factor, the same function) - so F - cut = E F.w plus F's one rounding. THE CLAMP
-/// BELOW TAKES ONLY THAT ROUNDING: F's store is to nearest, so F - cut >= -1/2 a half-float step of F (a whole 2^-24
-/// among the denormals, where the store truncates) - gi.card_law (i) measures the residual before it. The lights' lobe
-/// toward V is the caller's (not a cache).
+/// The lit part takes the coupled lobe's view factor (jahCardViewRadiance). THE LOBE's INDIRECT SHARE L_s = F.w x
+/// jahCardLobeShare( the layer ), THE FLAT TERM'S OWN LOBE PART (the same layer, the same factor, the same function), is
+/// taken out of the radiance and the flat term alike - so the direct half is untouched and F - L_s = E F.w plus F's one
+/// rounding - and then: `traced` (the reader traces the hit's lobe itself: jahHitTracedLobe, C2) it is left out (`cutLobe`,
+/// handed back); else it is sent toward V by Es( N.V ) / Es-bar - the whole lobe's return of the isotropic field the store
+/// assumes (the head: A( mu ) = rho ( 1 - Es( mu ) ) + Es( mu ); GATHER-TRUTH-1 stage 3; gi.card_law (iv) holds it); a
+/// near-mirror's store holds none (0 either way). THE CLAMP BELOW TAKES ONLY THAT ROUNDING: F's store is to nearest, so
+/// F - L_s >= -1/2 a half-float step of F (a whole 2^-24 among the denormals, where the store truncates) - gi.card_law (i)
+/// measures the residual before it. The lights' lobe toward V is the caller's (not a cache).
 vec3 jahCardReadView( vec3 R, vec3 stored, vec4 F, vec3 albedo, vec4 spec, float alpha, vec4 lobe, bool traced,
 					  float nearMirrorAlpha, out vec3 cutLobe )
 {
 	const bvec3 hasDiffuse = greaterThan( albedo, vec3( 0.0 ) );
 	const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
 	const vec3 esBar = jahCardEs( lobe.zw, specF0, spec.w );
-	cutLobe = vec3( 0.0 );
-	if( traced && alpha > nearMirrorAlpha && spec.w > 0.0 )
+	const vec3 esV = jahCardEs( lobe.xy, specF0, spec.w );
+	vec3 lobeShare = vec3( 0.0 );
+	if( alpha > nearMirrorAlpha && spec.w > 0.0 )
 	{
 		const vec3 diffuseLobe = albedo * 3.141592654 * ( vec3( 1.0 ) - esBar );
-		cutLobe = F.w * jahCardLobeShare( stored, diffuseLobe, esBar, hasDiffuse );
+		lobeShare = F.w * jahCardLobeShare( stored, diffuseLobe, esBar, hasDiffuse );
 	}
+	cutLobe = traced ? lobeShare : vec3( 0.0 );
 	// (the flat term less its lobe part: E F.w, the clamp F's one rounding's - above)
-	const vec3 flatLeft = max( F.xyz - cutLobe, vec3( 0.0 ) );
-	return jahCardViewRadiance( R - cutLobe, flatLeft, vec3( 1.0 ) - jahCardEs( lobe.xy, specF0, spec.w ),
-								vec3( 1.0 ) - esBar );
+	const vec3 flatLeft = max( F.xyz - lobeShare, vec3( 0.0 ) );
+	const vec3 lobeToward = traced ? vec3( 0.0 ) : lobeShare * esV / max( esBar, vec3( 1e-12 ) );
+	return jahCardViewRadiance( R - lobeShare, flatLeft, vec3( 1.0 ) - esV, vec3( 1.0 ) - esBar ) + lobeToward;
 }
 
 /// THE RELIGHT'S MOVE (JahCardLight_cs.glsl, 10-2c; gi.card_law drives the same text): the texel's stored radiance's

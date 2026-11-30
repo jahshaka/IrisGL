@@ -72,8 +72,8 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 	const vec3 voxel = jahVoxelRadiance( hitPos, dir, hitNormal, mirror, ok );
 	source = ok ? 2u : 0u;
 	// THE ONE RULE (FAR-SUN-2): the direct light at the hit, the store's bounce part beside it, both toward
-	// the ray's viewer (PHOTON-4 stage 2: the bounce's diffuse share by its directional albedo at N.V,
-	// jahHitBounceToward).
+	// the ray's viewer (PHOTON-4 stage 2; GATHER-TRUTH-1 stage 3: the bounce by the whole lobe's directional albedo at
+	// N.V over the store's a', jahHitBounceToward).
 	vec3 albedo, emissive;
 	float roughness;
 	vec4 metal;
