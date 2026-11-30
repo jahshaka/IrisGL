@@ -142,6 +142,21 @@ struct JahVoxelRayResult
 	float throughput;	///< what the PANE CELLS it crossed passed (1 with none): an escape's sky is the caller's x this
 };
 
+/// AXIS b OF A VECTOR, READ AND WRITTEN BY SELECTS (GATHER-TRUTH-1 stage 7; NONDET-1's class,
+/// DOCS/traps/engine/vulkan-and-gpu-resources.md: a local array or vector indexed by a non-constant in a compute shader read
+/// back a value no line wrote). jahVoxelRayFront's planar branch read `cov[h][b]` 0 at b = 2 where the texel's own constant
+/// read gave 1 (23 of 48 traced z cells): a ray passed every z-facing wall face of the finest cascade and read the sky-lit
+/// ground outside the sealed room (gi.sealed_sky (4), 4.93 % of the roof; spikes/gt1/s7/l29/). No index here is anything
+/// but a constant.
+float jahVoxAxis( vec3 v, int b )
+{
+	return b == 0 ? v.x : ( b == 1 ? v.y : v.z );
+}
+vec3 jahVoxAxisSet( vec3 v, int b, float x )
+{
+	return vec3( b == 0 ? x : v.x, b == 1 ? x : v.y, b == 2 ? x : v.z );
+}
+
 /// DOES AN OCCUPIED CELL STOP THE RAY (the header)? Cell `iv` of cascade `c` at its centre `uvw`; `surface` whether the
 /// ray left one - `sJ` the surface point and `epsJ` the start bias in this cascade's normalised space, `nLS` the unit
 /// normal (`invRes` this cascade's cell, per axis); the ray's segment in the cell from `pJ` along `dS` (this cascade's
@@ -160,148 +175,135 @@ bool jahVoxelRayFront( int c, vec3 uvw, ivec3 iv, bool surface, vec3 sJ, vec3 nL
 	bothAxis = -1;
 	const vec3 an = abs( nLS );
 	const int dom = an.x >= an.y ? ( an.x >= an.z ? 0 : 2 ) : ( an.y >= an.z ? 1 : 2 );
-	vec4 cov[2] = vec4[2]( JAH_VOX_SAMPLE_COVP( c, uvw, 0.0 ), JAH_VOX_SAMPLE_COVN( c, uvw, 0.0 ) );
 	// THE PANE FACES are not the occluder's (jahVoxelPaneMask; the caller crosses them): their coverage out of every test
-	for( int h = 0; h < 2; ++h )
-		for( int b = 0; b < 3; ++b )
-			if( ( skip & ( 1u << uint( 3 * h + b ) ) ) != 0u )
-				cov[h][b] = 0.0;
-	const vec4 pos[2] = vec4[2]( JAH_VOX_SAMPLE_POSP( c, uvw, 0.0 ), JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ) );
+	const vec3 cP = mix( JAH_VOX_SAMPLE_COVP( c, uvw, 0.0 ).xyz, vec3( 0.0, 0.0, 0.0 ),
+						 bvec3( ( skip & 1u ) != 0u, ( skip & 2u ) != 0u, ( skip & 4u ) != 0u ) );
+	const vec3 cN = mix( JAH_VOX_SAMPLE_COVN( c, uvw, 0.0 ).xyz, vec3( 0.0, 0.0, 0.0 ),
+						 bvec3( ( skip & 8u ) != 0u, ( skip & 16u ) != 0u, ( skip & 32u ) != 0u ) );
+	const vec3 pP = JAH_VOX_SAMPLE_POSP( c, uvw, 0.0 ).xyz, pN = JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ).xyz;
 	// the cell's centre, and its corner most in front of the tangent plane, relative to the surface point
 	const vec3 centre = uvw - sJ;
 	const vec3 front = centre + 0.5 * invRes * sign( nLS );
-	int axes = 0, axis = 0;
-	for( int b = 0; b < 3; ++b )
-	{
-		if( cov[0][b] + cov[1][b] > 0.0 )
-		{
-			++axes;
-			axis = b;
-		}
-	}
+	const bvec3 held = greaterThan( cP + cN, vec3( 0.0, 0.0, 0.0 ) );
+	const int axes = ( held.x ? 1 : 0 ) + ( held.y ? 1 : 0 ) + ( held.z ? 1 : 0 );
 	if( axes == 0 )
 		return !crossing;	// (occupied with no coverage read: a hit - never a leak on a quantum)
-	// each half's plane on an axis, and whether that face is in front of the tangent plane
-	const bool planeCell = axes == 1 && ( planar || crossing );
-	float qh[2];
-	bool live[2];
-	for( int h = 0; h < 2; ++h )
+	if( axes == 1 && ( planar || crossing ) )
 	{
-		const int b = planeCell ? axis : 0;
-		const float o = cov[h][b];
-		qh[h] = o > 0.0 ? ( float( iv[b] ) + clamp( pos[h][b] / o, 0.0, 1.0 ) ) * invRes[b] : 0.0;
-		bool inFront = o > 0.0;
-		if( inFront && surface )
+		// each half's plane on the one axis, and whether that face is in front of the tangent plane
+		const int b = held.x ? 0 : ( held.y ? 1 : 2 );
+		const float oP = jahVoxAxis( cP, b ), oN = jahVoxAxis( cN, b );
+		const float ivb = float( b == 0 ? iv.x : ( b == 1 ? iv.y : iv.z ) ), irb = jahVoxAxis( invRes, b );
+		const float qP = oP > 0.0 ? ( ivb + clamp( jahVoxAxis( pP, b ) / oP, 0.0, 1.0 ) ) * irb : 0.0;
+		const float qN = oN > 0.0 ? ( ivb + clamp( jahVoxAxis( pN, b ) / oN, 0.0, 1.0 ) ) * irb : 0.0;
+		bool liveP = oP > 0.0, liveN = oN > 0.0;
+		if( surface )
 		{
-			vec3 q = b == dom ? centre : front;
-			q[b] = qh[h] - sJ[b];
-			inFront = dot( q, nLS ) > epsJ;
+			const vec3 q = b == dom ? centre : front;
+			liveP = liveP && dot( jahVoxAxisSet( q, b, qP - jahVoxAxis( sJ, b ) ), nLS ) > epsJ;
+			liveN = liveN && dot( jahVoxAxisSet( q, b, qN - jahVoxAxis( sJ, b ) ), nLS ) > epsJ;
 		}
-		live[h] = inFront;
-	}
-	if( planeCell )
-	{
 		// THE SOLID THE PLANES BOUND, against the segment's extent along the axis (a thousandth of a cell of slack: a
 		// face ON a cell plane - a floor at y = 0 on a lattice of 7.8 cm - is reached where the ray enters or leaves)
-		const int b = axis;
-		const float slack = 1e-3 * invRes[b];
-		const float a0 = pJ[b] + dS[b] * tIn, a1 = pJ[b] + dS[b] * tOut;
+		const float slack = 1e-3 * irb;
+		const float a0 = jahVoxAxis( pJ, b ) + jahVoxAxis( dS, b ) * tIn, a1 = jahVoxAxis( pJ, b ) + jahVoxAxis( dS, b ) * tOut;
 		const float lo = min( a0, a1 ) - slack, hi = max( a0, a1 ) + slack;
 		// (the P half looks +axis: its solid is below its plane; the N half's above)
-		if( live[0] && live[1] )
+		if( liveP && liveN )
 		{
-			if( qh[1] <= qh[0] )
-				return hi >= qh[1] && lo <= qh[0];	// a slab between them
-			return lo <= qh[0] || hi >= qh[1];		// two faces looking at each other: the solid outside
+			if( qN <= qP )
+				return hi >= qN && lo <= qP;	// a slab between them
+			return lo <= qP || hi >= qN;		// two faces looking at each other: the solid outside
 		}
-		if( live[0] )
-			return lo <= qh[0];
-		if( live[1] )
-			return hi >= qh[1];
+		if( liveP )
+			return lo <= qP;
+		if( liveN )
+			return hi >= qN;
 		return false;	// every face the surface's own
 	}
 	// several axes: occupancy, or (the start and own cells) the faces the segment crosses - in front of the plane
 	// (PHOTON-7 10-4 R7, F2: every face is read, so the caller learns of A CELL WHOSE FACES IN FRONT HOLD BOTH
 	// ORIENTATIONS ON ONE AXIS - a closed object under the cell, a wall's two faces: it has no plane to face, and the hit
 	// asks the finest cascade holding the cell's segment - its resolution, not a side rule (VOXEL-R13: the hit reads the
-	// half of the face it meets, jahVoxelRayHitSide); bothAxis that axis)
+	// half of the face it meets, jahVoxelRayHitSide); bothAxis that axis). The six half-axes in one loop, k = 3 h + b,
+	// each value taken by a select on the counter; `liveMask` bit k the face is live.
 	bool hit = false;
-	bool liveP[3] = bool[3]( false, false, false ), liveN[3] = bool[3]( false, false, false );
+	uint liveMask = 0u;
 	int twoDepthAxis = -1;
-	for( int h = 0; h < 2; ++h )
+	for( int k = 0; k < 6; ++k )
 	{
-		for( int b = 0; b < 3; ++b )
+		const int h = k < 3 ? 0 : 1;
+		const int b = k - 3 * h;
+		const float o = jahVoxAxis( h == 0 ? cP : cN, b );
+		if( !( o > 0.0 ) )
+			continue;
+		const float posHB = jahVoxAxis( h == 0 ? pP : pN, b );
+		const float pJb = jahVoxAxis( pJ, b ), dSb = jahVoxAxis( dS, b ), irb = jahVoxAxis( invRes, b );
+		const float qb = ( float( b == 0 ? iv.x : ( b == 1 ? iv.y : iv.z ) ) + clamp( posHB / o, 0.0, 1.0 ) ) * irb;
+		if( crossing )
 		{
-			const float o = cov[h][b];
-			if( !( o > 0.0 ) )
+			if( dSb == 0.0 )
 				continue;
-			const float qb = ( float( iv[b] ) + clamp( pos[h][b] / o, 0.0, 1.0 ) ) * invRes[b];
-			if( crossing )
+			// THE SURFACE'S OWN FACES (VOXEL-R13 stage 3): in the start and own cells, a half looking into the surface's
+			// own hemisphere (its direction along the normal) is the surface itself - a coarse cell's per-axis planes of a
+			// TILTED face are means, and a ray leaving the face crossed them: a hit at the start reading nothing
+			// (gi.screen_integrate's turned white box, 34 of 256 rays dark at t 0 in cascade 1). A TWO-DEPTH half holds
+			// another face at another depth of the cell (a shelf above a floor) - a real object - and keeps the crossing
+			// rule (the merge keeps the depth bins' gap as the flag alone, not the bins: no finer skip can be told). A
+			// one-sided sheet seen from behind is the hidden-face rule's (the two-sided bit), not this one's.
+			const float nb = jahVoxAxis( nLS, b );
+			if( surface && ( h == 0 ? nb > 0.0 : nb < 0.0 ) && ( uint( posHB * 65535.0 + 0.5 ) & 1u ) == 0u )
+				continue;
+			const float tx = ( qb - pJb ) / dSb;
+			const float slack = 1e-3 * irb / abs( dSb );
+			if( !( tx >= tIn - slack && tx <= tOut + slack ) )
+				continue;
+		}
+		bool live = !surface;
+		if( surface )
+		{
+			const vec3 q = b == dom ? centre : front;
+			live = dot( jahVoxAxisSet( q, b, qb - jahVoxAxis( sJ, b ) ), nLS ) > epsJ;
+		}
+		if( live )
+		{
+			// A FACE IS MET ONLY FROM THE SIDE IT LOOKS TO (VOXEL-R13 stage 3, the lead's ruling (A')): of an occupied
+			// cell the ray entered through air, a face looking away from it or parallel to it is never met - the
+			// faces looking +b (h 0) meet a ray travelling -b, those looking -b one travelling +b. (A coarse floor
+			// cell grazed a few centimetres above its face, its only half looking up, stopped a level ray as a black
+			// hit: gi.bounce_series.high (2) 5.1 q dark.) The crossed faces of the start and own cells are met where
+			// they are crossed, as before; F2 reads every live face (a closed object still asks the finer cascade).
+			// ...but a face looking AWAY that the segment CROSSES is a solid's face left from inside it: the ray was in the
+			// solid, and it stops there (a start lifted into a wall, its rays leaving by the outer face: never the sky)
+			bool exits = false;
+			if( !crossing && !( h == 0 ? dSb < 0.0 : dSb > 0.0 ) && dSb != 0.0 )
 			{
-				if( dS[b] == 0.0 )
-					continue;
-				// THE SURFACE'S OWN FACES (VOXEL-R13 stage 3): in the start and own cells, a half looking into the surface's
-				// own hemisphere (its direction along the normal) is the surface itself - a coarse cell's per-axis planes of a
-				// TILTED face are means, and a ray leaving the face crossed them: a hit at the start reading nothing
-				// (gi.screen_integrate's turned white box, 34 of 256 rays dark at t 0 in cascade 1). A TWO-DEPTH half holds
-				// another face at another depth of the cell (a shelf above a floor) - a real object - and keeps the crossing
-				// rule (the merge keeps the depth bins' gap as the flag alone, not the bins: no finer skip can be told). A
-				// one-sided sheet seen from behind is the hidden-face rule's (the two-sided bit), not this one's.
-				if( surface && ( h == 0 ? nLS[b] > 0.0 : nLS[b] < 0.0 ) && ( uint( pos[h][b] * 65535.0 + 0.5 ) & 1u ) == 0u )
-					continue;
-				const float tx = ( qb - pJ[b] ) / dS[b];
-				const float slack = 1e-3 * invRes[b] / abs( dS[b] );
-				if( !( tx >= tIn - slack && tx <= tOut + slack ) )
-					continue;
+				const float tx = ( qb - pJb ) / dSb;
+				const float slack = 1e-3 * irb / abs( dSb );
+				exits = tx >= tIn - slack && tx <= tOut + slack;
 			}
-			bool live = !surface;
-			if( surface )
+			if( exits )
+				hit = true;
+			// ...and a face looking AT the ray is met only if its plane lies AHEAD of the ray's entry into the cell: a
+			// face the ray has already passed cannot be met (a coarse cell's roof top 1 m above a ray travelling down
+			// from beneath it, its +y half the sky-lit roof: cascade 3's own bounce read 24 % of the roof inside a
+			// sealed room)
+			bool ahead = true;
+			if( !crossing && dSb != 0.0 )
 			{
-				vec3 q = b == dom ? centre : front;
-				q[b] = qb - sJ[b];
-				live = dot( q, nLS ) > epsJ;
+				const float tx = ( qb - pJb ) / dSb;
+				ahead = tx >= tIn - 1e-3 * irb / abs( dSb );
 			}
-			if( live )
+			if( crossing || ( ahead && ( h == 0 ? dSb < 0.0 : dSb > 0.0 ) ) )
 			{
-				// A FACE IS MET ONLY FROM THE SIDE IT LOOKS TO (VOXEL-R13 stage 3, the lead's ruling (A')): of an occupied
-				// cell the ray entered through air, a face looking away from it or parallel to it is never met - the
-				// faces looking +b (h 0) meet a ray travelling -b, those looking -b one travelling +b. (A coarse floor
-				// cell grazed a few centimetres above its face, its only half looking up, stopped a level ray as a black
-				// hit: gi.bounce_series.high (2) 5.1 q dark.) The crossed faces of the start and own cells are met where
-				// they are crossed, as before; F2 reads every live face (a closed object still asks the finer cascade).
-				// ...but a face looking AWAY that the segment CROSSES is a solid's face left from inside it: the ray was in the
-				// solid, and it stops there (a start lifted into a wall, its rays leaving by the outer face: never the sky)
-				bool exits = false;
-				if( !crossing && !( h == 0 ? dS[b] < 0.0 : dS[b] > 0.0 ) && dS[b] != 0.0 )
-				{
-					const float tx = ( qb - pJ[b] ) / dS[b];
-					const float slack = 1e-3 * invRes[b] / abs( dS[b] );
-					exits = tx >= tIn - slack && tx <= tOut + slack;
-				}
-				if( exits )
-					hit = true;
-				// ...and a face looking AT the ray is met only if its plane lies AHEAD of the ray's entry into the cell: a
-				// face the ray has already passed cannot be met (a coarse cell's roof top 1 m above a ray travelling down
-				// from beneath it, its +y half the sky-lit roof: cascade 3's own bounce read 24 % of the roof inside a
-				// sealed room)
-				bool ahead = true;
-				if( !crossing && dS[b] != 0.0 )
-				{
-					const float tx = ( qb - pJ[b] ) / dS[b];
-					ahead = tx >= tIn - 1e-3 * invRes[b] / abs( dS[b] );
-				}
-				if( crossing || ( ahead && ( h == 0 ? dS[b] < 0.0 : dS[b] > 0.0 ) ) )
-				{
-					hit = true;
-					// A TWO-DEPTH HALF (VOXEL-R13 stage 3 (B'); VoxelMerge_piece_cs.any THE HALF'S DEPTHS): its faces lie at
-					// two depths of the cell - one value cannot be both - so the finer cascade marches the segment to find
-					// the face the ray meets (F2's rule); the flag rides the low bit of the half's position channel
-					if( !crossing && ( uint( pos[h][b] * 65535.0 + 0.5 ) & 1u ) != 0u )
-						twoDepthAxis = b;
-				}
-				if( h == 0 ) liveP[b] = true;
-				else liveN[b] = true;
+				hit = true;
+				// A TWO-DEPTH HALF (VOXEL-R13 stage 3 (B'); VoxelMerge_piece_cs.any THE HALF'S DEPTHS): its faces lie at
+				// two depths of the cell - one value cannot be both - so the finer cascade marches the segment to find
+				// the face the ray meets (F2's rule); the flag rides the low bit of the half's position channel
+				if( !crossing && ( uint( posHB * 65535.0 + 0.5 ) & 1u ) != 0u )
+					twoDepthAxis = b;
 			}
+			liveMask |= 1u << uint( k );
 		}
 	}
 	if( hit && !crossing )
@@ -309,11 +311,7 @@ bool jahVoxelRayFront( int c, vec3 uvw, ivec3 iv, bool surface, vec3 sJ, vec3 nL
 		// F2 from every live face, as before - only for a cell the ray is stopped by (a face it can meet): a cell whose
 		// two orientations on an axis lie behind the ray, or look away from it, stops nothing (VOXEL-R13 stage 3: the
 		// rule that took such a cell for a hit read a passed roof's top under its ceiling, cascade 3's 24 %)
-		for( int b = 0; b < 3 && bothAxis < 0; ++b )
-		{
-			if( liveP[b] && liveN[b] )
-				bothAxis = b;
-		}
+		bothAxis = ( liveMask & 9u ) == 9u ? 0 : ( ( liveMask & 18u ) == 18u ? 1 : ( ( liveMask & 36u ) == 36u ? 2 : -1 ) );
 		if( bothAxis < 0 )
 			bothAxis = twoDepthAxis;
 	}
