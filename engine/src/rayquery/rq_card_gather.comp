@@ -168,7 +168,8 @@ void main()
 	vec4 answer = vec4( 0.0 );
 	// THE TEXEL's POINT, ITS NORMAL AND ITS ORIGIN (the one law), then the BURIED test before any ray: a texel whose lift
 	// crosses a front face (jahRayOriginBuried - its origin behind a surface) gathers nothing; its point's error the
-	// depth layer's own quantum (R16F: half a step at the depth's binade) along the capture's axis
+	// origin's, ONE number: r.rect.w (SurfaceCache::sunLiftOf - the captured level's drift from level 0 plus the depth
+	// layer's quantum), the open test's the same (rq_card_movers.comp)
 	vec3 Ncone = vec3( 0.0, 0.0, 1.0 ), P = vec3( 0.0 ), Ng = vec3( 0.0, 0.0, 1.0 ), origin = vec3( 0.0 );
 	bool buried = false;
 	if( inCard && depth > 0.0 )
@@ -185,8 +186,7 @@ void main()
 		P = cardPointF( r, vec2( t ) + 0.5 + open.yz, depth );
 		origin = jahRayOrigin( P, Ng, depth, r.rect.w );
 		uint own;   // (rule W's input: the gather judges no inside)
-		buried = jahRayOriginBuried( P, Ng, origin, exp2( floor( log2( max( depth, 6.1035156e-5 ) ) ) - 11.0 ),
-									 uint( p.knobs.w ), own );
+		buried = jahRayOriginBuried( P, Ng, origin, r.rect.w, uint( p.knobs.w ), own );
 		if( buried )
 			++c[kCountBuried];
 	}

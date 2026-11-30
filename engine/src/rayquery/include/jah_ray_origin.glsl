@@ -125,7 +125,8 @@ vec3 jahViewRayOrigin( vec3 world, vec3 geomN, float carried, float pointError, 
 /// One ray over the segment (`mask` the caller's).
 ///   THE BACK-FACE RULE: the segment starts BEHIND the surface by the point's own error - its float bound plus
 ///     `pointError`, what its reconstruction adds (the caller's: a voxel side's stored position quantum, a card
-///     texel's depth quantum) - so a face lying ON the point (within its error) is crossed; the point's OWN face is
+///     texel's whole error - its captured level's drift from level 0 plus its depth quantum, the same r.rect.w its
+///     origin takes) - so a face lying ON the point (within its error) is crossed; the point's OWN face is
 ///     crossed from behind, a back face, and is ignored: the segment goes on past it (every triangle on the segment is
 ///     looked at, JAH_RQ_PROCEED_FRONT - a closest-hit query stopped at the own face and never saw a front face a
 ///     fraction of a millimetre beyond it: rtreflect.contact (d), spikes/gt1/GT1-LAUNCH37.md (M2)). (Never a constant

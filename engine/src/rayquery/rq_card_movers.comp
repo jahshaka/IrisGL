@@ -358,14 +358,16 @@ void main()
 		const vec3 L = p.toSun.xyz;
 		// THE OPEN FRACTION (the still mode, once per capture: jah_card_open.glsl): the four sub-points' buried and
 		// inside tests (one origin law: a sub-point whose lift crosses a front face, or that lies inside another solid by
-		// rule W - the floor rising into a block it touches, spikes/gt1/GT1-LAUNCH37.md (M1) - is covered)
+		// rule W - the floor rising into a block it touches, spikes/gt1/GT1-LAUNCH37.md (M1) - is covered). THE POINT's
+		// ERROR IS ONE NUMBER, its origin's: r.rect.w (SurfaceCache::sunLiftOf - the captured level's drift from level
+		// 0, which the test traces, plus the depth quantum): a coarse level's floor lies up to that drift above level 0,
+		// and with the quantum alone its own face fell outside the segment (spikes/gt1/GT1-LAUNCH40.md)
 		vec3 open = vec3( 1.0, 0.0, 0.0 );
 		if( p.knobs.y > 0.5 )
 		{
 			const vec3 Pc = cardPoint( r, ivec2( t ), depth );
 			gnCard = r;
 			const vec3 Ngc = jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, Pc, N, r.axisD.xyz );
-			const float err = exp2( floor( log2( max( depth, 6.1035156e-5 ) ) ) - 11.0 );
 			float nOpen = 0.0;
 			vec2 sumOff = vec2( 0.0 );
 			for( int k = 0; k < 4; ++k )
@@ -374,7 +376,7 @@ void main()
 				const vec3 q = cardPointF( r, vec2( t ) + 0.5 + o, depth );
 				const vec3 qo = jahRayOrigin( q, Ngc, depth, r.rect.w );
 				uint own;
-				if( !jahRayOriginBuried( q, Ngc, qo, err, uint( p.knobs.x ), own ) &&
+				if( !jahRayOriginBuried( q, Ngc, qo, r.rect.w, uint( p.knobs.x ), own ) &&
 					!jahRayOriginInside( q, Ngc, own, uint( p.knobs.x ) ) )
 				{
 					nOpen += 1.0;
