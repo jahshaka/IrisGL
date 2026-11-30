@@ -136,14 +136,16 @@ vec3 jahViewRayOrigin( vec3 world, vec3 geomN, float carried, float pointError, 
 ///     (rq_card_gather.comp), whose points are the store's (a voxel side's mean position at its cell's centre across,
 ///     a card texel's captured point). A VIEW reader never does: the surface it starts on is the one the view drew,
 ///     visible by definition, so never buried.
-bool jahRayOriginBuried( vec3 surface, vec3 geomN, vec3 origin, float pointError, uint mask )
+///   THE POINT's OWN SOLID (`own`, rule W's input: jahRayOriginInside): the instance slot of the back face on the
+///     segment nearest the point - the face the point lies on; kJahRqNoSlot when the segment holds none.
+bool jahRayOriginBuried( vec3 surface, vec3 geomN, vec3 origin, float pointError, uint mask, out uint own )
 {
 	const float behind = jahRayFloatBound( surface, 0.0 ) + max( pointError, 0.0 );
 	const float lift = length( origin - surface );
 	JahRq q;
 	JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, mask, surface - geomN * behind, 0.0, geomN, behind + lift );
 	bool front = false, cut;
-	JAH_RQ_PROCEED_FRONT( q, geomN, front, cut )
+	JAH_RQ_PROCEED_FRONT( q, geomN, behind, own, front, cut )
 	// a front face crossed; a cut ray answers as occluded (jah_rq_alpha.glsl THE BOUND): buried, no sample
 	return front || cut;
 }
@@ -176,6 +178,43 @@ float jahRayOriginBehind( vec3 surface, vec3 geomN, float reach, uint mask )
 	const bool known = jahHitWoundNormal( slot, uint( jahRqGeometry( q, true ) ), uint( jahRqPrimitive( q, true ) ),
 										  jahRqObjectToWorld( q, true ), wound );
 	return known && dot( wound, geomN ) > 0.0 ? jahRqT( q, true ) : 0.0;
+}
+#endif
+
+/// RULE W - A CACHE POINT INSIDE CLOSED GEOMETRY (GATHER-TRUTH-1 stage 1, the voxel sides' hidden half; stage 8 (f), the
+/// lead's ruling on spikes/gt1/GT1-LAUNCH37.md: ONE rule for every store): no light reaches a point inside a solid. THE
+/// TEST IS THE WINDING NUMBER along the line through the point `surface` on its own unit normal `geomN`: on each half-line
+/// (+n, then -n) to the includer's reach (JAH_RAY_ORIGIN_INSIDE_REACH( o, d ): past every triangle of the world), every
+/// triangle it crosses counted by its wound facing - a back face +1 (the ray leaves a solid), a front face -1 (it enters
+/// one), a two-sided sheet 0 (it bounds none) - each candidate once (JAH_RQ_PROCEED_CROSSINGS). Through a union of closed
+/// solids the count is the number of them the point lies in, however they overlap (the box's slabs: a point inside a
+/// wall below the ceiling slab's overlap crosses that slab's underside, a front face, first - the closest hit's facing
+/// alone misses it). INSIDE where BOTH half-lines count > 0: an open one-sided surface counts on one side of it only (the
+/// floor under an open quad sees its back: +1 up, 0 down - visible, gi.feedback_closed_box.open). A cut traversal (the
+/// seam's bound) judges nothing: not inside.
+///   A POINT IS NEVER INSIDE THE SOLID ITS OWN FACE BOUNDS (the lead's ruling on spikes/gt1/GT1-LAUNCH38.md, option
+///     one): "inside" is judged against the OTHER solids only - every crossing of the point's own instance slot `own`
+///     (jahRayOriginBuried's: the slot of the face the point lies on), whichever face of it, counts nothing. A point a
+///     fraction of a millimetre inside another solid it touches (a floor rising into a block's base: GT1-LAUNCH37.md
+///     (M1)) counts the block alone: inside; a point on a closed slab under an open quad (gi.feedback_closed_box.open)
+///     counts the quad alone, +1 up and 0 down: visible. With no own face (kJahRqNoSlot) every slot counts.
+/// The caller's buried test runs first (its `own`): the lift's form and the winding's form of one law. Defined where the
+/// includer asks (JAH_RAY_ORIGIN_INSIDE: it reads the instance flags, jah_rq_hit_flags.glsl, and names the reach).
+#if defined( JAH_RAY_ORIGIN_INSIDE )
+bool jahRayOriginInside( vec3 surface, vec3 geomN, uint own, uint mask )
+{
+	bool inside = true;
+	for( int s = 0; s < 2 && inside; ++s )
+	{
+		const vec3 d = s == 0 ? geomN : -geomN;
+		JahRq q;
+		JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, mask, surface, 0.0, d, JAH_RAY_ORIGIN_INSIDE_REACH( surface, d ) );
+		int w = 0;
+		bool cut;
+		JAH_RQ_PROCEED_CROSSINGS( q, d, own, w, cut )
+		inside = !cut && w > 0;
+	}
+	return inside;
 }
 #endif
 #endif

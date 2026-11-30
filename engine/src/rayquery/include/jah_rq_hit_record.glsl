@@ -129,19 +129,8 @@ const uint kJahHitDestGather = 0x80000000u;
 /// The first per-record word of `jahHitBuf`, and the words per record.
 const uint kJahHitAuxBase = 12u;
 const uint kJahHitAuxWords = 11u;
-/// GpuScene.h GpuInstanceFlag: kGpuSkinned | kGpuPlanar.
-const uint kJahHitGpuSkinned = 1u << 5u;
-const uint kJahHitGpuPlanar = 1u << 10u;
-/// GpuScene.h kGpuTwoSided (a CULL_NONE macroblock: both faces are the surface) - a cache ray's back-face rule
-/// (rq_card_gather.comp).
-const uint kJahHitGpuTwoSided = 1u << 11u;
-
-uint jahHitFlags( uint slot )
-{
-	if( slot >= JAH_HIT_INSTANCES )
-		return 0u;
-	return JAH_HIT_INSTANCE( slot, 7u ).w;   // boundsMax.w: the flags word
-}
+// THE INSTANCE FLAGS (kJahHitGpuSkinned / Planar / TwoSided, jahHitFlags): their one text
+#include "jah_rq_hit_flags.glsl"
 
 /// A RIGGED item: the caches hold its bind pose (the ray tier's skin cache is not theirs), the decode always shades it.
 /// A PLANAR MIRROR (D3-HIT-SHADE-2): the caches hold only its diffuse (black for a
