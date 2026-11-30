@@ -344,8 +344,10 @@ vec3 jahVoxelPaneCross( int c, vec3 uvw, ivec3 iv, uint mask, bool light, bool s
 						float epsJ, vec3 invRes, vec3 pJ, vec3 dS, vec3 dirLS, float tIn, float tOut, inout float T,
 						inout float fIn )
 {
-	const vec4 cov[2] = vec4[2]( JAH_VOX_SAMPLE_COVP( c, uvw, 0.0 ), JAH_VOX_SAMPLE_COVN( c, uvw, 0.0 ) );
-	const vec4 pos[2] = vec4[2]( JAH_VOX_SAMPLE_POSP( c, uvw, 0.0 ), JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ) );
+	// (the coverage and the faces' places named per half, every axis read by jahVoxAxis: no local array - the twin of
+	// jahVoxelRayFront's cov[h][b], NONDET-1's class)
+	const vec3 cP = JAH_VOX_SAMPLE_COVP( c, uvw, 0.0 ).xyz, cN = JAH_VOX_SAMPLE_COVN( c, uvw, 0.0 ).xyz;
+	const vec3 pP = JAH_VOX_SAMPLE_POSP( c, uvw, 0.0 ).xyz, pN = JAH_VOX_SAMPLE_POSN( c, uvw, 0.0 ).xyz;
 	const vec3 an = abs( nLS );
 	const int dom = an.x >= an.y ? ( an.x >= an.z ? 0 : 2 ) : ( an.y >= an.z ? 1 : 2 );
 	const vec3 centre = uvw - sJ;
@@ -355,27 +357,28 @@ vec3 jahVoxelPaneCross( int c, vec3 uvw, ivec3 iv, uint mask, bool light, bool s
 	int evN = 0;
 	for( int b = 0; b < 3; ++b )
 	{
-		if( dS[b] == 0.0 )
+		const float dSb = jahVoxAxis( dS, b ), irb = jahVoxAxis( invRes, b ), pJb = jahVoxAxis( pJ, b );
+		if( dSb == 0.0 )
 			continue;
-		const float slack = 1e-3 * invRes[b] / abs( dS[b] );
+		const float slack = 1e-3 * irb / abs( dSb );
+		const float ivb = float( b == 0 ? iv.x : ( b == 1 ? iv.y : iv.z ) );
 		for( int h = 0; h < 2; ++h )
 		{
-			const float o = cov[h][b];
+			const float o = jahVoxAxis( h == 0 ? cP : cN, b );
 			if( !( o > 0.0 ) || ( mask & ( 1u << uint( 3 * h + b ) ) ) == 0u )
 				continue;
-			const float qb = ( float( iv[b] ) + clamp( pos[h][b] / o, 0.0, 1.0 ) ) * invRes[b];
-			const float tx = ( qb - pJ[b] ) / dS[b];
+			const float qb = ( ivb + clamp( jahVoxAxis( h == 0 ? pP : pN, b ) / o, 0.0, 1.0 ) ) * irb;
+			const float tx = ( qb - pJb ) / dSb;
 			if( !( tx >= tIn - slack && tx <= tOut + slack ) )
 				continue;
 			if( surface )
 			{
-				vec3 q = b == dom ? centre : front;
-				q[b] = qb - sJ[b];
-				if( !( dot( q, nLS ) > epsJ ) )
+				const vec3 q = b == dom ? centre : front;
+				if( !( dot( jahVoxAxisSet( q, b, qb - jahVoxAxis( sJ, b ) ), nLS ) > epsJ ) )
 					continue;	// the surface's own face
 			}
 			// the faces looking +b (the P half) face a ray travelling -b: it enters through them
-			jahVoxelFacesPush( evT, evC, evFront, evN, tx, min( o, 1.0 ), h == 0 ? dS[b] < 0.0 : dS[b] > 0.0 );
+			jahVoxelFacesPush( evT, evC, evFront, evN, tx, min( o, 1.0 ), h == 0 ? dSb < 0.0 : dSb > 0.0 );
 		}
 	}
 	if( evN == 0 )
