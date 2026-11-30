@@ -105,7 +105,7 @@ namespace Ogre
         uint32 injectLo[kMaxInjectBoxes][3] = {}, injectHi[kMaxInjectBoxes][3] = {};
     };
 
-    /** THE FEEDBACK'S ACTIVATIONS for one frame's pass (PHOTON-7 stage 4; PhotonVoxelLighting::feedbackSelect): every
+    /** THE FEEDBACK'S ACTIVATIONS for one frame's pass (PHOTON-7 stage 4; PhotonVoxelLighting::feedbackActivate): every
         brick (`all`: a new placement, the sky or the sun changed), or the bricks [lo, hi) of up to kMaxBoxes boxes a
         listed region meets - beside the bricks whose direct term an injection changed this frame (the mask's own
         word, always). */
@@ -215,9 +215,6 @@ namespace Ogre
         UavBufferPacked *mSideGather = nullptr;
         uint32           mSideGatherBricks = 0u;
         std::function<int( const PhotonVoxelSideTrace & )> mSideTracer;
-        /// THE SIDES' RAYS ARE READY (10-2b; NO-RAY-CUT-1 stage 3): a pass of this cascade has traced its sides through
-        /// the TLAS (false until the first: a waiting pass writes nothing and keeps the store's last value).
-        bool             mSidesTraced = false;
         /// the chain's innermost cascade, as the frame's selection named it (feedbackSelect): its scratch is the one bound
         PhotonVoxelLighting *mFeedbackChain = nullptr;
 
@@ -231,11 +228,11 @@ namespace Ogre
         uint32            mBrickStateCur = 0u;
         UavBufferPacked  *mBrickList = nullptr;
         UavBufferPacked  *mBrickArgs = nullptr;
-        /// THE CHAIN'S BUDGET WORDS (PhotonBrickFeedback_cs.glsl U8: the brick-passes left this frame, each cascade's
-        /// selection cursor): the INNERMOST cascade's is the chain's, every cascade's SELECT binds it; each volume keeps
-        /// one so the slot is always bound to a buffer of its own outside a selection.
+        /// THE CHAIN'S WORDS (PhotonBrickFeedback_cs.glsl U8: the pool's brick-passes left at its cut bin, the chain's
+        /// 64-bin histogram of the bricks no floor takes): the INNERMOST cascade's is the chain's, every cascade's HIST and
+        /// SELECT bind it; each volume keeps one so the slot is always bound to a buffer of its own outside a selection.
         UavBufferPacked  *mFbChain = nullptr;
-        static constexpr uint32 kFbChainWords = 32u;
+        static constexpr uint32 kFbChainWords = 65u;
         /// The feedback's state words a brick (PhotonBrickFeedback_cs.glsl's FB_W: [0] .. [9]; every reader strides by it).
         static constexpr uint32 kFbWords = 10u;
         /// The arguments' and counts' words (PhotonBrickFeedback_cs.glsl's THE ARGUMENTS: [0] .. [16]; CLEAR's loop).
@@ -531,9 +528,6 @@ namespace Ogre
         /// the chain's side-gather scratch for at least `bricks` listed bricks (the frame's brick-pass count; grown once a
         /// frame BEFORE the selections, on the innermost cascade)
         void ensureSideGather( uint32 bricks );
-        /// a pass of this cascade has traced its sides (whose hits read the finest cascade at their point - an INNER one
-        /// inside this box: PhotonGi accumulates the inner cascades' moves)
-        bool sidesTraced() const { return mSidesTraced; }
         UavBufferPacked *sideGather() const
         {
             return mFeedbackChain && mFeedbackChain->mSideGather ? mFeedbackChain->mSideGather : mSideGather;
@@ -584,17 +578,19 @@ namespace Ogre
         void update( SceneManager *sceneManager, uint32 lightMask = 0xffffffff );
 
         /** THE FEEDBACK, ONE FRAME (PHOTON-7 stage 4; PhotonBrickFeedback_cs.glsl). The host calls, per frame, for every
-            cascade that owes it: feedbackSelect, OUTERMOST FIRST (the activations, then the frame's list of active
-            bricks under the chain's budget - `chain` the innermost cascade, whose buffer holds the budget and every
-            cascade's cursor; `chainIndex` this cascade's place; `first` on the frame's first selection, which sets the
-            shared pool to `budget` brick-passes; `floor` the passes this cascade takes whatever the pool holds -
-            GiQualityFacts::lightWorkFrames' floor law), then feedbackRun (the bounce pass over the listed bricks, the copy-back,
-            the directional levels), then - after every cascade's pass - feedbackAccumulate once with this cascade as
-            the source and once per OUTER cascade that ran a pass this frame (what their moves could move this
-            cascade's stopped bricks by), then feedbackEnd (the stop and resume rules, the read-backs). The host has
-            set the environment the pass's escapes read (setEnvironment). */
-        void feedbackSelect( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain, uint32 chainIndex,
-                             bool first, uint32 budget, uint32 floor );
+            cascade that owes it: feedbackActivate (the activations, then the cascade's bins past its floor into the
+            chain's histogram - `chain` the innermost cascade, whose buffer holds the chain's words; `first` on the
+            frame's first call; `pool` the chain's pool, brick-passes; `floor` the passes this cascade takes whatever the
+            pool holds: FeedbackBudgetLaw.h), then, after EVERY cascade's activation, feedbackSelect (the frame's list of
+            active bricks: its floor's highest bins and the pool's, PhotonBrickFeedback_cs.glsl's THE BUDGET), then
+            feedbackRun (the bounce pass over the listed bricks, the copy-back, the directional levels), then - after
+            every cascade's pass - feedbackAccumulate once with this cascade as the source and once per other cascade
+            that ran a pass this frame (what their moves could move this cascade's bricks by), then feedbackEnd (the stop
+            and resume rules, the read-backs). The host has set the environment the pass's escapes read
+            (setEnvironment). */
+        void feedbackActivate( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain, bool first,
+                               uint32 pool, uint32 floor );
+        void feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor );
         /// false: the pass WAITED (runFeedbackPass) - the caller treats the cascade as not run this frame (no accumulation
         /// from it, no POST: its bricks neither stop nor advance their series on a move the pass never made)
         bool feedbackRun();
@@ -602,7 +598,7 @@ namespace Ogre
             (their bricks, active or not), in the frame the region was re-voxelised and injected - a moving object's
             bounce belongs to the frame of its geometry - the last one's moves folded into the frame's injection words so
             the stopped bricks' and the cards' accumulations see them (PhotonBrickFeedback_cs.glsl's REGION mode). No
-            budget word, no cursor, no stop rule: the frame's own feedback runs after it as ever. `chain` the innermost
+            chain word, no stop rule: the frame's own feedback runs after it as ever. `chain` the innermost
             cascade (at the ray tier its sides' gather holds the rows: the host grows it to the region's bricks first). */
         void feedbackRegionPasses( const PhotonFeedbackActivation &boxes, uint32 passes, PhotonVoxelLighting *chain );
         void feedbackAccumulate( const PhotonVoxelLighting *source );

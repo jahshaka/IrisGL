@@ -10,22 +10,26 @@
 // gain 1 / (1 - r) is then a code. A code is 1 % of a voxel's own radiance per channel over the float store's
 // absolute floor (Types.h kGiBrickFloor), never the display's: this is a world cache (L1).
 //
-// THE BUDGET (PHOTON-7 stage 4's hitch fix; Types.h GiQualityFacts::lightWorkFrames): the passes a frame are a COUNT
-// per tier (the chain's bricks over lightWorkFrames) - every cascade that runs takes its FLOOR first (half its share,
-// stage 5's read A2), the rest a POOL spent over the chain outermost cascade first; an active brick the count does not
+// THE BUDGET (PHOTON-7 stage 4's hitch fix; GiParams.h GiQualityFacts::lightWorkFrames; FeedbackBudgetLaw.h): the passes a
+// frame are a COUNT per tier (the chain's bricks over lightWorkFrames) - every cascade that runs takes its FLOOR first (half
+// its share, rounded up, stage 5's read A2): its OLDEST active bricks (fbAgeBin: the light frames each waited active since
+// its listing), so the floor alone passes every active brick within ceil( active / floor ) light frames; the rest is a
+// POOL spent over the whole chain, its oldest bricks no floor took wherever they are (MATERIAL-SWAP-1 stage 3: HIST's age
+// histogram of every cascade, fbChain [1..64], before any selection; the age replaced a rotating cursor). A tie at a cut is
+// taken in index order (and at the pool's cut, cascade by cascade, innermost first). An active brick the count does not
 // reach is CARRIED (active, no pass, its series untouched; one its injection moved this frame is listed in SELECT's
-// carried section for ACCUM) and taken first by its cascade's next selection, which starts where the last one stopped
-// (a rotating cursor over the bricks' index): every active brick is passed once in ceil(active / its share) frames, and
-// the choice is a function of the state alone (a scan in index order, never an atomic's order).
+// carried section for ACCUM). The list stays in index order (ACCUM's sum order) and the choice is a function of the state
+// alone (integer bins counted by shared atomics - the same counts in any order - and scans in index order; no subgroup op).
 // THE STATE, FB_W = 10 words a brick (x fastest over the cascade's bricks):
 //   [0] bit 0 active; bits 1..8 the passes since it was (re)activated (saturating at 255); bit 9 PASSED THIS FRAME (the
 //       selection's pick, cleared by POST: an active brick without it was carried); bit 10 CLEARED (PHOTON-7 stage 5,
 //       5-4: the shift brought it in, or a whole injection wrote it - its old store words are not this world point's;
 //       its first pass measures its move against what a reader read there before, the next cascade out's total: the
 //       pass clears it); bit 11 r MEASURED (PHOTON-7 stage 5's read A2: [2] holds a ratio of two real moves, not the prior);
-//       bits 13..20 its AGE (MATERIAL-SWAP-1 stage 2): the light frames since its last LISTING (saturating at 255) - CLEAR
-//       counts it once a light frame, a listing (SELECT, REGION) zeroes it, every other writer of word 0 carries it (a
-//       SHIFT merge the oldest; a slab brick, fresh, 0); stage 3's pool reads it
+//       bits 13..20 its AGE (MATERIAL-SWAP-1 stage 2): the light frames it was ACTIVE since its last LISTING (saturating
+//       at 255) - CLEAR counts it once a light frame for an active brick (stage 3: a stopped brick's age stands, so a
+//       resume is not aged by its rest), a listing (SELECT, REGION) zeroes it, every other writer of word 0 carries it (a
+//       SHIFT merge the oldest; a slab brick, fresh, 0); the floor's order reads it (fbAgeBin)
 //   [1] its last pass's move (relative: the brick mask's word 1, float bits)
 //   [2] r, its contraction (float bits; kept over a stop for the resume test): MEASURED, the ratio of its last two moves
 //       both above zero (under the write hold a nonzero move is at least a store step), else the last measured value
@@ -33,9 +37,11 @@
 //       any channel (the pass's atomicMax at each pass until bit 11): a bounce's gain never exceeds it (the gather returns
 //       at most what reaches it), so the prior only resumes a brick earlier and stops it more strictly - passes, never
 //       error. Never 0 for a brick that re-emits: 0 set the resume threshold 1 - r to a full code (the deaf brick)
-//   [3] the would-move ACCUMULATED - a stopped brick's since its stop (POST's stop zeroes it), an active brick's since
-//       its last listing (its PENDING move, MATERIAL-SWAP-1 stage 2: read by nothing yet) - in FIXED POINT: FB_ACC_ONE
-//       units a code (uint, saturating); [3] and [6] are zeroed by the stop and by an active brick's listing alone. It
+//   [3] the would-move ACCUMULATED since its last listing of an active brick (its PENDING move, MATERIAL-SWAP-1 stage 2),
+//       kept over its stop (stage 3: the stop frame's own sources' moves count toward the resume as
+//       any later frame's; a PASSED brick's own move is never in it - ACCUM skips it - since the stop's tail bound covers
+//       its own series) - in FIXED POINT: FB_ACC_ONE units a code (uint, saturating); [3] and [6] are zeroed by an active
+//       brick's listing alone. It
 //       decides the resume, so it is an integer sum across the frames' accumulations - exact, and each accumulation's
 //       float sum runs over a list in the selection's brick-index order (SELECT), never an atomic's order (a float sum
 //       over an atomic's order put a borderline brick's resume on another frame in another process: gi.walk L1/L2).
@@ -65,10 +71,12 @@
 // bricks active after the frame, [13] stops, [14] resumes, [15] the bricks whose pass count saturated (a door, never a
 // condition), [16] the stopped bricks an activation met and left stopped - they cannot move (PRE: MATERIAL-SWAP-1 stage 1;
 // a door).
-// THE CHAIN'S WORDS (U8, the innermost cascade's buffer, bound by every cascade of the chain): [0] the brick-passes left
-// this frame, [1 + k] cascade k's selection cursor (the brick index its next selection starts from).
-// THE MODES (fbDims.w): 0 CLEAR (the frame's mask and arguments), 1 PRE (activation), 5 SELECT (the frame's list under
-// the budget: ONE workgroup), 2 POST (the stop and resume rules), 3 ACCUM (one source cascade's moves into the stopped
+// THE CHAIN'S WORDS (U8, the innermost cascade's buffer, bound by every cascade's HIST and SELECT): [0] the pool's
+// brick-passes left at its cut bin this frame, [1 + b] the chain's count of the bricks of age b (63: and older) no floor takes
+// (HIST).
+// THE MODES (fbDims.w): 0 CLEAR (the frame's mask and arguments), 1 PRE (activation), 7 HIST (a cascade's bins outside its
+// floor into the chain's histogram: ONE workgroup, after its PRE, before any SELECT), 5 SELECT (the frame's list under the
+// budget: ONE workgroup), 2 POST (the stop and resume rules), 3 ACCUM (one source cascade's moves into the
 // bricks' would-move), 4 SHIFT (a scroll commit's state moved with the store), 6 REGION (a region rebuild's own passes:
 // ONE workgroup - the last pass folded into the frame's injection words, the region's bricks listed). The copy job (jah_brick_copy) copies the
 // pass's target back into the total over the listed bricks.
@@ -101,17 +109,16 @@ layout( local_size_x = @value( threads_per_group_x ),
 vulkan( layout( ogre_P0 ) uniform Params { )
 	// xyz: this cascade's bricks per axis; w: the mode
 	uniform uint4 fbDims;
-	// x: PRE activates every brick; y: the activation boxes in fbBoxLo / fbBoxHi; z: ACCUM's source is an OUTER cascade
-	// (its bricks inside this cascade's box are skipped: this cascade's cones read their own volume there); w: ACCUM's
-	// source is this cascade (its list, state and arguments are the own buffers, not the source's).
-	// SELECT: x the frame's first selection (the chain's budget is set to y first), y the budget, z this cascade's index
-	// in the chain (its cursor's word)
+	// x: PRE activates every brick; y: the activation boxes in fbBoxLo / fbBoxHi; w: ACCUM's source is this cascade (its
+	// list, state and arguments are the own buffers, not the source's).
+	// HIST and SELECT: x the frame's first call of the mode (HIST: the chain's histogram starts at 0; SELECT: the pool's
+	// cut is taken), y the chain's POOL (brick-passes), w this cascade's FLOOR
 	uniform uint4 fbFlags;
 	// PRE: the boxes of bricks [lo, hi) a listed region meets
 	uniform uint4 fbBoxLo[16];
 	uniform uint4 fbBoxHi[16];
 	// ACCUM: this cascade's box corner (world, xyz) and brick (metres, w); the source's; the source's bricks per axis
-	// (fbSrcDims.w, SELECT and ACCUM: the test door gi.feedbackCarriedRoute)
+	// (fbSrcDims.w, HIST, SELECT and ACCUM: the test door gi.feedbackCarriedRoute)
 	uniform float4 fbSelf;
 	uniform float4 fbSrc;
 	uniform uint4 fbSrcDims;
@@ -128,8 +135,6 @@ vulkan( }; )
 // anywhere, PHOTON-7 stage 4's read R6) and the 32-bit sum saturates at 65,536 codes, far past every threshold.
 #define FB_ACC_ONE 65536.0
 
-// THE SELECTION'S SCRATCH (SELECT, one workgroup of 64): the chunk's prefix sums, the bricks taken so far, the budget,
-// the cursor and the brick after the last one taken.
 #define FB_RAN 512u
 #define FB_CLEARED 1024u
 // THE STATE'S WORDS A BRICK (the header's [0] .. [9]; every reader of the state strides by it)
@@ -139,12 +144,18 @@ vulkan( }; )
 #define FB_AGE 0x1FE000u
 #define FB_AGE_ONE 8192u
 @property( !jah_brick_copy )
+// THE SELECTION'S SCRATCH (HIST, SELECT, REGION: one workgroup of 64): the scans' sums (fbScan's; SELECT's last packs two
+// counts a word, the low and the high 16 bits - a chunk counts at most 64), the cascade's AGE histogram (fbSScan before the
+// chunks) and HIST's POOL histogram (fbSScan2), the floor's and the pool's cuts; REGION's taken count, largest move
+// (fbSBudget) and stop (fbSNext).
 shared uint fbSScan[64];
 shared uint fbSScan2[64];
 shared uint fbSTaken;
-shared uint fbSCarry;
+shared uint fbSCutF;
+shared uint fbSTakeF;
+shared uint fbSCutP;
+shared uint fbSPoolLeft;
 shared uint fbSBudget;
-shared uint fbSStart;
 shared uint fbSNext;
 @end
 
@@ -152,6 +163,61 @@ uint fbPack( uint3 b ) { return b.x | ( b.y << 10u ) | ( b.z << 20u ); }
 uint3 fbUnpack( uint p ) { return uint3( p & 1023u, ( p >> 10u ) & 1023u, p >> 20u ); }
 float fbF( uint u ) { return uintBitsToFloat( u ); }
 uint fbU( float f ) { return floatBitsToUint( f ); }
+
+@property( !jah_brick_copy )
+// A BRICK THE SELECTION MAY LIST: active, and not one its injection moved under the test door gi.feedbackCarriedRoute
+bool fbEligible( uint idx )
+{
+	return ( fbState[FB_W * idx] & 1u ) != 0u && !( fbSrcDims.w != 0u && fbState[FB_W * idx + 7u] != 0u );
+}
+// THE BRICK's BIN, the floor's and the pool's: its AGE (the light frames it waited active since its last listing), oldest
+// highest - the floor takes its cascade's oldest bricks, so it alone passes every active brick within ceil( active /
+// floor ) light frames (FeedbackBudgetLaw.h ageBound: at most 2 x lightWorkFrames, under the bins' 63), and the pool the
+// chain's oldest among the rest (MATERIAL-SWAP-1 stage 3: by residual it rested later - room_geom's lamp step 16,893
+// brick-passes and 39 frames against 14,814 and 35 by age: the pending move's bound re-passed the bricks beside a mover
+// while the ones a pass from their stop waited)
+uint fbAgeBin( uint idx )
+{
+	return min( ( fbState[FB_W * idx] & FB_AGE ) >> 13u, 63u );
+}
+// THE WORKGROUP's INCLUSIVE PREFIX SUM of v in thread order (fbSScan the scratch): (this thread's, the chunk's total).
+// Called in uniform control flow by all 64 threads; it waits for every reader of the last scan before writing.
+uint2 fbScan( uint v )
+{
+	const uint lid = gl_LocalInvocationIndex;
+	memoryBarrierShared();
+	barrier();
+	fbSScan[lid] = v;
+	memoryBarrierShared();
+	barrier();
+	for( uint off = 1u; off < 64u; off <<= 1u )
+	{
+		const uint w = lid >= off ? fbSScan[lid - off] : 0u;
+		memoryBarrierShared();
+		barrier();
+		fbSScan[lid] += w;
+		memoryBarrierShared();
+		barrier();
+	}
+	return uint2( fbSScan[lid], fbSScan[63] );
+}
+// THE CUT of a histogram at `quota` bricks, from the top bin down: (the cut bin, the bricks taken AT it, in index order) -
+// every brick above the cut and that many at it; under `quota` bricks in all, bin 0 whole. The cascade's (fbSScan) or the
+// chain's (fbChain [1..64]).
+uint2 fbCut( bool chain, uint quota )
+{
+	uint cum = 0u;
+	for( uint k = 0u; k < 64u; ++k )
+	{
+		const uint b = 63u - k;
+		const uint h = chain ? fbChain[1u + b] : fbSScan[b];
+		if( cum + h >= quota )
+			return uint2( b, quota - cum );
+		cum += h;
+	}
+	return uint2( 0u, chain ? fbChain[1u] : fbSScan[0] );
+}
+@end
 
 void main()
 {
@@ -180,7 +246,7 @@ void main()
 	const uint i = gl_LocalInvocationIndex + gl_WorkGroupID.x * 64u;
 	if( mode == 0u )
 	{
-		// CLEAR: the frame's brick mask (both words) and the arguments; every brick's AGE counts the light frame.
+		// CLEAR: the frame's brick mask (both words) and the arguments; every ACTIVE brick's AGE counts the light frame.
 		if( i == 0u )
 		{
 			for( uint k = 0u; k < 17u; ++k )
@@ -193,78 +259,84 @@ void main()
 			fbState[FB_W * i + 7u] = 0u;
 			fbState[FB_W * i + 9u] = 0u;
 			const uint w0 = fbState[FB_W * i];
-			if( ( w0 & FB_AGE ) != FB_AGE )
+			if( ( w0 & 1u ) != 0u && ( w0 & FB_AGE ) != FB_AGE )
 				fbState[FB_W * i] = w0 + FB_AGE_ONE;
 		}
 		return;
 	}
-	if( mode == 5u )
+	if( mode == 7u || mode == 5u )
 	{
-		// SELECT (one workgroup): the active bricks in index order from the cursor, the first `budget` of them listed
-		// and marked passed (their pass's two words cleared for its atomicMax), the rest carried; the budget spent.
+		// HIST and SELECT (one workgroup each; THE BUDGET above). Both count this cascade's eligible bricks by AGE (shared
+		// atomics: integer counts, the same in any order) and cut its FLOOR (fbFlags.w) from the oldest down, a tie at the
+		// cut in index order. HIST then counts the bricks its floor leaves by age into the chain's histogram
+		// (fbChain [1..64], a thread a bin, the cascades' HISTs one after another); SELECT, after every HIST of the frame,
+		// cuts the chain's POOL (fbFlags.y) from that histogram and lists, in index order, its floor's bricks and the pool's
+		// - the pool's cut bin shared over the chain in the selections' order (fbChain[0], set by the frame's first) - each
+		// listed brick marked passed (its pass's words cleared for its atomicMax), the rest carried.
 		const uint lid = gl_LocalInvocationIndex;
-		// THE BUDGET is this cascade's FLOOR (fbFlags.w: half its share of the count, whatever the cascades before it
-		// took - GiQualityFacts::lightWorkFrames' law) plus the chain's POOL (fbChain[0]: the count less the floors,
-		// spent outermost first); what it takes past its floor leaves the pool.
+		fbSScan[lid] = 0u;
+		fbSScan2[lid] = 0u;
+		memoryBarrierShared();
+		barrier();
+		for( uint idx = lid; idx < numBricks; idx += 64u )
+			if( fbEligible( idx ) )
+				atomicAdd( fbSScan[fbAgeBin( idx )], 1u );
+		memoryBarrierShared();
+		barrier();
 		if( lid == 0u )
 		{
-			if( fbFlags.x != 0u )
-				fbChain[0] = fbFlags.y;
-			fbSBudget = fbChain[0] + fbFlags.w;
-			fbSStart = numBricks > 0u ? fbChain[1u + fbFlags.z] % numBricks : 0u;
-			fbSNext = fbSStart;
-			fbSTaken = 0u;
-			fbSCarry = 0u;
+			const uint2 cutF = fbCut( false, fbFlags.w );
+			fbSCutF = cutF.x;
+			fbSTakeF = cutF.y;
+			if( mode == 5u )
+			{
+				const uint2 cutP = fbCut( true, fbFlags.y );
+				fbSCutP = cutP.x;
+				if( fbFlags.x != 0u )
+					fbChain[0] = cutP.y;
+				fbSPoolLeft = fbChain[0];
+			}
 		}
 		memoryBarrierShared();
 		barrier();
-		// EVERY brick is scanned (never a break at the budget): an active brick the budget carries whose injection moved
-		// it this frame ([7]) is listed in the CARRIED section (args [11]) - the stopped bricks' accumulation must see
-		// its move this frame or never (stage 4's fix, PHOTON-7 stage 5's read A2 (i)). fbSrcDims.w: the test door
-		// gi.feedbackCarriedRoute - such a brick is never listed in the passed section (and ACCUM reads the carried
-		// section alone: the carried route the only one).
+		const uint binF = fbSCutF, takeF = fbSTakeF;
+		const uint binP = mode == 5u ? fbSCutP : 0u, poolLeft = mode == 5u ? fbSPoolLeft : 0u;
+		// (the running counts are every thread's own: each adds the same chunk totals)
+		uint atF = 0u, atP = 0u, taken = 0u, carry = 0u;
+		// EVERY brick is scanned: an active brick the budget carries whose injection moved it this frame ([7]) is listed in
+		// the CARRIED section (args [11]) - the stopped bricks' accumulation must see its move this frame or never (stage
+		// 4's fix, PHOTON-7 stage 5's read A2 (i)). fbSrcDims.w: the test door gi.feedbackCarriedRoute - such a brick is
+		// never listed in the passed section (and ACCUM reads the carried section alone: the carried route the only one).
 		for( uint base = 0u; base < numBricks; base += 64u )
 		{
-			const uint taken0 = fbSTaken;
-			const uint carry0 = fbSCarry;
-			const uint k = base + lid;
-			const uint idx = ( fbSStart + k ) % numBricks;
-			const bool isActive = k < numBricks && ( fbState[FB_W * idx] & 1u ) != 0u;
+			const uint idx = base + lid;
+			const bool isActive = idx < numBricks && ( fbState[FB_W * idx] & 1u ) != 0u;
 			const bool injected = isActive && fbState[FB_W * idx + 7u] != 0u;
-			const bool act = isActive && !( fbSrcDims.w != 0u && injected );
-			fbSScan[lid] = act ? 1u : 0u;
-			memoryBarrierShared();
-			barrier();
-			for( uint off = 1u; off < 64u; off <<= 1u )
+			const bool act = idx < numBricks && fbEligible( idx );
+			const uint age = act ? fbAgeBin( idx ) : 0u;
+			const bool eqF = act && age == binF;
+			const uint2 sF = fbScan( eqF ? 1u : 0u );
+			const bool inFloor = act && ( age > binF || ( eqF && atF + sF.x - 1u < takeF ) );
+			atF += sF.y;
+			if( mode == 7u )
 			{
-				const uint v = lid >= off ? fbSScan[lid - off] : 0u;
-				memoryBarrierShared();
-				barrier();
-				fbSScan[lid] += v;
-				memoryBarrierShared();
-				barrier();
+				if( act && !inFloor )
+					atomicAdd( fbSScan2[age], 1u );
+				continue;
 			}
-			const uint pos = taken0 + fbSScan[lid] - 1u;
-			const uint end = min( fbSBudget, taken0 + fbSScan[63] );
-			const bool listed = act && pos < end;
+			const bool eqP = act && !inFloor && age == binP;
+			const uint2 sP = fbScan( eqP ? 1u : 0u );
+			const bool inPool = act && !inFloor && ( age > binP || ( eqP && atP + sP.x - 1u < poolLeft ) );
+			atP += sP.y;
+			const bool listed = inFloor || inPool;
 			const bool carriedMoved = injected && !listed;
-			fbSScan2[lid] = carriedMoved ? 1u : 0u;
-			memoryBarrierShared();
-			barrier();
-			for( uint off = 1u; off < 64u; off <<= 1u )
-			{
-				const uint v = lid >= off ? fbSScan2[lid - off] : 0u;
-				memoryBarrierShared();
-				barrier();
-				fbSScan2[lid] += v;
-				memoryBarrierShared();
-				barrier();
-			}
+			const uint2 sL = fbScan( ( listed ? 1u : 0u ) | ( carriedMoved ? 65536u : 0u ) );
 			if( carriedMoved )
-				fbList[numBricks - 1u - ( carry0 + fbSScan2[lid] - 1u )] =
+				fbList[numBricks - 1u - ( carry + ( sL.x >> 16u ) - 1u )] =
 					fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
 			if( listed )
 			{
+				const uint pos = taken + ( sL.x & 65535u ) - 1u;
 				fbList[pos] = fbPack( uint3( idx % fbDims.x, ( idx / fbDims.x ) % fbDims.y, idx / ( fbDims.x * fbDims.y ) ) );
 				// (listed: its age and its pending move start again - the pass sees every move made before it)
 				fbState[FB_W * idx] = ( fbState[FB_W * idx] & ~FB_AGE ) | FB_RAN;
@@ -273,28 +345,25 @@ void main()
 				fbState[FB_W * idx + 4u] = 0u;
 				fbState[FB_W * idx + 5u] = 0u;
 				fbState[FB_W * idx + 8u] = 0u;
-				if( pos + 1u == end )
-					fbSNext = ( idx + 1u ) % numBricks;
 			}
-			memoryBarrierShared();
-			barrier();
-			if( lid == 0u )
-			{
-				fbSTaken = end;
-				fbSCarry = carry0 + fbSScan2[63];
-			}
-			memoryBarrierShared();
-			barrier();
+			taken += sL.y & 65535u;
+			carry += sL.y >> 16u;
+		}
+		memoryBarrierShared();
+		barrier();
+		if( mode == 7u )
+		{
+			fbChain[1u + lid] = ( fbFlags.x != 0u ? 0u : fbChain[1u + lid] ) + fbSScan2[lid];
+			return;
 		}
 		if( lid == 0u )
 		{
-			const uint taken = fbSTaken;
-			fbChain[0] = fbSBudget - max( taken, fbFlags.w );
-			fbChain[1u + fbFlags.z] = fbSNext;
+			// (the pool's bricks taken at its cut bin leave the chain's word: the next selection takes the rest)
+			fbChain[0] = poolLeft - min( poolLeft, atP );
 			fbArgs[1] = taken;
 			fbArgs[5] = taken;
 			fbArgs[8] = taken;
-			fbArgs[11] = fbSCarry;
+			fbArgs[11] = carry;
 		}
 		return;
 	}
@@ -307,7 +376,7 @@ void main()
 		// stopped bricks' and the cards' accumulations see the frame's whole change (they read [4] plus [7]: an injection
 		// is what a pass outside the frame's own selection is to them). Then, with fbFlags.w, they are LISTED and marked
 		// passed, their pass words cleared for the next pass's atomicMax, the arguments set as a selection sets them; the
-		// chain's budget words and cursors are not touched (the region's passes are its own, never the frame's count).
+		// chain's words are not touched (the region's passes are its own, never the frame's count).
 		// THE LOOP STOPS AT ITS OWN CONVERGENCE (the lead's ruling (b)): before listing, the last pass's largest move over
 		// the region's bricks (the mask's word 1: a voxel's move relative to its own radiance, the pass's atomicMax) is
 		// taken; under one code (0.01) the region is converged - nothing is listed now or by any later call this frame
@@ -487,13 +556,14 @@ void main()
 			fbState[s + 2u] = fbU( r );
 			// (a move is the store's own: the pass reads back what it wrote, so a voxel at the store's fixed point moves 0)
 			const bool stop = !( d > 0.0 ) || ( n >= 2u && 100.0 * d * r < 1.0 - r );
-			// (the STOP zeroes the would-move: a stopped brick's resume test reads its sources' moves from its stop on -
-			// the frame's own pending move is dropped, as before: MATERIAL-SWAP-1 stage 3's two questions)
+			// THE STOP KEEPS THE WOULD-MOVE (MATERIAL-SWAP-1 stage 3's two questions): its resume test reads its sources'
+			// moves since its listing - the stop frame's own included, which a stop that zeroed them dropped (its pass read
+			// the totals before the moves of its own cascade's pass and of the inner cascades' later ones: the FO 1b defect).
+			// The brick's OWN move is not in it (ACCUM skips a passed brick's own entry): the stop's tail bound covers its own
+			// series, and with it the brick would stop just under its resume threshold 1 - r (stop / resume churn).
 			if( stop )
 			{
 				flags = ( n << 1u ) | ( flags & ( FB_R_MEASURED | FB_AGE ) );
-				fbState[s + 3u] = 0u;
-				fbState[s + 6u] = 0u;
 				atomicAdd( fbArgs[13], 1u );
 			}
 			else
@@ -521,8 +591,8 @@ void main()
 	}
 	if( mode == 3u )
 	{
-		// ACCUM: EVERY brick (MATERIAL-SWAP-1 stage 2: an active one too - its PENDING move since its listing, which stage 3's
-		// pool reads; a stopped one's decides its resume) adds what the source's listed bricks' moves this frame (pass and injection) could move it by - each move
+		// ACCUM: EVERY brick (MATERIAL-SWAP-1 stage 2: an active one too - its PENDING move since its listing; a stopped
+		// one's decides its resume) adds what the source's listed bricks' moves this frame (pass and injection) could move it by - each move
 		// weighted by a BOUND of the share of the brick's gather it can fill, times its sensitivity (codes per unit of
 		// radiance). THE BOUND (PHOTON-7 stage 4's read R3): a source brick of side a moving by m changes the irradiance a
 		// receiver point gathers by at most m x its projected solid angle / pi; the brick's silhouette from any direction is
@@ -533,8 +603,6 @@ void main()
 		const float sens = fbF( fbState[s + 5u] );
 		if( !( sens > 0.0 ) )
 			return;
-		const float3 selfLo = fbSelf.xyz;
-		const float3 selfHi = fbSelf.xyz + float3( fbDims.xyz ) * fbSelf.w;
 		const float3 centre = fbSelf.xyz + ( float3( b ) + 0.5 ) * fbSelf.w;
 		const float area = 1.7320508 * fbSrc.w * fbSrc.w;   // sqrt(3) a^2: the source brick's largest silhouette
 		const float halfSum = 0.5 * ( fbSelf.w + fbSrc.w );
@@ -555,6 +623,10 @@ void main()
 			if( any( greaterThanEqual( o, fbSrcDims.xyz ) ) )
 				continue;
 			const uint oi = o.x + fbSrcDims.x * ( o.y + fbSrcDims.y * o.z );
+			// (a PASSED brick's own move is its series', which its stop's tail bound covers: never
+			// its own would-move - MATERIAL-SWAP-1 stage 3; a carried one's own injection is a move its next pass owes)
+			if( own && passed && oi == i )
+				continue;
 			// THE SOURCE'S WHOLE MOVE THIS FRAME: its pass's [4] plus its injection's [7] - the pass gathers from the total
 			// the delta already wrote, so [4] alone never sees a direct term's change, and a voxel's total moved by at most
 			// the sum (PHOTON-7 stage 5's read A2, measured: with [4] alone gi.bounce_series (4)'s stopped walls beside a
@@ -566,9 +638,6 @@ void main()
 			if( !( m > 0.0 ) )
 				continue;
 			const float3 oLo = fbSrc.xyz + float3( o ) * fbSrc.w;
-			const float3 oHi = oLo + fbSrc.w;
-			if( fbFlags.z != 0u && all( greaterThanEqual( oLo, selfLo ) ) && all( lessThanEqual( oHi, selfHi ) ) )
-				continue;
 			const float3 gap = max( abs( centre - ( oLo + 0.5 * fbSrc.w ) ) - halfSum, float3( 0.0, 0.0, 0.0 ) );
 			const float d2 = dot( gap, gap );
 			sum += sens * m * ( d2 > 0.0 ? min( 1.0, area / ( FB_PI * d2 ) ) : 1.0 );

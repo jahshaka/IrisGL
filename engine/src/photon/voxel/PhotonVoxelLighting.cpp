@@ -1227,7 +1227,6 @@ namespace Ogre
                 renderSystem->debugAnnotationPop();
                 return false;
             }
-            mSidesTraced = true;
             mLightVctBounceInject->setNumUavUnits( 6u );
             {
                 DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
@@ -1306,9 +1305,9 @@ namespace Ogre
             bufSlot.access = k < 4u ? ResourceAccess::ReadWrite : ResourceAccess::Read;
             job->_setUavBuffer( k, bufSlot );
         }
-        // ...and the chain's budget words (SELECT: the innermost cascade's; any other mode: this volume's own).
+        // ...and the chain's words (HIST and SELECT: the innermost cascade's; any other mode: this volume's own).
         {
-            UavBufferPacked *words = mode == 5u && chain ? chain : mFbChain;
+            UavBufferPacked *words = ( mode == 5u || mode == 7u ) && chain ? chain : mFbChain;
             DescriptorSetUav::BufferSlot bufSlot = DescriptorSetUav::BufferSlot::makeEmpty();
             bufSlot.buffer = words;
             bufSlot.offset = 0u;
@@ -1332,28 +1331,19 @@ namespace Ogre
                     boxHi[4u * b + a] = activation->hi[b][a];
                 }
         }
-        // (ACCUM's skip of the source's bricks inside this cascade's box holds for a COARSER source on the VOXEL-RAY
-        // route alone: there, inside its own box a cascade never reads an outer one. On the TLAS route a hit reads its
-        // level by its distance to the camera (10-2e) - a coarser cascade inside this box past this one's level radius,
-        // a finer one inside its own - so the rule the skip rests on is false there and every brick of every source
-        // counts. MEASURED with the skip kept on the TLAS route: gi.field_oracle_shells (6b) unchanged - the skip is off for
-        // the rule, not for a number.)
-        flags[2] = outer && !mSidesTraced &&
-                           source->mVoxelizer->getVoxelCellSize().x > mVoxelizer->getVoxelCellSize().x
-                       ? 1u
-                       : 0u;
+        // (ACCUM counts every brick of every source: a side's TLAS hit reads its level by its distance to the camera
+        // (10-2e) - a coarser cascade inside this box past this one's level radius, a finer one inside its own)
         flags[3] = mode == 3u && !outer ? 1u : 0u;
         if( mode == 6u && select )
         {
             flags[3] = select[0];   // REGION: list the bricks (else the fold alone)
             flags[2] = select[1];   // ...the frame's first region call (the stop reset)
         }
-        if( mode == 5u && select )
+        if( ( mode == 5u || mode == 7u ) && select )
         {
-            flags[0] = select[0];   // the frame's first selection: the budget is set first
-            flags[1] = select[1];   // the budget, brick-passes
-            flags[2] = select[2];   // this cascade's place in the chain (its cursor's word)
-            flags[3] = select[3];   // its FLOOR: the passes it selects whatever the pool holds (lightWorkFrames' law)
+            flags[0] = select[0];   // the frame's first call of the mode (HIST: the histogram's zero; SELECT: the pool's cut)
+            flags[1] = select[1];   // the chain's POOL, brick-passes
+            flags[3] = select[2];   // this cascade's FLOOR: the passes it selects whatever the pool holds (lightWorkFrames' law)
         }
         const PhotonVoxelLighting *src = source ? source : this;
         const Vector3 selfOrigin = mVoxelizer->getVoxelOrigin();
@@ -1363,7 +1353,7 @@ namespace Ogre
         const float src4[4] = { float( srcOrigin.x ), float( srcOrigin.y ), float( srcOrigin.z ),
                                 8.0f * float( src->mVoxelizer->getVoxelCellSize().x ) };
         const uint32 srcDims[4] = { src->mBrickDims[0], src->mBrickDims[1], src->mBrickDims[2],
-                                    ( mode == 5u || mode == 3u ) && mCarriedRouteDoor ? 1u : 0u };
+                                    ( mode == 5u || mode == 7u || mode == 3u ) && mCarriedRouteDoor ? 1u : 0u };
         const int32 shift4[4] = { shift ? shift[0] : 0, shift ? shift[1] : 0, shift ? shift[2] : 0, 0 };
         ShaderParams::Param pDims, pFlags, pLo, pHi, pSelf, pSrc, pSrcDims, pShift;
         pDims.name = "fbDims";
@@ -1390,10 +1380,12 @@ namespace Ogre
         for( const ShaderParams::Param *p : { &pDims, &pFlags, &pLo, &pHi, &pSelf, &pSrc, &pSrcDims, &pShift } )
             params.mParams.push_back( *p );
         params.setDirty();
-        // ONE THREAD A BRICK, 64 a group along x - but SELECT and REGION, ONE workgroup (their scans walk the bricks in order).
+        // ONE THREAD A BRICK, 64 a group along x - but HIST, SELECT and REGION, ONE workgroup (their counts and scans walk
+        // the bricks in order).
         const uint32 bricks = mBrickDims[0] * mBrickDims[1] * mBrickDims[2];
         job->setNumThreadGroupsBasedOn( HlmsComputeJob::ThreadGroupsBasedOnNothing, 0u, 1u, 1u, 1u );
-        job->setNumThreadGroups( mode == 5u || mode == 6u ? 1u : std::max( 1u, ( bricks + 63u ) / 64u ), 1u, 1u );
+        job->setNumThreadGroups( mode == 5u || mode == 6u || mode == 7u ? 1u : std::max( 1u, ( bricks + 63u ) / 64u ), 1u,
+                                 1u );
         jahshaka::engine::detail::photonDispatch( hlmsCompute, job, renderSystem );
     }
     //-------------------------------------------------------------------------
@@ -1410,15 +1402,22 @@ namespace Ogre
         dispatchFeedback( 0u );   // CLEAR: this frame's mask and arguments
     }
     //-------------------------------------------------------------------------
-    void PhotonVoxelLighting::feedbackSelect( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain,
-                                              uint32 chainIndex, bool first, uint32 budget, uint32 floor )
+    void PhotonVoxelLighting::feedbackActivate( const PhotonFeedbackActivation &activation, PhotonVoxelLighting *chain,
+                                                bool first, uint32 pool, uint32 floor )
     {
         beginLightFrame();
         dispatchFeedback( 1u, nullptr, &activation );   // PRE: the activations
         PhotonVoxelLighting *owner = chain ? chain : this;
-        mFeedbackChain = owner;   // PHOTON-7 stage 7: its sides' gather is the one this frame's pass writes
         owner->ensureBrickMask();
-        const uint32 select[4] = { first ? 1u : 0u, budget, std::min( chainIndex, kFbChainWords - 2u ), floor };
+        const uint32 hist[3] = { first ? 1u : 0u, pool, floor };
+        dispatchFeedback( 7u, nullptr, nullptr, nullptr, hist, owner->mFbChain );   // HIST: the bins past its floor
+    }
+    //-------------------------------------------------------------------------
+    void PhotonVoxelLighting::feedbackSelect( PhotonVoxelLighting *chain, bool first, uint32 pool, uint32 floor )
+    {
+        PhotonVoxelLighting *owner = chain ? chain : this;
+        mFeedbackChain = owner;   // PHOTON-7 stage 7: its sides' gather is the one this frame's pass writes
+        const uint32 select[3] = { first ? 1u : 0u, pool, floor };
         dispatchFeedback( 5u, nullptr, nullptr, nullptr, select, owner->mFbChain );   // SELECT: the list, budgeted
     }
     //-------------------------------------------------------------------------
@@ -1994,7 +1993,7 @@ namespace Ogre
 
         // NO BOUNCE RUNS HERE (PHOTON-7 stage 4): the total is never restarted from the direct term and re-solved - a
         // delta keeps what the feedback built, a whole injection (a new placement) starts it from D, and the bricks
-        // whose direct term changed (the mask's word 0) resume the feedback's passes (feedbackSelect / feedbackRun), which converge the
+        // whose direct term changed (the mask's word 0) resume the feedback's passes (feedbackActivate / feedbackRun), which converge the
         // bounces and the sky's light - the escape of every pass - together. (The sky pass, the per-update Jacobi passes,
         // their count and the energy measurement that chose it are deleted.)
         // (the brick mask read back without a wait, PHOTON-7 stage 3: by the frame's feedback, or here when none runs)

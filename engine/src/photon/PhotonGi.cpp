@@ -15,6 +15,7 @@
 // every one of them is HISTORY, not a second live design. The `gi*` identifiers
 // keep their names by the rename's own mapping rule.
 #include "EnginePrivate.h"
+#include "FeedbackBudgetLaw.h"   // MATERIAL-SWAP-1 stage 3: the feedback's count, floors and pool
 #include "HlmsAtom.h"
 #include "photon/voxel/PhotonPassBinding.h"
 #include "SurfaceCache.h"   // SURFACE-CACHE phase 2: giStatus copies the Component's counters
@@ -7241,13 +7242,13 @@ void PhotonComponent::recordLate() {
 //     directional light, the cloud layer's shadow on it - the list's sun overflow) or the host's whole relight owes every
 //     cascade a delta over its whole volume. A cascade the one-writer latch holds this frame is owed until the next (a
 //     whole injection this frame read the lights already: answered).
-// (2) THE FEEDBACK, OUTERMOST FIRST: one bounce pass over each cascade's ACTIVE bricks (PhotonVoxelLighting::feedbackSelect:
-//     the bricks whose direct term changed this frame, the ones a listed lamp or edit meets, every brick after a whole
-//     injection or a sky change - plus those still converging), then each cascade's stopped bricks accumulate what this
-//     frame's moves - its own and every outer cascade's that ran, and at the TLAS route every inner one's too - could move
-//     them by, and the stop and resume rules run (feedbackEnd). A cascade owes a frame while an activation is unanswered
-//     by a landed reading or its last reading counts active bricks; every cascade inside one that ran runs its
-//     accumulation and rules too (its cones read it), and at the TLAS route every one outside it (its hits read it).
+// (2) THE FEEDBACK: one bounce pass over each cascade's ACTIVE bricks the frame's count selects by residual
+//     (PhotonVoxelLighting::feedbackActivate: the bricks whose direct term changed this frame, the ones a listed lamp or
+//     edit meets, every brick after a whole injection or a sky change - plus those still converging), then each cascade's
+//     bricks accumulate what this frame's moves - its own and every other cascade's that ran - could move them by, and the
+//     stop and resume rules run (feedbackEnd). A cascade owes a frame while an activation is unanswered by a landed
+//     reading or its last reading counts active bricks; every cascade inside one that ran runs its accumulation and rules
+//     too (its cones read it), and every one outside it (its sides' TLAS hits read it).
 static const char *const kRelightRowNames[8] = { "vct.relight0", "vct.relight1", "vct.relight2", "vct.relight3",
                                                  "vct.relight4", "vct.relight5", "vct.relight6", "vct.relight7" };
 static const char *const kFeedbackRowNames[8] = { "vct.feedback0", "vct.feedback1", "vct.feedback2", "vct.feedback3",
@@ -7599,29 +7600,25 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         ran[i] = 1;
         outerRan = true;
     }
-    // (a') THE TLAS ROUTE READS INWARD TOO (10-2b): a cascade whose sides gather by TLAS rays reads every hit at the finest
-    //      cascade there - an INNER one inside its box - so an inner cascade that passes is a source of each outer cascade on
-    //      that route, which owes its accumulation (c) whatever its own bricks owe (the voxel rays read outward alone: an
-    //      outer cascade there never reads an inner one). Without it a fresh build's outer bricks stopped against inner
-    //      values still rising and never resumed: gi.field_oracle_marks (3) came to rest with cascade 1's store 323840 codes
-    //      off its rebuild (the outside of two sealed rooms lit by a step, 0 in the rebuild; room B, unchanged, 6 % off).
+    // (a') THE SIDES' TLAS RAYS READ INWARD TOO (10-2b): a side's hit reads the finest cascade there - an INNER one inside
+    //      its box - so an inner cascade that passes is a source of each outer cascade, which owes its accumulation (c)
+    //      whatever its own bricks owe. Without it a fresh build's outer bricks stopped against inner values still rising
+    //      and never resumed: gi.field_oracle_marks (3) came to rest with cascade 1's store 323840 codes off its rebuild
+    //      (the outside of two sealed rooms lit by a step, 0 in the rebuild; room B, unchanged, 6 % off).
     {
         bool innerRan = false;
         for (size_t i = 0; i < n; ++i) {
             VctCascade &c = mVctCascades[i];
             if (!c.lighting || !c.built) continue;
-            if (!ran[i] && innerRan && c.lighting->sidesTraced()) ran[i] = 1;
+            if (!ran[i] && innerRan) ran[i] = 1;
             innerRan = innerRan || ran[i] != 0;
         }
     }
-    // (b) THE FRAME'S LISTS UNDER ITS COUNT, OUTERMOST FIRST (GiQualityFacts::lightWorkFrames: the chain's bricks over
-    //     that many frames, a brick-pass each): each selection lists its active bricks from its cursor while the chain's
-    //     budget lasts and carries the rest (PhotonBrickFeedback_cs.glsl SELECT, on the GPU - the host never knows a
-    //     frame's active count). OUTERMOST FIRST because the dependency runs one way: an inner cascade's cones read the
-    //     outer ones past its box and an outer never reads an inner, so an inner converged first against moving outers
-    //     converges again (measured on Bistro Interior's lamp step, cascade 0 first: the brick-passes 28.7k -> 59.8k,
-    //     cascade 0's resumes 2,128 -> 15,568). THE JACOBI DOOR passes its every brick a frame: no budget under it (a
-    //     reference).
+    // (b) THE FRAME'S LISTS UNDER ITS COUNT (GiQualityFacts::lightWorkFrames: the chain's bricks over that many frames, a
+    //     brick-pass each; FeedbackBudgetLaw.h): every running cascade takes its FLOOR of its own highest bins, the POOL
+    //     goes to the chain's largest pending moves wherever they are (PhotonBrickFeedback_cs.glsl HIST then SELECT, on the
+    //     GPU - the host never knows a frame's active count); the rest is carried. THE JACOBI DOOR passes its every brick a
+    //     frame: no budget under it (a reference).
     unsigned long long chainBricks = 0ull;
     for (const VctCascade &c : mVctCascades)
         if (c.lighting && c.built) {
@@ -7631,23 +7628,20 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
     const unsigned shareFrames = std::max(1u, giQualityFacts(mGi.quality, mGiDriverStereo ? GiViewProfile::Vr
                                                                                       : GiViewProfile::Desktop)
                                                   .lightWorkFrames);
-    const Ogre::uint32 budget = mJacobiOn ? 0xFFFFFFFFu
-                                          : Ogre::uint32(std::min<unsigned long long>(
-                                                (chainBricks + shareFrames - 1u) / shareFrames, 0xFFFFFFFEull));
-    // THE FLOORS (GiQualityFacts::lightWorkFrames' law, PHOTON-7 stage 5's read A2): every cascade that runs selects up
-    // to half its own share of the count whatever the outer ones took, the pool (the count less the floors) outermost
-    // first - an inner cascade under a sustained change is passed every frame
-    Ogre::uint32 floorsSum = 0u;
+    namespace budgetlaw = jahshaka::engine::detail::budgetlaw;
+    const Ogre::uint32 budget = mJacobiOn ? 0xFFFFFFFFu : budgetlaw::countOf(chainBricks, shareFrames);
+    // THE FLOORS (GiQualityFacts::lightWorkFrames' law, PHOTON-7 stage 5's read A2): every cascade that runs selects
+    // half its own share of the count, rounded up, whatever the others owe - an inner cascade under a sustained change
+    // is passed every frame; the pool is the count less the floors
+    unsigned long long floorsSum = 0ull;
     std::vector<Ogre::uint32> floorOf(n, 0u);
     for (size_t i = 0; i < n; ++i) {
         if (!ran[i] || mJacobiOn) continue;
         const unsigned long long b = (unsigned long long)((mVctCascades[i].resolution + 7) / 8);
-        floorOf[i] = Ogre::uint32(std::max<unsigned long long>(1ull, chainBricks ? (unsigned long long)budget * b * b * b /
-                                                                                     (2ull * chainBricks)
-                                                                                 : 0ull));
+        floorOf[i] = budgetlaw::floorOf(budget, b * b * b, chainBricks);
         floorsSum += floorOf[i];
     }
-    const Ogre::uint32 pool = mJacobiOn ? budget : (floorsSum < budget ? budget - floorsSum : 0u);
+    const Ogre::uint32 pool = mJacobiOn ? budget : budgetlaw::poolOf(budget, floorsSum);
     Ogre::PhotonVoxelLighting *chain = mVctCascades.empty() ? nullptr : mVctCascades[0].lighting;
     // THE SIDES' GATHER SCRATCH at the ray tier (PHOTON-7 stage 10, 10-2b; PhotonVoxelLighting::ensureSideGather): a
     // cascade's pass lists at most its floor and the pool - the frame's count - and never more than its own bricks, so rows
@@ -7667,19 +7661,20 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
     // (the test door gi.feedbackCarriedRoute: a brick its injection moved this frame is carried, never passed, and the
     // stopped bricks accumulate the carried section alone)
     const bool carriedRoute = mEngine && mEngine->armRegistry().value(ArmId::GiFeedbackCarriedRoute) >= 1.0;
-    // THE POOL'S ORDER: outermost first on the voxel-ray route (the dependency runs one way, above); INNERMOST FIRST on
-    // the TLAS route, where it runs both ways (a') - there an inner cascade's move resumes the outer bricks over it, and
-    // spent outermost first the pool went to them before the near field (gi.cascades_asan: a mover lit at a pose it had
-    // left, motion against rest max 40/255, was 6 before the inward rule)
-    bool tlasRoute = false;
-    for (const VctCascade &c : mVctCascades) tlasRoute = tlasRoute || (c.lighting && c.built && c.lighting->sidesTraced());
+    // THE ACTIVATIONS AND THE CHAIN'S HISTOGRAM, then THE SELECTIONS (every HIST before any SELECT: the pool's cut reads
+    // the whole chain); a tie at the pool's cut bin goes to the cascades in this order, innermost first
     bool first = true;
-    for (size_t k = 0; k < n; ++k) {
-        const size_t i = tlasRoute ? k : n - 1 - k;
+    for (size_t i = 0; i < n; ++i) {
         if (!ran[i]) continue;
         mVctCascades[i].lighting->setLightFrame(frame);
         mVctCascades[i].lighting->setCarriedRouteDoor(carriedRoute);
-        mVctCascades[i].lighting->feedbackSelect(acts[i], chain, Ogre::uint32(i), first, pool, floorOf[i]);
+        mVctCascades[i].lighting->feedbackActivate(acts[i], chain, first, pool, floorOf[i]);
+        first = false;
+    }
+    first = true;
+    for (size_t i = 0; i < n; ++i) {
+        if (!ran[i]) continue;
+        mVctCascades[i].lighting->feedbackSelect(chain, first, pool, floorOf[i]);
         first = false;
     }
     // (c) THE PASSES, outermost first (a pass reads the CURRENT totals: any order converges to the one fixed point)
@@ -7708,9 +7703,8 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
         c.lighting->feedbackAccumulate(c.lighting);
         for (size_t s = i + 1; s < n; ++s)
             if (ran[s]) c.lighting->feedbackAccumulate(mVctCascades[s].lighting);
-        if (c.lighting->sidesTraced())   // (a'): the TLAS rays' hits read the inner cascades too
-            for (size_t s = 0; s < i; ++s)
-                if (ran[s]) c.lighting->feedbackAccumulate(mVctCascades[s].lighting);
+        for (size_t s = 0; s < i; ++s)   // (a'): the sides' TLAS hits read the inner cascades too
+            if (ran[s]) c.lighting->feedbackAccumulate(mVctCascades[s].lighting);
     }
     // THE CARDS' INDIRECT (PHOTON-7 stage 5, 5-1): every cascade that moved this frame - a pass, an injection - adds its
     // bricks' moves into the resident cards' would-move, BEFORE the stop and resume rules clear the passed bits.

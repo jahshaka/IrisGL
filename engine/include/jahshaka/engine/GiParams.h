@@ -545,8 +545,8 @@ struct GiQualityFacts {
     /// THE VOXEL LIGHT'S WORK A FRAME (PHOTON-7 stage 4's hitch fix; L7: a budget is a count): a lamp's or the sun's
     /// relight of the voxels' direct term and the feedback's bounce passes each spend, every frame, the chain's whole
     /// work over THIS MANY FRAMES - the relight `chain voxels / lightWorkFrames` voxels, the feedback `chain bricks /
-    /// lightWorkFrames` brick-passes (8^3 bricks), the outermost cascade first (an inner cascade's light rests on the
-    /// outer ones'); what does not fit is carried, in a deterministic order, to the next frame. The physics allows the
+    /// lightWorkFrames` brick-passes (8^3 bricks; the relight's outermost first, the feedback's by residual: stage 3 of
+    /// MATERIAL-SWAP-1); what does not fit is carried, in a deterministic order, to the next frame. The physics allows the
     /// spread: the voxels' direct term feeds only the bounce (the screen's direct light is the forward pass, at once), so
     /// a lamp's indirect catching up over frames is not a pop, where one frame doing it all is a hitch. MEASURED on Bistro
     /// Interior at Epic (a 8 -> 12 lamp step, every brick of the four cascades in its 40 m range; 4080 SUPER, clocks
@@ -558,7 +558,7 @@ struct GiQualityFacts {
     /// change the outermost-first spend gave the outer cascades the whole count every frame and starved the inner ones):
     /// every cascade that owes work takes, every frame, a FLOOR of HALF its own share of each count - of the relight's,
     /// its voxels over the chain's, accumulated across frames until it pays a 4-plane slab; of the feedback's
-    /// brick-passes, its bricks over the chain's - and only the rest is spent outermost first. THE LAW: an owed
+    /// brick-passes, its bricks over the chain's, rounded up - and only the rest is spent as above. THE LAW: an owed
     /// cascade's floor alone pays its whole volume (its active bricks) in 2 x lightWorkFrames frames, whatever the rest
     /// of the chain owes; and a change that arrives during a relight's round never restarts it - it is owed to the next
     /// round.
