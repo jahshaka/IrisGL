@@ -1332,11 +1332,14 @@ namespace Ogre
             flags[0] = activation->all ? 1u : 0u;
             flags[1] = std::min( activation->numBoxes, PhotonFeedbackActivation::kMaxBoxes );
             for( uint32 b = 0u; b < flags[1]; ++b )
+            {
                 for( int a = 0; a < 3; ++a )
                 {
                     boxLo[4u * b + a] = activation->lo[b][a];
                     boxHi[4u * b + a] = activation->hi[b][a];
                 }
+                boxLo[4u * b + 3u] = ( activation->freshBoxes >> b ) & 1u;   // (a material swap's box: fresh bricks)
+            }
         }
         // (ACCUM counts every brick of every source: a side's TLAS hit reads its level by its distance to the camera
         // (10-2e) - a coarser cascade inside this box past this one's level radius, a finer one inside its own)

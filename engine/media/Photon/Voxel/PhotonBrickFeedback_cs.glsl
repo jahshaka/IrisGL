@@ -114,7 +114,7 @@ vulkan( layout( ogre_P0 ) uniform Params { )
 	// HIST and SELECT: x the frame's first call of the mode (HIST: the chain's histogram starts at 0; SELECT: the pool's
 	// cut is taken), y the chain's POOL (brick-passes), w this cascade's FLOOR
 	uniform uint4 fbFlags;
-	// PRE: the boxes of bricks [lo, hi) a listed region meets
+	// PRE: the boxes of bricks [lo, hi) a listed region meets (fbBoxLo w: 1 a material swap's box - its bricks are fresh)
 	uniform uint4 fbBoxLo[16];
 	uniform uint4 fbBoxHi[16];
 	// ACCUM: this cascade's box corner (world, xyz) and brick (metres, w); the source's; the source's bricks per axis
@@ -506,12 +506,21 @@ void main()
 		// 5), the store's words are this world point's (bit 10 clear: a fresh or whole-injected brick has had no pass) and
 		// no real move was measured (bit 11 clear); else the brick starts as before. A stopped brick left so is counted
 		// (args [16], a door).
+		// A MATERIAL SWAP MAKES ITS BRICKS FRESH (the B6 train's final read): word 5 measures the material that re-emits,
+		// so a brick a swap's box meets (its w word, fbBoxLo) has a sensitivity no pass measured yet - "cannot move" does
+		// not hold for it until its next pass measures it again (a black, non-specular surface swapped to a white one
+		// re-emits from that pass on; the swap's region takes no in-frame passes, MATERIAL-SWAP-1 stage 5)
 		const bool direct = fbMask[2u * i] != 0u;
 		bool met = fbFlags.x != 0u;
+		bool fresh = false;
 		// (the boxes' count at its law: the arrays hold 16, NONDET-1 D, R8-3)
-		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !met; ++k )
-			met = all( greaterThanEqual( b, fbBoxLo[k].xyz ) ) && all( lessThan( b, fbBoxHi[k].xyz ) );
-		const bool cannotMove =
+		for( uint k = 0u; k < min( fbFlags.y, 16u ) && !fresh; ++k )
+		{
+			const bool inBox = all( greaterThanEqual( b, fbBoxLo[k].xyz ) ) && all( lessThan( b, fbBoxHi[k].xyz ) );
+			met = met || inBox;
+			fresh = fresh || ( inBox && fbBoxLo[k].w != 0u );
+		}
+		const bool cannotMove = !fresh &&
 			fbState[s + 5u] == 0u && ( flags & ( FB_RAN | FB_CLEARED | FB_R_MEASURED ) ) == 0u;
 		const bool start = direct || ( met && !cannotMove );
 		if( met && !start && ( flags & 1u ) == 0u )

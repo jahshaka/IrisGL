@@ -6111,6 +6111,13 @@ void PhotonComponent::serviceRegions() {
             mover = mover && r.mover;
             material = material && r.material;
             Ogre::Vector3 lo = r.box.getMinimum(), hi = r.box.getMaximum();   // (cut to this cascade)
+            // (a swap's: ITS VOXELS reach the cell past its box, as the cells above - the voxeliser's conservative test -
+            // and the brick there is the swap's too: measured, a cube's top face on a brick boundary left the 168 halves
+            // above it dark, their brick never met - box.wake, the B6 train's fixer 4)
+            if (r.material) {
+                lo -= Ogre::Vector3(cell);
+                hi += Ogre::Vector3(cell);
+            }
             lo.makeCeil(box.getMinimum());
             hi.makeFloor(box.getMaximum());
             changed.push_back(RegionActivation{ Ogre::Aabb::newFromExtents(lo, hi),
@@ -7585,7 +7592,7 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
             const float brick = 8.0f * c.cell();
             const int dims = (c.resolution + 7) / 8;
             Ogre::Aabb all = Ogre::Aabb::BOX_NULL;
-            bool collapse = false;
+            bool collapse = false, anyFresh = false;
             // (the frame's region rebuilds' changed boxes join the list's lamps and edits as activations; a rebuild's own
             // listed cells do not activate - mRegionActivations' note)
             std::vector<RegionEntry> sources;
@@ -7604,10 +7611,14 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
                 // their own radiance (editActivationBox): a mover in the store darkens the floor around it. A MATERIAL's
                 // box occludes as it did (its coverage kept: setNodeMaterial): only its own bricks' light moved, and the
                 // bricks that see them follow by their resume test (MATERIAL-SWAP-1 stage 4, ruling 4) - its box alone.
+                // ITS BRICKS ARE FRESH (the B6 train's final read): their sensitivity measured the OLD material, so the
+                // feedback's refusal of a brick that cannot move waits for their next pass (PRE, the box's fresh bit)
                 const Ogre::Aabb act0 = e.kind == GiRegionKind::Edit ? editActivationBox(e.box) : e.box;
                 if (!box.intersects(act0)) continue;
                 all.merge(act0);
+                anyFresh = anyFresh || e.kind == GiRegionKind::Material;
                 if (act.numBoxes >= Ogre::PhotonFeedbackActivation::kMaxBoxes) { collapse = true; continue; }
+                if (e.kind == GiRegionKind::Material) act.freshBoxes |= 1u << act.numBoxes;
                 Ogre::uint32 *lo = act.lo[act.numBoxes], *hi = act.hi[act.numBoxes];
                 for (int a = 0; a < 3; ++a) {
                     lo[a] = Ogre::uint32(std::min(dims, std::max(0, int(std::floor((act0.getMinimum()[a] - corner[a]) / brick)))));
@@ -7615,8 +7626,9 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
                 }
                 ++act.numBoxes;
             }
-            if (collapse) {   // more boxes than the pass holds: their union, one box (conservative)
+            if (collapse) {   // more boxes than the pass holds: their union, one box (conservative: fresh if any member is)
                 act.numBoxes = 1u;
+                act.freshBoxes = anyFresh ? 1u : 0u;
                 for (int a = 0; a < 3; ++a) {
                     act.lo[0][a] = Ogre::uint32(std::min(dims, std::max(0, int(std::floor((all.getMinimum()[a] - corner[a]) / brick)))));
                     act.hi[0][a] = Ogre::uint32(std::min(dims, std::max(0, int(std::ceil((all.getMaximum()[a] - corner[a]) / brick)))));

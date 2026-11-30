@@ -111,13 +111,15 @@ namespace Ogre
     /** THE FEEDBACK'S ACTIVATIONS for one frame's pass (PHOTON-7 stage 4; PhotonVoxelLighting::feedbackActivate): every
         brick (`all`: a new placement, the sky or the sun changed), or the bricks [lo, hi) of up to kMaxBoxes boxes a
         listed region meets - beside the bricks whose direct term an injection changed this frame (the mask's own
-        word, always). */
+        word, always). `freshBoxes`, bit b: box b is a MATERIAL SWAP's - its bricks' sensitivity measured the old
+        material, so PRE wakes them whatever it read (PhotonBrickFeedback_cs.glsl, the box's w word). */
     struct PhotonFeedbackActivation
     {
         bool all = false;
         static constexpr uint32 kMaxBoxes = 16u;
         uint32 numBoxes = 0u;
         uint32 lo[kMaxBoxes][3] = {}, hi[kMaxBoxes][3] = {};
+        uint32 freshBoxes = 0u;
     };
     /// ONE LANDED READING OF THE FEEDBACK'S COUNTS (PhotonVoxelLighting::takeFeedbackReading): the frame it was taken in
     /// (the host's number), the bricks the frame's pass ran, those active after it, its stops and resumes, and the
