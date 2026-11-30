@@ -439,7 +439,10 @@ namespace Ogre
 
         // THE LIGHT's OWN castShadows (GATHER-TRUTH-1 stage 7, the owner's word 2026-11-30): a light that casts no
         // shadow in the raster pass is unshadowed in the voxels' direct too - the injection takes no shadow ray for it.
-        vctLight->kind[0] = light->getCastShadows() ? 1.0f : 0.0f;
+        // An AREA light always casts: its castShadows is ignored (Lights.h LightDesc::castShadows), and Ogre's flag on
+        // it is the raster backend's (OgreScene.cpp setLight: forced off, the backend cannot shadow an area light).
+        const bool casts = lightType == Light::LT_AREA_LTC || light->getCastShadows();
+        vctLight->kind[0] = casts ? 1.0f : 0.0f;
         vctLight->kind[1] = 0.0f;
         vctLight->kind[2] = 0.0f;
         vctLight->kind[3] = static_cast<float>( lightType );
