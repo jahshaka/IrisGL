@@ -11,14 +11,14 @@
 namespace iris { namespace format {
 
 struct Name {
-    const char *name;
-    int value;
+    const char *name = nullptr;
+    int value = 0;
 };
 
 /// One table: its rows in order.
 struct NameTable {
-    const Name *rows;
-    int count;
+    const Name *rows = nullptr;
+    int count = 0;
     /// The name of `value`; "" when the table has none.
     IRIS_DOCUMENT_API const char *nameOf(int value) const;
     /// The value named `name` into `out`; false (out unchanged) for a name the table does not hold.

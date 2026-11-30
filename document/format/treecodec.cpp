@@ -694,7 +694,7 @@ void decodeNode(const Value &n, const SceneNodePtr &node, const Value::Array &ma
 }
 
 struct Walk {
-    const std::unordered_set<std::string> *omitted;
+    const std::unordered_set<std::string> *omitted = nullptr;
     EncodeReport &report;
     Value::Array nodes, materials;
     std::unordered_map<std::string, int> table;   // a material's compact text -> its index
