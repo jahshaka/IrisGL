@@ -463,8 +463,9 @@ public:
         /// writer point after `frame` (the table that point reads is the one committed after the change). `mover`: the
         /// box is a MOVER's (a kGpuMover slot's swept box from the last closed list), under THE CONTRACT (it moves no
         /// rebuild count, no lighting serial, no chain owed); else an EDIT's (the dirty path's box: a still moved, an
-        /// arrival, a hide, a material), which keeps them.
-        struct RegionOwed { Ogre::Aabb box; bool mover = false; unsigned long long frame = 0; };
+        /// arrival, a hide, an edit), which keeps them. `material`: noted by material swaps alone (GiRegionKind::Material:
+        /// an edit's contract, its activation its own box).
+        struct RegionOwed { Ogre::Aabb box; bool mover = false; unsigned long long frame = 0; bool material = false; };
         std::vector<RegionOwed> regionOwed;
         /// ...and the DIRECT TERM'S RE-MARCH it owes because cascade `src` (this one or an outer one) re-voxelised `box`:
         /// the box's own cells (src = this cascade) and every voxel whose march toward a light reads it
@@ -877,8 +878,10 @@ public:
     /// `geometryVoxelsChanged == false` says NOTHING A VOXEL HOLDS MOVED — a
     /// LIGHT left the scene. No cascade owes a RE-VOXELISATION: a light is
     /// answered by a re-injection, which is what the dirty path does when
-    /// nothing geometric is marked (G1).
-    void invalidateGiCaches(const Ogre::Aabb *where, bool geometryVoxelsChanged);
+    /// nothing geometric is marked (G1). `kind`: the box's region kind (Edit, or a coverage-keeping material swap's
+    /// Material: OgreScene::setNodeMaterial).
+    void invalidateGiCaches(const Ogre::Aabb *where, bool geometryVoxelsChanged,
+                            GiRegionKind kind = GiRegionKind::Edit);
     /// ...and "somewhere" for the VOXELISER (the whole chain owes its rebuild, for its own reasons) while the CHANGED-
     /// REGION LIST knows where: `listed` (an attach's item, a flip's, a subtree's or a mesh's wearers' box) is its Edit
     /// box, never an overflow - the list's law: overflow only for "cannot say where" (PHOTON-7 stage 3's read F3).
@@ -1394,7 +1397,8 @@ private:
     /// call it unconditionally. NOT called at all where nothing a voxel holds
     /// moved — a light leaving the scene — which is what makes that a
     /// re-injection and nothing else.
-    void noteGiCascadeDirty(const Ogre::Aabb *box, const Ogre::Aabb *listed = nullptr);
+    void noteGiCascadeDirty(const Ogre::Aabb *box, const Ogre::Aabb *listed = nullptr,
+                            GiRegionKind kind = GiRegionKind::Edit);
     /// Marks every cascade whose box intersects the recorded dirty region (or
     /// all of them when the region is unknown) `pending`, and clears the region.
     /// `why` is the reason the monitor row will carry. Returns how many cascades
@@ -1610,6 +1614,10 @@ private:
     /// cascade re-placed before the mark has the members tested against it, so the union never marks a cascade no
     /// member reaches.
     std::vector<Ogre::Aabb> mGiDirtyMembers;
+    /// ...each member's kind, Material (a coverage-keeping swap's) or not: a marked box is a Material region only
+    /// when no other member meets it (markDirtyCascadesPending); the count of the Material members
+    std::vector<char> mGiDirtyMemberMaterial;
+    size_t mGiDirtyMaterialMembers = 0;
     /// THE LIST EMPTIED, everywhere it is (decision 18.1): the boxes, the scene-wide flag, and the union's state and
     /// members with them — a collapsed union never outlives its list.
     void clearCascadeDirty();
@@ -2031,8 +2039,9 @@ private:
         bool listedOnly = false;
     };
     /// THE FRAME'S REGION-REBUILD ACTIVATIONS (stage 8A): each changed box once (a mover's swept box, an edit's box) as
-    /// it was told, cut to the cascade that re-voxelised it - what runFeedback grows by the occlusion reach.
-    struct RegionActivation { Ogre::Aabb box; };
+    /// it was told, cut to the cascade that re-voxelised it - what runFeedback grows by the occlusion reach (an Edit's;
+    /// a Material's activates its box alone).
+    struct RegionActivation { Ogre::Aabb box; GiRegionKind kind = GiRegionKind::Edit; };
     std::vector<RegionActivation> mRegionActivations;
     std::vector<RegionEntry> mRegionsOpen;
     uint32_t mRegionOverflowOpen = 0u;

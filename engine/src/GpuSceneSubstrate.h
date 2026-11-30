@@ -149,6 +149,8 @@ public:
     /// The last walk's tails, counted where they are applied (the identity row reads them: the Atom routes and the
     /// material queue pushes the compose exercised).
     unsigned lastTailAtoms = 0u, lastTailQueues = 0u;
+    /// ...the material queue pushes, ever (GpuSceneStatus::noRowComposes)
+    unsigned long long tailQueuesEver = 0ull;
     /// THE COMPOSE'S DIGEST (the identity row, gpuscene.serialCompose): FNV-1a over each composed slot in replay
     /// order — its index, its staged row's bytes, its tail — so the parallel and the serial compose are compared
     /// byte for byte in one process. Computed only while the arm gpuscene.composeDigest is latched.

@@ -3058,7 +3058,7 @@ void PhotonComponent::clampProbeShapesToRegion(const Ogre::Aabb &region) {
     }
 }
 
-void PhotonComponent::invalidateGiCaches(const Ogre::Aabb *where, bool geometryVoxelsChanged) {
+void PhotonComponent::invalidateGiCaches(const Ogre::Aabb *where, bool geometryVoxelsChanged, GiRegionKind kind) {
     // INSIDE A STRUCTURE EDIT (beginStructureEdit) the cache invalidation and the staged build's rewind are
     // collected and applied once at its end; the changed BOX is noted now, per edit (the cascades each
     // need their own). Outside one, applied at once — as every caller has always had it.
@@ -3070,7 +3070,7 @@ void PhotonComponent::invalidateGiCaches(const Ogre::Aabb *where, bool geometryV
         applyGiInvalidation(restart);
     }
     if (geometryVoxelsChanged) {
-        noteGiCascadeDirty(where);
+        noteGiCascadeDirty(where, nullptr, kind);
         noteScrollEdit(where);    // ...and a scroll in flight whose TARGET it reaches (ENGINE-UPGRADE-U5)
     }
 }
@@ -3153,6 +3153,8 @@ void PhotonComponent::clearCascadeDirtyUnion() {
     mGiDirtySumVolume = 0.0;
     mGiDirtyReach = 0u;
     mGiDirtyMembers.clear();
+    mGiDirtyMemberMaterial.clear();
+    mGiDirtyMaterialMembers = 0;
 }
 
 void PhotonComponent::clearCascadeDirty() {
@@ -3161,13 +3163,14 @@ void PhotonComponent::clearCascadeDirty() {
     clearCascadeDirtyUnion();
 }
 
-void PhotonComponent::noteGiCascadeDirty(const Ogre::Aabb *box, const Ogre::Aabb *listed) {
+void PhotonComponent::noteGiCascadeDirty(const Ogre::Aabb *box, const Ogre::Aabb *listed, GiRegionKind kind) {
     if (mVctCascades.empty()) return;          // no chain: nothing to describe
     // THE EDIT'S REGION (PHOTON-7 stage 3): every box the dirty path is told is the changed-region list's, as told -
     // never a merged or collapsed one; "somewhere" is the list's overflow - unless the caller knows where (`listed`:
-    // the voxeliser is told "somewhere" for its own reasons, the list the box - stage 3's read F3).
-    if (box) appendRegion(GiRegionKind::Edit, *box);
-    else if (listed) appendRegion(GiRegionKind::Edit, *listed);
+    // the voxeliser is told "somewhere" for its own reasons, the list the box - stage 3's read F3). Its kind as told
+    // (an Edit, or a coverage-keeping swap's Material).
+    if (box) appendRegion(kind, *box);
+    else if (listed) appendRegion(kind, *listed);
     else noteRegionOverflow(kGiRegionOverflowSomewhere);
     if (mGiCascadeDirtyAll) return;            // already the strongest statement
     if (!box) { clearCascadeDirty(); mGiCascadeDirtyAll = true; return; }
@@ -3255,6 +3258,8 @@ void PhotonComponent::noteGiCascadeDirty(const Ogre::Aabb *box, const Ogre::Aabb
     // re-check against a re-placed cascade tests exactly what was noted, on every path (the stand-apart, a
     // re-collapse, the cap's merges).
     mGiDirtyMembers.push_back(*box);
+    mGiDirtyMemberMaterial.push_back(kind == GiRegionKind::Material ? 1 : 0);
+    if (kind == GiRegionKind::Material) ++mGiDirtyMaterialMembers;
     if (mGiDirtyCollapsed) {
         Ogre::Aabb merged = mGiCascadeDirtyBoxes.front();
         merged.merge(*box);
@@ -3326,6 +3331,14 @@ size_t PhotonComponent::markDirtyCascadesPending(GiStaleReason why) {
                           mGiDirtyPlacementSerial != mGiPlacementSerial;
     const std::vector<Ogre::Aabb> &boxes = replaced ? mGiDirtyMembers : mGiCascadeDirtyBoxes;
     const unsigned long long frame = giWriterFrame();
+    // A MATERIAL REGION (MATERIAL-SWAP-1 stage 4): a marked box no member but a coverage-keeping swap's meets - a merge
+    // with any other member's box is an Edit's (conservative: its activation grows by the occlusion reach)
+    const auto materialOnly = [this](const Ogre::Aabb &d) {
+        if (mGiDirtyMaterialMembers == 0) return false;
+        for (size_t m = 0; m < mGiDirtyMembers.size(); ++m)
+            if (!mGiDirtyMemberMaterial[m] && mGiDirtyMembers[m].intersects(d)) return false;
+        return true;
+    };
     for (VctCascade &c : mVctCascades) {
         // A CHANGE WITH NO BOX (the dirty-all path: a texture's death, a chain shape, a flush that cannot say where): the
         // whole cascade owes a rebuild, the scheduler's (one a frame, oldest first).
@@ -3348,7 +3361,7 @@ size_t PhotonComponent::markDirtyCascadesPending(GiStaleReason why) {
         for (const Ogre::Aabb &d : boxes)
             if (box.intersects(d)) {
                 hit = true;
-                c.regionOwed.push_back(VctCascade::RegionOwed{ d, false, frame });
+                c.regionOwed.push_back(VctCascade::RegionOwed{ d, false, frame, materialOnly(d) });
             }
         if (hit) ++marked;
     }
@@ -6073,6 +6086,7 @@ void PhotonComponent::serviceRegions() {
         const int res = int(c.resolution);
         std::vector<std::array<int, 6>> cells;
         bool mover = true;
+        bool material = true;   // (every owed box a coverage-keeping swap's: the cells are listed Material)
         std::vector<VctCascade::RegionOwed> keep;
         std::vector<RegionActivation> changed;
         for (const VctCascade::RegionOwed &r : c.regionOwed) {
@@ -6092,10 +6106,12 @@ void PhotonComponent::serviceRegions() {
             if (empty) continue;   // (it left this cascade's box: nothing of it here)
             cells.push_back(b);
             mover = mover && r.mover;
+            material = material && r.material;
             Ogre::Vector3 lo = r.box.getMinimum(), hi = r.box.getMaximum();   // (cut to this cascade)
             lo.makeCeil(box.getMinimum());
             hi.makeFloor(box.getMaximum());
-            changed.push_back(RegionActivation{ Ogre::Aabb::newFromExtents(lo, hi) });
+            changed.push_back(RegionActivation{ Ogre::Aabb::newFromExtents(lo, hi),
+                                                r.material ? GiRegionKind::Material : GiRegionKind::Edit });
         }
         c.regionOwed.swap(keep);
         if (cells.empty()) continue;
@@ -6136,7 +6152,7 @@ void PhotonComponent::serviceRegions() {
                 c.regionOwed.push_back(VctCascade::RegionOwed{
                     Ogre::Aabb::newFromExtents(corner + Ogre::Vector3(float(b[0]), float(b[1]), float(b[2])) * cell,
                                                corner + Ogre::Vector3(float(b[3]), float(b[4]), float(b[5])) * cell),
-                    mover, 0ull });
+                    mover, 0ull, material });
             continue;
         }
         c.lastCpuMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -6152,8 +6168,8 @@ void PhotonComponent::serviceRegions() {
             const Ogre::Aabb w = Ogre::Aabb::newFromExtents(
                 corner + Ogre::Vector3(float(b[0]), float(b[1]), float(b[2])) * cell,
                 corner + Ogre::Vector3(float(b[3]), float(b[4]), float(b[5])) * cell);
-            // LISTED (the contract): where the store's geometry changed, this cascade's
-            appendRegion(GiRegionKind::Edit, w, bit);
+            // LISTED (the contract): where the store's geometry changed, this cascade's (a swap's alone: its light)
+            appendRegion(material ? GiRegionKind::Material : GiRegionKind::Edit, w, bit);
             if (!mRegionsOpen.empty() && mRegionsOpen.back().box == w) mRegionsOpen.back().listedOnly = true;
             // ...and owed to this cascade's direct term and every inner cascade's march
             for (size_t j = 0; j <= i; ++j)
@@ -7570,14 +7586,17 @@ void PhotonComponent::runFeedback(bool forceAll, unsigned long long frame, size_
             for (const RegionEntry &e : mRegionsOpen)
                 if (!e.listedOnly) sources.push_back(e);
             for (const RegionActivation &a : mRegionActivations)
-                sources.push_back(RegionEntry{ a.box, GiRegionKind::Edit, 0u, false });
+                sources.push_back(RegionEntry{ a.box, a.kind, 0u, false });
             for (const RegionEntry &e : sources) {
-                if (e.kind != GiRegionKind::Lamp && e.kind != GiRegionKind::Edit) continue;
+                if (e.kind != GiRegionKind::Lamp && e.kind != GiRegionKind::Edit && e.kind != GiRegionKind::Material)
+                    continue;
                 // AN EDIT'S BOX IS GEOMETRY, AND GEOMETRY OCCLUDES (PHOTON-7 stage 8A): what the changed cells now block
                 // or no longer block - the sky, another wall's bounce - changes the gather of every brick that SEES them,
                 // and a stopped brick's resume test bounds the radiance its sources move, not a visibility its sources
                 // gained or lost. The bricks it activates are those that see the box under a solid angle worth a code of
-                // their own radiance (editActivationBox): a mover in the store darkens the floor around it.
+                // their own radiance (editActivationBox): a mover in the store darkens the floor around it. A MATERIAL's
+                // box occludes as it did (its coverage kept: setNodeMaterial): only its own bricks' light moved, and the
+                // bricks that see them follow by their resume test (MATERIAL-SWAP-1 stage 4, ruling 4) - its box alone.
                 const Ogre::Aabb act0 = e.kind == GiRegionKind::Edit ? editActivationBox(e.box) : e.box;
                 if (!box.intersects(act0)) continue;
                 all.merge(act0);
@@ -9007,7 +9026,7 @@ void PhotonComponent::markFieldFromRegions() {
         return;
     }
     for (const GiChangedRegion &r : mRegionsClosed.regions)
-        if (r.kind == GiRegionKind::Edit) mIfd->markBox(toOgre(r.lo), toOgre(r.hi));
+        if (r.kind == GiRegionKind::Edit || r.kind == GiRegionKind::Material) mIfd->markBox(toOgre(r.lo), toOgre(r.hi));
 }
 
 void PhotonComponent::recordField(const FrameWork &w) {

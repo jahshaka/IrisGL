@@ -1360,7 +1360,38 @@ bool OgreScene::setNodeMaterial(NodeId id, MaterialId matId) {
         // change re-derives the reflector — an ordinary swap leaves it armed.
         const bool reflector = mReflectors.count(id) != 0;
         const bool wasTwoSided = reflector && planar::isTwoSided(n.item);
+        // WHAT THE VOXELS' COVERAGE READS OF A WORN DATABLOCK (MATERIAL-SWAP-1 stage 4): the voxeliser covers a piece by
+        // its area x saturate(the row's alpha x the diffuse map's alpha) (Voxelizer_piece_cs.any, the coverage), the row's
+        // alpha the transparency or 0 for an additive blend (PhotonVoxelMaterial.cpp), each side its own where the cull
+        // is none. A swap between two that read alike moves no occluder: a Material region (its own bricks); any other
+        // swap is an Edit's (the occlusion reach).
+        struct Coverage {
+            float transparency = 1.0f;
+            int mode = 0, cull = 0;
+            bool additive = false;
+            const void *alphaMap = nullptr;
+            bool operator==(const Coverage &o) const {
+                return transparency == o.transparency && mode == o.mode && cull == o.cull && additive == o.additive &&
+                       alphaMap == o.alphaMap;
+            }
+        };
+        const auto coverageOf = [](const Ogre::SubItem *sub) {
+            Coverage c;
+            const Ogre::HlmsDatablock *db = sub->getDatablock();
+            c.cull = int(db->getMacroblock()->mCullMode);
+            if (db->getCreator()->getType() == Ogre::HLMS_PBS) {
+                const auto *pbs = static_cast<const Ogre::HlmsPbsDatablock *>(db);
+                c.transparency = pbs->getTransparency();
+                c.mode = int(pbs->getTransparencyMode());
+                c.additive = pbs->getTransparencyMode() != Ogre::HlmsPbsDatablock::None &&
+                             pbs->getBlendblock()->mDestBlendFactor == Ogre::SBF_ONE;
+                c.alphaMap = pbs->getTexture(Ogre::PBSM_DIFFUSE);
+            }
+            return c;
+        };
+        const Coverage before = coverageOf(n.item->getSubItem(0));
         wearDatablock(n.item, wornDatablock(n, rec));   // the node's cull; the old twin may be free
+        const bool sameCoverage = before == coverageOf(n.item->getSubItem(0));
         markShadowShapeDirty(n);
         n.item->setVisibilityFlags(itemVisibilityFlags(n, rec.unlit, rec.distortion));
         nameForGeomSig(n);   // its GI channel may have changed: the signature re-reads it (U4 stage 3)
@@ -1368,11 +1399,15 @@ bool OgreScene::setNodeMaterial(NodeId id, MaterialId matId) {
         fileSubGroup(n, rec);   // on-top or not, blended or not: the new material decides (GIZMO-ORDER-1)
         markGpuSlotDirty(n);   // its flags word and its queue just changed
         n.materialRef = matId;
+        // THE SWAP CONVERTS IN ITS OWN FRAME (MATERIAL-SWAP-1 stage 4): the slot queued here, at the drain, is converted
+        // by this frame's prepare (PhotonComponent::convertPendingMaterials) before the frame's compose - which then
+        // writes the new material's row word, never a row-less one (the compose's own queue is a frame late)
+        if (n.itemSlot != size_t(-1)) mPhoton.queueMaterialSlot(uint32_t(n.itemSlot));
         if (!rec.unlit) {
             // The voxels inside this box hold the old albedo — only the cascades
-            // the box reaches owe a rebuild (G1).
+            // the box reaches owe a rebuild (G1); a Material region where the coverage is kept.
             Ogre::Aabb box = n.item->getWorldAabbUpdated();
-            invalidateGiCaches(&box);
+            mPhoton.invalidateGiCaches(&box, true, sameCoverage ? GiRegionKind::Material : GiRegionKind::Edit);
         } else if (probeSeesItem(n)) {
             staleProbeGrid(GiStaleReason::Moved);
         }

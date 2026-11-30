@@ -895,6 +895,7 @@ const Table<GpuSceneStatus> &Record<GpuSceneStatus>::table()
         JAH_FIELD(GpuSceneStatus, lastCopyMs),
         JAH_FIELD(GpuSceneStatus, lastScanMicros),
         JAH_FIELD(GpuSceneStatus, feedNotifies),
+        JAH_FIELD(GpuSceneStatus, noRowComposes),
     });
     return t;
 }

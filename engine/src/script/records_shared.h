@@ -48,6 +48,7 @@ JAH_ENUM_NAMES(GiStaleReason, {JAH_ENUMERATOR(GiStaleReason, None), JAH_ENUMERAT
 JAH_ENUM_NAMES(GiRegionKind, {JAH_ENUMERATOR(GiRegionKind, Slab), JAH_ENUMERATOR(GiRegionKind, Card),
                               JAH_ENUMERATOR(GiRegionKind, Edit), JAH_ENUMERATOR(GiRegionKind, Mover),
                               JAH_ENUMERATOR(GiRegionKind, MoverShadow), JAH_ENUMERATOR(GiRegionKind, LampShadow),
-                              JAH_ENUMERATOR(GiRegionKind, Lamp), JAH_ENUMERATOR(GiRegionKind, CardScene)});
+                              JAH_ENUMERATOR(GiRegionKind, Lamp), JAH_ENUMERATOR(GiRegionKind, CardScene),
+                              JAH_ENUMERATOR(GiRegionKind, Material)});
 
 }}}  // namespace jahshaka::engine::script

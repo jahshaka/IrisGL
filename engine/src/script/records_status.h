@@ -63,7 +63,7 @@ JAH_RECORD_COUNT(PublishedFrame::AtomHidden, 3);
 JAH_RECORD_COUNT(MobilityStatus, 3);
 JAH_RECORD_COUNT(RigStats, 4);
 JAH_RECORD_COUNT(SceneChangeStats, 5);
-JAH_RECORD_COUNT(GpuSceneStatus, 14);
+JAH_RECORD_COUNT(GpuSceneStatus, 15);
 JAH_RECORD_COUNT(PublishedFrame::NodeCount, 2);
 JAH_RECORD_COUNT(PublishedFrame::RigPoses, 2);
 JAH_RECORD_COUNT(BonePose, 3);

@@ -32,6 +32,10 @@ struct GpuSceneStatus {
     /// traced set, the card candidates) — each one is that many visits for each. A
     /// still frame adds none; a mover frame adds one per moved slot.
     unsigned long long feedNotifies = 0;
+    /// THE ROW-LESS COMPOSES, ever (MATERIAL-SWAP-1 stage 4): GI-visible or ray-traced slots composed with no material
+    /// row (kNoMaterialWord: the store had not converted the datablock they wear - a voxel gather skips them, a hit
+    /// reads no row). A swap converts in its own frame: it adds none.
+    unsigned long long noRowComposes = 0;
 };
 
 // --- THE GPU SCENE (SPECS/atom/A3_GPU_SCENE_SLICE_DESIGN.md) ----------------

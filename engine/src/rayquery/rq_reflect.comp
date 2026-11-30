@@ -385,8 +385,9 @@ uint restHitKind( vec3 x, float r )
 		const vec3 lo = regionLo( k ).xyz - vec3( r ), hi = regionHi( k ).xyz + vec3( r );
 		if( !( all( greaterThanEqual( x, lo ) ) && all( lessThanEqual( x, hi ) ) ) )
 			continue;
-		if( kind == kRegionEdit || kind == kRegionLamp || kind == kRegionLampShadow || kind == kRegionCardScene )
-			return 2u;   // (a scene change: CardScene is a relight a scene write caused - 8B (A))
+		if( kind == kRegionEdit || kind == kRegionLamp || kind == kRegionLampShadow || kind == kRegionCardScene ||
+			kind == kRegionMaterial )
+			return 2u;   // (a scene change: CardScene is a relight a scene write caused - 8B (A); Material a swap)
 		inSlab = inSlab || kind == kRegionSlab;
 		found = 1u;   // (Card, Slab)
 	}

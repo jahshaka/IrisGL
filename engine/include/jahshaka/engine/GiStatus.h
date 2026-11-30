@@ -25,7 +25,7 @@ enum class GiRegionKind : uint32_t {
     /// committed one
     Slab = 1,
     Card = 2,          ///< a relit card's instance box (the cards' plan), one per instance however many of its cards
-    Edit = 3,          ///< the dirty path's box: geometry or a voxel input changed there (a move, an arrival, a material)
+    Edit = 3,          ///< the dirty path's box: geometry or a voxel input changed there (a move, an arrival, an edit)
     Mover = 4,         ///< a moved or skin-posed ray-tier slot's SWEPT box: its bounds this frame joined with last frame's
     /// ...a shadow-casting mover's swept box again, as the occluder of the SUN: its shadow lies along -toSun from it
     /// (GiChangedRegions::toSun) - an AABB of the extrusion would inflate by up to the shadow's 60 m length
@@ -37,8 +37,11 @@ enum class GiRegionKind : uint32_t {
     /// carried through the cache - its readers resume at once. Card (2) is the cache refining (a capture, an eviction,
     /// a convergence round): an estimate converging, the readers' slew.
     CardScene = 8,
+    /// a same-mesh material swap's item box whose two materials cover alike (OgreScene::setNodeMaterial): its voxels'
+    /// light changed, no occluder moved - only its own bricks wake (MATERIAL-SWAP-1 stage 4, ruling 4)
+    Material = 9,
 };
-constexpr unsigned kGiRegionKindCount = 9u;   ///< indexed by the kind's value (0 unused)
+constexpr unsigned kGiRegionKindCount = 10u;   ///< indexed by the kind's value (0 unused)
 constexpr unsigned kGiRegionCap = 128u;       ///< regions a list holds; past it boxes MERGE (never an overflow)
 /// "CANNOT SAY WHERE" (GiChangedRegions::overflow, bits): the sun changed (a directional light, the cloud layer's
 /// shadow on it) or the sky did (the environment, the ambient, the fog) - every sun- or sky-lit cache changed - or a

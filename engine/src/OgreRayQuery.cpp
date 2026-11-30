@@ -7869,7 +7869,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         if (!sceneChange && restIn.regionCount && closed.available)
             for (const GiChangedRegion &r : closed.regions)
                 if (r.kind == GiRegionKind::Mover || r.kind == GiRegionKind::Edit || r.kind == GiRegionKind::Lamp ||
-                    r.kind == GiRegionKind::LampShadow || r.kind == GiRegionKind::CardScene) {
+                    r.kind == GiRegionKind::LampShadow || r.kind == GiRegionKind::CardScene ||
+                    r.kind == GiRegionKind::Material) {
                     sceneChange = true;   // (8B (A): a light write's or its relights' close - the store's bricks follow it)
                     break;
                 }
@@ -14476,9 +14477,11 @@ unsigned long long PhotonComponent::reflectionReadsKey() const {
 
 /// THE RESTART KEY (PHOTON-GATHER-1d fix round): the discontinuities the pixel
 /// history cannot follow — the lighting (giLightingSerial: a light or sky write
-/// through refreshGiLighting, an injection landing, a cascade rebuild), a
-/// material write (the surface cache's precise door counts it; the voxels'
-/// re-inject moves the lighting serial) and the cloud layer's GI change. NOT
+/// through refreshGiLighting, an injection landing, a cascade rebuild), EVERY
+/// material write (mMaterialEditSerial, the reflection's key's own: a write on a
+/// mesh with no cards moves no card count and, when no voxel input changed, no
+/// lighting serial - OPEN_REDS 66, MATERIAL-SWAP-1 stage 4's E1; the surface
+/// cache's counts beside it) and the cloud layer's GI change. NOT
 /// the transform epoch: a mover's per-frame write is followed per pixel by the
 /// reprojection, and a scene with one would otherwise never settle.
 unsigned long long PhotonComponent::gatherRestartKey() const {
@@ -14488,6 +14491,7 @@ unsigned long long PhotonComponent::gatherRestartKey() const {
         key *= 1099511628211ull;
     };
     fold(giLightingSerial());
+    fold(mMaterialEditSerial);
     fold(mScene.cloudGiSerial());
     fold(mScene.completionSerial());   // (COLD-BOOT-1 item 3: a frame become complete is a new picture - the rest anew)
     if (mSurfaceCache) {

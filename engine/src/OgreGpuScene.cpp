@@ -1088,7 +1088,7 @@ void OgreScene::composeGpuInstance(const Node &n, const Ogre::Matrix4 &world, bo
 
 void OgreScene::applyComposeTail(const Node &n, const ComposeTail &tail) const {
     if (tail.atom) ++mSubstrate.lastTailAtoms;
-    if (tail.queueMaterial) ++mSubstrate.lastTailQueues;
+    if (tail.queueMaterial) { ++mSubstrate.lastTailQueues; ++mSubstrate.tailQueuesEver; }
     // (the identity row's digest: the tail, in the order it is applied — decision 18.4)
     if (n.itemSlot != size_t(-1)) {
         const unsigned char t[2] = { 'T', (unsigned char)((tail.atom ? 1u : 0u) | (tail.queueMaterial ? 2u : 0u) |
@@ -2056,6 +2056,7 @@ GpuSceneStatus OgreScene::gpuSceneStatus() const {
     st.lastCopyMs = mGpuScene.lastCopyMs();
     st.lastScanMicros = mGpuScanMicros;
     st.feedNotifies = mGpuScene.notifies();
+    st.noRowComposes = mSubstrate.tailQueuesEver;
     return st;
 }
 
