@@ -478,11 +478,18 @@
 											float3( 0.0f, 0.0f, 0.0f ) ) *
 									   ( material.metalness * specW * ( 1.0f / 0.96f ) ) +
 									   f0Rel * specW;
-				cAlbedo		= voxelMergeWeigh3( voxelMergeQuantize3( finalDiffuse.xyz *
-																	 ( 1.0f - material.metalness ) ),
-												weight );
-				cMetal		= voxelMergeWeigh4( voxelMergeQuantize4( float4( specRel, specW ) ),
-												weight );
+				// THE LOBES ROUND DOWN (MATERIAL-SWAP-1 stage 4, the band's law: a voxel never re-emits more than
+				// the largest lobe of its surfaces - energy conservation). What the bounce re-emits, a' = rho
+				// ( 1 - Es-bar ) + Es-bar, rises with the albedo and with F0 kS and kS; their exact area means
+				// stay inside the pieces' range, but a piece's value x its weight ROUNDED TO NEAREST onto the
+				// grid moves the mean by up to 1 / 2 unit a piece over the voxel's weight W - up for a sliver
+				// ( 0.9 w rounds to w for w < 5: albedo 1 ), measured +2.4e-4 (box) and +2.4e-3 (the pair's
+				// sphere poles) over the surfaces' 0.9. Both the value and the product round DOWN here: the
+				// mean is then at most the largest surface's value, and lower by under one unit a piece over W.
+				cAlbedo		= ( uint3( clamp( finalDiffuse.xyz * ( 1.0f - material.metalness ), 0.0f, VOXEL_MERGE_CLAMP ) *
+									   VOXEL_MERGE_SCALE ) * weight ) >> 12u;
+				cMetal		= ( uint4( clamp( float4( specRel, specW ), 0.0f, VOXEL_MERGE_CLAMP ) * VOXEL_MERGE_SCALE ) *
+								weight ) >> 12u;
 				cEmissive		= voxelMergeWeigh3( voxelMergeEmissiveQuantize( finalEmissive,
 													 uintBitsToFloat( g_voxelEmissiveMax[uint( vx + 4 * vy + 16 * vz )] ) ),
 													 weight );
