@@ -324,31 +324,51 @@
 		polyA[2] = tri.v[2];
 		uint numA = 3u;
 
+		// THE TWO POLYGONS ARE TOUCHED BY LITERAL INDICES ONLY (DYN-INDEX-1: a local array indexed by a
+		// non-constant is the driver's miscompile class): the walks are written out over the nine slots, each
+		// under its count (the old loops' bound), a push a switch on the count; the face loop stays a loop.
 		for( uint face=0u; face<6u && numA >= 3u; ++face )
 		{
 			bool strict = ( face & 1u ) != 0u;
 			uint numB = 0u;
-			for( uint i=0u; i<numA; ++i )
+			@foreach( 9, ji )
+			if( @jiu < numA )
 			{
-				float3 pa = polyA[i];
-				float3 pb = polyA[( i + 1u ) == numA ? 0u : ( i + 1u )];
+				// the edge from slot i to slot i + 1, the last back to slot 0 (slot 8 is the last when it is read)
+				float3 pa = polyA[@ji];
+				float3 pb = ( @jiu + 1u ) == numA ? polyA[0] : polyA[( @ji + 1 ) % 9];
 				float sa = voxelFaceSide( pa, face, lo, hi );
 				float sb = voxelFaceSide( pb, face, lo, hi );
 				bool ina = strict ? ( sa > 0.0f ) : ( sa >= 0.0f );
 				bool inb = strict ? ( sb > 0.0f ) : ( sb >= 0.0f );
 				if( ina && numB < 9u )
 				{
-					polyB[numB] = pa;
+					switch( numB )
+					{
+					@foreach( 9, jb )
+					case @jbu: polyB[@jb] = pa; break;
+					@end
+					}
 					++numB;
 				}
 				if( ina != inb && numB < 9u )
 				{
-					polyB[numB] = pa + ( pb - pa ) * ( sa / ( sa - sb ) );
+					const float3 cut = pa + ( pb - pa ) * ( sa / ( sa - sb ) );
+					switch( numB )
+					{
+					@foreach( 9, jb )
+					case @jbu: polyB[@jb] = cut; break;
+					@end
+					}
 					++numB;
 				}
 			}
-			for( uint i=0u; i<numB; ++i )
-				polyA[i] = polyB[i];
+			@end
+			// the copy back AFTER the walk (the walk reads polyA)
+			@foreach( 9, jc )
+			if( @jcu < numB )
+				polyA[@jc] = polyB[@jc];
+			@end
 			numA = numB;
 		}
 
@@ -356,16 +376,19 @@
 		float3 weighted = float3( 0.0f, 0.0f, 0.0f );
 		if( numA >= 3u )
 		{
-			// Relative to the voxel's centre: the fan's cross products stay small.
+			// Relative to the voxel's centre: the fan's cross products stay small. The fan's triangles
+			// ( 0, i, i + 1 ) for i = 1 .. numA - 2, written out.
 			float3 p0 = polyA[0] - voxelCentre;
-			for( uint i=1u; i + 1u<numA; ++i )
+			@foreach( 8, jf, 1 )
+			if( @jfu + 1u < numA )
 			{
-				float3 p1 = polyA[i] - voxelCentre;
-				float3 p2 = polyA[i + 1u] - voxelCentre;
+				float3 p1 = polyA[@jf] - voxelCentre;
+				float3 p2 = polyA[@jf + 1] - voxelCentre;
 				float a = length( cross( p1 - p0, p2 - p0 ) );
 				area += a;
 				weighted += a * ( p0 + p1 + p2 );
 			}
+			@end
 		}
 		pieceCentre = area > 0.0f ? voxelCentre + weighted / ( 3.0f * area ) : voxelCentre;
 		return 0.5f * area;
