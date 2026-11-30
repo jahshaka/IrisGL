@@ -263,6 +263,30 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 		}                                                                                         \
 	JAH_RQ_LOOP_END_
 
+/// THE FRONT-FACE LOOP (the buried origin, jah_ray_origin.glsl jahRayOriginBuried) - a query started with
+/// JAH_RQ_FLAGS_NO_OPAQUE over a segment along the unit `n` hands back every triangle on it, each once: the bool `front`
+/// turns true at the first SOLID one (its alpha mask's) whose wound normal faces against `n` - a front face, in whatever
+/// order the traversal meets them; a back face (the point's own) is passed. The query ends there; bounded like every
+/// other, `cut` a bool the caller declares and reads.
+#define JAH_RQ_PROCEED_FRONT( q, n, front, cut )                                                  \
+	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
+		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                        \
+			jahAlphaSolid( uint( jahRqCustomIndex( q, false ) ), uint( jahRqInstanceId( q, false ) ),   \
+						   uint( jahRqGeometry( q, false ) ), uint( jahRqPrimitive( q, false ) ),       \
+						   jahRqBary( q, false ) ) )                                                    \
+		{                                                                                         \
+			vec3 jahFWound_;                                                                      \
+			if( jahHitWoundNormal( uint( jahRqCustomIndex( q, false ) ), uint( jahRqGeometry( q, false ) ), \
+								   uint( jahRqPrimitive( q, false ) ), jahRqObjectToWorld( q, false ),     \
+								   jahFWound_ ) &&                                                    \
+				dot( jahFWound_, ( n ) ) < 0.0 )                                                  \
+			{                                                                                     \
+				( front ) = true;                                                                 \
+				jahRqTerminate( q );                                                              \
+			}                                                                                     \
+		}                                                                                         \
+	JAH_RQ_LOOP_END_
+
 /// THE LOOP every ray query runs in place of `while( jahRqProceed( q ) ) {}`:
 /// a triangle candidate (only an alpha-tested instance makes one) is confirmed
 /// where its mask is solid. `cut` a bool the caller declares and reads first (a cut ray answers as occluded).

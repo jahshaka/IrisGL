@@ -126,7 +126,10 @@ vec3 jahViewRayOrigin( vec3 world, vec3 geomN, float carried, float pointError, 
 ///   THE BACK-FACE RULE: the segment starts BEHIND the surface by the point's own error - its float bound plus
 ///     `pointError`, what its reconstruction adds (the caller's: a voxel side's stored position quantum, a card
 ///     texel's depth quantum) - so a face lying ON the point (within its error) is crossed; the point's OWN face is
-///     crossed from behind, a back face, and is ignored. (Never a constant length: the error is the point's.)
+///     crossed from behind, a back face, and is ignored: the segment goes on past it (every triangle on the segment is
+///     looked at, JAH_RQ_PROCEED_FRONT - a closest-hit query stopped at the own face and never saw a front face a
+///     fraction of a millimetre beyond it: rtreflect.contact (d), spikes/gt1/GT1-LAUNCH37.md (M2)). (Never a constant
+///     length: the error is the point's.)
 ///   THIN GAPS: a surface facing this one across a gap WIDER than the lift is not crossed, so the origin samples; a
 ///     gap THINNER than the lift is crossed, so no sample - its rays would start beyond the facing surface.
 ///   WHO CALLS IT: every CACHE consumer - the voxel sides (rq_voxel_sides.comp) and the card gather
@@ -138,21 +141,11 @@ bool jahRayOriginBuried( vec3 surface, vec3 geomN, vec3 origin, float pointError
 	const float behind = jahRayFloatBound( surface, 0.0 ) + max( pointError, 0.0 );
 	const float lift = length( origin - surface );
 	JahRq q;
-	JAH_RQ_INIT( q, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), mask, surface - geomN * behind, 0.0, geomN,
-						   behind + lift );
-	bool cut;
-	JAH_RQ_PROCEED( q, cut )
-	if( cut )
-		return true;   // a cut ray answers as occluded (jah_rq_alpha.glsl THE BOUND): buried, no sample
-	if( jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE )
-		return false;
-	vec3 wound;
-	const bool known =
-		jahHitWoundNormal( uint( jahRqCustomIndex( q, true ) ),
-						   uint( jahRqGeometry( q, true ) ),
-						   uint( jahRqPrimitive( q, true ) ),
-						   jahRqObjectToWorld( q, true ), wound );
-	return known && dot( wound, geomN ) < 0.0;   // a front face crossed (a back face - the point's own - ignored)
+	JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, mask, surface - geomN * behind, 0.0, geomN, behind + lift );
+	bool front = false, cut;
+	JAH_RQ_PROCEED_FRONT( q, geomN, front, cut )
+	// a front face crossed; a cut ray answers as occluded (jah_rq_alpha.glsl THE BOUND): buried, no sample
+	return front || cut;
 }
 
 /// A CACHE POINT's DISTANCE BEHIND ITS OWN SURFACE (s_h; GATHER-TRUTH-1 stage 6, the lead's ruling on
