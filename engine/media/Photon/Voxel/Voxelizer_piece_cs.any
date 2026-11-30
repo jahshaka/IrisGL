@@ -996,15 +996,19 @@
 		{
 			const uint3 jahTakenP = voxelMergeAxisUnpack( sumAxisP ) - jahCovBeforeP;
 			const uint3 jahTakenN = voxelMergeAxisUnpack( sumAxisN ) - jahCovBeforeN;
-			for( uint q = 0u; q < 6u; ++q )
+			// (the six halves and their five sums written out, q and k constants: DYN-INDEX-1, a local array indexed by
+			// a non-constant is the driver's miscompile class)
+			@foreach( 6, jq )
 			{
+				const uint q = @jqu;
 				const uint a = q % 3u;
 				const uint addAxis = q < 3u ? accAxisP[a] : accAxisN[a];
 				const uint taken = q < 3u ? jahTakenP[a] : jahTakenN[a];
 				uint sums[5];
-				for( uint k = 0u; k < 5u; ++k )
-					sums[k] = voxelMergeHalfTaken( g_voxelSums[( 38u + q * 5u + k ) * 64u + gl_LocalInvocationIndex],
-												   addAxis, taken );
+				@foreach( 5, jk )
+				sums[@jk] = voxelMergeHalfTaken( g_voxelSums[( 38u + q * 5u + @jku ) * 64u + gl_LocalInvocationIndex],
+												 addAxis, taken );
+				@end
 				jahHalfWord[2u * q] = voxelMergeHalfAddCentroid(
 					OGRE_imageLoad3D( voxelMergeAccum, voxelMergeUvw( voxelCel, 22u + 2u * q ) ).x, sums[0], sums[1] );
 				jahHalfWord[2u * q + 1u] = voxelMergeHalfAddNormal(
@@ -1020,6 +1024,7 @@
 				OGRE_imageWrite3D1( voxelMergeAccum, voxelMergeUvw( voxelCel, 34u + q ),
 									uint4( jahHalfDepthMask[q], 0u, 0u, 0u ) );
 			}
+			@end
 		}
 
 
@@ -1095,8 +1100,9 @@
 			{
 				const uint3 jahSumP = voxelMergeAxisUnpack( sumAxisP );
 				const uint3 jahSumN = voxelMergeAxisUnpack( sumAxisN );
-				for( uint a = 0u; a < 3u; ++a )
+				@foreach( 3, ja )
 				{
+					const uint a = @jau;
 					// (each half's TWO-SIDED bit in the low bit of its first centroid channel - VoxelMerge_piece_cs.any)
 					const float4 side = voxelMergeTwoSidedFlag(
 						float4( voxelMergeHalfCentroid( jahHalfWord[2u * a], jahSumP[a] ),
@@ -1120,6 +1126,7 @@
 						OGRE_imageWrite3D4( voxelHalfNrmZTex, voxelCelUvw, nrm );
 					}
 				}
+				@end
 			}
 		@else
 			// JAHSHAKA fork ad452604a+155a56bf8 (was 0087): THE BRANCH THAT CANNOT FOLLOW THE FLOAT STORE.
