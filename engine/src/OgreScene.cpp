@@ -765,6 +765,23 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     back.sceneSeconds = sceneSeconds();
     back.frameSceneSeconds = mClock.dt;
     back.gi = giStatus();
+    // THE SETTLE (USAGE-STATS-1 stage 3): stamp A, the start, moves to this frame when it broke the rest (a view's
+    // gather restart or moved frame, the field's write: noteGiRestBroken) or the rest's true -> false edge; stamp B,
+    // on the false -> true edge, banks the frames from the start. Per scene, folded over every view.
+    const bool atRest = back.gi.giAtRest;
+    if (mGiRestBroken || (!atRest && mGiAtRestLast)) mGiSettleStart = frame;
+    mGiRestBroken = false;
+    if (atRest && !mGiAtRestLast) {
+        mGiSettleLast = frame - mGiSettleStart;
+        ++mGiSettles;
+        mGiSettleTotal += mGiSettleLast;
+        mGiSettleMax = std::max(mGiSettleMax, mGiSettleLast);
+    }
+    mGiAtRestLast = atRest;
+    back.gi.settles = mGiSettles;
+    back.gi.settleFramesLast = mGiSettleLast;
+    back.gi.settleFramesTotal = mGiSettleTotal;
+    back.gi.settleFramesMax = mGiSettleMax;
     back.atmosphere = publishedAtmosphere();
     back.giApplied = mFrameApplied.gi;
     // THE SCENE'S STATUS (ENGINE-UPGRADE-U3 stage 2): each the getter's own answer, read once here at the close.

@@ -759,6 +759,14 @@ struct GiStatus {
     // drained record that carries the scene's GI (an environment frame). Cumulative counts, and the live state.
     unsigned long long schedulerPushes = 0;          ///< configurations applied (a from-scratch answer each)
     unsigned long long schedulerResolves = 0;        ///< re-solves: settles + explicit refreshes
+    // ---- THE SETTLE (USAGE-STATS-1 stage 3) -------------------------------------
+    // The published frames from the LAST frame that broke the rest (a view's gather restart or moved frame, the
+    // field's write, the rest's true -> false edge: each moves the start, so a drag's frames are never inside it) to the
+    // frame `giAtRest` went false -> true. Cumulative over the scene's life (a boundary read loses nothing); GI off: 0.
+    unsigned long long settles = 0;                  ///< rests reached after a break
+    unsigned long long settleFramesLast = 0;         ///< the last settle's frames
+    unsigned long long settleFramesTotal = 0;        ///< every settle's frames, summed
+    unsigned long long settleFramesMax = 0;          ///< the longest settle's frames
     bool               settlePending = false;        ///< a change waits for the stability window
     unsigned           settleStableFrames = 0;       ///< environment frames it has held still so far
     bool               gestureActive = false;        ///< the drained record's gesture (FrameInputScene::gesture)
