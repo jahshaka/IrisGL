@@ -17,27 +17,32 @@
 
 namespace jahshaka::engine::detail {
 
-/// One sample's interval in ms on the device's timestamp clock (only differences are meaningful).
+/// One sample's BEGIN in ms on the device's timestamp clock (only differences are meaningful) and its DURATION. The
+/// duration is never re-derived as end - begin: at a large begin (an epoch-scale clock) that difference loses the
+/// duration's low bits, and a childless row would no longer own its whole span (REDS-C's final read).
 struct OwnTimeSpan {
     double begin = 0.0;
-    double end = 0.0;
+    double ms = 0.0;
 };
 
-/// The row's own time: (parent.end - parent.begin) - the length of the union of `children` - or, when a child lies
-/// outside the parent by more than `eps`, minus the largest time a child lies outside (a breach). An own time within
-/// `eps` below 0 is 0 (the rounding). `children` is taken by value: it is sorted here.
+/// The row's own time: parent.ms - the length of the union of `children` (each placed at its begin less the parent's)
+/// - or, when a child lies outside the parent by more than `eps`, minus the largest time a child lies outside (a
+/// breach). An own time within `eps` below 0 is 0 (the rounding). `children` is taken by value: it is sorted here.
 inline double ownTimeMs(OwnTimeSpan parent, std::vector<OwnTimeSpan> children, double eps)
 {
     double outside = 0.0;
-    for (const OwnTimeSpan &c : children)
-        outside = std::max(outside, std::max(parent.begin - c.begin, c.end - parent.end));
+    for (const OwnTimeSpan &c : children) {
+        const double lo = c.begin - parent.begin;
+        outside = std::max(outside, std::max(-lo, lo + c.ms - parent.ms));
+    }
     if (outside > eps) return -outside;
     std::sort(children.begin(), children.end(),
               [](const OwnTimeSpan &a, const OwnTimeSpan &b) { return a.begin < b.begin; });
     double covered = 0.0, runBegin = 0.0, runEnd = 0.0;
     bool open = false;
     for (const OwnTimeSpan &c : children) {
-        const double b = std::max(c.begin, parent.begin), e = std::min(c.end, parent.end);
+        const double lo = c.begin - parent.begin;
+        const double b = std::max(lo, 0.0), e = std::min(lo + c.ms, parent.ms);
         if (e <= b) continue;
         if (open && b <= runEnd) { runEnd = std::max(runEnd, e); continue; }
         if (open) covered += runEnd - runBegin;
@@ -46,7 +51,7 @@ inline double ownTimeMs(OwnTimeSpan parent, std::vector<OwnTimeSpan> children, d
         open = true;
     }
     if (open) covered += runEnd - runBegin;
-    const double own = (parent.end - parent.begin) - covered;
+    const double own = parent.ms - covered;
     return own < 0.0 && own > -eps ? 0.0 : own;
 }
 

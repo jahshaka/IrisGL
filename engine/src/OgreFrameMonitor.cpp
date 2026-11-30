@@ -450,7 +450,7 @@ void FrameMonitor::retirePending(bool all) {
             const auto spanOf = [&](unsigned id, float ms) {
                 const auto b = pf.sampleBegin.find(id);
                 const double begin = b != pf.sampleBegin.end() ? b->second : 0.0;
-                return OwnTimeSpan{ begin, begin + double(ms) };
+                return OwnTimeSpan{ begin, double(ms) };
             };
             const auto bubbleOf = [&](unsigned id) {
                 const auto b = mRowBubble.find(id);
