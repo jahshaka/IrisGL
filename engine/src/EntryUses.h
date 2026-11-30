@@ -33,9 +33,13 @@ enum : std::uint8_t { kUsesMicrocode = 1, kUsesCompute = 2, kUsesHlmsBase = 16 }
 /// Entry -> the launch it was last used in.
 using UseTable = std::map<UseKey, std::uint32_t>;
 
-/// THE STAMP: an entry used this launch is stamped with it; one the table does not hold is stamped with it too (a new
-/// entry, or a sidecar that was lost: nothing is evictable on a missing stamp); one unused keeps its stamp.
-std::uint32_t stampByUse(const UseTable &previous, const UseKey &key, bool used, std::uint32_t launch);
+/// THE STAMP: an entry used this launch is stamped with it; one unused keeps its stamp. One the table does not hold:
+/// with a TRUSTED table (read intact at this launch's load) it is a NEW entry nothing used - a recompile, a replay's
+/// compile (SHADER-REDS: a recompile is not a use; it was stamped "used now", so a warm-up's used list held every
+/// recompiled recipe, 113 modules against 45) - stamped with the launch before this one (at least 1): never this
+/// launch's use, and the newest of the evictable stamps; with a table that was lost it is stamped with this launch
+/// (nothing is evictable on a missing stamp).
+std::uint32_t stampByUse(const UseTable &previous, const UseKey &key, bool used, std::uint32_t launch, bool trusted);
 
 /// entry-uses.bin's bytes ("JAHUSES2", the launch that wrote it, the count, the entries, a trailing 128-bit checksum of
 /// all before it), and its read: false for bytes that are not a whole, intact table of this format (the caller stamps

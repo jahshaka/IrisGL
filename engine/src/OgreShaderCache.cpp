@@ -428,10 +428,11 @@ void ShaderCache::applyLayerKeys() {
 }
 
 // THE LAST-USED STAMPS (SHADER-SYSTEM-1 F10; EntryUses.h says why).
-std::uint32_t stampByUse(const UseTable &previous, const UseKey &key, bool used, std::uint32_t launch) {
+std::uint32_t stampByUse(const UseTable &previous, const UseKey &key, bool used, std::uint32_t launch, bool trusted) {
     if (used) return launch;
     const auto it = previous.find(key);
-    return it != previous.end() && it->second <= launch ? it->second : launch;
+    if (it != previous.end() && it->second <= launch) return it->second;
+    return trusted && launch > 1u ? launch - 1u : launch;
 }
 
 namespace {
@@ -1569,7 +1570,7 @@ bool ShaderCache::runWrite(PendingWrite &job) {
     UseTable next;
     std::set<std::pair<std::uint8_t, std::uint32_t>> held;
     auto stamp = [&](const UseKey &k, bool used) {
-        const std::uint32_t s = stampByUse(job.uses, k, used, job.launch);
+        const std::uint32_t s = stampByUse(job.uses, k, used, job.launch, job.stampsTrusted);
         next[k] = s;
         held.insert({ k.layer, s });
     };
