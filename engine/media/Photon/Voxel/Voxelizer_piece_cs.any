@@ -139,13 +139,16 @@
 
 		GeometryRow row = geometryTable[mesh.geomRow];
 
-		for( uint i=0u; i<3u; ++i )
+		// the three corners by literal indices (DYN-INDEX-1: a local array indexed by a loop counter is the driver's
+		// miscompile class)
+		@foreach( 3, jv )
 		{
-			uint idx = geomIndex( row, mesh.firstIndex + triIdx * 3u + i );
-			retVal.v[i]		= geomPosition( row, idx );
-			retVal.n[i]		= geomNormal( row, idx );
-			retVal.uv[i]	= geomUv( row, idx );
+			uint idx = geomIndex( row, mesh.firstIndex + triIdx * 3u + @jvu );
+			retVal.v[@jv]		= geomPosition( row, idx );
+			retVal.n[@jv]		= geomNormal( row, idx );
+			retVal.uv[@jv]	= geomUv( row, idx );
 		}
+		@end
 
 		return retVal;
 	}
@@ -736,11 +739,10 @@
 					// vertices - the arithmetic the deleted second-fetch box made, value for value.
 					Triangle tri = getTriangle( triIdx, instance.mesh PARAMS_ARG );
 
-					for( uint i=0; i<3u; ++i )
-					{
-						tri.v[i] = mul( float4( tri.v[i], 1.0f ), instance.worldTransform );
-						tri.n[i] = mul( tri.n[i], toFloat3x3( instance.worldTransform ) );
-					}
+					@foreach( 3, jv )
+						tri.v[@jv] = mul( float4( tri.v[@jv], 1.0f ), instance.worldTransform );
+						tri.n[@jv] = mul( tri.n[@jv], toFloat3x3( instance.worldTransform ) );
+					@end
 					const float3 triMin = min( min( tri.v[0], tri.v[1] ), tri.v[2] );
 					const float3 triMax = max( max( tri.v[0], tri.v[1] ), tri.v[2] );
 					Aabb triAabb;
