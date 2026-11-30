@@ -42,6 +42,8 @@ add_library(IrisDocument SHARED
     assets/vertexlayout.cpp
     assets/vertexlayout.h
     export.h
+    format/assetkeys.cpp
+    format/assetkeys.h
     format/format.cpp
     format/format.h
     format/materialcodec.cpp
