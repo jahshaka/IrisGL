@@ -399,11 +399,13 @@ vec3 shEvalAt( uint i, vec3 n, int bands )
 	jahShBasis9( n, y );
 	// coefficient k at the record's flat floats 3k..3k+2, read by literal swizzles in k's order (DYN-INDEX-1: no local
 	// array indexed by a non-constant); bands is 4 or 9 (main), so the L2 coefficients 4..8 and their vec4s 3..6 are
-	// read only when bands > 4
+	// read only when bands > 4. THE SUM IS `precise` (no contraction): written out, its multiply-adds were fused by the
+	// driver into FMAs the rolled loop over a local array never got - a different rounding, a different picture (the
+	// selftest's mover hash moved; NVIDIA 615.71.09); unfused it is the loop's sum, bit for bit.
 	const vec4 s0 = records.r[i].sh[0];
 	const vec4 s1 = records.r[i].sh[1];
 	const vec4 s2 = records.r[i].sh[2];
-	vec3 e = vec3( 0.0 );
+	precise vec3 e = vec3( 0.0 );
 	e += vec3( s0.x, s0.y, s0.z ) * y[0];
 	e += vec3( s0.w, s1.x, s1.y ) * y[1];
 	e += vec3( s1.z, s1.w, s2.x ) * y[2];
