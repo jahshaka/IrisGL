@@ -56,8 +56,10 @@ float jahHitSpecularAlbedoWord( int k )
 #define JAH_LAMP_ONLY_DECLARED
 int jahLampOnly = -1;
 #endif
-vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float sunVis, uvec4 lampBits,
-						uvec4 lampIds[12] )
+/// THE TABLE SLOT of lamp `id` in card `card`'s lamp table, or -1 (jahCardLampSlot's answer, read from the card table in
+/// place - the INCLUDER defines it: jah_rq_card.glsl, where the table is bound)
+int jahCardLampSlotAt( uint card, uint id );
+vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float sunVis, uvec4 lampBits, uint card )
 {
 	const uvec2 a = JAH_HIT_TABLE;
 	if( ( a.x | a.y ) == 0u )
@@ -94,7 +96,7 @@ vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float
 			L = d / dist;
 			// ITS OWN BIT: its world id (word 31) in the card's lamp table, or the overflow's byte past it
 			const uint id = T.u[o + 31u];
-			const int slot = jahCardLampSlot( lampIds, id );
+			const int slot = jahCardLampSlotAt( card, id );
 			const float lampVis = slot >= 0 ? jahSunVisLamp( lampBits, uint( slot ) ) : jahSunVisRest( lampBits );
 			vis = lampVis * jahLightAttenuation( dist, v1.w, v2.w );
 			if( type == 2 )
