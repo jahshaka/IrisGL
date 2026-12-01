@@ -319,7 +319,10 @@ struct CardSceneView {
     /// the gather's consumer refused last frame (its build in flight or its set not built). The landing that completes
     /// the frame opens the demand window (the completion serial: PhotonGi's demand change) and the first cards are
     /// captured then - so while a reader is owed the capture pass's permutations are ASKED FOR NOW, in the ahead class
-    /// (SurfaceCache::planRequestOnly), over the items below.
+    /// (SurfaceCache::planRequestOnly), over the items below. A LANDED reader is owed too while the frame is INCOMPLETE
+    /// (REDS-C2: a route never gates again once landed - RayQueryTier::routeSetBuilt - so the startup gate's world, created
+    /// afresh after its readers landed, never asked its floor's capture permutation and the editor's first capture built
+    /// it in its frame); a complete frame ends it, so a scene at rest pays nothing.
     bool readerOwed = false;
     /// THE TEST DOOR "cards.force": one card held resident (`forcedCardMode` +1) or absent (-1), by its node and its index
     /// in the instance's layout (0: none).

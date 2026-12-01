@@ -4984,8 +4984,8 @@ public:
     void cardCandidateAt(uint32_t slot, CardSceneView &view, bool requestOffer) const;
     /// Fills view.candidates with the slots asked for that can hold cards, and view.itemSlots (PHOTON-7 stage 5, 5-2).
     void cardCandidates(const std::vector<uint32_t> &slots, CardSceneView &view);
-    /// A card reader's route owed last frame (the reflection's or the gather's consumer refused: P3's route bits), the
-    /// measuring arm shaders.aheadPassOff excepted (CardSceneView::readerOwed).
+    /// A card reader's route owed last frame (the reflection's or the gather's consumer refused: P3's route bits), or
+    /// landed in an incomplete frame, the measuring arm shaders.aheadPassOff excepted (CardSceneView::readerOwed).
     bool cardReaderOwed() const;
     /// The request-only capture slot's offer: the card-eligible items of a bounded span of item slots from `cursor`
     /// (CardSceneView::requestCandidates, requestWalked; SurfaceCache::planRequestOnly).
