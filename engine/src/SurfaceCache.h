@@ -856,11 +856,12 @@ private:
     Ogre::TextureGpu *mRadiance = nullptr;
     std::string mRadianceFormatName;
     /// The relight job and its two per-frame tables: the cards to relight
-    /// (80 bytes each) and the scene's lights in world space (a 16-byte count,
-    /// then 80 bytes a light).
+    /// (272 bytes each) and the frame's lights in world space (a 16-byte count, each
+    /// relight slot's own list, then 144 bytes a light: OgreSurfaceCache.cpp kListWords).
     Ogre::HlmsComputeJob *mLightJob = nullptr;
     Ogre::UavBufferPacked *mRelightBuffer = nullptr;
     Ogre::UavBufferPacked *mLightBuffer = nullptr;
+    unsigned mLightCapacity = 0u;            ///< the light records mLightBuffer holds (it grows to a frame's slots)
     std::vector<unsigned> mRelight;          ///< this frame's relight list: indices into mCards
     std::vector<Ogre::Aabb> mRelitBoxes;     ///< relitInstanceBoxes(): the departed and compacted cards' instances
     std::vector<unsigned> mRelitInstances;   ///< ...their instance indices (the late relights' filter)
@@ -1009,7 +1010,8 @@ private:
     unsigned long long mIndirectRelights = 0ull;
     unsigned long long mInvalidIndirect = 0ull;
     bool mIndirectOnLastRelight = false;
-    /// Lights past kMaxCardLights last relight, and whether the cache has said so.
+    /// The lights reaching the last relight's cards, the most one card's list could not hold (past
+    /// cardlights::kCardLights), and whether the cache has said so.
     unsigned mLightsInRange = 0u;
     unsigned mLightsDropped = 0u;
     bool mLightsDroppedLogged = false;
@@ -1069,8 +1071,9 @@ private:
     std::vector<int> mSlotCard;
     unsigned long long mIndirectReported = 0ull, mIndirectByRegion = 0ull, mIndirectOverflows = 0ull;
     bool ensureIndirectBuffers();
-    /// The relight's light list, made (empty) before a trace binds it (rq_card_movers.comp binds it in every mode).
-    Ogre::UavBufferPacked *ensureLightBuffer();
+    /// The relight's light buffer, made (empty) before a trace binds it (rq_card_movers.comp binds it in every mode),
+    /// and grown to hold `lights` records (the relight's frame slots).
+    Ogre::UavBufferPacked *ensureLightBuffer(unsigned lights = 0u);
     /// THE LAMPS' TRACE (PHOTON-7 stage 5, 5-3): its records (the relight's, the lift in float 3), and its counts.
     std::vector<float> mLampCpu;
     unsigned long long mLampTraces = 0ull;

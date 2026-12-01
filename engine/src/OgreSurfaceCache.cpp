@@ -8,6 +8,7 @@
 #include "photon/PhotonDispatch.h"
 #include "CardReportLayout.h"
 #include "CardGrid.h"
+#include "CardLightList.h"
 
 #include <OgreCamera.h>
 #include <OgreItem.h>
@@ -628,6 +629,7 @@ void SurfaceCache::destroyAll() {
         mCardBoxDelta.reset(nullptr);
         if (mRelightBuffer) { vao->destroyUavBuffer(mRelightBuffer); mRelightBuffer = nullptr; }
         if (mLightBuffer) { vao->destroyUavBuffer(mLightBuffer); mLightBuffer = nullptr; }
+        mLightCapacity = 0u;
         if (mGiBuffer) { vao->destroyUavBuffer(mGiBuffer); mGiBuffer = nullptr; }
         for (ReportTicket &t : mReportReadings) {
             t.ticket.reset();
@@ -2122,8 +2124,13 @@ void SurfaceCache::photonUpdate() {
 namespace {
 /// The most cards one frame relights (the relight list's size, 80 B a card).
 constexpr unsigned kMaxRelights = 1024u;
-/// The most lights the job sums (144 B a light after a 16 B count).
-constexpr unsigned kMaxCardLights = 64u;
+/// THE LIGHT BUFFER (GT1-LAMPS, CardLightList.h): a 16 B count, then every relight slot's OWN LIST (kCardLights 16-bit
+/// light slots, kListEnd-terminated: 128 B a card, 128 KB for kMaxRelights), then the frame's light records (144 B a
+/// light; the buffer grows to the frame's slots). jah_card_sunvis.glsl's kJahCardLightListWords is kListWords.
+constexpr unsigned kListWords = kMaxRelights * cardlights::kCardLights / 2u;
+static_assert(kListWords == 32768u && kListWords % 4u == 0u, "jah_card_sunvis.glsl's kJahCardLightListWords");
+/// The first light record's float (the count's four, then the lists).
+constexpr size_t kLightsAt = 4u + size_t(kListWords);
 /// A relight record: rect, the capture camera, the three axes, and THE CARD'S LAMP TABLE (kCardLampTable = 48 world
 /// ids: PHOTON-7 stage 5, 5-3; 10-4 R9 (3)) - 272 B.
 constexpr unsigned kRelightFloats = 20u + kCardLampTable;
@@ -2371,13 +2378,14 @@ void SurfaceCache::relightCards() {
     // SCENE'S ONE LIGHT LIST (P1C-LIGHT-LIST, SceneLightList.h) — never from the
     // frame's global list: that list is culled against the frame's visible
     // cameras, and a card lights a surface OFF screen (the reader is a ray hit),
-    // so a lamp no camera sees this frame must still light it. The list is
+    // so a lamp no camera sees this frame must still light it. The FRAME's list is
     // range-culled against the box of THIS FRAME'S RELIT CARDS (each card's capture
     // volume; a light whose range misses every one of them lights no texel the job
-    // writes — the shader's own per-texel range test says the same) and, past the
-    // job's 64, the first 64 of the list's one order (peak intensity x range^2: SceneLightList),
-    // the rest COUNTED (lightsDropped).
-    // P2d makes it per card. ONE source, the sun included: the one light whose
+    // writes — the shader's own per-texel range test says the same), in the list's one
+    // order, with NO budget; then EACH CARD SUMS ITS OWN LIST (GT1-LAMPS, CardLightList.h:
+    // the lights reaching its own box, its kCardLights largest shares at it, a function of
+    // the card alone - never of the cards relit beside it), the rest COUNTED (lightsDropped).
+    // ONE source, the sun included: the one light whose
     // visibility is the captured shadow term is the light the capture's shadow
     // node gave its PSSM maps, which is the frame's rule applied to the same list
     // — the first visible shadow-casting directional light in creation order
@@ -2386,7 +2394,7 @@ void SurfaceCache::relightCards() {
     const Ogre::Light *sun = cardSun();
     SceneLightList::Consumer consumer;
     consumer.area = true;
-    consumer.budget = kMaxCardLights;
+    consumer.budget = 0u;   // (the frame's list unbounded: each card's own is bounded, CardLightList.h)
     {
         Ogre::Vector3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
         for (unsigned idx : mRelight) {
@@ -2404,12 +2412,58 @@ void SurfaceCache::relightCards() {
     }
     SceneLightList::Selection chosen;
     sceneLightListOf(mSceneMgr).select(mSceneMgr, consumer, chosen);
-    mLightCpu.assign(4u + size_t(kMaxCardLights) * kLightFloats, 0.0f);
-    unsigned numLights = 0u;
-    const unsigned dropped = chosen.overBudget;
-    for (const Ogre::Light *l : chosen.lights) {
+    // ---- EACH RELIT CARD'S OWN LIST (GT1-LAMPS; OPEN_REDS 1.15, the lead's ruling (a)): CardLightList.h's pick over
+    // the frame's list - the lights reaching the card's box (the list's own test), its kCardLights largest shares, a tie
+    // to the lower index of the list's one order - and its LAMP TABLE (PHOTON-7 stage 5, 5-3): the kept POINT AND SPOT
+    // lamps of the largest shares, the first kCardLampTable, kept in the world order. The bits the trace writes and the
+    // relight and the readers read index the table. The cards' GPU records carry it, so a table that changed re-syncs
+    // them before the readers run this frame. AN AREA LIGHT IS NEVER IN THE TABLE (the 5-3 fix): its visibility is
+    // fractional, sampled over its rectangle, and it takes the fractional byte with the lamps past the table (counted:
+    // the byte is exact for one of them a card).
+    std::vector<cardlights::Light> frameLights(chosen.lights.size());
+    for (size_t li = 0; li < chosen.lights.size(); ++li) {
+        const Ogre::Light *l = chosen.lights[li];
+        cardlights::Light &fl = frameLights[li];
         const Ogre::Light::LightTypes type = l->getType();
-        float *o = &mLightCpu[4u + size_t(numLights) * kLightFloats];
+        fl.kind = type == Ogre::Light::LT_DIRECTIONAL ? cardlights::Kind::Directional
+                  : type == Ogre::Light::LT_AREA_LTC  ? cardlights::Kind::Area
+                                                      : cardlights::Kind::PointSpot;
+        const Ogre::ColourValue c = l->getDiffuseColour() * l->getPowerScale();
+        fl.peak = std::max(c.r, std::max(c.g, c.b));
+        if (fl.kind == cardlights::Kind::Directional) continue;
+        const Ogre::Vector3 p = l->getParentNode()->_getDerivedPosition();
+        fl.pos[0] = p.x; fl.pos[1] = p.y; fl.pos[2] = p.z;
+        if (fl.kind == cardlights::Kind::Area) {
+            Ogre::Vector3 corner[4];
+            detail::lightextras::areaLightCorners(l, corner);
+            fl.area = float((corner[1] - corner[0]).crossProduct(corner[3] - corner[0]).length());
+        }
+    }
+    std::vector<cardlights::CardAt> cardsAt(mRelight.size());
+    std::vector<SceneLightList::Consumer> cardBoxes(mRelight.size());
+    for (size_t i = 0; i < mRelight.size(); ++i) {
+        const CardRec &c = mCards[mRelight[i]];
+        const float hd = c.halfDepth + captureMargin(c.halfDepth);
+        const Ogre::Vector3 ext(std::fabs(c.u.x) * c.halfU + std::fabs(c.v.x) * c.halfV + std::fabs(c.d.x) * hd,
+                                std::fabs(c.u.y) * c.halfU + std::fabs(c.v.y) * c.halfV + std::fabs(c.d.y) * hd,
+                                std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
+        cardBoxes[i].boxMin = c.centre - ext;
+        cardBoxes[i].boxMax = c.centre + ext;
+        for (int k = 0; k < 3; ++k) { cardsAt[i].centre[k] = c.centre[k]; cardsAt[i].axis[k] = c.d[k]; }
+    }
+    std::vector<cardlights::Card> picks;
+    cardlights::Frame frame;
+    cardlights::buildFrame(frameLights, cardsAt,
+                           [&](size_t i, unsigned li) { return SceneLightList::reaches(chosen.lights[li], cardBoxes[i]); },
+                           kCardLampTable, picks, frame);
+    const unsigned numLights = unsigned(frame.slotLight.size());
+    mLightCpu.assign(kLightsAt + size_t(numLights) * kLightFloats, 0.0f);
+    static_assert(sizeof(std::uint16_t) * 2u == sizeof(float), "two slots a word");
+    std::memcpy(&mLightCpu[4u], frame.lists.data(), frame.lists.size() * sizeof(std::uint16_t));
+    for (unsigned s = 0; s < numLights; ++s) {
+        const Ogre::Light *l = chosen.lights[frame.slotLight[s]];
+        const Ogre::Light::LightTypes type = l->getType();
+        float *o = &mLightCpu[kLightsAt + size_t(s) * kLightFloats];
         const Ogre::ColourValue c = l->getDiffuseColour() * l->getPowerScale();
         const bool area = type == Ogre::Light::LT_AREA_LTC;   // every area light is LTC (PHOTON-7 7-0)
         if (type == Ogre::Light::LT_DIRECTIONAL) {
@@ -2445,76 +2499,26 @@ void SurfaceCache::relightCards() {
         o[18] = l->getSpotlightFalloff();
         const unsigned id = lampIdOf(l);   // THE LAMP'S WORLD ID (the cards' lamp tables name it), as bits
         std::memcpy(&o[19], &id, sizeof(id));
-        ++numLights;
     }
-    std::vector<size_t> pointsHere;     // per relit card: its point and spot lamps (the trace's rays, counted below)
-    std::vector<unsigned> areasHere;    // ...and its area lights
-    // ---- EACH RELIT CARD'S LAMP TABLE (PHOTON-7 stage 5, 5-3): the list's POINT AND SPOT lamps that reach the card's
-    // box - the list's own test, in its one world order - the first 16, or when more reach it the 16 with the largest
-    // share of its direct (the lamp's peak channel through its falloff and cosine at the card's centre), kept in the
-    // world order. The bits the trace writes and the relight and the readers read index it. The cards' GPU records
-    // carry it, so a table that changed re-syncs them before the readers run this frame. AN AREA LIGHT IS NEVER IN
-    // THE TABLE (the 5-3 fix): its visibility is fractional, sampled over its rectangle, and it takes the fractional
-    // byte with the lamps past the table (counted: the byte is exact for one of them a card).
+    std::vector<size_t> pointsHere(mRelight.size(), 0u);    // per relit card: its kept point and spot lamps (the trace's rays)
+    std::vector<unsigned> areasHere(mRelight.size(), 0u);   // ...and its kept area lights
+    unsigned droppedMax = 0u;
     {
         bool tableChanged = false;
-        std::vector<std::pair<float, unsigned>> reach;   // (share, the light's index in the list)
-        pointsHere.assign(mRelight.size(), 0u);
-        areasHere.assign(mRelight.size(), 0u);
         for (size_t i = 0; i < mRelight.size(); ++i) {
             CardRec &c = mCards[mRelight[i]];
-            const float hd = c.halfDepth + captureMargin(c.halfDepth);
-            const Ogre::Vector3 ext(std::fabs(c.u.x) * c.halfU + std::fabs(c.v.x) * c.halfV + std::fabs(c.d.x) * hd,
-                                    std::fabs(c.u.y) * c.halfU + std::fabs(c.v.y) * c.halfV + std::fabs(c.d.y) * hd,
-                                    std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
-            SceneLightList::Consumer box;
-            box.boxMin = c.centre - ext;
-            box.boxMax = c.centre + ext;
-            reach.clear();
-            double total = 0.0;
-            unsigned areaHere = 0u;
-            for (unsigned li = 0; li < numLights; ++li) {
-                const Ogre::Light *l = chosen.lights[li];
-                if (l->getType() == Ogre::Light::LT_DIRECTIONAL || !SceneLightList::reaches(l, box)) continue;
-                if (l->getType() == Ogre::Light::LT_AREA_LTC) {
-                    ++areaHere;
-                    continue;
-                }
-                const float *o = &mLightCpu[4u + size_t(li) * kLightFloats];
-                const Ogre::Vector3 toL = Ogre::Vector3(o[0], o[1], o[2]) - c.centre;
-                const float d = std::max(toL.length(), 1e-3f);
-                const float peak = std::max(o[4], std::max(o[5], o[6]));
-                const float share = peak * std::max(0.0f, c.d.dotProduct(toL / d)) / std::max(d * d, 1e-6f);
-                reach.emplace_back(share, li);
-                total += double(share);
-            }
-            mCardLampsMax = std::max(mCardLampsMax, unsigned(reach.size()));
-            mCardAreaLampsMax = std::max(mCardAreaLampsMax, areaHere);
-            c.areaLampCount = areaHere;
-            c.fractionalCount = areaHere + (reach.size() > kCardLampTable ? unsigned(reach.size()) - kCardLampTable : 0u);
-            pointsHere[i] = reach.size();   // (in the table or past it: one ray each)
-            areasHere[i] = areaHere;
-            if (reach.size() > kCardLampTable) {
-                std::vector<std::pair<float, unsigned>> byShare = reach;
-                std::stable_sort(byShare.begin(), byShare.end(),
-                                 [](const std::pair<float, unsigned> &a, const std::pair<float, unsigned> &b) {
-                                     return a.first > b.first;
-                                 });
-                double over = 0.0;
-                for (size_t k = kCardLampTable; k < byShare.size(); ++k) over += double(byShare[k].first);
-                byShare.resize(kCardLampTable);
-                std::sort(byShare.begin(), byShare.end(),
-                          [](const std::pair<float, unsigned> &a, const std::pair<float, unsigned> &b) {
-                              return a.second < b.second;   // back into the world order
-                          });
-                reach.swap(byShare);
-                if (total > 0.0) mLampOverflowShareMax = std::max(mLampOverflowShareMax, float(over / total));
-            }
+            const cardlights::Card &pick = picks[i];
+            mCardLampsMax = std::max(mCardLampsMax, pick.pointSpot);
+            mCardAreaLampsMax = std::max(mCardAreaLampsMax, pick.area);
+            c.areaLampCount = pick.area;
+            c.fractionalCount = pick.area + (pick.pointSpot > kCardLampTable ? pick.pointSpot - kCardLampTable : 0u);
+            pointsHere[i] = pick.pointSpot;   // (in the table or past it: one ray each)
+            areasHere[i] = pick.area;
+            droppedMax = std::max(droppedMax, pick.dropped);
+            mLampOverflowShareMax = std::max(mLampOverflowShareMax, float(pick.tableOverShare));
             unsigned ids[kCardLampTable] = {};
-            for (size_t k = 0; k < reach.size(); ++k) {
-                std::memcpy(&ids[k], &mLightCpu[4u + size_t(reach[k].second) * kLightFloats + 19u], sizeof(unsigned));
-            }
-            const unsigned n = unsigned(reach.size());
+            for (size_t k = 0; k < pick.table.size(); ++k) ids[k] = lampIdOf(chosen.lights[pick.table[k]]);
+            const unsigned n = unsigned(pick.table.size());
             if (n != c.lampCount || std::memcmp(ids, c.lampIds, sizeof(ids)) != 0) {
                 c.lampCount = n;
                 std::memcpy(c.lampIds, ids, sizeof(ids));
@@ -2527,21 +2531,20 @@ void SurfaceCache::relightCards() {
             syncBuffers();
         }
     }
-    // A LIGHT THE JOB CANNOT HOLD is counted every frame and SAID once per cache.
+    // A LIGHT A CARD'S LIST CANNOT HOLD is counted every frame and SAID once per cache.
     mLightsInRange = chosen.inRange;
-    mLightsDropped = dropped;
-    if (dropped && !mLightsDroppedLogged) {
+    mLightsDropped = droppedMax;
+    if (droppedMax && !mLightsDroppedLogged) {
         mLightsDroppedLogged = true;
         Ogre::LogManager::getSingleton().logMessage(
-            "Jahshaka cards: " + std::to_string(dropped) + " of " + std::to_string(chosen.inRange) +
-            " light(s) in range of the relit cards are beyond the card relight's " +
-            std::to_string(kMaxCardLights) + " (the dimmest there) and were not summed into the card radiance");
+            "Jahshaka cards: " + std::to_string(droppedMax) + " light(s) reaching one relit card are beyond its own " +
+            std::to_string(cardlights::kCardLights) +
+            " (the smallest shares at it) and were not summed into its radiance");
     }
     const Ogre::uint32 count[4] = { numLights, 0u, 0u, 0u };
     std::memcpy(mLightCpu.data(), count, sizeof(count));
 
     const size_t relightElems = kMaxRelights * kRelightFloats / 4u;   // vec4s
-    const size_t lightElems = 1u + size_t(kMaxCardLights) * kLightFloats / 4u;
     {
         // THE PHASE's OWN UPLOADS ARE A ROW (REDS-C): cards.light is an aggregate, so its first recorded command must be a
         // child's - the stretch before it is excluded from the phase's own time (OwnTimeLaw.h)
@@ -2550,10 +2553,13 @@ void SurfaceCache::relightCards() {
             mRelightBuffer = vao->createUavBuffer(relightElems, 16u, 0, mRelightCpu.data(), false);
         else
             mRelightBuffer->upload(mRelightCpu.data(), 0, mRelight.size() * kRelightFloats / 4u);
-        if (!mLightBuffer)
-            mLightBuffer = vao->createUavBuffer(lightElems, 16u, 0, mLightCpu.data(), false);
-        else
-            mLightBuffer->upload(mLightCpu.data(), 0, 1u + size_t(numLights) * kLightFloats / 4u);
+        // THE LIGHT BUFFER GROWS to the frame's slots (a power of two, kCardLights at least); the old one's free waits
+        // out the frames in flight (the VaoManager's delayed blocks). Then the count with the relit cards' lists, and
+        // the slots' records.
+        if (!ensureLightBuffer(numLights)) { mRelight.clear(); mVct = nullptr; return; }
+        mLightBuffer->upload(mLightCpu.data(), 0, 1u + mRelight.size() * cardlights::kCardLights / 8u);
+        if (numLights)
+            mLightBuffer->upload(&mLightCpu[kLightsAt], kLightsAt / 4u, size_t(numLights) * kLightFloats / 4u);
     }
 
     // ---- THE LAMPS' VISIBILITY (PHOTON-7 stage 5, 5-3): every relit card's texels traced toward the list's point and
@@ -2568,7 +2574,7 @@ void SurfaceCache::relightCards() {
     bool lampsUntraced = false;
     {
         unsigned lamps = 0u;
-        for (unsigned i = 0; i < numLights; ++i) lamps += mLightCpu[4u + size_t(i) * kLightFloats + 3u] > 0.5f ? 1u : 0u;
+        for (unsigned i = 0; i < numLights; ++i) lamps += mLightCpu[kLightsAt + size_t(i) * kLightFloats + 3u] > 0.5f ? 1u : 0u;
         bool traced = false;
         // (the lift - sunLiftOf, the still trace's - is WORLD-FIXED: the card's level bound, its texel and its depth
         // quantum, no viewer term (L1); nothing to wait for but the structure)
@@ -2974,12 +2980,16 @@ constexpr unsigned kReportCapacity = 4096u;
 constexpr unsigned kMaxCardClusters = 4096u;   ///< 4^3 bricks a cluster (two records of three words): a 512^3 cascade's 16^3
 }   // namespace
 
-Ogre::UavBufferPacked *SurfaceCache::ensureLightBuffer() {
-    if (mLightBuffer) return mLightBuffer;
+Ogre::UavBufferPacked *SurfaceCache::ensureLightBuffer(unsigned lights) {
+    if (mLightBuffer && lights <= mLightCapacity) return mLightBuffer;
     Ogre::VaoManager *vao = Ogre::Root::getSingleton().getRenderSystem()->getVaoManager();
     if (!vao) return nullptr;
-    std::vector<float> zeros(4u + size_t(kMaxCardLights) * kLightFloats, 0.0f);   // a count of 0
-    mLightBuffer = vao->createUavBuffer(1u + size_t(kMaxCardLights) * kLightFloats / 4u, 16u, 0, zeros.data(), false);
+    unsigned capacity = std::max(mLightCapacity, cardlights::kCardLights);
+    while (capacity < lights) capacity *= 2u;
+    if (mLightBuffer) vao->destroyUavBuffer(mLightBuffer);
+    std::vector<float> zeros(kLightsAt + size_t(capacity) * kLightFloats, 0.0f);   // a count of 0: no list reads a record
+    mLightBuffer = vao->createUavBuffer(zeros.size() / 4u, 16u, 0, zeros.data(), false);
+    mLightCapacity = capacity;
     return mLightBuffer;
 }
 

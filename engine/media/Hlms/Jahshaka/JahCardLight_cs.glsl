@@ -147,9 +147,12 @@ struct CardLight
 	vec4 spotParams;
 	vec4 points[4];
 };
+// The count (x: the frame's light records), EACH RELIT CARD'S OWN LIST (jah_card_sunvis.glsl: GT1-LAMPS - list z the
+// slots of the lights relight record z sums), then the records.
 layout( std430, ogre_U1 ) readonly restrict buffer lightLayout
 {
 	uvec4 lightCount;
+	uint cardLightLists[kJahCardLightListWords];
 	CardLight lights[];
 };
 
@@ -347,10 +350,16 @@ void main()
 			lampThrough = jahSunVisThrough( was );
 		}
 		vec3 direct = vec3( 0.0, 0.0, 0.0 );
-		uint n = lightCount.x;
-		for( uint i = 0u; i < n; ++i )
+		// THE CARD'S OWN LIST (GT1-LAMPS): its lights in its order, to its end mark - bounded by the list's size and
+		// by the records the buffer holds (a slot past them ends it)
+		const uint n = min( lightCount.x, uint( lights.length() ) );
+		const uint listBase = gl_WorkGroupID.z * kJahCardLightWords;
+		for( uint k = 0u; k < kJahCardLights; ++k )
 		{
-			CardLight l = lights[i];
+			const uint rec = jahCardLightSlot( cardLightLists[listBase + ( k >> 1u )], k );
+			if( rec >= n )
+				break;
+			CardLight l = lights[rec];
 			float type = l.position.w;
 			vec3 L;
 			float atten = 1.0;

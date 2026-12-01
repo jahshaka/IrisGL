@@ -91,4 +91,19 @@ uvec4 jahSunVisPack( float sun, float rest, float through, uvec2 mask, uvec2 thr
 /// An untraced texel's lamps: every lamp visible.
 const uvec2 kJahSunVisAllLamps = uvec2( 0xFFFFFFFFu, 0xFFFFu );
 
+// THE CARD'S OWN LIGHT LIST (GT1-LAMPS, irisgl engine/src/CardLightList.h): the relight's light buffer holds, after its
+// count, every relit card's list - kJahCardLights 16-bit light slots (two a word, the even slot in the low half), the
+// first kJahCardLightEnd ends it - then the frame's light records. The relight and the lamps' trace of relight record z
+// sum and trace the lights of list z alone, in its order: a function of the card, never of the cards relit beside it.
+/// The most lights one card's list holds (CardLightList.h kCardLights).
+const uint kJahCardLights = 64u;
+/// One card's list, in words.
+const uint kJahCardLightWords = kJahCardLights / 2u;
+/// The lists of the relight's 1024 records, in words (OgreSurfaceCache.cpp kListWords).
+const uint kJahCardLightListWords = 1024u * kJahCardLightWords;
+/// The list's end mark.
+const uint kJahCardLightEnd = 0xFFFFu;
+/// Slot k of a list, from the list's word k / 2.
+uint jahCardLightSlot( uint word, uint k ) { return ( word >> ( ( k & 1u ) * 16u ) ) & 0xFFFFu; }
+
 #endif   // JAH_CARD_SUNVIS_GLSL
