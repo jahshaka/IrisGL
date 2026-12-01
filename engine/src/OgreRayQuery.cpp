@@ -2235,6 +2235,7 @@ private:
     // bounce that reads its scratch, over the pass's own list by its indirect arguments.
 public:
     int gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSideTrace &job, unsigned cascade);
+    unsigned voxelSideRegionCalls(unsigned cascades) const;
     void voxelSideCounts(OgreScene *scene, GiStatus::VoxelSideCounts &out);
     bool voxelSideShares(OgreScene *scene, GiVoxelSideShares &out);
     void forgetVoxelSides(OgreScene *scene);
@@ -12396,14 +12397,13 @@ int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSide
     // kVoxelSideRing / framesInFlight (each slot is free again framesInFlight frames after its call). The judge and the
     // frame's own feedback come first: at most one judge a cascade a frame (one an injection, and the one-writer latch
     // lets a cascade take one injection a frame: PhotonComponent::injectCascade) and one feedback pass a cascade a frame
-    // (PhotonComponent::runFeedback) - 2 x the cascades RESERVED; a REGION rebuild's in-frame passes take the rest, and one
-    // past it WAITS (it writes nothing: the store keeps its last value, today's picture of a pass that waited).
+    // (PhotonComponent::runFeedback) - 2 x the cascades RESERVED; a REGION rebuild's in-frame passes take the rest
+    // (voxelSideRegionCalls: PhotonComponent::serviceRegions shares it by cascade), and one past it WAITS (it writes
+    // nothing: the store keeps its last value, today's picture of a pass that waited).
     if (job.region) {
         const uint32_t now = frameNow();
         if (v.regionFrame != now) { v.regionFrame = now; v.regionCalls = 0u; }
-        const unsigned perFrame = kVoxelSideRing / std::max(1u, unsigned(framesInFlight()));
-        const unsigned reserved = 2u * unsigned(hs.cascadeCount);
-        if (v.regionCalls + reserved >= perFrame) return wait();
+        if (v.regionCalls >= voxelSideRegionCalls(unsigned(hs.cascadeCount))) return wait();
         ++v.regionCalls;
     }
     const unsigned slot = v.call % kVoxelSideRing;
@@ -12654,6 +12654,17 @@ void RayQueryTier::forgetVoxelSides(OgreScene *scene) {
 
 int OgreScene::gatherVoxelSides(const Ogre::PhotonVoxelSideTrace &job, unsigned cascade) {
     return mEngine && mEngine->mRayTier ? mEngine->mRayTier->gatherVoxelSides(this, job, cascade) : 2;
+}
+// THE REGION PASSES' CALLS A FRAME (the ring's order, MATERIAL-SWAP-1 stage 5): a frame's calls fit the ring when they are
+// at most kVoxelSideRing / framesInFlight (each slot is free again framesInFlight frames after its call), less the judge's
+// and the frame's own feedback's 2 x the cascades
+unsigned RayQueryTier::voxelSideRegionCalls(unsigned cascades) const {
+    const unsigned perFrame = kVoxelSideRing / std::max(1u, unsigned(framesInFlight()));
+    const unsigned reserved = 2u * cascades;
+    return perFrame > reserved ? perFrame - reserved : 0u;
+}
+unsigned OgreScene::voxelSideRegionCalls(unsigned cascades) const {
+    return mEngine && mEngine->mRayTier ? mEngine->mRayTier->voxelSideRegionCalls(cascades) : 0u;
 }
 bool OgreScene::giVoxelSideShares(GiVoxelSideShares &out) {
     out = GiVoxelSideShares();

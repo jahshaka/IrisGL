@@ -1377,8 +1377,9 @@ private:
     /// Cascade `idx`'s cells [lo, hi) of each box (at most eight, 4-aligned) cleared and voxelised from the table, the
     /// mip chains regenerated.
     void voxeliseRegion(size_t idx, const std::vector<std::array<int, 6>> &cells);
-    /// THE REGION'S OWN BOUNCE in the frame it was rebuilt (A2): passes over its bricks until their own convergence.
-    void regionBounce(size_t idx, const std::vector<std::array<int, 6>> &cells);
+    /// THE REGION'S OWN BOUNCE in the frame it was rebuilt (A2): at most `passes` passes over its bricks, until their own
+    /// convergence (the cascade's share of the voxel sides' ring: serviceRegions).
+    void regionBounce(size_t idx, const std::vector<std::array<int, 6>> &cells, unsigned passes);
     /// THE CHAIN'S FEEDBACK WORK: a relight owed, or feedbackOwed() (a mover's activations included since 8B, B1).
     bool stillFeedbackOwed() const;
     /// A region debt of the CHAIN's (an edit's region rebuild or re-march not served yet): chain work owed.
