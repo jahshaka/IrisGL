@@ -378,19 +378,20 @@ void main()
 		const int levels = clamp( int( p.roughLevels.z + 0.5 ), 1, kRoughLevelsMax );
 		// THE kRoughLevelsMax = 3 LEVELS WRITTEN OUT, each its own named accumulator (DYN-INDEX-1: no local array indexed
 		// by a loop counter); level k runs while levels > k (the old loops' break). alpha = r^2 (perceptual roughness),
-		// alpha^2 = r^4.
+		// alpha^2 = r^4. The accumulators and each level's `den` are `precise` (no contraction): a sum written out of a
+		// loop is the loop's sum only unfused.
 		const float r0 = p.roughLevels.x + p.roughLevels.y * 0.0;
 		const float a2_0 = r0 * r0 * r0 * r0;
-		vec3 acc0 = vec3( 0.0 );
-		float wacc0 = 0.0;
+		precise vec3 acc0 = vec3( 0.0 );
+		precise float wacc0 = 0.0;
 		const float r1 = p.roughLevels.x + p.roughLevels.y * 1.0;
 		const float a2_1 = r1 * r1 * r1 * r1;
-		vec3 acc1 = vec3( 0.0 );
-		float wacc1 = 0.0;
+		precise vec3 acc1 = vec3( 0.0 );
+		precise float wacc1 = 0.0;
 		const float r2 = p.roughLevels.x + p.roughLevels.y * 2.0;
 		const float a2_2 = r2 * r2 * r2 * r2;
-		vec3 acc2 = vec3( 0.0 );
-		float wacc2 = 0.0;
+		precise vec3 acc2 = vec3( 0.0 );
+		precise float wacc2 = 0.0;
 		for( uint t = 0u; t < rays; ++t )
 		{
 			const vec4 Lt = gTexL[t];
@@ -400,21 +401,21 @@ void main()
 			const float noh2 = 0.5 + 0.5 * c;
 			if( levels > 0 )
 			{
-				const float den = noh2 * ( a2_0 - 1.0 ) + 1.0;
+				precise float den = noh2 * ( a2_0 - 1.0 ) + 1.0;
 				const float w = c * Lt.w / ( den * den );
 				acc0 += Lt.xyz * w;
 				wacc0 += w;
 			}
 			if( levels > 1 )
 			{
-				const float den = noh2 * ( a2_1 - 1.0 ) + 1.0;
+				precise float den = noh2 * ( a2_1 - 1.0 ) + 1.0;
 				const float w = c * Lt.w / ( den * den );
 				acc1 += Lt.xyz * w;
 				wacc1 += w;
 			}
 			if( levels > 2 )
 			{
-				const float den = noh2 * ( a2_2 - 1.0 ) + 1.0;
+				precise float den = noh2 * ( a2_2 - 1.0 ) + 1.0;
 				const float w = c * Lt.w / ( den * den );
 				acc2 += Lt.xyz * w;
 				wacc2 += w;

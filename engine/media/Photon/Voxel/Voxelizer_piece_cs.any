@@ -353,7 +353,7 @@
 				}
 				if( ina != inb && numB < 9u )
 				{
-					const float3 cut = pa + ( pb - pa ) * ( sa / ( sa - sb ) );
+					precise float3 cut = pa + ( pb - pa ) * ( sa / ( sa - sb ) );
 					switch( numB )
 					{
 					@foreach( 9, jb )
@@ -372,8 +372,10 @@
 			numA = numB;
 		}
 
-		float area = 0.0f;
-		float3 weighted = float3( 0.0f, 0.0f, 0.0f );
+		// The fan's sums and the clip's cut are precise (no contraction): written out of their loops they are the
+		// loops' arithmetic only unfused.
+		precise float area = 0.0f;
+		precise float3 weighted = float3( 0.0f, 0.0f, 0.0f );
 		if( numA >= 3u )
 		{
 			// Relative to the voxel's centre: the fan's cross products stay small. The fan's triangles

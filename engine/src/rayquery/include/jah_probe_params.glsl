@@ -319,12 +319,14 @@ float jahShCosineOverPi( int k )
 
 /// E(n)/pi from a record's SH at the unit normal n over the nine coefficients, WITHOUT the clamp — the anchor needs the
 /// raw value the DC coefficient corrects. Coefficient k is read at the record's flat floats 3k..3k+2 by literal swizzles
-/// (DYN-INDEX-1: no local array indexed by a non-constant), summed in k's order.
+/// (DYN-INDEX-1: no local array indexed by a non-constant), summed in k's order. The sum is `precise` (no contraction):
+/// a sum written out of a loop is the loop's sum only unfused (the trap: a rewrite exact in the source can round
+/// differently on the card).
 vec3 jahProbeShEval9Raw( JahProbeRecord r, vec3 n )
 {
 	float y[9];
 	jahShBasis9( n, y );
-	vec3 e = vec3( 0.0 );
+	precise vec3 e = vec3( 0.0 );
 	e += vec3( r.sh[0].x, r.sh[0].y, r.sh[0].z ) * y[0];
 	e += vec3( r.sh[0].w, r.sh[1].x, r.sh[1].y ) * y[1];
 	e += vec3( r.sh[1].z, r.sh[1].w, r.sh[2].x ) * y[2];
