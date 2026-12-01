@@ -2528,7 +2528,9 @@ void OgreScene::cardSceneFacts(CardSceneView &view) const {
 bool OgreScene::cardReaderOwed() const {
     // the route bits are RayQueryTier's AheadIds: kAheadReflect (bit 0) and kAheadGather (bit 5, its kGatherRouteBit);
     // the measuring arm shaders.aheadPassOff turns the ahead work off, this slot with it
-    return (mRouteWantedLast & (1u | (1u << 5))) != 0u && !aheadPassOff();
+    const unsigned readers = 1u | (1u << 5);
+    return ((mRouteWantedLast & readers) != 0u || ((mRouteLanded & readers) != 0u && mCompleteness.incomplete)) &&
+           !aheadPassOff();
 }
 
 void OgreScene::cardCandidateAt(uint32_t slot, CardSceneView &view, bool requestOffer) const {
