@@ -193,7 +193,11 @@ constexpr unsigned kIntegrateCellStateBinding = kIntegrateClockBinding + 1u;
 constexpr unsigned kIntegrateCellStoreBinding = kIntegrateCellStateBinding + 1u;
 constexpr unsigned kIntegrateStreakPrevBinding = kIntegrateCellStoreBinding + 1u;
 constexpr unsigned kIntegrateStreakCurBinding = kIntegrateStreakPrevBinding + 1u;
-constexpr unsigned kIntegrateBindings = kIntegrateStreakCurBinding + 1u;
+/// ...and THE ROUGH HISTORY's SURFACE pair (57 last frame's, 58 this frame's; ROUGH-LOBE-HISTORY-1 2A): the roughness byte
+/// the lobe's history was made on, flipped with it.
+constexpr unsigned kIntegrateRoughSurfPrevBinding = kIntegrateStreakCurBinding + 1u;
+constexpr unsigned kIntegrateRoughSurfCurBinding = kIntegrateRoughSurfPrevBinding + 1u;
+constexpr unsigned kIntegrateBindings = kIntegrateRoughSurfCurBinding + 1u;
 /// THE HIT SET's PLACE IN THE INTEGRATE SET (rq_probe_integrate.comp's bindings): the TLAS, the volumes by kind, the sky,
 /// the card read's four and its view term's seven, the geometric normal's two, the record's four, the hit's surface two.
 constexpr HitSetSlots kIntegrateHitSlots = {
@@ -207,7 +211,7 @@ constexpr HitSetSlots kIntegrateHitSlots = {
     49u,
     50u,
 };
-static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding == 51u && kIntegrateBindings == 57u,
+static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding == 51u && kIntegrateBindings == 59u,
               "the integrate's hit set: the card read's view term fills 36 - 42, the set ends at 50, the sky "
               "visibility at 51");
 /// THE PACKED HISTORY TEXEL (PHOTON-GA-VR): rg32ui, 8 bytes a pixel for each half
@@ -215,8 +219,9 @@ static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding 
 constexpr unsigned kHistoryTexelBytes = 8u;
 /// The integrate set's STORAGE IMAGES: the irradiance, the history's two halves, the rest mean and the photon overlay
 /// — bindings 4..8; then the frame's counter buffer (9, PHOTON-2 L8: the foliage rule's own accepts); and the rough
-/// specular's output, the lobe's history pair and its rest mean (14 - 17, 7-3); the sky visibility (51, 10-4 R11).
-constexpr unsigned kIntegrateStorageImages = 10u;
+/// specular's output, the lobe's history pair and its rest mean (14 - 17, 7-3); the sky visibility (51, 10-4 R11); and
+/// the rough history's surface pair (57, 58, ROUGH-LOBE-HISTORY-1 2A).
+constexpr unsigned kIntegrateStorageImages = 12u;
 static_assert(kIntegrateBindings == 14u + kIntegrateStorageImages + kHitSetBindings,
               "the integrate set: four inputs, nine storage images, the counter, the field's two atlases, the "
               "roughness and the prefiltered maps, the hit set, the rest's clock and cells");
@@ -548,7 +553,8 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
         }
         t[kIntegrateSkyVisBinding] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;   // the sky visibility (51, 10-4 R11)
         counts[kIntegrateSkyVisBinding] = 1u;
-        for (unsigned b : { kIntegrateStreakPrevBinding, kIntegrateStreakCurBinding }) {   // the history's streak (8B)
+        for (unsigned b : { kIntegrateStreakPrevBinding, kIntegrateStreakCurBinding,       // the history's streak (8B)
+                            kIntegrateRoughSurfPrevBinding, kIntegrateRoughSurfCurBinding }) {   // ...the rough's surface (2A)
             t[b] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             counts[b] = 1u;
         }
@@ -745,6 +751,12 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
     if (!mHost.gatherMakeImage(restW, restH, 1u, VK_FORMAT_R16G16B16A16_SFLOAT, v.roughRest, v.roughRestMemory,
                                v.roughRestView, err))
         return false;
+    // ...AND THE SURFACE IT WAS MADE ON (ROUGH-LOBE-HISTORY-1 2A): the G-buffer's roughness byte beside each half, an exact
+    // integer (R8_UINT: the rest law compares bytes) - 1 byte a pixel an eye
+    for (unsigned k = 0; k < 2u; ++k)
+        if (!mHost.gatherMakeImage(in.width, in.height, v.layers, VK_FORMAT_R8_UINT, v.roughSurf[k], v.roughSurfMemory[k],
+                                   v.roughSurfView[k], err))
+            return false;
     // THE COUNTER: the demand (one word, read back), the integrate's four (words 1-4), and then each eye's row's count
     // of the cells asking for a second probe — what the placement's select pass ranks
     // in a fixed order (rq_probe_place.comp, PHOTON-VIEW-NOISE-1).
@@ -828,13 +840,15 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
     // pixel history's two packed halves (8 bytes a pixel each) and the rest mean
     // (8 bytes a pixel; none under stereo) - and THE ROUGH SPECULAR's (7-3): the
     // prefiltered maps (4 bytes an atlas texel a level), the output (8 bytes a pixel), the lobe's history pair (4
-    // bytes a pixel each) and its rest mean (8; none under stereo).
+    // bytes a pixel each) and its rest mean (8; none under stereo); and the two byte pairs (1 byte a pixel each half):
+    // the history's streak (8B) and the rough history's surface (2A).
     const unsigned long long pixels = (unsigned long long)in.width * in.height * v.layers;
     v.historyBytes = pixels * 2ull * kHistoryTexelBytes;
     v.vramBytes = 1ull * v.atlasW * v.atlasH * 8ull + (unsigned long long)total * kRecordBytes +
                   pixels * 8ull + v.historyBytes + (unsigned long long)restW * restH * 8ull +
                   1ull * v.atlasW * v.atlasH * 4ull * v.prefilteredLayers + pixels * 8ull + pixels * 2ull * 4ull +
                   (unsigned long long)restW * restH * 8ull + pixels * 1ull +   // (+ the sky visibility, 1 byte a pixel)
+                  pixels * 2ull + pixels * 2ull +   // (+ the streak pair, 8B, and the rough surface pair, 2A)
                   (unsigned long long)v.uniformProbes * (kCellStateWords + kCellStoreWords) * 4ull +
                   clockWordsOf(v.gridW, v.gridH) * 4ull;   // (+ the cells' rest, 8B B1: 568 B a cell; the pyramids as sized)
     v.targetsReady = true;
@@ -886,6 +900,10 @@ void ScreenProbeGather::drop(View &v) {
         v.roughHistory[k] = VK_NULL_HANDLE;
         v.roughHistoryMemory[k] = VK_NULL_HANDLE;
         v.roughHistoryView[k] = VK_NULL_HANDLE;
+        mHost.gatherRetireImage(v.roughSurf[k], v.roughSurfMemory[k], v.roughSurfView[k]);
+        v.roughSurf[k] = VK_NULL_HANDLE;
+        v.roughSurfMemory[k] = VK_NULL_HANDLE;
+        v.roughSurfView[k] = VK_NULL_HANDLE;
     }
     mHost.gatherRetireImage(v.roughRest, v.roughRestMemory, v.roughRestView);
     v.roughRest = VK_NULL_HANDLE;
@@ -1141,10 +1159,12 @@ void ScreenProbeGather::clearAtlas(View &v, VkCommandBuffer cmd) {
     // before the view's age says so).
     // ...and the rest mean (PHOTON-GATHER-1d), which the integrate binds on every
     // frame and writes only at rest; and the rough specular's prefiltered maps, history pair and rest mean (7-3).
-    constexpr int kImages = 10;   // (+ the streak pair, 8B: a new history's streak is 0 - never a stale one)
+    // (+ the streak pair, 8B: a new history's streak is 0 - never a stale one; + the rough history's surface pair, 2A:
+    // its only way out of UNDEFINED - it is bound as a storage image every frame, read only under a history)
+    constexpr int kImages = 12;
     const VkImage images[kImages] = { v.atlas,       v.history[0],      v.history[1],      v.restMean,
                                       v.prefiltered, v.roughHistory[0], v.roughHistory[1], v.roughRest,
-                                      v.streak[0],   v.streak[1] };
+                                      v.streak[0],   v.streak[1],       v.roughSurf[0],    v.roughSurf[1] };
     VkImageMemoryBarrier b[kImages] = {};
     for (int i = 0; i < kImages; ++i) {
         b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -2421,6 +2441,14 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
             streakInfo[k].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
             w[kIntegrateStreakPrevBinding + k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             w[kIntegrateStreakPrevBinding + k].pImageInfo = &streakInfo[k];
+        }
+        VkDescriptorImageInfo surfInfo[2] = {};   // (2A: the rough history's surface, flipped as the history is)
+        surfInfo[0].imageView = v.roughSurfView[prev];
+        surfInfo[1].imageView = v.roughSurfView[cur];
+        for (unsigned k = 0; k < 2u; ++k) {
+            surfInfo[k].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            w[kIntegrateRoughSurfPrevBinding + k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            w[kIntegrateRoughSurfPrevBinding + k].pImageInfo = &surfInfo[k];
         }
         vkUpdateDescriptorSets(mHost.gatherDevice(), kIntegrateBindings, w, 0, nullptr);
     }

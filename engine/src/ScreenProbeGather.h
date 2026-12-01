@@ -765,6 +765,10 @@ private:
         VkImage roughHistory[2] = {};
         VkDeviceMemory roughHistoryMemory[2] = {};
         VkImageView roughHistoryView[2] = {};
+        /// ...AND THE SURFACE IT WAS MADE ON (ROUGH-LOBE-HISTORY-1 2A): the G-buffer's roughness byte, r8ui, the same flip.
+        VkImage roughSurf[2] = {};
+        VkDeviceMemory roughSurfMemory[2] = {};
+        VkImageView roughSurfView[2] = {};
         VkImage roughRest = VK_NULL_HANDLE;
         VkDeviceMemory roughRestMemory = VK_NULL_HANDLE;
         VkImageView roughRestView = VK_NULL_HANDLE;

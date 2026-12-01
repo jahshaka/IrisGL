@@ -203,6 +203,11 @@ layout( std430, set = 0, binding = 54 ) buffer JahCellStore { uint jahCellStore[
 /// door's "seen before the stop" reads; the history word's count is the blend's N (B5's fast update stores N'), never this.
 layout( r8, set = 0, binding = 55 ) uniform readonly image2DArray streakPrev;
 layout( r8, set = 0, binding = 56 ) uniform writeonly image2DArray streakCur;
+// ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 57 last frame's, 58 this frame's - the history's flip):
+// the G-buffer's roughness BYTE the rough history was made on, written at every rough-history store, read only with a history
+// (at histAt, the eye's layer) - an exact integer (r8ui: the rest law compares bytes)
+layout( r8ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
+layout( r8ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
 /// A PROBE's MOVING SHARE, this frame's and last (PHOTON-7 stage 8B, B5; the cell's word kCellMovingWord, written by
 /// rq_probe_gather.comp, shifted a frame by the resume's finalize): a uniform probe is its cell's bytes 0 and 2, an
 /// adaptive one - its cell in its record's normal.w, + 1 - bytes 1 and 3; in [0, 1]
@@ -856,23 +861,25 @@ bool eyeViewMoved( JahEye a, JahEye b )
 }
 
 /// THIS FRAME'S LOBE where it is read (the gate open, the diffuse not owning it), the diffuse E/pi elsewhere - AND, with
-/// `carry` (a pixel with a history whose eye's view moved), THE LOBE's CHANGE SINCE THE HISTORY's VIEW (ROUGH-LOBE-HISTORY-1):
-///     delta = lobe( V ) - lobe( Vprev ),
-/// both evaluated on THIS frame's taps - the history's own estimand, its fallback and its clamp included - so the history is
-/// carried to the current view before it is blended (the same quantity: no clamp, no switch, no history rejected; on a walk
-/// the bare blend lagged the view by ( N - 1 ) times the lobe's change a frame - the rough reflection's trail). Without
-/// `carry` delta is the literal +0.0 and Vprev is not evaluated: at rest the eye's bits are equal and the identity
-/// lobe( V ) - lobe( V ) = 0 holds by construction, not by the compiler evaluating two bodies alike. A LOOP OF TWO, Vprev
-/// FIRST and V LAST (so gLobeFellBack is V's - the rough rest's carrier reads it), each evaluator keeping its one call site
-/// (one call site for a heavy function); the gate reads the roughness alone (never the view), once. The update's law:
-/// RoughLobeCarry.h, engine.rough_lobe_transport.
-vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, uint tapIdx[4], float tapW[4], int nTap,
-				   float floorW, vec3 diffuse, out vec3 delta )
+/// `carry` (a pixel with a history whose eye's view moved or whose surface's byte differs), THE LOBE's CHANGE SINCE THE
+/// HISTORY's VIEW AND SURFACE (ROUGH-LOBE-HISTORY-1, stage 1 and 2A):
+///     delta = f( N, roughness, V ) - f( N, roughPrev, Vprev ),
+/// f the lobe where its gate is open and the diffuse where it is not (the gate and the hand-over read the roughness, so
+/// they run per evaluation: a floor texel carries as f says), both evaluated on THIS frame's taps and normal - the
+/// history's own estimand, its fallback and its clamp included - so the history is carried to the current view and
+/// surface before it is blended (the same quantity: no clamp, no switch, no history rejected; on a walk the bare blend
+/// lagged the view by ( N - 1 ) times the lobe's change a frame, and a seam's history kept the other surface's lobe).
+/// roughPrev is the history's own surface (its byte) where that differs, else THIS roughness (main's select). Without
+/// `carry` delta is the literal +0.0 and the history side is not evaluated: at rest the eye's bits and the byte are equal
+/// and the identity f - f = 0 holds by construction, not by the compiler evaluating two bodies alike. A LOOP OF TWO, the
+/// history FIRST and now LAST (so gLobeFellBack is now's - the rough rest's carrier reads it), each evaluator keeping its
+/// one call site (one call site for a heavy function); the evaluation's roughness a SELECT on the counter, never an array
+/// indexed by it. The update's law: RoughLobeCarry.h, engine.rough_lobe_transport.
+vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, float roughPrev, uint tapIdx[4], float tapW[4],
+				   int nTap, float floorW, vec3 diffuse, out vec3 delta )
 {
 	delta = vec3( 0.0 );
 	gLobeFellBack = true;
-	if( !( roughGate( roughness ) > 0.0 ) || roughToDiffuse( roughness ) >= 1.0 )
-		return diffuse;
 	vec3 atPrev = diffuse;
 	vec3 now = diffuse;
 	for( int k = 0; k < 2; ++k )
@@ -880,10 +887,15 @@ vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, uint
 		if( k == 0 && !carry )
 			continue;
 		gLobeFellBack = true;   // (each evaluation's own: an evaluator that returns early leaves it so)
-		const vec3 v = k == 0 ? Vprev : V;
-		const vec3 lobe = clamp( p.roughLevels.w > 1.5 ? probeLobeBrute( N, v, roughness, tapIdx, tapW, nTap, floorW, diffuse )
-													   : probeLobe( N, v, roughness, tapIdx, tapW, nTap, floorW, diffuse ),
-								 vec3( 0.0 ), vec3( kMaxRadiance ) );
+		const float r = k == 0 ? roughPrev : roughness;
+		vec3 lobe = diffuse;
+		if( roughGate( r ) > 0.0 && roughToDiffuse( r ) < 1.0 )
+		{
+			const vec3 v = k == 0 ? Vprev : V;
+			lobe = clamp( p.roughLevels.w > 1.5 ? probeLobeBrute( N, v, r, tapIdx, tapW, nTap, floorW, diffuse )
+												: probeLobe( N, v, r, tapIdx, tapW, nTap, floorW, diffuse ),
+						  vec3( 0.0 ), vec3( kMaxRadiance ) );
+		}
 		if( k == 0 )
 			atPrev = lobe;
 		else
@@ -961,6 +973,7 @@ void main()
 			imageStore( historyCur, at, imageLoad( historyPrev, at ) );
 			imageStore( streakCur, at, imageLoad( streakPrev, at ) );   // (the streak rides with its history)
 			imageStore( roughHistoryCur, at, imageLoad( roughHistoryPrev, at ) );
+			imageStore( roughSurfCur, at, imageLoad( roughSurfPrev, at ) );   // (the surface rides with its history)
 		}
 		return;
 	}
@@ -1013,6 +1026,7 @@ void main()
 			imageStore( historyCur, at, uvec4( 0u ) );
 			imageStore( streakCur, at, vec4( 0.0 ) );
 			imageStore( roughHistoryCur, at, uvec4( 0u ) );
+			imageStore( roughSurfCur, at, uvec4( 0u ) );
 			if( gRestK >= 1.0 )
 			{
 				imageStore( restMean, at, jahRoundHalf( vec4( 0.0 ) ) );
@@ -1280,8 +1294,8 @@ void main()
 	const vec3 toEyeField = toEyeOf( thisEye, pixelWorld );
 	// THE ROUGH SPECULAR (7-3): the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection
 	// decodes it); a young pixel's diffuse read the wide neighbourhood - its lobe reads the bilinear taps
-	const float roughness =
-		sqrt( max( texture( gBufShadowRoughness, uv ).y * 0.999 + 0.001, 1e-6 ) );
+	const float roughY = texture( gBufShadowRoughness, uv ).y;
+	const float roughness = sqrt( max( roughY * 0.999 + 0.001, 1e-6 ) );
 	const bool lobeRead = ( p.rough.x < 0.0 || roughness > p.rough.x - max( p.rough.y, 1e-4 ) ) && roughness < p.rough.w;
 	if( lobeRead && !tapsRead )
 	{
@@ -1302,8 +1316,8 @@ void main()
 		const vec3 diffuseNow = answer.xyz * answer.w;
 		vec3 noCarry;   // (no history here: nothing is carried)
 		imageStore( roughSpec, at,
-					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, toEyeField, toEyeField, false, roughness, tapIdx, tapW, nTap,
-											  weightFloor, diffuseNow, noCarry ),
+					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, toEyeField, toEyeField, false, roughness, roughness, tapIdx,
+											  tapW, nTap, weightFloor, diffuseNow, noCarry ),
 								diffuseNow, roughness ) ) );
 		return;
 	}
@@ -1473,16 +1487,22 @@ void main()
 				lobeFallback = r.xyz * r.w;
 			}
 		}
-		// THE HISTORY CARRIED TO THIS VIEW (ROUGH-LOBE-HISTORY-1): the history was blended in this EYE's previous view, so
-		// the lobe's change since then (both views on this frame's taps, roughLobeNow) is added where the history is read -
-		// every reader below (the blend, the rest's answer) takes the carried value; the sum is left unclamped before the
-		// mix (the one clamp is the mean's, below). Evaluated only with a history and only where this eye's view moved: at
-		// rest the camera is a byte copy and the change is the literal +0.0.
+		// THE HISTORY CARRIED TO THIS VIEW AND SURFACE (ROUGH-LOBE-HISTORY-1, stage 1 and 2A): the history was blended in
+		// this EYE's previous view on the surface whose roughness byte it stores, so the lobe's change since then (both on
+		// this frame's taps, roughLobeNow) is added where the history is read - every reader below (the blend, the rest's
+		// answer) takes the carried value; the sum is left unclamped before the mix (the one clamp is the mean's, below).
+		// Evaluated only with a history and only where this eye's view moved or the byte differs (a seam crossed, a
+		// roughness edited): at rest the camera is a byte copy, the byte equal, and the change is the literal +0.0. Where
+		// the bytes are equal the history side is evaluated at THIS roughness (RoughLobeCarry.h roughLobeHistRough).
 		const JahEye before = jahEyeBefore( eye );
+		const uint surfNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
+		const uint surfHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : surfNow;
+		const bool surfMoved = surfHist != surfNow;
+		const float roughHist = surfMoved ? sqrt( max( float( surfHist ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
 		vec3 lobeDelta;
 		const vec3 lobe = roughLobeNow( pixelNormal, toEyeField, toEyeOf( before, pixelWorld ),
-										prevCount > 0u && eyeViewMoved( thisEye, before ), roughness, tapIdx, tapW, nTap,
-										weightFloor, lobeFallback, lobeDelta );
+										prevCount > 0u && ( eyeViewMoved( thisEye, before ) || surfMoved ), roughness,
+										roughHist, tapIdx, tapW, nTap, weightFloor, lobeFallback, lobeDelta );
 		// (a lobe that fell back to a diffuse with no rest sample is no sample: the rough rest takes none this frame)
 		const bool lobeTakes = restTakes && !( gLobeFellBack && fallbackNone );
 		bool roughStarved = false;
@@ -1513,11 +1533,15 @@ void main()
 			// B3: the lobe's history and output hold; at the rest's last frame the new texel is the hand-over's target
 			// (in the rough rest mean, done with), its change against the held one counted in the cell's hand-over size
 			if( restK < p.knobs6.y )
+			{
 				imageStore( roughHistoryCur, at, imageLoad( roughHistoryPrev, at ) );
+				imageStore( roughSurfCur, at, imageLoad( roughSurfPrev, at ) );
+			}
 			else
 			{
 				imageStore( roughHistoryCur, at,
 							uvec4( packRgbShared( meanLobe, roundingDither( ivec2( lx, pix.y ), 4u ) ), 0u, 0u, 0u ) );
+				imageStore( roughSurfCur, at, uvec4( surfNow ) );
 				imageStore( roughRest, at, jahRoundHalf( roughNew ) );
 				const vec3 dc = abs( dispCodes( roughNew.xyz ) - dispCodes( imageLoad( roughSpec, at ).xyz ) );
 				atomicMax( jahCellState[kCellWords * index + 9u], uint( max( max( dc.x, dc.y ), dc.z ) * 16.0 + 0.999 ) );
@@ -1528,6 +1552,7 @@ void main()
 		{
 		imageStore( roughHistoryCur, at,
 					uvec4( packRgbShared( meanLobe, roundingDither( ivec2( lx, pix.y ), 4u ) ), 0u, 0u, 0u ) );
+		imageStore( roughSurfCur, at, uvec4( surfNow ) );
 		imageStore( roughSpec, at, jahRoundHalf( roughNew ) );
 		}
 	}
