@@ -851,13 +851,6 @@ size_t demandEntries(unsigned slots) {
     return size_t(kDemandHeadEntries) + kDemandCellEntries +
            size_t(kDemandFaceEntries + kDemandHitEntries + kDemandReaders * kDemandRestEntries) * slots;
 }
-/// THE PICK's FACE INDEX (GT1-CARDINDEX; CardFaceIndex.h, jah_rq_card_bindings.glsl), after the demand region: one ORDER word
-/// a card position (the card table's ceiling), then a RECORD of 9 entries an indexed instance - 3 of (first word, count)
-/// pairs, 6 cones - at most one an item slot and one a card.
-constexpr unsigned kFaceRecordEntries = 3u + detail::kCardFaceBuckets;
-size_t faceIndexEntries(unsigned slots) {
-    return size_t(kCardRecordCeiling) / 4u + size_t(kFaceRecordEntries) * std::min(slots, kCardRecordCeiling);
-}
 unsigned demandCellOf(const CardRec &c) {
     return (c.atlasY / kCardMinSize) * (kCardAtlasSize / kCardMinSize) + c.atlasX / kCardMinSize;
 }
@@ -4250,52 +4243,14 @@ bool SurfaceCache::syncBuffers() {
     // (the demand region's host copy is zeros the GPU never reads back from here - the buffer's creation data only - so
     // a re-sync of an unchanged size re-zeroes the TABLE alone: the whole 2.5 MB at a 16k-slot table, every dirty frame,
     // was a 10k world's syncBuffers - scale.cpu_walks, PHOTON-7 10-3)
-    const size_t orderAt = size_t(slots) + demandEntries(slots), recordAt = orderAt + kCardRecordCeiling / 4u;
-    const size_t instanceEntries = orderAt + faceIndexEntries(slots);
-    if (mInstanceBufferCpu.size() != instanceEntries * 4u) mInstanceBufferCpu.assign(instanceEntries * 4u, 0u);
+    const size_t instanceWords = (size_t(slots) + demandEntries(slots)) * 4u;
+    if (mInstanceBufferCpu.size() != instanceWords) mInstanceBufferCpu.assign(instanceWords, 0u);
     else std::fill(mInstanceBufferCpu.begin(), mInstanceBufferCpu.begin() + std::ptrdiff_t(size_t(slots) * 4u), 0u);
-    // ...each entry with THE PICK's FACE INDEX (GT1-CARDINDEX, CardFaceIndex.h): the cards the table holds (past its ceiling
-    // none: the full scan stopped there too), their order words at their own card positions, the instance's record
-    // (the buckets' first order WORD and count, then their cones) - rebuilt only for an instance whose cards changed.
-    unsigned faceRecords = 0u;
-    std::vector<float> axes;
-    std::vector<unsigned char> buckets;
-    for (InstanceRec &inst : mInstances) {
+    for (const InstanceRec &inst : mInstances) {
         if (!inst.cardCount || inst.itemSlot == size_t(-1)) continue;
-        const unsigned held = inst.firstCard < records ? std::min(inst.cardCount, records - inst.firstCard) : 0u;
         unsigned *e = &mInstanceBufferCpu[size_t(inst.itemSlot) * 4u];
         e[0] = inst.firstCard;
-        e[1] = held;
-        if (!held) continue;
-        if (faceRecords == std::min(slots, kCardRecordCeiling)) {   // (two instances on one slot: the region's bound)
-            e[1] = 0u;
-            continue;
-        }
-        bool same = inst.faceKey.size() == held;
-        for (unsigned k = 0; same && k < held; ++k) same = inst.faceKey[k] == mCards[inst.firstCard + k].index;
-        if (!same) {
-            axes.resize(size_t(held) * 3u);
-            buckets.resize(held);
-            inst.faceKey.resize(held);
-            for (unsigned k = 0; k < held; ++k) {
-                const CardRec &c = mCards[inst.firstCard + k];
-                axes[3u * k] = c.d.x; axes[3u * k + 1u] = c.d.y; axes[3u * k + 2u] = c.d.z;
-                buckets[k] = c.bucket;
-                inst.faceKey[k] = c.index;
-            }
-            detail::buildCardFaceIndex(axes.data(), buckets.data(), held, inst.faceIndex);
-        }
-        const detail::CardFaceIndex &fx = inst.faceIndex;
-        const size_t at = recordAt + size_t(faceRecords++) * kFaceRecordEntries;
-        e[2] = unsigned(at);
-        unsigned *r = &mInstanceBufferCpu[at * 4u];
-        for (unsigned b = 0; b < detail::kCardFaceBuckets; ++b) {
-            r[2u * b] = unsigned(orderAt * 4u) + inst.firstCard + fx.first[b];
-            r[2u * b + 1u] = fx.count[b];
-        }
-        std::memcpy(&r[4u * 3u], fx.cone.data(), sizeof(fx.cone));
-        for (unsigned k = 0; k < held; ++k)
-            mInstanceBufferCpu[orderAt * 4u + inst.firstCard + k] = inst.firstCard + fx.order[k];
+        e[1] = inst.cardCount;
     }
 
     // (the tables' CHANGED rows only: DeltaUpload, PHOTON-7's walk hitch)
@@ -4307,16 +4262,13 @@ bool SurfaceCache::syncBuffers() {
         mCardDelta.upload(mCardBuffer, mCardBufferCpu.data(), 0, kCardRecordCeiling);
     }
     if (!mInstanceBuffer) {
-        mInstanceBuffer = vao->createUavBuffer(instanceEntries, 4u * sizeof(unsigned), 0, mInstanceBufferCpu.data(), false);
+        mInstanceBuffer = vao->createUavBuffer(size_t(slots) + demandEntries(slots), 4u * sizeof(unsigned), 0,
+                                               mInstanceBufferCpu.data(), false);
         // (the slot entries only: the demand region after them is the GPU's)
         mInstanceDelta.reset(mInstanceBuffer, mInstanceBufferCpu.data(), size_t(slots) * 4u * sizeof(unsigned));
     } else {
         mInstanceDelta.upload(mInstanceBuffer, mInstanceBufferCpu.data(), 0, slots);
     }
-    // ...and the face index's written words: the order words of the held cards, the records
-    mInstanceDelta.upload(mInstanceBuffer, &mInstanceBufferCpu[orderAt * 4u], orderAt, (size_t(records) + 3u) / 4u);
-    mInstanceDelta.upload(mInstanceBuffer, &mInstanceBufferCpu[recordAt * 4u], recordAt,
-                          size_t(faceRecords) * kFaceRecordEntries);
     uploadDemandHead();
     return true;
 }

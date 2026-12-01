@@ -73,7 +73,6 @@
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"
 #include "GpuUploadDelta.h"
-#include "CardFaceIndex.h"
 
 #include <Compositor/OgreCompositorWorkspaceListener.h>
 #include <Math/Simple/OgreAabb.h>
@@ -643,8 +642,7 @@ public:
     /// jah_rq_card.glsl; see `syncBuffers`). `cardBuffer` holds one 80-byte
     /// record per allocated card, in the exact layout the shader reads;
     /// `instanceBuffer` is indexed by the ITEM SLOT the TLAS already carries as
-    /// `instanceCustomIndex`, and each entry is (firstCard, the cards the card table holds, the entry of its face index, 0)
-    /// - the face index after the demand region (jah_rq_card_bindings.glsl).
+    /// `instanceCustomIndex`, and each entry is (firstCard, cardCount, 0, 0).
     Ogre::UavBufferPacked *cardBuffer() const { return mCardBuffer; }
     Ogre::UavBufferPacked *instanceBuffer() const { return mInstanceBuffer; }
     /// How many card records the buffer currently describes, and how many
@@ -758,11 +756,6 @@ private:
         MaterialId material = 0;    ///< what it WEARS, for the material hook
         bool seen = false;          ///< present in this frame's candidate list
         unsigned firstCard = 0u, cardCount = 0u;
-        /// THE PICK's FACE INDEX (GT1-CARDINDEX; CardFaceIndex.h) and what it was built over: the layout indices of the
-        /// cards the GPU table holds (syncBuffers rebuilds it only when they change - a card admitted or evicted; a moved
-        /// instance is a new record).
-        detail::CardFaceIndex faceIndex;
-        std::vector<unsigned short> faceKey;
         /// THE TRANSFORM SIGNATURE, whole: the world box AND the frame the
         /// cards were cut in. A turn leaves the box alone and moves every card.
         Ogre::Vector3 centre;

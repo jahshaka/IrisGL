@@ -35,10 +35,6 @@
 //                             its pair (x, y) or (z, w)): THE REST INDEX MASK, the decision's rank (HISTORY-1 stage 3) -
 //                             the epoch (the cache frame of the rest's index 1) and bit index - 1 of each index a hit
 //                             marked the face at (the gather's from its rest span alone, JAH_CARD_FACE_GATE): jahCardRestIndex.
-// AFTER THE DEMAND REGION, THE PICK's FACE INDEX (GT1-CARDINDEX; the host's, written with the table: SurfaceCache::syncBuffers,
-// CardFaceIndex.h): one ORDER word a card position (4 an entry; the card table's ceiling) - the instance's cards bucket by
-// bucket, as card indices - then a RECORD of 9 entries an indexed instance, at its slot entry's z: entries 0-2 the six
-// buckets' ( first order WORD, count ) pairs, entries 3-8 their cones ( c.xyz, w ) as float bits (jahCardPick).
 // A reader defines JAH_CARD_DEMAND (its index: 0 the reflection, 1 the gather) before including jah_rq_card.glsl;
 // the parity harness does not, and writes nothing.
 //
@@ -80,7 +76,6 @@ layout( set = 0, binding = JAH_CARD_BINDING_BASE + 2 ) uniform sampler2D jahCard
 layout( set = 0, binding = JAH_CARD_BINDING_BASE + 3 ) uniform sampler2D jahCardRadianceLayer;
 
 #define JAH_CARD_INSTANCE( slot ) jahCardInstances[slot]
-#define JAH_CARD_INDEX( e ) jahCardInstances[e]
 #define JAH_CARD_DEPTH( t ) texelFetch( jahCardDepthLayer, t, 0 ).x
 #define JAH_CARD_RADIANCE( t ) texelFetch( jahCardRadianceLayer, t, 0 ).xyz
 
