@@ -2421,9 +2421,11 @@ void SurfaceCache::relightCards() {
     // fractional, sampled over its rectangle, and it takes the fractional byte with the lamps past the table (counted:
     // the byte is exact for one of them a card).
     std::vector<cardlights::Light> frameLights(chosen.lights.size());
+    std::vector<float> frameRanges(chosen.lights.size(), 0.0f);
     for (size_t li = 0; li < chosen.lights.size(); ++li) {
         const Ogre::Light *l = chosen.lights[li];
         cardlights::Light &fl = frameLights[li];
+        frameRanges[li] = float(l->getAttenuationRange());
         const Ogre::Light::LightTypes type = l->getType();
         fl.kind = type == Ogre::Light::LT_DIRECTIONAL ? cardlights::Kind::Directional
                   : type == Ogre::Light::LT_AREA_LTC  ? cardlights::Kind::Area
@@ -2454,7 +2456,23 @@ void SurfaceCache::relightCards() {
     std::vector<cardlights::Card> picks;
     cardlights::Frame frame;
     cardlights::buildFrame(frameLights, cardsAt,
-                           [&](size_t i, unsigned li) { return SceneLightList::reaches(chosen.lights[li], cardBoxes[i]); },
+                           [&](size_t i, unsigned li) {
+                               // (a clear miss of the range sphere is rejected on the frame's copies first - a
+                               // conservative test, its slack over the float rounding; the list's own test decides
+                               // every other pair: Debug's cost is the pairs, cards x the frame's lights)
+                               const cardlights::Light &fl = frameLights[li];
+                               if (fl.kind != cardlights::Kind::Directional) {
+                                   float d2 = 0.0f;
+                                   for (int k = 0; k < 3; ++k) {
+                                       const float c = std::min(std::max(fl.pos[k], cardBoxes[i].boxMin[k]),
+                                                                cardBoxes[i].boxMax[k]);
+                                       d2 += (c - fl.pos[k]) * (c - fl.pos[k]);
+                                   }
+                                   const float r = frameRanges[li] * 1.001f + 1e-3f;
+                                   if (d2 > r * r) return false;
+                               }
+                               return SceneLightList::reaches(chosen.lights[li], cardBoxes[i]);
+                           },
                            kCardLampTable, picks, frame);
     const unsigned numLights = unsigned(frame.slotLight.size());
     mLightCpu.assign(kLightsAt + size_t(numLights) * kLightFloats, 0.0f);
