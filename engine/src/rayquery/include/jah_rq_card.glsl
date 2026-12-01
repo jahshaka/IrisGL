@@ -24,7 +24,7 @@
 //     within two card texels (plus a millimetre) — the capture saw the FIRST
 //     surface along its axis, so a point further than that is hidden behind
 //     something and this card does not describe it;
-//   * of the cards that pass, the one facing most squarely wins.
+//   * of the cards that pass, the one facing most squarely wins (a tie: the lowest card index).
 // The texel is the one the CPU reference picks: the card parameter times the
 // card's size, floored and clamped, v mirrored (image row 0 is the card's +v
 // side). THE ATLAS HAS NO MIPS (SurfaceCache::makeAtlas creates every layer
@@ -57,7 +57,8 @@
 //     JAH_CARD_SLOTS              uint   instance-table entries bound (0 = no
 //                                        cache: every pick fails)
 //     JAH_CARD_RECORDS            uint   card records bound
-//     JAH_CARD_INSTANCE(slot)     uvec4  (firstCard, cardCount, 0, 0)
+//     JAH_CARD_INSTANCE(slot)     uvec4  (firstCard, cardCount, its face index's entry, 0)
+//     JAH_CARD_INDEX(entry)       uvec4  the face index's entries (the order words, the records)
 //     JAH_CARD_DEPTH(texel)       float  the Depth layer at an atlas texel
 //     JAH_CARD_RADIANCE(texel)    vec3   the Radiance layer at an atlas texel
 //     JAH_CARD_INDIRECT / _FLAT / _SHADOW_ROUGH / _ALBEDO / _NORMAL (texel)
@@ -95,6 +96,12 @@ struct JahCardPick
 	ivec2 texel;
 };
 
+// THE FACE INDEX (GT1-CARDINDEX, the lead's ruling 2026-12-01; irisgl engine/src/CardFaceIndex.h holds the bound and its
+// proof): the instance's cards by face bucket, each bucket behind a cone ( c.xyz, w ) - a bucket with dot( c, n ) <= w holds
+// no card whose facing can pass the 0.05 floor, so it is not read (the full scan read every card of the instance on every
+// store read: 75 % of the relight frame, GT1-S8). Read out of index order, a tie of facings goes to the LOWER card index:
+// the full scan's card, texel and lit, bit for bit (gi.card_face_index; for a finite normal - the callers' are).
+// (each card a whole-record copy: a field-by-field read of the record in this loop lost the device, GT1-S8)
 JahCardPick jahCardPick( uint slot, vec3 hitPos, vec3 facingDir )
 {
 	JahCardPick best;
@@ -105,37 +112,50 @@ JahCardPick jahCardPick( uint slot, vec3 hitPos, vec3 facingDir )
 	if( slot >= JAH_CARD_SLOTS )
 		return best;
 	const uvec4 inst = JAH_CARD_INSTANCE( slot );
+	if( inst.y == 0u )
+		return best;
 	const vec3 n = normalize( facingDir );
 	float bestFacing = 0.05;
-	for( uint k = 0u; k < inst.y; ++k )
+	for( uint b = 0u; b < 6u; ++b )
 	{
-		const uint i = inst.x + k;
-		if( i >= JAH_CARD_RECORDS )
-			break;
-		const JahCardRecordGpu c = jahCards[i];
-		if( ( c.atlas.w & kJahCardCaptured ) == 0u || c.atlas.z == 0u )
-			continue;
-		const float facing = dot( c.axis.xyz, n );
-		if( facing <= bestFacing )
-			continue;
-		const float u = dot( c.rowU.xyz, hitPos ) + c.rowU.w;
-		const float v = dot( c.rowV.xyz, hitPos ) + c.rowV.w;
-		if( u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 )
-			continue;
-		const uint size = c.atlas.z;
-		const ivec2 texel = ivec2( int( c.atlas.x + min( size - 1u, uint( u * float( size ) ) ) ),
-								   int( c.atlas.y + min( size - 1u, uint( ( 1.0 - v ) * float( size ) ) ) ) );
-		const float stored = JAH_CARD_DEPTH( texel );
-		if( !( stored > 0.0 ) )
-			continue;					// the clear: nothing captured here
-		const float planeToPoint = dot( c.rowD.xyz, hitPos ) + c.rowD.w;
-		if( abs( planeToPoint - stored ) > 2.0 * c.axis.w + 1e-3 )
-			continue;					// the through-the-wall rule
-		best.ok = true;
-		best.lit = ( c.atlas.w & kJahCardLit ) != 0u;
-		best.card = i;
-		best.texel = texel;
-		bestFacing = facing;
+		const vec4 cone = uintBitsToFloat( JAH_CARD_INDEX( inst.z + 3u + b ) );
+		if( dot( cone.xyz, n ) > cone.w )
+		{
+			const uvec4 head = JAH_CARD_INDEX( inst.z + ( b >> 1u ) );
+			const uint first = ( b & 1u ) != 0u ? head.z : head.x;
+			const uint count = min( ( b & 1u ) != 0u ? head.w : head.y, inst.y );
+			for( uint k = 0u; k < count; ++k )
+			{
+				const uint w = first + k;
+				const uint i = JAH_CARD_INDEX( w >> 2u )[w & 3u];
+				if( i >= JAH_CARD_RECORDS )
+					continue;
+				const JahCardRecordGpu c = jahCards[i];
+				if( ( c.atlas.w & kJahCardCaptured ) == 0u || c.atlas.z == 0u )
+					continue;
+				const float facing = dot( c.axis.xyz, n );
+				if( facing < bestFacing || ( facing == bestFacing && !( best.ok && i < best.card ) ) )
+					continue;
+				const float u = dot( c.rowU.xyz, hitPos ) + c.rowU.w;
+				const float v = dot( c.rowV.xyz, hitPos ) + c.rowV.w;
+				if( u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 )
+					continue;
+				const uint size = c.atlas.z;
+				const ivec2 texel = ivec2( int( c.atlas.x + min( size - 1u, uint( u * float( size ) ) ) ),
+										   int( c.atlas.y + min( size - 1u, uint( ( 1.0 - v ) * float( size ) ) ) ) );
+				const float stored = JAH_CARD_DEPTH( texel );
+				if( !( stored > 0.0 ) )
+					continue;					// the clear: nothing captured here
+				const float planeToPoint = dot( c.rowD.xyz, hitPos ) + c.rowD.w;
+				if( abs( planeToPoint - stored ) > 2.0 * c.axis.w + 1e-3 )
+					continue;					// the through-the-wall rule
+				best.ok = true;
+				best.lit = ( c.atlas.w & kJahCardLit ) != 0u;
+				best.card = i;
+				best.texel = texel;
+				bestFacing = facing;
+			}
+		}
 	}
 	return best;
 }
