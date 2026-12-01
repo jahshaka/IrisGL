@@ -7258,6 +7258,9 @@ private:
         std::vector<unsigned long long> changedAt;
         unsigned long long serial = 1ull;
         std::atomic<unsigned long long> visits{ 0ull };   ///< the slots told (lane halves count from the workers)
+        /// The slots NEWLY filed (a slot that held no candidate now holds one: a new item, or one whose card list or
+        /// predicate arrived) - the request-only slot's round restarts on it (CardSceneView::cardFilings)
+        std::atomic<unsigned long long> filings{ 0ull };
         void gpuSlotChanged(uint32_t slot, const detail::GpuInstance *now) override;
         /// THE LANE HALF (U4 decision 17.1): the slot's own fields (its filing, change stamp, cards and LOD bounds —
         /// one writer per slot, the arrays pre-sized) inside the compose task; nothing is owed to the replay.

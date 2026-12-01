@@ -2560,6 +2560,7 @@ void OgreScene::cardCandidateAt(uint32_t slot, CardSceneView &view, bool request
 void OgreScene::cardCandidates(const std::vector<uint32_t> &slots, CardSceneView &view) {
     std::vector<CardSceneView::Candidate> &out = view.candidates;
     view.itemSlots = unsigned(mItemNodes.size());
+    view.cardFilings = mCardFeed.filings.load(std::memory_order_relaxed);
     out.reserve(slots.size());
     for (const uint32_t slot : slots) cardCandidateAt(slot, view, false);
     ++mCardFeed.serial;
@@ -2615,6 +2616,7 @@ bool OgreScene::CardFeed::measure(uint32_t slot, const GpuInstance *now) const {
 void OgreScene::CardFeed::fileSlotFields(uint32_t slot, const GpuInstance *now, bool want) {
     (void)now;
     changedAt[slot] = serial;
+    if (want && !filed[slot]) filings.fetch_add(1u, std::memory_order_relaxed);
     filed[slot] = want ? 1u : 0u;
     if (want) {
         const Node &n = *scene->mItemNodes[slot];
