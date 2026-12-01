@@ -470,6 +470,8 @@ struct GatherInputs {
     /// THE QUADRATURE DOOR gather.roughQuadrature (7-3; a test door): 1 the filtered map kept beside the levels and the
     /// shipped read, 2 the lobe by brute force over it.
     unsigned roughQuadrature = 0u;
+    /// ROUGH-LOBE-HISTORY-1 2A's MEASURING ARM "gather.roughArm" (reverted after its measurement): 1 the carry off.
+    unsigned roughArm = 0u;
 
     /// The camera's basis, in the five vectors the shaders reconstruct with.
     /// Under STEREO these are the LEFT eye's, over its own layer as a 0..1 image.

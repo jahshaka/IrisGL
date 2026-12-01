@@ -1481,7 +1481,8 @@ void main()
 		const JahEye before = jahEyeBefore( eye );
 		vec3 lobeDelta;
 		const vec3 lobe = roughLobeNow( pixelNormal, toEyeField, toEyeOf( before, pixelWorld ),
-										prevCount > 0u && eyeViewMoved( thisEye, before ), roughness, tapIdx, tapW, nTap,
+										prevCount > 0u && eyeViewMoved( thisEye, before ) && !( p.hits.w > 0.5 && p.hits.w < 1.5 ),
+										roughness, tapIdx, tapW, nTap,
 										weightFloor, lobeFallback, lobeDelta );
 		// (a lobe that fell back to a diffuse with no rest sample is no sample: the rough rest takes none this frame)
 		const bool lobeTakes = restTakes && !( gLobeFellBack && fallbackNone );
