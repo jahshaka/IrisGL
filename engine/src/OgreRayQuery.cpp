@@ -1087,7 +1087,8 @@ public:
     bool rayInputRefused(const OgreScene *scene);
     /// THE JOIN-FREE EXIT (the lead's ruling, COLD-BOOT-1 stage 4): only in the exit-only teardown (processExitMarked).
     /// Every build still in flight is DETACHED and the tier is never destroyed (OgreEngine keeps it, as it keeps Root): one
-    /// uninterruptible driver call (a cold rq_reflect: ~50 s) no longer holds the process's end. True when any was.
+    /// uninterruptible driver call (a cold rq_reflect: ~50 s) no longer holds the process's end. True when any was; then
+    /// it prints the count of pipelines abandoned on stdout (their compiles are not stored).
     bool abandonAhead();
 private:
     /// THE CONSUMER's DOOR (ORPHAN-REDS-1): its build started if it was not; true = joined (or never startable - the
@@ -3275,11 +3276,18 @@ RayPipelineCounts RayQueryTier::aheadPipelines() const {
 }
 
 bool RayQueryTier::abandonAhead() {
-    bool any = false;
-    for (Ahead &a : mAhead)
-        if (a.started && !a.joined && !a.done.load(std::memory_order_acquire)) any = true;
-    if (!any) return false;
+    unsigned abandoned = 0;
+    for (unsigned i = 0; i < kAheadCount; ++i)
+        if (mAhead[i].started && !mAhead[i].joined && !mAhead[i].done.load(std::memory_order_acquire))
+            abandoned += kAheadPipelines[i];
+    if (abandoned == 0) return false;
     mAbandoned.store(true, std::memory_order_release);
+    // THE PROCESS's RESULT LINE (REDS-C3, URGENT #255): a detached create stores nothing, so a run that ends here did not
+    // make its compiles - the cold-on prime (tests/support/warm_cold_rows.sh) reads this line from the run's stdout and
+    // stamps no such run PRIMED. Flushed: the process ends by _Exit, which flushes no stream.
+    std::fprintf(stdout, "rayquery: the process end ABANDONED %u ray pipelines still in flight - their compiles are not stored\n",
+                 abandoned);
+    std::fflush(stdout);
     // WHAT A DETACHED WORKER CAN STILL RUN: the driver's vkCreateComputePipelines it is inside returns into this kept
     // object; createComputePipeline then sees mAbandoned and returns a failure without a note, the make*Pipeline returns
     // on it (no further create, no log, no status, no cache dirt - those are the render thread's at a join, which never
