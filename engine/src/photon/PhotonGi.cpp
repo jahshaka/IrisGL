@@ -6194,6 +6194,27 @@ void PhotonComponent::serviceRegions() {
                     mVctCascades[j].marchOwed.push_back(VctCascade::MarchOwed{ w, Ogre::uint32(i), mover });
         }
     }
+    // THE RING's SHARE (REDS-C4, 1.16; the lead's ruling): the region passes' calls a frame (the voxel sides' ring less
+    // the judge's and the feedback's reserve: RayQueryTier::voxelSideRegionCalls) SHARED by the cascades with a region this
+    // frame, the inner first on a remainder - each records only its share, so no cascade's post-convergence passes (empty
+    // dispatches) take another's slots. Before it the first cascade recorded the cap (32) and took the whole share (24 a
+    // frame), and every outer cascade's pass WAITED: on a drag their store held the mover's old pose (gi.cascades.mover
+    // (5): cascade 1's 748 of 1916 lit cells dark at the motion's last frame).
+    std::vector<unsigned> regionPasses(n, 0u);
+    {
+        unsigned chain = 0u, regions = 0u;
+        for (size_t j = 0; j < n; ++j) {
+            if (mVctCascades[j].lighting && mVctCascades[j].built) ++chain;
+            if (mGi.bounces && !rebuilt[j].empty()) ++regions;
+        }
+        unsigned left = regions ? mScene.voxelSideRegionCalls(chain) : 0u;
+        for (size_t j = 0; j < n && regions; ++j) {
+            if (!mGi.bounces || rebuilt[j].empty()) continue;
+            regionPasses[j] = (left + regions - 1u) / regions;
+            left -= regionPasses[j];
+            --regions;
+        }
+    }
     // ---- 2. THE DIRECT TERM, one delta injection a cascade ---------------------------------------------------------
     for (size_t j = 0; j < n; ++j) {
         VctCascade &c = mVctCascades[j];
@@ -6270,7 +6291,7 @@ void PhotonComponent::serviceRegions() {
             continue;
         }
         // ---- 3. THE REGION'S OWN BOUNCE, in its frame (A2) ---------------------------------------------------------
-        if (mGi.bounces && !rebuilt[j].empty()) regionBounce(j, rebuilt[j]);
+        if (regionPasses[j]) regionBounce(j, rebuilt[j], regionPasses[j]);
     }
 }
 
@@ -6282,18 +6303,20 @@ void PhotonComponent::serviceRegions() {
 // relative to its radiance) is read on the device before the next, and under one code the remaining passes list no brick
 // (PhotonBrickFeedback_cs.glsl's REGION mode) - the stop IS the one-code criterion, so an open region (whose series decays
 // faster than a closed box's a_max a pass) stops early. Capped at kRegionBouncePassesMax (32: a closed box at albedo 0.85
-// needs 35). The passes run on the region's bricks only (the box, never the cascade). PRINTED: the monitor row
-// vct.regionBounceN (its GPU ms: the passes run; its units the cap recorded) and the passes the convergence took
-// (GiStatus::CascadeStatus regionBounceLast / regionBouncePasses, read back with the feedback's readings).
+// needs 35) and at the cascade's share of the voxel sides' ring (serviceRegions). The passes run on the region's bricks
+// only (the box, never the cascade). PRINTED: the monitor row vct.regionBounceN (its GPU ms: the passes run; its units the
+// passes recorded) and the passes the convergence took (GiStatus::CascadeStatus regionBounceLast / regionBouncePasses,
+// read back with the feedback's readings).
 static const char *const kRegionBounceRowNames[8] = { "vct.regionBounce0", "vct.regionBounce1", "vct.regionBounce2",
                                                       "vct.regionBounce3", "vct.regionBounce4", "vct.regionBounce5",
                                                       "vct.regionBounce6", "vct.regionBounce7" };
 static constexpr unsigned kRegionBouncePassesMax = 32u;
 
-void PhotonComponent::regionBounce(size_t j, const std::vector<std::array<int, 6>> &cells) {
+void PhotonComponent::regionBounce(size_t j, const std::vector<std::array<int, 6>> &cells, unsigned passes) {
     VctCascade &c = mVctCascades[j];
     if (!c.lighting || mVctCascades.empty() || !mVctCascades[0].lighting) return;
-    const unsigned k = kRegionBouncePassesMax;   // (the cap: the device stops the loop at the region's convergence)
+    // (the cap and the ring's share: the device stops the loop at the region's convergence)
+    const unsigned k = std::min(kRegionBouncePassesMax, passes);
     // THE REGION'S BRICKS (8^3 cells each), at most the activation's boxes; their count bounds the passes' rows
     Ogre::PhotonFeedbackActivation act;
     const int dims = (int(c.resolution) + 7) / 8;

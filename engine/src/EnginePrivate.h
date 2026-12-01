@@ -5034,6 +5034,8 @@ public:
     /// THE VOXEL SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): a cascade pass's listed bricks traced (1), the
     /// scene not tracing (0) or its structure not there (2) - PhotonVoxelLighting::setSideTracer's answer - and the counts.
     int gatherVoxelSides(const Ogre::PhotonVoxelSideTrace &job, unsigned cascade);
+    /// ...the REGION passes' calls a frame the ring serves for a chain of `cascades` (0 without a ray tier)
+    unsigned voxelSideRegionCalls(unsigned cascades) const;
     void voxelSideCounts(GiStatus::VoxelSideCounts &out) const;
     bool giVoxelSideShares(GiVoxelSideShares &out) override;
     /// The ray tier can trace the cards at all: open, its card-trace pipeline not refused (a scene whose structure is not
