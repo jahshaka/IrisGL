@@ -1443,11 +1443,6 @@ constexpr ArmDef kArms[] = {
     { ArmId::GatherRestOff, 0.0, 0.0, 1.0,
       "No rest mean (GatherTuning::restOff): a still view keeps running the history's EMA instead of "
       "handing over to the rest mean and holding - the door that measures the history at rest." },
-    { ArmId::GatherRoughArm, 0.0, 0.0, 2.0,
-      "ROUGH-LOBE-HISTORY-1 2A's measuring arm (reverted after its one measurement): 1 = the rough lobe's history "
-      "blended bare (the carry's gate false: the uncarried code, the lag law's teeth); 2 = the refutation: a history "
-      "whose stored distance differs from the previous camera's by over 0.2 % (a seam) is replaced by this frame's "
-      "lobe, the resets counted (GatherStatus::starvedRough; the stillness record's arm_resets)." },
     { ArmId::GatherRestFrames, 0.0, 0.0, 4096.0,
       "The rest mean's length in frames (GatherTuning::restFrames): a still view averages this many "
       "rest frames before it holds. 0 = the settle. With gather.restSeed it builds a CONVERGED "
