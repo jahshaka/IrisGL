@@ -262,6 +262,7 @@ namespace Ogre
         uint64            mBrickClearFrame = ~0ull;
         bool              mCarriedRouteDoor = false;
         bool              mJacobiDoor = false;
+        float             mOrbitStepsDoor = 0.0f;
         /// THE HOST'S FRAME (setLightFrame): the frame the CLEAR and the readings' lag are counted in.
         uint64            mLightFrame = 0u;
         bool              mFeedbackOn = true;
@@ -344,6 +345,7 @@ namespace Ogre
         uint64 mBrickUpdates = 0u, mBrickReadingsSkipped = 0u;
         ShaderParams::Param *mInjectBrickDims = nullptr;
         ShaderParams::Param *mBounceBrickMark = nullptr;
+        ShaderParams::Param *mBounceOrbitSteps = nullptr;
         void ensureBrickMask();
         void requestBrickReading();
         ShaderParams::Param *mInjectKeepLo = nullptr;
@@ -643,6 +645,9 @@ namespace Ogre
         /// half's target as the store rounds it - the write hold lifted (LightVctBounceInject_piece_cs.any) - so the
         /// door's passes iterate the operator itself.
         void setJacobiDoor( bool on ) { mJacobiDoor = on; }
+        /// THE TEST DOOR gi.orbitSteps (REDS-C2 (5)): N > 0 forces the bounce's rounding orbit to N store steps in every
+        /// brick (LightVctBounceInject_piece_cs.any jahOrbitSteps); 0 = the brick's measured contraction.
+        void setOrbitStepsDoor( float steps ) { mOrbitStepsDoor = steps; }
         /// THE FEEDBACK'S BRICK STATE as it stands (kFbWords a brick, PhotonBrickFeedback_cs.glsl) and its bricks per axis -
         /// the cards' indirect accumulation reads it (PHOTON-7 stage 5); null before the volume's first light work.
         UavBufferPacked *feedbackBrickState( unsigned dims[3] ) const

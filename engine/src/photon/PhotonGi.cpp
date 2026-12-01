@@ -7547,8 +7547,13 @@ void PhotonComponent::relightAndFeedback() {
         }
         mJacobiOn = jacobi;
         // (the door's cascades pass with the write hold lifted: law (i) is judged at the operator - GATHER-TRUTH-1 stage 0)
+        // (and the test door gi.orbitSteps: every cascade's rounding orbit forced to N steps - the cap's guard)
+        const float orbitSteps = mEngine ? float(mEngine->armRegistry().value(ArmId::GiOrbitSteps)) : 0.0f;
         for (size_t i = 0; i < n; ++i)
-            if (mVctCascades[i].lighting) mVctCascades[i].lighting->setJacobiDoor(i < jacobiInner);
+            if (mVctCascades[i].lighting) {
+                mVctCascades[i].lighting->setJacobiDoor(i < jacobiInner);
+                mVctCascades[i].lighting->setOrbitStepsDoor(orbitSteps);
+            }
         // (3) THE FEEDBACK (and with it the cards' indirect accumulation; with no bounces, the injections' alone)
         if (mGi.bounces) {
             if (sky || mGiFeedbackForceAll) runFeedback(true, frame);

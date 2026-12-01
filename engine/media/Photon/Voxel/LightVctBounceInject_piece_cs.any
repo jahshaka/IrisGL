@@ -215,7 +215,9 @@
 	const float jahRho = ( jahFbState[10u * jahIdxR] & 2048u ) != 0u
 							 ? min( clamp( uintBitsToFloat( jahFbState[10u * jahIdxR + 2u] ), 0.0, 0.999 ), jahOperator )
 							 : jahOperator;
-	const float jahOrbitSteps = 0.5 / ( 1.0 - jahRho );
+	// (THE TEST DOOR gi.orbitSteps, REDS-C2 (5): N > 0 forces the orbit to N steps in every brick, so the holds below
+	// reach their caps - the caps' guard, gi.field_oracle_orbit's law (7); 0 outside the door)
+	const float jahOrbitSteps = p_orbitSteps > 0.0 ? p_orbitSteps : 0.5 / ( 1.0 - jahRho );
 	const float3 jahFloor = float3( 6.1035156e-5, 6.1035156e-5, 6.1035156e-5 );   // the half float's smallest normal
 	// THE JACOBI DOOR LIFTS THE HOLD (GATHER-TRUTH-1 stage 0, its ruling 2: law (i) is judged AT THE OPERATOR): inside the
 	// measuring door gi.bounceJacobi (the brick mark's word 3, set by the host for the cascades the door forces) every half

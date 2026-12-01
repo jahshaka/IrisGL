@@ -110,6 +110,8 @@ vulkan( layout( ogre_P0 ) uniform Params { )
 	// PHOTON-7 stage 3: yz = the bricks along x and y (the mask's and the state's index); w = the Jacobi door (GATHER-TRUTH-1
 	// stage 0: 1 lifts the write hold, the measuring door gi.bounceJacobi's cascades).
 	uniform uint4 brickMark;
+	// REDS-C2 (5): the test door gi.orbitSteps - N > 0 forces the rounding orbit to N store steps (0: the brick's measured r).
+	uniform float orbitSteps;
 vulkan( }; )
 
 #define p_voxelCellSize voxelCellSize
@@ -120,6 +122,7 @@ vulkan( }; )
 #define p_envMips envMips
 #define p_envSh envSh
 #define p_brickMark brickMark
+#define p_orbitSteps orbitSteps
 
 @insertpiece( HeaderCS )
 

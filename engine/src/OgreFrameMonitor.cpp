@@ -1522,6 +1522,12 @@ constexpr ArmDef kArms[] = {
       "passes a brick whose injection moved it this frame - it is carried - and the stopped bricks accumulate the "
       "selection's carried section alone (the passed bricks' moves unread): a carried brick's injection is then the "
       "only route to its stopped neighbours. 0 = shipped." },
+    { ArmId::GiOrbitSteps, 0.0, 0.0, 4096.0,
+      "A TEST DOOR (REDS-C2 (5), the cap's guard; LightVctBounceInject_piece_cs.any): while set to N, the bounce's "
+      "rounding orbit is N store steps in every brick - the write hold (a) and the no-move (ii) take N in place of "
+      "0.5 / (1 - r) - so each hold reaches its cap of under a code at the value's level, which gi.field_oracle_orbit's "
+      "law (7) holds. 0 = shipped (r the brick's measured contraction).",
+      true },
     { ArmId::ShadowCasterCull, 1.0, 0.0, 1.0,
       "THE CASTER CULL BY THE LIGHT'S OWN DEPTH (ENGINE-UPGRADE-U5 stage 4): 1 = shipped, a sun map's Atom "
       "casters are tested against the previous frame's depth pyramid of that map, the rejected tested again "

@@ -332,6 +332,7 @@ namespace Ogre
         mBounceEnvMips = addLocalBounceShaderParam( "envMips" );
         mBounceEnvSh = addLocalBounceShaderParam( "envSh" );
         mBounceBrickMark = addLocalBounceShaderParam( "brickMark" );
+        mBounceOrbitSteps = addLocalBounceShaderParam( "orbitSteps" );
         if( mLocalBounceShaderParams.size() > kBounceParams )
         {
             OGRE_EXCEPT( Exception::ERR_INVALIDPARAMS,
@@ -1162,6 +1163,7 @@ namespace Ogre
             const uint32 mark[4] = { 1u, mBrickDims[0], mBrickDims[1], mJacobiDoor ? 1u : 0u };   // (w: the Jacobi door)
             mBounceBrickMark->setManualValue( mark, 4u );
         }
+        mBounceOrbitSteps->setManualValue( mOrbitStepsDoor );   // (the test door gi.orbitSteps; 0 = the measured r)
 
         mBounceShaderParams->mParams.swap( mLocalBounceShaderParams );
         mBounceShaderParams->setDirty();
