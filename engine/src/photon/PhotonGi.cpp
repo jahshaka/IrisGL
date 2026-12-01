@@ -2152,6 +2152,10 @@ void PhotonComponent::settleTextureResidency() {
         // The material (or the whole entry) is settled. A material that died
         // while waiting simply leaves, having staled nothing.
         if (mit != mScene.materialRecords().end()) {
+            // ITS CARDS ARE RE-CAPTURED (REDS-C2, the lead's red at 1.6): a card captured while the map streamed holds the
+            // fallback's albedo, normal or roughness - the bind's own note re-queued it BEFORE the pixels came - so the
+            // landing re-queues the wearers' cards through the cache's one invalidation hook (noteMaterialChanged's).
+            if (mSurfaceCache) mSurfaceCache->noteMaterialChanged(mat);
             bool bump = false;
             if (giMaterialChangeEffect(mat, voxelInput, bump)) { stale = true; bumpVoxels |= bump; }
             if (bump) mGiMaterialEdits.push_back(mat);   // its wearers' boxes owe the rebuild (refreshCascadesFast)
