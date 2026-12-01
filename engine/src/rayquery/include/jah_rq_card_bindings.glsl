@@ -35,6 +35,9 @@
 //                             its pair (x, y) or (z, w)): THE REST INDEX MASK, the decision's rank (HISTORY-1 stage 3) -
 //                             the epoch (the cache frame of the rest's index 1) and bit index - 1 of each index a hit
 //                             marked the face at (the gather's from its rest span alone, JAH_CARD_FACE_GATE): jahCardRestIndex.
+// AFTER THE DEMAND REGION, THE PICK's FACE GRIDS (GT1-CARDINDEX; the host's, written with the table: SurfaceCache::syncBuffers,
+// CardGrid.h): 5 entries a grid an instance holds a card of - its rows in cells, ( its axis, its split ), its 16-cell
+// table of card indices - an instance's at its slot entry's ( x, y ) = ( the first grid's entry, the grid count ): jahCardPick.
 // A reader defines JAH_CARD_DEMAND (its index: 0 the reflection, 1 the gather) before including jah_rq_card.glsl;
 // the parity harness does not, and writes nothing.
 //

@@ -209,6 +209,10 @@ struct CardRec {
     /// largest component and its sign, jah_rq_card.glsl's jahCardBucket) - the key every hit marks (F3: the rest set).
     unsigned short index = 0u;
     unsigned char bucket = 0u;
+    /// ITS GRID (GT1-CARDINDEX, CardGrid.h): the layout index of its MeshCardDesc's first card and that desc's split -
+    /// layoutCards cuts each desc into splitU x splitV cards of one rectangle, so its cell is index - gridFirst.
+    unsigned short gridFirst = 0u;
+    unsigned char splitU = 1u, splitV = 1u;
     /// Lumen's priority pair. `lastRead` is THE READERS' (the newest frame a ray's hit read the card, from the GPU's
     /// demand stamps; its admission's frame until then) - `readBy` the same per reader (0 the reflection, 1 the gather:
     /// each counts its window on its own clock); `lastUpdated` is the frame its capture landed. `since` is the frame it
@@ -642,7 +646,8 @@ public:
     /// jah_rq_card.glsl; see `syncBuffers`). `cardBuffer` holds one 80-byte
     /// record per allocated card, in the exact layout the shader reads;
     /// `instanceBuffer` is indexed by the ITEM SLOT the TLAS already carries as
-    /// `instanceCustomIndex`, and each entry is (firstCard, cardCount, 0, 0).
+    /// `instanceCustomIndex`, and each entry is (its first face grid's entry, its grid count, 0, 0) - the grids after
+    /// the demand region (CardGrid.h, jah_rq_card_bindings.glsl).
     Ogre::UavBufferPacked *cardBuffer() const { return mCardBuffer; }
     Ogre::UavBufferPacked *instanceBuffer() const { return mInstanceBuffer; }
     /// How many card records the buffer currently describes, and how many

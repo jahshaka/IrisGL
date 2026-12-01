@@ -24,7 +24,10 @@
 //     within two card texels (plus a millimetre) — the capture saw the FIRST
 //     surface along its axis, so a point further than that is hidden behind
 //     something and this card does not describe it;
-//   * of the cards that pass, the one facing most squarely wins.
+//   * of the cards that pass, the one facing most squarely wins (a tie: the lower card index).
+// It reads only the CANDIDATES (GT1-CARDINDEX, the lead's ruling (b); CardGrid.h states the record and the proof): every
+// card is a cell of its face's splitU x splitV grid, so per grid the instance holds, the hit's position on the face names
+// its cell - and the neighbour across an edge within 1/64 cell - at most 4 cards, the full scan's card bit for bit.
 // The texel is the one the CPU reference picks: the card parameter times the
 // card's size, floored and clamped, v mirrored (image row 0 is the card's +v
 // side). THE ATLAS HAS NO MIPS (SurfaceCache::makeAtlas creates every layer
@@ -57,7 +60,8 @@
 //     JAH_CARD_SLOTS              uint   instance-table entries bound (0 = no
 //                                        cache: every pick fails)
 //     JAH_CARD_RECORDS            uint   card records bound
-//     JAH_CARD_INSTANCE(slot)     uvec4  (firstCard, cardCount, 0, 0)
+//     JAH_CARD_INSTANCE(slot)     uvec4  (the first grid's entry, the grid count, 0, 0);
+//                                        JAH_CARD_INSTANCE(entry) a grid record's entries (CardGrid.h)
 //     JAH_CARD_DEPTH(texel)       float  the Depth layer at an atlas texel
 //     JAH_CARD_RADIANCE(texel)    vec3   the Radiance layer at an atlas texel
 //     JAH_CARD_INDIRECT / _FLAT / _SHADOW_ROUGH / _ALBEDO / _NORMAL (texel)
@@ -95,6 +99,25 @@ struct JahCardPick
 	ivec2 texel;
 };
 
+/// THE CANDIDATE CELLS ALONG ONE AXIS of a grid of `split` cells at the hit's f (CardGrid.h cardGridSpan, its text):
+/// [lo, hi], one cell or two across an edge within 1/64 cell; false when the hit lies in none. An unsplit axis: its one
+/// cell (its card's own test decides).
+const float kJahCardGridEdge = 1.0 / 64.0;
+bool jahCardGridSpan( float f, uint split, out uint lo, out uint hi )
+{
+	lo = 0u;
+	hi = 0u;
+	if( split <= 1u )
+		return true;
+	const float a = floor( f - kJahCardGridEdge );
+	const float b = floor( f + kJahCardGridEdge );
+	if( !( b >= 0.0 && a < float( split ) ) )
+		return false;
+	lo = a > 0.0 ? uint( a ) : 0u;
+	hi = b < float( split - 1u ) ? uint( b ) : split - 1u;
+	return true;
+}
+
 JahCardPick jahCardPick( uint slot, vec3 hitPos, vec3 facingDir )
 {
 	JahCardPick best;
@@ -107,35 +130,62 @@ JahCardPick jahCardPick( uint slot, vec3 hitPos, vec3 facingDir )
 	const uvec4 inst = JAH_CARD_INSTANCE( slot );
 	const vec3 n = normalize( facingDir );
 	float bestFacing = 0.05;
-	for( uint k = 0u; k < inst.y; ++k )
+	// (at most one grid a card: the count bounded by the table's)
+	const uint grids = min( inst.y, JAH_CARD_RECORDS );
+	for( uint g = 0u; g < grids; ++g )
 	{
-		const uint i = inst.x + k;
-		if( i >= JAH_CARD_RECORDS )
-			break;
-		const JahCardRecordGpu c = jahCards[i];
-		if( ( c.atlas.w & kJahCardCaptured ) == 0u || c.atlas.z == 0u )
+		const uint e = inst.x + 5u * g;
+		const uvec4 head = JAH_CARD_INSTANCE( e + 2u );
+		// THE GRID's ONE AXIS (every cell's, bit for bit): a facing under the best, or equal with none yet, wins nowhere
+		const float gridFacing = dot( uintBitsToFloat( head.xyz ), n );
+		if( gridFacing < bestFacing || ( gridFacing == bestFacing && !best.ok ) )
 			continue;
-		const float facing = dot( c.axis.xyz, n );
-		if( facing <= bestFacing )
+		const vec4 ru = uintBitsToFloat( JAH_CARD_INSTANCE( e ) );
+		const vec4 rv = uintBitsToFloat( JAH_CARD_INSTANCE( e + 1u ) );
+		const uint splitU = min( head.w & 0xFFu, 4u );
+		const uint splitV = min( head.w >> 8u, 4u );
+		uint u0, u1, v0, v1;
+		if( !jahCardGridSpan( dot( ru.xyz, hitPos ) + ru.w, splitU, u0, u1 ) ||
+			!jahCardGridSpan( dot( rv.xyz, hitPos ) + rv.w, splitV, v0, v1 ) )
 			continue;
-		const float u = dot( c.rowU.xyz, hitPos ) + c.rowU.w;
-		const float v = dot( c.rowV.xyz, hitPos ) + c.rowV.w;
-		if( u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 )
-			continue;
-		const uint size = c.atlas.z;
-		const ivec2 texel = ivec2( int( c.atlas.x + min( size - 1u, uint( u * float( size ) ) ) ),
-								   int( c.atlas.y + min( size - 1u, uint( ( 1.0 - v ) * float( size ) ) ) ) );
-		const float stored = JAH_CARD_DEPTH( texel );
-		if( !( stored > 0.0 ) )
-			continue;					// the clear: nothing captured here
-		const float planeToPoint = dot( c.rowD.xyz, hitPos ) + c.rowD.w;
-		if( abs( planeToPoint - stored ) > 2.0 * c.axis.w + 1e-3 )
-			continue;					// the through-the-wall rule
-		best.ok = true;
-		best.lit = ( c.atlas.w & kJahCardLit ) != 0u;
-		best.card = i;
-		best.texel = texel;
-		bestFacing = facing;
+		for( uint q = 0u; q < 4u; ++q )
+		{
+			const uint cu = u0 + ( q & 1u );
+			const uint cv = v0 + ( q >> 1u );
+			if( cu > u1 || cv > v1 )
+				continue;
+			// the cell's card, in place (16 bits a cell, the low half first): a hole is 0xFFFF, past every table
+			const uint cell = cu + splitU * cv;
+			const uint i = ( JAH_CARD_INSTANCE( e + 3u + ( cell >> 3u ) )[( cell >> 1u ) & 3u] >> ( 16u * ( cell & 1u ) ) ) &
+						   0xFFFFu;
+			if( i >= JAH_CARD_RECORDS )
+				continue;
+			// (the whole-record copy: a field-by-field read of the record in this loop lost the device, GT1-S8)
+			const JahCardRecordGpu c = jahCards[i];
+			if( ( c.atlas.w & kJahCardCaptured ) == 0u || c.atlas.z == 0u )
+				continue;
+			const float facing = dot( c.axis.xyz, n );
+			if( !( facing > bestFacing || ( facing == bestFacing && best.ok && i < best.card ) ) )
+				continue;
+			const float u = dot( c.rowU.xyz, hitPos ) + c.rowU.w;
+			const float v = dot( c.rowV.xyz, hitPos ) + c.rowV.w;
+			if( u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 )
+				continue;
+			const uint size = c.atlas.z;
+			const ivec2 texel = ivec2( int( c.atlas.x + min( size - 1u, uint( u * float( size ) ) ) ),
+									   int( c.atlas.y + min( size - 1u, uint( ( 1.0 - v ) * float( size ) ) ) ) );
+			const float stored = JAH_CARD_DEPTH( texel );
+			if( !( stored > 0.0 ) )
+				continue;					// the clear: nothing captured here
+			const float planeToPoint = dot( c.rowD.xyz, hitPos ) + c.rowD.w;
+			if( abs( planeToPoint - stored ) > 2.0 * c.axis.w + 1e-3 )
+				continue;					// the through-the-wall rule
+			best.ok = true;
+			best.lit = ( c.atlas.w & kJahCardLit ) != 0u;
+			best.card = i;
+			best.texel = texel;
+			bestFacing = facing;
+		}
 	}
 	return best;
 }

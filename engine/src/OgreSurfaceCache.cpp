@@ -7,6 +7,7 @@
 #include "AtomPass.h"
 #include "photon/PhotonDispatch.h"
 #include "CardReportLayout.h"
+#include "CardGrid.h"
 
 #include <OgreCamera.h>
 #include <OgreItem.h>
@@ -926,6 +927,7 @@ void SurfaceCache::layoutCards(const CardSceneView::Candidate &cand, std::vector
                 ? std::max(kCardMinSize, std::min(kCardPageSize, pow2Ceil(std::max(wantU, wantV))))
                 : kCardPageSize;
 
+        const unsigned short gridFirst = static_cast<unsigned short>(out.size());
         for (unsigned sv2 = 0; sv2 < splitV; ++sv2) {
             for (unsigned su2 = 0; su2 < splitU; ++su2) {
                 CardRec r;
@@ -947,6 +949,9 @@ void SurfaceCache::layoutCards(const CardSceneView::Candidate &cand, std::vector
                 r.lodLevel = c.lodLevel;
                 r.index = static_cast<unsigned short>(out.size());
                 r.bucket = bucketOf(dW);
+                r.gridFirst = gridFirst;
+                r.splitU = static_cast<unsigned char>(splitU);
+                r.splitV = static_cast<unsigned char>(splitV);
                 // ...AND THAT LEVEL'S MEASURED BOUND in the world (READ_A finding 3: the still trace's lift reads it).
                 r.levelBound = 0.0f;
                 if (c.lodLevel > 0u && cand.lodBounds && size_t(c.lodLevel) <= cand.lodBounds->size()) {
@@ -4243,14 +4248,30 @@ bool SurfaceCache::syncBuffers() {
     // (the demand region's host copy is zeros the GPU never reads back from here - the buffer's creation data only - so
     // a re-sync of an unchanged size re-zeroes the TABLE alone: the whole 2.5 MB at a 16k-slot table, every dirty frame,
     // was a 10k world's syncBuffers - scale.cpu_walks, PHOTON-7 10-3)
-    const size_t instanceWords = (size_t(slots) + demandEntries(slots)) * 4u;
-    if (mInstanceBufferCpu.size() != instanceWords) mInstanceBufferCpu.assign(instanceWords, 0u);
+    // ...and after the demand region THE PICK's FACE GRIDS (GT1-CARDINDEX, CardGrid.h): an instance's entry is (its first
+    // grid record's entry, its grid count, 0, 0), one record a grid it holds a card of in the table (past the table's
+    // ceiling none: the full scan stopped there too) - at most one a card, so the region is the table's ceiling's.
+    static_assert(kCardRecordCeiling < detail::kCardGridHole, "a cell holds a card index in 16 bits");
+    const size_t gridAt = size_t(slots) + demandEntries(slots);
+    const size_t instanceEntries = gridAt + size_t(kCardRecordCeiling) * detail::kCardGridEntries;
+    if (mInstanceBufferCpu.size() != instanceEntries * 4u) mInstanceBufferCpu.assign(instanceEntries * 4u, 0u);
     else std::fill(mInstanceBufferCpu.begin(), mInstanceBufferCpu.begin() + std::ptrdiff_t(size_t(slots) * 4u), 0u);
+    unsigned grids = 0u;
+    std::vector<detail::CardGridCard> gridCards;
     for (const InstanceRec &inst : mInstances) {
         if (!inst.cardCount || inst.itemSlot == size_t(-1)) continue;
+        const unsigned held = inst.firstCard < records ? std::min(inst.cardCount, records - inst.firstCard) : 0u;
+        gridCards.resize(held);
+        for (unsigned k = 0; k < held; ++k) {
+            const CardRec &c = mCards[inst.firstCard + k];
+            gridCards[k] = detail::CardGridCard{ { c.centre.x, c.centre.y, c.centre.z }, { c.u.x, c.u.y, c.u.z },
+                                                 { c.v.x, c.v.y, c.v.z },                { c.d.x, c.d.y, c.d.z },
+                                                 c.halfU, c.halfV, c.index, c.gridFirst, c.splitU, c.splitV };
+        }
         unsigned *e = &mInstanceBufferCpu[size_t(inst.itemSlot) * 4u];
-        e[0] = inst.firstCard;
-        e[1] = inst.cardCount;
+        e[0] = unsigned(gridAt) + grids * detail::kCardGridEntries;
+        e[1] = detail::buildCardGrids(gridCards.data(), held, inst.firstCard, &mInstanceBufferCpu[size_t(e[0]) * 4u]);
+        grids += e[1];
     }
 
     // (the tables' CHANGED rows only: DeltaUpload, PHOTON-7's walk hitch)
@@ -4262,13 +4283,15 @@ bool SurfaceCache::syncBuffers() {
         mCardDelta.upload(mCardBuffer, mCardBufferCpu.data(), 0, kCardRecordCeiling);
     }
     if (!mInstanceBuffer) {
-        mInstanceBuffer = vao->createUavBuffer(size_t(slots) + demandEntries(slots), 4u * sizeof(unsigned), 0,
-                                               mInstanceBufferCpu.data(), false);
+        mInstanceBuffer = vao->createUavBuffer(instanceEntries, 4u * sizeof(unsigned), 0, mInstanceBufferCpu.data(), false);
         // (the slot entries only: the demand region after them is the GPU's)
         mInstanceDelta.reset(mInstanceBuffer, mInstanceBufferCpu.data(), size_t(slots) * 4u * sizeof(unsigned));
     } else {
         mInstanceDelta.upload(mInstanceBuffer, mInstanceBufferCpu.data(), 0, slots);
     }
+    // ...and the grids' records written (the entries name no record past them)
+    mInstanceDelta.upload(mInstanceBuffer, &mInstanceBufferCpu[gridAt * 4u], gridAt,
+                          size_t(grids) * detail::kCardGridEntries);
     uploadDemandHead();
     return true;
 }
