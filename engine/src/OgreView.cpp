@@ -1009,6 +1009,12 @@ bool OgreView::setScene(Scene *scene) {
         // never handed a CameraDesc keeps these defaults).
         mCamera->setFarClipDistance(1000.0f);
         mCamera->setAutoAspectRatio(true);
+        // ...AND THE CAMERA THE ENGINE LAST APPLIED FROM A RECORD IS NOT THIS ONE: the drain applies a record's camera
+        // only when it differs from mFrameApplied's (OgreEngine::drainFrameInput), so a host re-sending its unchanged
+        // camera after a rebind left this fresh camera at the defaults above, for good (OPEN_REDS 2.2: the lab's world
+        // after a script lent its view, 57594 of 57600 px moved). Forgotten here: the next record's camera reaches it.
+        mFrameApplied.camera.reset();
+        mFrameAppliedW = mFrameAppliedH = 0;
         mScene = s;
         // THE HOST'S RECORD IS THE HOST'S (decision 66; decision 45): written here only when the call in hand IS the host's
         // (an engine without records); under records the host wrote it at its own setScene.
