@@ -165,7 +165,7 @@ struct StillnessFrame {
     /// and whether the view HELD this frame (restFrames > settleFrames: nothing dispatched).
     unsigned           restFrames = 0, sinceRestart = 0, settleFrames = 0;
     /// ...and the history's floor h and the rest mean's length R (GatherStatus::historyFrames / restLength)
-    unsigned           historyFrames = 0, restLength = 0;
+    unsigned           historyFrames = 0, restLength = 0, armResets = 0;   // (+ RLH1 2A's arm, reverted)
     /// B3 (PHOTON-7 stage 8B): the longest hand-over a held cell began this frame, in frames - a hold's completion
     /// includes it (the picture walks at a code a frame)
     unsigned           handoverM = 0;

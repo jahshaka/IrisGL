@@ -729,6 +729,9 @@ int bilinearTaps( ivec2 c0, vec2 f, ivec2 cell, uint index, ivec2 cellOff, ivec2
 /// Whether the last lobe read ANSWERED from no probe and returned its fallback (PHOTON-7 stage 10-3, carrier 3: the rough
 /// rest takes no sample where that fallback is the diffuse's "no sample" - roughLobeNow sets it, the lobes below).
 bool gLobeFellBack = false;
+/// ROUGH-LOBE-HISTORY-1 2A MEASURING ARM (p.hits.w 2, reverted): this pixel's history crossed a seam - its stored view
+/// distance differs from this point's distance in the eye's PREVIOUS camera by more than 0.2 %.
+bool gArmSeam = false;
 
 vec3 probeLobe( vec3 N, vec3 V, float roughness, uint tapIdx[4], float tapW[4], int nTap, float floorW, vec3 diffuse )
 {
@@ -1047,6 +1050,18 @@ void main()
 			{
 				prev = clamp( h, vec4( 0.0 ), vec4( vec3( kMaxRadiance ), 1.0 ) );
 				prevCount = wasCount;
+				if( p.hits.w > 1.5 )   // (ROUGH-LOBE-HISTORY-1 2A MEASURING ARM, reverted: a seam crossed)
+				{
+					float wasD, covA, zA;
+					bool folA;
+					uint cntA;
+					vec2 uvA;
+					unpackGeom( texel.y, wasD, folA, cntA, covA );
+					const JahEye bA = jahEyeBefore( eye );
+					if( jahReproject( pixelWorld, bA.camPos, bA.perspective, bA.rayTL, bA.rayRight, bA.rayDown, bA.fwd, uvA,
+									  zA ) == 0 )
+						gArmSeam = abs( wasD - zA ) > 0.002 * zA;
+				}
 			}
 		}
 	}
@@ -1488,7 +1503,9 @@ void main()
 		const bool lobeTakes = restTakes && !( gLobeFellBack && fallbackNone );
 		bool roughStarved = false;
 		const vec3 prevLobe =
-			prevCount > 0u ? unpackRgbShared( imageLoad( roughHistoryPrev, ivec3( histAt, eye ) ).x ) + lobeDelta : vec3( 0.0 );
+			prevCount > 0u ? ( gArmSeam ? lobe : unpackRgbShared( imageLoad( roughHistoryPrev, ivec3( histAt, eye ) ).x ) + lobeDelta ) : vec3( 0.0 );
+		if( gArmSeam && prevCount > 0u )
+			atomicAdd( gatherCounter.words[3], 1u );   // (the arm's resets: GatherStatus::starvedRough)
 		vec3 meanLobe = mix( prevLobe, lobe, blend );
 		if( restK >= 1.0 )
 		{
@@ -1502,7 +1519,7 @@ void main()
 			// (the diffuse's law at the hold: no rest sample is NO SAMPLE - the rough specular's weight 0, below, so the
 			// probe or the sky answers the lobe)
 			roughStarved = rest.w < -0.5 && restK >= p.knobs6.y;
-			if( roughStarved )
+			if( roughStarved && !( p.hits.w > 1.5 ) )
 				atomicAdd( gatherCounter.words[3], 1u );
 			const vec3 restAnswer = rest.w < -0.5 ? prevLobe : rest.xyz;
 			meanLobe = mix( mix( prevLobe, restAnswer, blend ), restAnswer, restHandover );
