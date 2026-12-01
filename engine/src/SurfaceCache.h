@@ -285,6 +285,11 @@ struct CardSceneView {
     /// THE SCENE'S ITEM SLOTS (the TLAS's custom indices): the instance table covers every one, so a hit on an item
     /// that holds no card can mark the face it wanted (PHOTON-7 stage 5, 5-2).
     unsigned itemSlots = 0u;
+    /// THE CARD FEED's FILINGS so far (OgreScene::CardFeed::filings: the slots newly filed as candidates). A slot whose
+    /// item is filed AFTER the request-only slot's round walked it is a new item to that round (REDS-C2: the startup
+    /// gate's fresh create kept its item slots; its first frame walked them before the floor was filed, the round went
+    /// idle for the owed period, and the editor's first capture built the floor's permutation in its frame).
+    unsigned long long cardFilings = 0ull;
     /// THE MEASURING ARM "cards.demandCount": the readers count their carded and uncarded hits.
     bool demandCount = false;
     /// THE TEST DOOR "cards.gatherLate" (N): the gather's stamps within N frames of a demand change dropped (takeDemand).
@@ -1124,8 +1129,9 @@ private:
     bool mBatchCopied = false;
     /// THE REQUEST-ONLY SLOT's state (planRequestOnly): this frame's capture is one; its subject and the card it aims at;
     /// its key; the keys drawn with nothing missing; the offer's cursor (an item slot); the slots walked since the last ask
-    /// (a whole circle of them with nothing to ask = the round idle); the item slots at the round's start (a new item
-    /// re-opens the round, as a reader no longer owed does); the passes run.
+    /// (a whole circle of them with nothing to ask = the round idle); the item slots and the card feed's filings at the
+    /// round's start (a new item, or a slot newly filed, re-opens the round, as a reader no longer owed does); the passes
+    /// run.
     bool mRequestOnly = false;
     Ogre::Item *mRequestItem = nullptr;
     unsigned char mRequestLod = 0u;
@@ -1135,6 +1141,7 @@ private:
     size_t mRequestWalkedIdle = 0u;
     bool mRequestRoundIdle = false;
     unsigned mRequestItemSlots = 0u;
+    unsigned long long mRequestFilings = 0ull;
     unsigned long long mRequestPasses = 0ull;
 
     std::vector<InstanceRec> mInstances;

@@ -4417,11 +4417,13 @@ void SurfaceCache::update(const CardSceneView &view) {
 // exists only while the pass runs, under gCapturing): not a few lines, so the draw stays the check.
 void SurfaceCache::planRequestOnly(const CardSceneView &view) {
     mRequestOnly = false;
-    if (!view.readerOwed || view.itemSlots != mRequestItemSlots) {   // (a new owed period or a new item: a new round)
+    // (a new owed period, a new item or a slot newly filed: a new round)
+    if (!view.readerOwed || view.itemSlots != mRequestItemSlots || view.cardFilings != mRequestFilings) {
         mRequestRoundIdle = false;
         mRequestWalkedIdle = 0u;
     }
     mRequestItemSlots = view.itemSlots;
+    mRequestFilings = view.cardFilings;
     if (!view.readerOwed || !mAsyncShaders || !mBatch.empty() || mRequestRoundIdle || !view.itemSlots) return;
     std::vector<CardRec> layout;
     for (const CardSceneView::Candidate &cand : view.requestCandidates) {
