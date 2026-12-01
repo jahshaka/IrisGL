@@ -287,8 +287,20 @@ vec4 jahCardLobe( float v, float r );
 int jahLampOnly = -1;   // (jah_rq_card_lights.glsl states it: one lamp's lobe alone, PHOTON-7 11-2 (8))
 #endif
 /// The INCLUDER defines it (jah_rq_card_lights.glsl, from the ray tier's light table).
-vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float sunVis, uvec4 lampBits,
-						uvec4 lampIds[12] );
+vec3 jahCardLightsLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float sunVis, uvec4 lampBits, uint card );
+/// THE TABLE SLOT of lamp `id` in card `card`'s lamp table (jah_card_sunvis.glsl jahCardLampSlot's law: the LOWEST slot
+/// holding the id, -1 past the table), its words read from the card table in place: a read never copies the card's
+/// 48-word table into a local array (GT1-S8: the copy on every card read).
+int jahCardLampSlotAt( uint card, uint id )
+{
+	for( uint k = 0u; k < 12u; ++k )
+	{
+		const bvec4 e = equal( jahCards[card].lamps[k], uvec4( id ) );
+		if( any( e ) )
+			return int( 4u * k ) + ( e.x ? 0 : e.y ? 1 : e.z ? 2 : 3 );
+	}
+	return -1;
+}
 
 /// THE CARD THE LAST READ ANSWERED FROM (its record in the card table; 0xFFFFFFFF none): the cards' TLAS gather records
 /// which cards each texel's rays read (rq_card_gather.comp: the card-to-card re-listing, PHOTON-7 stage 10).
@@ -312,17 +324,18 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	// THE VIEW TERM (jah_card_view.glsl): the stored normal in the card's own
 	// frame (u, v, the outward axis — the relight's decode), the roughness
 	// through fork 16d8e29d4 (was 0043)'s range (the relight's).
-	const JahCardRecordGpu c = jahCards[pick.card];
+	// (the card's frame read member by member: never the whole record, whose lamp table is 48 words)
+	const vec3 axis = jahCards[pick.card].axis.xyz;
 	const vec4 albedo = JAH_CARD_ALBEDO( pick.texel );
 	const vec4 normal = JAH_CARD_NORMAL( pick.texel );
 	const vec3 nV = normal.xyz * 2.0 - 1.0;
-	const vec3 Nstored = normalize( normalize( c.rowU.xyz ) * nV.x + normalize( c.rowV.xyz ) * nV.y +
-									c.axis.xyz * nV.z );
+	const vec3 Nstored = normalize( normalize( jahCards[pick.card].rowU.xyz ) * nV.x +
+									normalize( jahCards[pick.card].rowV.xyz ) * nV.y + axis * nV.z );
 	// THE CARD'S PLANE, as the relight takes it (JahCardLight_cs.glsl): a stored
 	// normal within the 8-bit format's quantum of the card's axis (0 decodes to
 	// -0.0039, 0.32 degrees off) IS the plane — at a grazing N.V that tilt alone
 	// moved the view term 0.9 % (measured, PHOTON-CARDS-5).
-	const vec3 N = dot( Nstored, c.axis.xyz ) > 0.99985 ? c.axis.xyz : Nstored;
+	const vec3 N = dot( Nstored, axis ) > 0.99985 ? axis : Nstored;
 	const float alpha = JAH_CARD_SHADOW_ROUGH( pick.texel ).y / 1.001001 + 0.001;
 	const float r = sqrt( max( alpha, 0.0 ) );
 	// THE INDIRECT LAYER (ENGINE-POLISH-PHOTON-1 stage 3) holds the diffuse half where the channel has a
@@ -350,7 +363,7 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	vec3 lobe = vec3( 0.0 );
 	if( spec.w > 0.0 )
 		lobe = jahCardLightsLobe( hitPos, N, V, r, spec.www * 0.04 + spec.xyz * 0.96, spec.w, JAH_CARD_SUN_VIS( pick.texel ),
-								  JAH_CARD_LAMP_BITS( pick.texel ), c.lamps );
+								  JAH_CARD_LAMP_BITS( pick.texel ), pick.card );
 	vec3 cutLobe;
 	const vec3 viewed = jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), stored, JAH_CARD_FLAT( pick.texel ),
 										 albedo.xyz, spec, alpha, lobeAB, cut, kJahCardNearMirrorAlpha, cutLobe );
@@ -366,21 +379,21 @@ vec3 jahCardLampLobe( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, uint
 	const JahCardPick pick = jahCardPick( slot, hitPos, facingDir );
 	if( !( pick.ok && pick.lit ) )
 		return vec3( 0.0 );
-	const JahCardRecordGpu c = jahCards[pick.card];
 	const vec4 spec = JAH_CARD_SPECULAR( pick.texel );
 	if( !( spec.w > 0.0 ) )
 		return vec3( 0.0 );
+	const vec3 axis = jahCards[pick.card].axis.xyz;
 	const vec4 normal = JAH_CARD_NORMAL( pick.texel );
 	const vec3 nV = normal.xyz * 2.0 - 1.0;
-	const vec3 Nstored = normalize( normalize( c.rowU.xyz ) * nV.x + normalize( c.rowV.xyz ) * nV.y +
-									c.axis.xyz * nV.z );
-	const vec3 N = dot( Nstored, c.axis.xyz ) > 0.99985 ? c.axis.xyz : Nstored;
+	const vec3 Nstored = normalize( normalize( jahCards[pick.card].rowU.xyz ) * nV.x +
+									normalize( jahCards[pick.card].rowV.xyz ) * nV.y + axis * nV.z );
+	const vec3 N = dot( Nstored, axis ) > 0.99985 ? axis : Nstored;
 	const float alpha = JAH_CARD_SHADOW_ROUGH( pick.texel ).y / 1.001001 + 0.001;
 	const float r = sqrt( max( alpha, 0.0 ) );
 	const int was = jahLampOnly;
 	jahLampOnly = int( lamp );
 	const vec3 lobe = jahCardLightsLobe( hitPos, N, normalize( viewDir ), r, spec.www * 0.04 + spec.xyz * 0.96, spec.w,
-										 JAH_CARD_SUN_VIS( pick.texel ), JAH_CARD_LAMP_BITS( pick.texel ), c.lamps );
+										 JAH_CARD_SUN_VIS( pick.texel ), JAH_CARD_LAMP_BITS( pick.texel ), pick.card );
 	jahLampOnly = was;
 	return lobe;
 }
