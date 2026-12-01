@@ -1501,7 +1501,7 @@ void main()
 		const float roughHist = surfMoved ? sqrt( max( float( surfHist ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
 		vec3 lobeDelta;
 		const vec3 lobe = roughLobeNow( pixelNormal, toEyeField, toEyeOf( before, pixelWorld ),
-										prevCount > 0u && ( eyeViewMoved( thisEye, before ) || surfMoved ) && !( p.hits.w > 0.5 ), roughness,
+										prevCount > 0u && ( eyeViewMoved( thisEye, before ) || surfMoved ), roughness,
 										roughHist, tapIdx, tapW, nTap, weightFloor, lobeFallback, lobeDelta );
 		// (a lobe that fell back to a diffuse with no rest sample is no sample: the rough rest takes none this frame)
 		const bool lobeTakes = restTakes && !( gLobeFellBack && fallbackNone );
