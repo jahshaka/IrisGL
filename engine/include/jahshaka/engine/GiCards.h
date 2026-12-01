@@ -360,8 +360,8 @@ struct CardCacheStatus {
     /// THE RELIGHT'S LIGHTS (P1C-LIGHT-LIST), selected from the scene's one light
     /// list at the last relight: the directional, point, spot and area lights whose
     /// range reaches the box of the cards it relit (`lightsInRange`), and the most
-    /// lights ONE relit card's own list of 64 could not hold — the smallest shares at
-    /// that card (`lightsDropped`, GT1-LAMPS; the engine log says so once per cache).
+    /// lights ONE relit card's own list of 256 could not hold over the cache's life, the
+    /// smallest shares at it (`lightsDropped`, GT1-LAMPS; logged once per cache).
     unsigned lightsInRange = 0u;
     unsigned lightsDropped = 0u;
     /// THE STILL WORLD'S SUN TERM (ATOM-S3-CARDCAP): one ray per card texel towards

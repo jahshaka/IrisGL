@@ -1011,7 +1011,7 @@ private:
     unsigned long long mInvalidIndirect = 0ull;
     bool mIndirectOnLastRelight = false;
     /// The lights reaching the last relight's cards, the most one card's list could not hold (past
-    /// cardlights::kCardLights), and whether the cache has said so.
+    /// cardlights::kCardLights) over the cache's life, and whether the cache has said so.
     unsigned mLightsInRange = 0u;
     unsigned mLightsDropped = 0u;
     bool mLightsDroppedLogged = false;

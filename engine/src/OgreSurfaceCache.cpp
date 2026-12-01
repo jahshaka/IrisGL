@@ -2125,10 +2125,10 @@ namespace {
 /// The most cards one frame relights (the relight list's size, 80 B a card).
 constexpr unsigned kMaxRelights = 1024u;
 /// THE LIGHT BUFFER (GT1-LAMPS, CardLightList.h): a 16 B count, then every relight slot's OWN LIST (kCardLights 16-bit
-/// light slots, kListEnd-terminated: 128 B a card, 128 KB for kMaxRelights), then the frame's light records (144 B a
+/// light slots, kListEnd-terminated: 512 B a card, 512 KB for kMaxRelights), then the frame's light records (144 B a
 /// light; the buffer grows to the frame's slots). jah_card_sunvis.glsl's kJahCardLightListWords is kListWords.
 constexpr unsigned kListWords = kMaxRelights * cardlights::kCardLights / 2u;
-static_assert(kListWords == 32768u && kListWords % 4u == 0u, "jah_card_sunvis.glsl's kJahCardLightListWords");
+static_assert(kListWords == 131072u && kListWords % 4u == 0u, "jah_card_sunvis.glsl's kJahCardLightListWords");
 /// The first light record's float (the count's four, then the lists).
 constexpr size_t kLightsAt = 4u + size_t(kListWords);
 /// A relight record: rect, the capture camera, the three axes, and THE CARD'S LAMP TABLE (kCardLampTable = 48 world
@@ -2549,9 +2549,10 @@ void SurfaceCache::relightCards() {
             syncBuffers();
         }
     }
-    // A LIGHT A CARD'S LIST CANNOT HOLD is counted every frame and SAID once per cache.
+    // A LIGHT A CARD'S LIST CANNOT HOLD is counted - the most over the cache's life, so a still world's reading holds
+    // every relight it took (scale.gi_rest: 0) - and SAID once per cache.
     mLightsInRange = chosen.inRange;
-    mLightsDropped = droppedMax;
+    mLightsDropped = std::max(mLightsDropped, droppedMax);
     if (droppedMax && !mLightsDroppedLogged) {
         mLightsDroppedLogged = true;
         Ogre::LogManager::getSingleton().logMessage(

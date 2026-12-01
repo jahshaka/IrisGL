@@ -24,10 +24,12 @@ namespace jahshaka {
 namespace engine {
 namespace cardlights {
 
-/// The most lights one card's relight sums (jah_card_sunvis.glsl kJahCardLights): the loop's bound per texel, the
-/// batch list's own 64 - so no texel loops longer than it did. A card reached by more keeps the largest shares; the
-/// rest are COUNTED (Card::dropped, published as the cards' lightsDropped).
-constexpr unsigned kCardLights = 64u;
+/// The most lights one card's relight sums (jah_card_sunvis.glsl kJahCardLights): the loop's bound per texel. 256 (the
+/// lead's ruling, 2026-12-01): the scale world's densest card is reached by 133-145 lamps, and a lamp dropped from it
+/// is a different picture; a card's list ends at its own count, so a texel loops only over the lights reaching its card.
+/// A card reached by more keeps the largest shares; the rest are COUNTED (Card::dropped, published as the cards'
+/// lightsDropped; scale.gi_rest holds it at 0 on the dense world).
+constexpr unsigned kCardLights = 256u;
 /// A card's list ends at its first kListEnd (a frame's slots stay below it: kMaxFrameSlots).
 constexpr std::uint16_t kListEnd = 0xFFFFu;
 /// The most slots one frame holds (a slot is a 16-bit index, kListEnd excluded).

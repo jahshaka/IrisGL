@@ -96,7 +96,7 @@ const uvec2 kJahSunVisAllLamps = uvec2( 0xFFFFFFFFu, 0xFFFFu );
 // first kJahCardLightEnd ends it - then the frame's light records. The relight and the lamps' trace of relight record z
 // sum and trace the lights of list z alone, in its order: a function of the card, never of the cards relit beside it.
 /// The most lights one card's list holds (CardLightList.h kCardLights).
-const uint kJahCardLights = 64u;
+const uint kJahCardLights = 256u;
 /// One card's list, in words.
 const uint kJahCardLightWords = kJahCardLights / 2u;
 /// The lists of the relight's 1024 records, in words (OgreSurfaceCache.cpp kListWords).
