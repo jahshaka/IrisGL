@@ -1463,6 +1463,7 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
         const unsigned n = settleFramesOf(o.historyFramesLast);
         out.settleFrames = std::max(out.settleFrames, n);
         out.historyFrames = std::max(out.historyFrames, o.historyFramesLast);
+        out.restLength = std::max(out.restLength, restN);
         out.restFrames = std::min(out.restFrames, rest);
         out.cellsReached = std::max(out.cellsReached, o.cellsReached);
         out.cellsHeld = std::max(out.cellsHeld, o.cellsHeld);

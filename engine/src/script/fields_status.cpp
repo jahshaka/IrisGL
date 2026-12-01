@@ -362,6 +362,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, sinceRestart),
         JAH_FIELD(GatherStatus, settleFrames),
         JAH_FIELD(GatherStatus, historyFrames),
+        JAH_FIELD(GatherStatus, restLength),
         JAH_FIELD(GatherStatus, settled),
         JAH_FIELD(GatherStatus, held),
         JAH_FIELD(GatherStatus, cellsReached),
