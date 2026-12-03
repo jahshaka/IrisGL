@@ -55,8 +55,9 @@ struct In {
     }
 };
 
-// 2: a record carries its read set's names (SHADER-SYSTEM-1 7.7); a "JAHCOMP1" file is not a compute layer.
-constexpr char kMagic[8] = { 'J', 'A', 'H', 'C', 'O', 'M', 'P', '2' };
+// 2: a record carries its read set's names (SHADER-SYSTEM-1 7.7); 3: and the names of the pieces its parse inserted
+// (SHADER-REDS-2). A file of an earlier magic is not a compute layer (forward-only: no reader of it).
+constexpr char kMagic[8] = { 'J', 'A', 'H', 'C', 'O', 'M', 'P', '3' };
 
 }  // namespace
 
@@ -66,7 +67,8 @@ bool ComputeCodeRecord::operator==(const ComputeCodeRecord &o) const {
            explicitApi == o.explicitApi && arrayBindings == o.arrayBindings &&
            std::equal(threadsPerGroup, threadsPerGroup + 3, o.threadsPerGroup) &&
            std::equal(numThreadGroups, numThreadGroups + 3, o.numThreadGroups) && indirect == o.indirect &&
-           jobSized == o.jobSized && files == o.files && readNames == o.readNames && jobCounts == o.jobCounts;
+           jobSized == o.jobSized && files == o.files && readNames == o.readNames && pieceNames == o.pieceNames &&
+           jobCounts == o.jobCounts;
 }
 
 ComputeKey128 computeFileHash(const std::string &bytes) { return hash128(bytes.data(), bytes.size()); }
@@ -78,7 +80,8 @@ ComputeKey128 computeRecordInputKey(const ComputeKeyInputs &in) {
     k.tag('F');
     k.u64(in.pieceFiles.size());
     for (const auto &f : in.pieceFiles) { k.str(f.first); k.str(f.second); }
-    // The C++ pieces are a MAP on the job (HlmsComputeJob::mPieces): their order is the container's, not an input.
+    // The C++ pieces the parse INSERTED (the fork hands only those, SHADER-REDS-2), by content: a MAP on the job
+    // (HlmsComputeJob::mPieces), so their order is the container's, not an input - taken in name order.
     std::vector<std::pair<std::uint32_t, std::string>> cpp = in.cppPieces;
     std::sort(cpp.begin(), cpp.end());
     k.tag('C');
@@ -127,6 +130,8 @@ std::vector<char> writeComputeLayer(const std::vector<ComputeRecordPtr> &records
         for (const auto &f : r.files) { o.str(f.first); o.u64(f.second[0]); o.u64(f.second[1]); }
         o.u64(r.readNames.size());
         for (std::uint32_t n : r.readNames) o.u32(n);
+        o.u64(r.pieceNames.size());
+        for (std::uint32_t n : r.pieceNames) o.u32(n);
     }
     return v;
 }
@@ -159,6 +164,8 @@ ComputeLayerRead readComputeLayer(const char *data, std::size_t size) {
         }
         const std::uint64_t nr = in.u64();
         for (std::uint64_t j = 0; in.good && j < nr; ++j) r.readNames.push_back(in.u32());
+        const std::uint64_t np = in.u64();
+        for (std::uint64_t j = 0; in.good && j < np; ++j) r.pieceNames.push_back(in.u32());
         if (!in.good) break;
         // A RECORD PAIRS WITH A PROGRAM ONLY THROUGH ITS PROGRAM KEY: one whose stored source does not hash to it is
         // another compiler's, or damaged - never filed (the lead's condition 1).
@@ -219,6 +226,7 @@ ComputeRecordPtr fromFork(const ForkRecord &f) {
     }
     for (const auto &file : f.files) r->files.emplace_back(file.name, ComputeKey128{ { file.hash[0], file.hash[1] } });
     r->readNames.assign(f.readNames.begin(), f.readNames.end());
+    r->pieceNames.assign(f.pieceNames.begin(), f.pieceNames.end());
     r->jobCounts = f.jobCounts;
     return r;
 }
@@ -247,6 +255,7 @@ ForkRecord toFork(ComputeCodeRecord &&r) {
         f.files.push_back(std::move(h));
     }
     f.readNames.assign(r.readNames.begin(), r.readNames.end());
+    f.pieceNames.assign(r.pieceNames.begin(), r.pieceNames.end());
     f.jobCounts = r.jobCounts;
     return f;
 }

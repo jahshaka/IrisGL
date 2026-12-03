@@ -55,6 +55,9 @@ struct ComputeCodeRecord {
     /// THE READ SET's names (SHADER-SYSTEM-1 7.7), sorted: the properties the parse read before writing them. The
     /// next launch keys a job over them (the fork's lookup); the input key holds their values.
     std::vector<std::uint32_t> readNames;
+    /// THE PIECES the parse INSERTED (SHADER-REDS-2), their names sorted: the input key holds the job's C++ pieces of
+    /// these names by content, and the next launch keys a job over them with the read set.
+    std::vector<std::uint32_t> pieceNames;
     /// THE COUNTS THE JOB OWNS (7.7): bit i (threads per group x, y, z, then groups x, y, z) = a count the parse never
     /// touched - a hit takes the job's value, never this record's (the fork's JahCodeRecord::jobCounts).
     std::uint8_t jobCounts = 0u;
