@@ -98,7 +98,8 @@ ComputeKey128 computeProgramKey(const std::string &source, const std::string &ro
 /// A filed record is immutable: the store, a save's job and the writer share it (the save copies pointers, never sources).
 using ComputeRecordPtr = std::shared_ptr<const ComputeCodeRecord>;
 
-/// compute.bin's bytes: a header ("JAHCOMP2", the record count) and the records, each length-checked.
+/// compute.bin's bytes: a header ("JAHCOMP3", the record count) and the records, each length-checked. A file of an earlier
+/// magic is no layer (forward-only).
 std::vector<char> writeComputeLayer(const std::vector<ComputeRecordPtr> &records);
 
 /// The read: ok = false for bytes that are not a compute layer (bad magic, a short or overlong record); otherwise every
