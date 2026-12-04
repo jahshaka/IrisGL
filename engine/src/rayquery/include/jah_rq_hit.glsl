@@ -198,7 +198,7 @@ vec3 jahVoxelRadiance( vec3 hitPos, vec3 rayDir, vec3 hitNormal, bool mirror, ou
 		// strictly inside texel A lies on a surface A holds, and every face of the texel across (B) lies at least the hit's
 		// distance from their plane - never the surface hit; reading B there read the light BEHIND the face (a sealed
 		// room's far wall at cascade 2 took the shell's sky-lit outer face, rtreflect.sky_invariant.first). So B is read
-		// only for a hit ON the plane A shares with it (within 1e-4 of a texel: the half-open case above), and the two are
+		// only for a hit ON the plane A shares with it (within its window, below: the half-open case above), and the two are
 		// told apart by their FACING half's own coverage (jahVoxFacingK: the faces the ray meets), never by the ray's
 		// opacity, which counts both halves. No length is named: a wall thinner than a cell keeps its two faces in
 		// opposite halves, a thicker one its far face in a texel an off-plane hit never reads. NAMED LIMIT (the store's
@@ -223,7 +223,12 @@ vec3 jahVoxelRadiance( vec3 hitPos, vec3 rayDir, vec3 hitNormal, bool mirror, ou
 			sD = jahVoxSampleD;
 #endif
 			const float fr = at / ir[ax] - k;
-			if( fr < 1e-4 || fr > 1.0 - 1e-4 )
+			// THE PLANE's WINDOW (the lead's ruling 15): 1e-4 of a texel, or the hit's own float error along the axis in
+			// texels where it is wider - a hit lies within kRayFloatUlps units in the last place of its largest coordinate
+			// of its surface (jah_rq_finite.glsl jahRayFloatBound), so at 100 m a face on the plane is hit up to 6e-4 of a
+			// cascade-0 texel off it (measured red at 50 m and 100 m under a fixed 1e-4: gi.hit_on_plane's far cases)
+			const float onPlane = max( 1e-4, jahRayFloatBound( hitPos, 0.0 ) * invSize[ax] / ir[ax] );
+			if( fr < onPlane || fr > 1.0 - onPlane )
 			{
 				const float kA = jahVoxFacingK;
 				const vec4 sB = jahVoxelSample( c, lsB, dir, lod );

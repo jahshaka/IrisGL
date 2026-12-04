@@ -11,10 +11,12 @@
 //     rho = q.z, source S = q.x (premultiplied), coverage k = q.w - under the Jacobi door (both from the last iterate),
 //     from OUT OF PHASE (X high, Y 0), each iterate rounded to the store's half float: X' = S + rho F k answer(Y),
 //     answer(Y) the bounce part of the read of a store holding Y (D = 0); the last four iterates written back;
-//   mode 2, THE ON-PLANE PICK (SKY-LEAK-1, the lead's ruling 12; gi.hit_on_plane): a +y face ON the texel plane y = 8 -
-//     the voxeliser's half-open case: it belongs to cell 8 above (its +y half k 1, radiance 1) - over a cell 7 whose +y
-//     half holds another surface (k 0.5, radiance 0.25); the read of a hit at height q.x, normal +y, written back (its
-//     radiance; -1 where no cascade answered).
+//   mode 2, THE ON-PLANE PICK (SKY-LEAK-1, the lead's rulings 12, 14, 15; gi.hit_on_plane): a +y face ON the texel plane
+//     between cells 7 and 8 - the voxeliser's half-open case: it belongs to cell 8 above (its +y half k 1, radiance 1) -
+//     over a cell 7 whose +y half holds another surface (k 0.5, radiance 0.25) and whose -y half is OPAQUE (k 1: a
+//     slab's underside), so the ray's opacity, which counts both halves, ties the two cells where the facing halves do
+//     not (the pick's law, ruling 14); the box's corner at height q.y (world), its cells q.z wide; the read of a hit at
+//     world height q.x, normal +y, written back (its radiance; -1 where no cascade answered).
 #extension GL_GOOGLE_include_directive : require
 
 layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
@@ -40,6 +42,7 @@ layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf { uint questionC
 // reader), at the hit's level-0 half (the only level a hit reads: BISTRO-REST-1).
 const int kFixRes = 16;
 float jahFixT = 0.0, jahFixD = 0.0, jahFixK = 0.0;
+float jahFixY0 = 0.0, jahFixCell = 1.0;   // (mode 2: the box corner height and its cell, world)
 // (mode 2's store: by the cell along y - the half store's uvw keeps y, jah_voxel_halves.glsl jahHalfUvw)
 bool jahFixPlane = false;
 bool jahFixAbove( vec3 u )
@@ -56,11 +59,11 @@ vec4 jahFixDirect( vec3 u )
 }
 vec4 jahFixCov( vec3 u, bool plus )
 {
-	return !jahFixPlane ? vec4( vec3( jahFixK ), 0.0 ) : vec4( 0.0, plus ? ( jahFixAbove( u ) ? 1.0 : 0.5 ) : 0.0, 0.0, 0.0 );
+	return !jahFixPlane ? vec4( vec3( jahFixK ), 0.0 ) : vec4( 0.0, plus ? ( jahFixAbove( u ) ? 1.0 : 0.5 ) : ( jahFixAbove( u ) ? 0.0 : 1.0 ), 0.0, 0.0 );
 }
 #define JAH_VOX_COUNT 1
-#define JAH_VOX_ORIGIN( c ) vec4( 0.0 )
-#define JAH_VOX_INVSIZE( c ) vec4( vec3( 1.0 / float( kFixRes ) ), 1.0 )
+#define JAH_VOX_ORIGIN( c ) vec4( 0.0, jahFixY0, 0.0, 0.0 )
+#define JAH_VOX_INVSIZE( c ) vec4( vec3( 1.0 / ( float( kFixRes ) * jahFixCell ) ), jahFixCell )
 #define JAH_SKY_ON false
 #define JAH_SKY_COLOUR vec3( 0.0 )
 #define JAH_VOX_SAMPLE_ISO( c, u, l ) jahFixIso( u )
@@ -133,10 +136,15 @@ void main()
 	else if( qu.mode.x == 2u )
 	{
 		jahFixPlane = true;
+		jahFixY0 = qu.q.y;
+		jahFixCell = qu.q.z;
 		bool ok = false;
-		const vec3 r = jahVoxelRadiance( vec3( 8.3, qu.q.x, 8.6 ), vec3( 0.0, -1.0, 0.0 ), vec3( 0.0, 1.0, 0.0 ), false, ok );
+		const vec3 r = jahVoxelRadiance( vec3( 8.3 * jahFixCell, qu.q.x, 8.6 * jahFixCell ), vec3( 0.0, -1.0, 0.0 ),
+										 vec3( 0.0, 1.0, 0.0 ), false, ok );
 		an.a = vec4( ok ? r.x : -1.0, 0.0, 0.0, 0.0 );
 		jahFixPlane = false;
+		jahFixY0 = 0.0;
+		jahFixCell = 1.0;
 	}
 	else
 	{
