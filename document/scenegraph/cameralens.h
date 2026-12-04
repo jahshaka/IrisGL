@@ -349,25 +349,27 @@ IRIS_DOCUMENT_API float exposureForKeyIrradiance(float keyIrradianceValue);
 /// THE DEFAULT WORLD GRADE, derived: the formula above for the lights a NEW
 /// SCENE is born with (MainWindow::createDefaultScene; SKY-DEFAULTS-1) — the
 /// sun at intensity 1 and 50 degrees of elevation, the Sky Light at 1 over the
-/// REALISTIC sky (haze 10, brightness 1), on the upward-facing floor:
+/// REALISTIC sky (haze 10, brightness 1), on the upward-facing floor — THE LIGHT
+/// ITSELF, no lobe in it (REDS-C7, the owner's choice 2026-12-04):
 ///
-///     E_key = 1.653 (the sun) + 0.383 (the Sky Light)   = 2.036
+///     E_key = 2.27710 (the sun: pi sin 50 x its tint 0.94619) + 0.41682 (the
+///             Sky Light: pi x the sky's SH at +Y, 0.132679, measured)  = 2.69392
 ///     x*    = 0.18                     (Unreal's film curve, inverted at 0.18)
-///     E     = 2 + ln(0.18 * PI / 2.036)   = 0.71894
+///     E     = 2 + ln(0.18 * PI / 2.69392)   = 0.43893
 ///
-/// (both terms MEASURED through the renderer on an 18 % card — cameralens.cpp
-/// defaultKeyIrradiance has the numbers; IMAGE-1 re-measured them.) So an
-/// 18 % card on a new scene's floor develops to the film's 0.18: code 118.
+/// (cameralens.cpp defaultKeyIrradiance has the derivation.) So a LAMBERTIAN
+/// 18 % card on a new scene's floor develops to the film's 0.18: code 118; a
+/// card's own lobe moves it by what that lobe returns.
 IRIS_DOCUMENT_API float defaultExposureChain();
-/// THE NEW LAMP'S INTENSITY (IMAGE-1): a point or spot light added to a scene
-/// puts an 18 % card 3 m away, facing it, on the film's grey (code 118) at the
-/// default exposure, by itself. MEASURED through the renderer
-/// (spikes/image-1/scripts/lamp.js): a lamp of intensity 1, 3 m above an 18 %
-/// card with the sun and the sky off, gives the card 0.2523 of the default key
-/// irradiance's units (the renderer's own response at normal incidence), so
-/// 2.036 / 0.2523 = 8.07 -> 8. (The units: a lamp of intensity I lights a
-/// surface 1 m away, facing it, exactly as a sun of intensity I does.)
-constexpr float kDefaultLampIntensity = 8.0f;
+/// THE NEW LAMP'S INTENSITY (IMAGE-1; re-derived by REDS-C7 with the key, the lead's ruling 1): a point or spot light
+/// added to a scene puts an 18 % card 3 m away, facing it, on the default key's light, by itself, as the renderer
+/// draws it. MEASURED through the renderer (tests/scripting/scripts/e2e_new_scene.js, every run): a lamp of intensity 1,
+/// 3 m above an 18 % card (#767676, roughness 1, seen from the default pose) with no sun and no sky, gives the card
+/// pi L / 0.1812 = 0.36764 of the key's units (the renderer's own response; pi / 9 = 0.34907 is the bare light), so
+/// 2.69392 / 0.36764 = 7.3276 -> 7.33. (The units: a lamp of intensity I lights a surface 1 m away, facing it,
+/// exactly as a sun of intensity I does.) THE EDITOR'S NEW LAMP ONLY: a physics fixture keeps its own lamp
+/// (src/lab/envs: the fixture's lamp, its rows measured with it - the lead's ruling 3).
+constexpr float kDefaultLampIntensity = 7.33f;
 /// The chain exposure zero stops corresponds to — `defaultExposureChain()`.
 IRIS_DOCUMENT_API float exposureAnchorChain();
 

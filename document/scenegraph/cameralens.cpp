@@ -322,35 +322,32 @@ float keyIrradiance(float sunIntensity, float skyLightIntensity, float skyRadian
     return float(kPi * (sun + sky));
 }
 
-/// The key irradiance of the DEFAULT TEMPLATE (MainWindow::createDefaultScene),
-/// RE-DERIVED FROM THE PHYSICAL SKY (SKY-DEFAULTS-1): the floor of a new Basic
-/// scene, i.e. an UPWARD-facing Lambert card, under
+/// The key irradiance of the DEFAULT TEMPLATE (MainWindow::createDefaultScene): THE LIGHT ITSELF on the floor of a new
+/// Basic scene, an UPWARD-facing surface - never a reading through the renderer's lobe (REDS-C7, the owner's choice
+/// 2026-12-04, "yes correct the exposure constant"; the derivation spikes/p1-me1-s6/REPORT.md, its key's re-derivation
+/// spikes/reds-c7/exposure/):
 ///
-///   the sun   intensity 1 at 50 degrees of elevation (scenetemplate::
-///             kSunElevationDegrees), coloured by the default atmosphere
-///             (Sun Follows Atmosphere: its noon colour, x 0.94 at 50 degrees)
-///   the Sky Light  intensity 1 over the REALISTIC sky at the default haze 10
-///             and brightness 1 — the environment's SH at +Y is a mean incident
-///             radiance of 0.1325 (luminance), pi x that = 0.416 by the formula
+///   the sun   intensity 1 at 50 degrees of elevation (scenetemplate::kSunElevationDegrees): sin 50 x its atmosphere
+///             tint at 50 degrees, haze 10 (Sun Follows Atmosphere), in luminance 0.94619 - the Beer-Lambert model
+///             tests/sky/test_sun_transmittance.cpp states (spikes/p1-me1-s6/tint.py; per channel 0.96722 0.94386
+///             0.90736): 0.724824, pi x that = 2.27710
+///   the Sky Light  intensity 1 over the REALISTIC sky at haze 10, brightness 1: the mean radiance an upward face
+///             receives, the environment's SH at +Y (its cosine-convolved E/pi, luminance) - 0.132679, MEASURED by
+///             world.clouds().live.skyUp (tests/scripting/scripts/e2e_new_scene.js measures it every run and holds
+///             the grade's key to it): pi x that = 0.41682
 ///
-/// MEASURED THROUGH THE RENDERER, not assumed (re-measured by IMAGE-1,
-/// 2026-10-01, spikes/image-1/scripts/anchor.js): an 18 % card (#767676, linear
-/// 0.1812) on the floor of a new Basic scene read 0.0953 of plain radiance
-/// under the sun alone and 0.1174 under both, so the floor receives
-///     sun   pi x 0.0953 / 0.1812 = 1.653
-///     sky   pi x 0.0221 / 0.1812 = 0.383
-/// (the sun's number is sin 50 x its atmosphere colour x pi x the renderer's own
-/// Lambert response at that angle — which is the whole reason it is measured
-/// rather than written as pi sin 50: the chain must put the CARD, as drawn, on
-/// the grey card). The previous anchor (1.987 + 0.406) was measured before the
-/// diffuse lobe and the sky moved, and left the card 0.22 stops dark (code 108
-/// where the film's grey is 118; spikes/bright-1).
+///     E_key = 2.27710 + 0.41682 = 2.69392
+///
+/// so a LAMBERTIAN 18 % card on that floor develops to the film's 0.18, code 118, and a card's own lobe moves it from
+/// there by what the lobe returns (the coupled lobe at the default view: +0.126 stop, code 122.2). The previous key
+/// (1.653 + 0.383) was measured through the lobe of 2026-10-01 - 0.726 of the sun's light and 0.920 of the sky's - and
+/// left a Lambertian card 0.41 stop bright once the lobe returned the light it had lost.
 /// Keyed through keyIrradiance's own form: pi x (sun + skyLight x sky).
 static float defaultKeyIrradiance()
 {
-    constexpr double kSunAtFloor = 1.653;   // renderer units, measured (above)
-    constexpr double kSkyAtFloor = 0.383;   // renderer units, measured (above)
-    return keyIrradiance(float(kSunAtFloor / kPi), 1.0f /*sky light*/, float(kSkyAtFloor / kPi));
+    constexpr double kSunAtFloor = 0.724824;   // sin 50 x the atmosphere tint's luminance 0.94619 (above)
+    constexpr double kSkyAtFloor = 0.132679;   // the sky's SH at +Y, luminance, measured (above)
+    return keyIrradiance(float(kSunAtFloor), 1.0f /*sky light*/, float(kSkyAtFloor));
 }
 
 float exposureForKeyIrradiance(float keyIrradianceValue)
