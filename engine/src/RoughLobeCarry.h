@@ -122,18 +122,18 @@ inline bool roughOwnSurface(unsigned wordHist, unsigned wordNow, float nx, float
     return f.x * nx + f.y * ny + f.z * nz >= kRoughFacingCos;
 }
 
-/// THE PICK (the shader's loop of four): the index of the texel the history is read at (BOTH halves: the rough history and
-/// the diffuse's mean, whose count stays the nearest's) - `nearest` (histAt, the
-/// diffuse's validated texel) where it is the own surface; else the nearest (least dist2; the first on a tie) of the
-/// footprint's texels that hold a same-surface history (`valid`: count > 0 and the diffuse's test) and are the own
-/// surface; else `nearest`. The shader skips the nearest in its loop (it is known not to be one) and texels off the
-/// eye's layer (never valid).
+/// THE PICK (the shader's loop of four): the index of the texel the history is read at (BOTH halves: the rough history
+/// and the diffuse's mean, whose count stays the nearest's) - `nearest` (histAt, the diffuse's validated texel) where it
+/// is the own surface; else the nearest (least dist2; the first on a tie) of the footprint's texels that hold a
+/// same-surface history (`valid`: count > 0 and the diffuse's test) and are the own surface; else -1, THE RESTART (the
+/// history starts again at this pixel, its count 0: a pixel never carries another surface's history). The shader skips
+/// the nearest in its loop (it is known not to be one) and texels off the eye's layer (never valid).
 inline int roughHistoryPick(const unsigned word[4], const bool valid[4], const float dist2[4], int nearest,
                             unsigned wordNow, float nx, float ny, float nz)
 {
     if (roughOwnSurface(word[nearest], wordNow, nx, ny, nz))
         return nearest;
-    int best = nearest;
+    int best = -1;
     float bestD2 = 1e30f;
     for (int i = 0; i < 4; ++i)
         if (i != nearest && valid[i] && roughOwnSurface(word[i], wordNow, nx, ny, nz) && dist2[i] < bestD2) {
