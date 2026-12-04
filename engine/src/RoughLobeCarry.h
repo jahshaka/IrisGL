@@ -122,7 +122,8 @@ inline bool roughOwnSurface(unsigned wordHist, unsigned wordNow, float nx, float
     return f.x * nx + f.y * ny + f.z * nz >= kRoughFacingCos;
 }
 
-/// THE PICK (the shader's loop of four): the index of the texel the rough history is read at - `nearest` (histAt, the
+/// THE PICK (the shader's loop of four): the index of the texel the history is read at (BOTH halves: the rough history and
+/// the diffuse's mean, whose count stays the nearest's) - `nearest` (histAt, the
 /// diffuse's validated texel) where it is the own surface; else the nearest (least dist2; the first on a tie) of the
 /// footprint's texels that hold a same-surface history (`valid`: count > 0 and the diffuse's test) and are the own
 /// surface; else `nearest`. The shader skips the nearest in its loop (it is known not to be one) and texels off the
