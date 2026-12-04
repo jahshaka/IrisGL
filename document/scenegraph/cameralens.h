@@ -361,15 +361,16 @@ IRIS_DOCUMENT_API float exposureForKeyIrradiance(float keyIrradianceValue);
 /// 18 % card on a new scene's floor develops to the film's 0.18: code 118; a
 /// card's own lobe moves it by what that lobe returns.
 IRIS_DOCUMENT_API float defaultExposureChain();
-/// THE NEW LAMP'S INTENSITY (IMAGE-1; re-derived by REDS-C7 with the key, the lead's ruling 1): a point or spot light
-/// added to a scene puts an 18 % card 3 m away, facing it, on the default key's light, by itself, as the renderer
-/// draws it. MEASURED through the renderer (tests/scripting/scripts/e2e_new_scene.js, every run): a lamp of intensity 1,
-/// 3 m above an 18 % card (#767676, roughness 1, seen from the default pose) with no sun and no sky, gives the card
-/// pi L / 0.1812 = 0.36764 of the key's units (the renderer's own response; pi / 9 = 0.34907 is the bare light), so
-/// 2.69392 / 0.36764 = 7.3276 -> 7.33. (The units: a lamp of intensity I lights a surface 1 m away, facing it,
-/// exactly as a sun of intensity I does.) THE EDITOR'S NEW LAMP ONLY: a physics fixture keeps its own lamp
-/// (src/lab/envs: the fixture's lamp, its rows measured with it - the lead's ruling 3).
-constexpr float kDefaultLampIntensity = 7.33f;
+/// THE NEW LAMP'S INTENSITY (IMAGE-1; re-derived by REDS-C7 under THE KEY's RULE, the lead's rulings 1 and 10): a point or
+/// spot light added to a scene puts the default key's LIGHT ITSELF on an 18 % card 3 m away, facing it, by itself - so a
+/// LAMBERTIAN 18 % card under it develops to the film's 0.18, code 118, exactly as under a new scene's sun and sky (the
+/// key is their bare light, defaultExposureChain above). The units: a lamp of intensity I lights a surface 1 m away,
+/// facing it, exactly as a sun of intensity I does - pi I / d^2 - so at 3 m the bare light is pi I / 9 and
+/// I = 9 x 2.69392 / pi = 7.7175 -> 7.72. (The DRAWN card returns more: its coupled lobe at the default view, 1.053 x the
+/// bare light - tests/scripting/scripts/e2e_new_scene.js measures it every run, 0.36764 at intensity 1 - as the drawn card
+/// under the sun returns +0.126 stop.) THE EDITOR'S NEW LAMP and the importer's lamp-only anchor (import/scenelights.cpp)
+/// only: a physics fixture keeps its own lamp (src/lab/envs: the fixture's lamp, its rows measured with it - ruling 3).
+constexpr float kDefaultLampIntensity = 7.72f;
 /// The chain exposure zero stops corresponds to — `defaultExposureChain()`.
 IRIS_DOCUMENT_API float exposureAnchorChain();
 
