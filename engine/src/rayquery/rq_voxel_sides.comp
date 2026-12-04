@@ -159,13 +159,35 @@ const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, 
 /// THE HALF's START (the judge's and the gather's one origin): world point P lifted along n by THE LIFT's LAW
 /// (GATHER-TRUTH-1 stage 6): lift >= posQ + the level's bound + s_h - a lift under the point's own error or its distance
 /// behind its own face starts the rays behind it (black back faces; the winding test then counts the origin inside and
-/// hides a lit half). `pointError` its stored position's quantum along n, `cellW` its cell (the reach of its distance
-/// behind its own surface). ONE call site (main).
-vec3 jahSideOrigin( vec3 P, vec3 n, float pointError, float cellW )
+/// hides a lit half). `pointError` its stored position's quantum along n, `ownReach` the reach of its distance behind its
+/// own surface: the distance along n from P to its OWN CELL's exit, plus pointError (jahSideOwnReach) - the surface the
+/// point averages lies in its cell. ONE call site (main).
+vec3 jahSideOrigin( vec3 P, vec3 n, float pointError, float ownReach )
 {
-	const float behind = jahRayOriginBehind( P, n, cellW, uint( p.knobs.w ) );
+	const float behind = jahRayOriginBehind( P, n, ownReach, uint( p.knobs.w ) );
 	const float levelBound = finite1( p.knobs.z ) ? max( p.knobs.z, 0.0 ) : 0.0;
 	return jahRayOrigin( P, n, 0.0, pointError + levelBound + behind );
+}
+
+/// THE REACH OF A HALF's DISTANCE BEHIND ITS OWN SURFACE (SKY-LEAK-1 D3): the surface a half's point averages lies in the
+/// point's cell, so the face that point sits behind is met before the cell's exit along n - the distance from the
+/// point (`local`, its place in the cell, [0, 1] per axis) to the cell's face its normal n leaves by, `cellSize` the
+/// cell per axis (metres). A face found past it is ANOTHER solid's: a buried end face whose stored point lies a
+/// position quantum past it (the 1/512 grid of its sums) sat "behind" the 0.3 m wall it was buried in, its origin
+/// lifted out through that wall to the sky (photon-sealed's +x corners, gi.sealed_store_sky). Each axis written out
+/// (an axis n does not leave by - its component 0 - reaches the others' exit; never a local array indexed by data).
+float jahSideOwnReach( vec3 local, vec3 n, vec3 cellSize )
+{
+	const vec3 room = mix( local, vec3( 1.0 ) - local, step( vec3( 0.0 ), n ) ) * cellSize;
+	const vec3 a = abs( n );
+	float reach = 3.0e38;
+	if( a.x > 0.0 )
+		reach = min( reach, room.x / a.x );
+	if( a.y > 0.0 )
+		reach = min( reach, room.y / a.y );
+	if( a.z > 0.0 )
+		reach = min( reach, room.z / a.z );
+	return reach;
 }
 
 /// THE JUDGE OF A HALF (the mark's one writer, main's judge mode): HIDDEN where its start (`origin`: jahSideOrigin, the
@@ -393,7 +415,7 @@ void main()
 								   ( 1.0 - abs( nWorld[a] ) );
 			if( !jahJudge && ( ( hiddenMask >> uint( q ) ) & 1u ) != 0u )
 				continue;   // (a half the mark holds hidden or unjudged: no start, no gather)
-			const vec3 origin = jahSideOrigin( P, nWorld, posQ, cellW );
+			const vec3 origin = jahSideOrigin( P, nWorld, posQ, jahSideOwnReach( local, nWorld, invRes / invSize ) + posQ );
 			if( jahJudge )
 			{
 				if( jahSideHidden( P, nWorld, origin, posQ, c ) )
