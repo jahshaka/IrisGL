@@ -639,6 +639,11 @@ public:
     void forgetScene(const detail::OgreScene *scene);
     /// Is anything at all held for this key?
     bool holds(const void *key) const { return mViews.count(key) != 0; }
+    /// Did the view of `key` HOLD its last frame (GatherStatus::held)? False with no such view.
+    bool heldFor(const void *key) const {
+        auto it = mViews.find(key);
+        return it != mViews.end() && it->second.heldLast;
+    }
     /// Will this frame's second half run the integrate for `key` (a frame recorded
     /// and not held)? The photon view's overlay is written exactly then.
     bool integrates(const void *key) const {

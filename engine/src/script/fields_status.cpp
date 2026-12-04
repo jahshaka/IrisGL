@@ -768,6 +768,7 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, reflectShotHeld),
         JAH_FIELD(RayQueryStatus, reflectShotRests),
         JAH_FIELD(RayQueryStatus, reflectRestMoverFrames),
+        JAH_FIELD(RayQueryStatus, reflectRestReleases),
         JAH_FIELD(RayQueryStatus, reflectCameraCuts),
         JAH_FIELD(RayQueryStatus, reflectShapeRefusals),
     });

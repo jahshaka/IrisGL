@@ -233,22 +233,6 @@ layout( std430, set = 0, binding = 53 ) buffer JahMovingSe { float movingSe[]; }
 layout( std430, set = 0, binding = 56 ) buffer JahPick { uint jahPick[]; };
 /// THE REFINEMENT (binding 62, jah_reflect_rest.glsl: the no-pop hand-over of a card-only reach) - this pass runs it.
 layout( rgba32ui, set = 0, binding = 62 ) uniform uimage2DArray restRefine;
-/// THE CODE-A-FRAME SLEW (B2's refinement): the shown answer D moved toward the composed answer T by at most ONE display
-/// code per channel - the code distance from D to T integrated along the line (the display slope at four midpoints), and
-/// D moved that fraction of the way that is one code of it (all of it under a code). The same curve at every brightness.
-vec3 refineSlew( vec3 D, vec3 T )
-{
-	vec3 r;
-	for( int c = 0; c < 3; ++c )
-	{
-		const float d = abs( T[c] - D[c] );
-		float codes = 0.0;
-		for( int k = 0; k < 4; ++k )
-			codes += jahDisplayCodes( mix( D[c], T[c], ( float( k ) + 0.5 ) * 0.25 ), 0.25 * d );
-		r[c] = codes <= 1.0 ? T[c] : D[c] + ( T[c] - D[c] ) / codes;
-	}
-	return r;
-}
 int jahPickSlotT( ivec2 tc )
 {
 	const uint w = floatBitsToUint( p.alpha.y );

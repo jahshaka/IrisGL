@@ -69,6 +69,15 @@ layout( rgba32ui, set = 0, binding = 62 ) uniform readonly uimage2DArray restRef
 /// (0) where the chain has none of the view's shape, or is LETTERBOXED (its prologue fills the target before this pass:
 /// the host declines it, ReflectChainRules.h reflectComposedRead): the reflection term alone, stricter, never looser.
 layout( set = 0, binding = 63 ) uniform sampler2DArray composedScene;
+/// THE HELD OUTPUT (binding 64, REDS-C8, the lead's ruling 4): what this pass SHOWED, every eye's layer, at the view's
+/// rest (a stereo view never rests: its stand-in is never written). From a RELEASE on (stereo.y: the rest restarted on
+/// its settled inputs, OgreRayQuery.cpp recordReflect) every pixel SHOWS the held answer walked at most one display code
+/// a frame toward the live one (refineSlew) - exact at what is shown, whatever the filter's taps do across the restart
+/// (their luminance stop at a stopped texel's standard error swung 9 codes a frame: spikes/reds-c8/hold/D1-MEASURED.md).
+layout( rgba16f, set = 0, binding = 64 ) uniform image2DArray heldOutput;
+/// THE HIT LIST's COUNTERS (binding 28): a pixel still walking counts in word 2, the rest's active count - the view
+/// holds only once every pixel has arrived (copied after this pass: OgreRayQuery.cpp finishReflect).
+layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 
 #include "jah_rq_finite.glsl"
 #include "jah_reflect_draw.glsl"
@@ -208,6 +217,29 @@ Answer answerAt( ivec2 t )
 	a.n = ( hasH ? Hn : 0.0 ) + v;
 	return a;
 }
+/// THE WRITE OF WHAT IS SHOWN (REDS-C8, the held output): `live` is this frame's answer (w the feather; 0 = none, the
+/// probe's); at rest it is also held. While the walk runs (stereo.y 1) a pixel with an answer held and live shows the held
+/// answer walked a code a frame toward the live one, and counts as active until it arrives (the view holds only once no
+/// pixel walks). A live NO-answer is shown at once (the composite then shows the probe, which this pass cannot walk to:
+/// a named limit - the release never takes a texel's answer away, rq_reflect_filter.comp answerAt keeps its history).
+/// stereo.y -1 = the measuring arm reflect.heldOutputOff: nothing held, nothing walked.
+void jahShow( ivec2 px, vec4 live )
+{
+	vec4 shown = jahRoundHalf( live );
+	if( p.stereo.y > 0.5 && live.w > 0.0 )
+	{
+		const vec4 held = imageLoad( heldOutput, ivec3( px, gEye ) );
+		if( finite3( held.xyz ) && held.w > 0.0 )
+		{
+			shown = jahRoundHalf( vec4( refineSlew( held.xyz, live.xyz ), live.w ) );
+			if( JAH_HIT_ON && any( notEqual( shown, jahRoundHalf( live ) ) ) )
+				atomicAdd( jahHitBuf[2], 1u );
+		}
+	}
+	imageStore( ssrReflection, ivec3( px, gEye ), shown );
+	if( p.knobs2.x >= 0.5 && p.stereo.y > -0.5 )
+		imageStore( heldOutput, ivec3( px, gEye ), shown );
+}
 /// The disocclusion factor's extra Reinhard (Lumen's Tm / InvTm).
 vec3 tm( vec3 x, float d ) { return x / ( 1.0 + d * jahDenoiseLuma( x ) ); }
 vec3 invTm( vec3 y, float d ) { return y / max( 1.0 - d * jahDenoiseLuma( y ), 1e-4 ); }
@@ -264,7 +296,7 @@ void main()
 	const ivec2 own = min( px / scale, traceRes - 1 );
 	if( !c.ok || r > roughGate + feather )
 	{
-		imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( vec4( 0.0 ) ) );
+		jahShow( px, vec4( 0.0 ) );
 		return;
 	}
 	// ---- THE CENTRE: the pixel's own trace texel (full resolution), or the joint-bilateral upsample (half) ----
@@ -330,7 +362,7 @@ void main()
 	}
 	if( !( sumW > 0.0 ) || !finite3( cd ) )
 	{
-		imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( vec4( 0.0 ) ) );   // no answer here: the probe's
+		jahShow( px, vec4( 0.0 ) );   // no answer here: the probe's
 		return;
 	}
 	const JahReflectState os = jahStateUnpack( imageLoad( stateCur, ivec3( own, gEye ) ).xy );
@@ -431,5 +463,5 @@ void main()
 	}
 	// ---- THE WRITE: the feather (owner, ledger section 426) - the ray reflection's own answer from the view's first frame ----
 	const float gate = 1.0 - smoothstep( roughGate - feather, roughGate + feather, r );
-	imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( finite3( outRgb ) && gate > 0.0 ? vec4( outRgb, gate ) : vec4( 0.0 ) ) );
+	jahShow( px, finite3( outRgb ) && gate > 0.0 ? vec4( outRgb, gate ) : vec4( 0.0 ) );
 }

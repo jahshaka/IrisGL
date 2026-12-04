@@ -1429,7 +1429,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// region across its segment, the lobe's mean segment (the throw), the hit's sun leg, the NEE's segment (11-1b) or
 	// C2's secondary rays (its BRDF draw's, its portals' and its image draw's), or the hit itself on a moving slot; or
 	// a LIGHT region or a changed brick at its hit, the mean segment's end or C2's hit - resumes the texel.
-	if( atRest && !resume && ( p.restLists.x > 0.5 || p.restLists.y > 0.5 || p.restLists.z > 0.5 || p.motion.w > 0.5 ) )
+	if( atRest && !resume &&
+		( p.restLists.x > 0.5 || p.restLists.y > 0.5 || p.restLists.z > 0.5 || p.motion.w > 0.5 || p.knobs2.z > 0.5 ) )
 	{
 		bool hitMoving = screenHit && screenMoving && p.motion.w > 0.5;
 		if( !hitMoving && slotHit && !recFar && p.motion.w > 0.5 )
@@ -1440,7 +1441,9 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		const float t = min( hitT, maxT );
 		const float meanT = x.meanT;
 		const vec3 meanL = reflect( -V, worldN );
-		resume = hitMoving || restSegmentMoved( origin, L, t ) ||
+		// THE RELEASE (knobs2.z, REDS-C8): the rest restarts at once on its settled inputs, every texel (the shown
+		// picture walks to the new one at a code a frame: rq_reflect_filter.comp's held output)
+		resume = p.knobs2.z > 0.5 || hitMoving || restSegmentMoved( origin, L, t ) ||
 				 ( meanT > 0.0 && restSegmentMovedR( origin, meanL, meanT, restLobeFootprint( lobeAlpha, meanT ) ) ) ||
 				 ( hitT < maxT && p.hit.hitSun.w > 0.5 && restSegmentMoved( origin + L * hitT, p.hit.hitSun.xyz, p.hit.hitSun2.z ) ) ||
 				 neeHitMoving || ( neeT > 0.0 && restSegmentMoved( origin, nee.L, min( neeT, maxT ) ) );
@@ -1903,7 +1906,8 @@ void main()
 		const vec3 meanL = reflect( -V, worldN );
 		const float meanR = restLobeFootprint( max( alpha, 1e-4 ), meanT );   // (the whole lobe's: B2's (e))
 		const uint meanKind = meanT > 0.0 ? restHitKind( origin + meanL * meanT, meanR ) : 0u;
-		const bool real = meanT > 0.0 && ( restSegmentMovedR( origin, meanL, meanT, meanR ) || meanKind == 2u );
+		const bool real = p.knobs2.z > 0.5 ||   // (THE RELEASE, REDS-C8: every stopped texel resumes)
+						  ( meanT > 0.0 && ( restSegmentMovedR( origin, meanL, meanT, meanR ) || meanKind == 2u ) );
 		stoppedCard = !real && meanKind == 1u;
 		if( !real && !stoppedCard )
 		{

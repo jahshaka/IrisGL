@@ -193,6 +193,22 @@ float jahDisplayCodes( float L, float seL )
 	const float perX = x > xMin ? jahDisplayLogSlope( log( x ) ) / x : JAH_DISPLAY_LUT( 0 ) / xMin;
 	return perX * JAH_DENOISE_EXPOSURE * max( seL, 0.0 );
 }
+/// THE CODE-A-FRAME SLEW (B2's refinement; and the held output's walk, REDS-C8 - rq_reflect_filter.comp): the shown
+/// answer D moved toward the answer T by at most ONE display code per channel - the code distance from D to T integrated along the line (the display slope at four midpoints), and
+/// D moved that fraction of the way that is one code of it (all of it under a code). The same curve at every brightness.
+vec3 refineSlew( vec3 D, vec3 T )
+{
+	vec3 r;
+	for( int c = 0; c < 3; ++c )
+	{
+		const float d = abs( T[c] - D[c] );
+		float codes = 0.0;
+		for( int k = 0; k < 4; ++k )
+			codes += jahDisplayCodes( mix( D[c], T[c], ( float( k ) + 0.5 ) * 0.25 ), 0.25 * d );
+		r[c] = codes <= 1.0 ? T[c] : D[c] + ( T[c] - D[c] ) / codes;
+	}
+	return r;
+}
 #endif   // JAH_DISPLAY_LUT
 #endif   // JAH_REFLECT_DENOISE_GLSL
 
