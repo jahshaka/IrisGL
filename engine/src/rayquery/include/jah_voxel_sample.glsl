@@ -237,6 +237,10 @@ bool jahVoxReadD = false;
 vec3 jahVoxPlaneD = vec3( 0.0 );
 vec3 jahVoxSampleD = vec3( 0.0 );
 #endif
+/// THE FACING HALF's OWN COVERAGE of the last level-0 plane read (SKY-LEAK-1): the coverage k of the half that looks back
+/// at the travel along the plane's axis - the faces a ray along it meets - beside the plane's opacity, which for a ray
+/// counts both halves. jah_rq_hit.glsl's texel pick reads it (no fetch of its own).
+float jahVoxFacingK = 0.0;
 vec4 jahVoxelAxisSample( int c, int b, vec3 u, float mip )
 {
 #ifdef JAH_VOX_SAMPLE_DX
@@ -361,6 +365,7 @@ vec4 jahVoxelReadPlane( int c, vec3 posLS, vec3 kernelLS, vec3 dir, int axis, fl
 		// a ray takes both halves (any face it crosses stops it), a cone the one looking back
 		const float oBack = jahVoxelCov( c, ha, posLS, 0.0 )[axis];
 		const float o = ray ? min( 1.0, oBack + jahVoxelCov( c, 1 - ha, posLS, 0.0 )[axis] ) : oBack;
+		jahVoxFacingK = oBack;
 		aA = o;
 		cA = ( s.w > 0.0 ) ? s.xyz * ( aA / s.w ) : vec3( 0.0 );   // (the half's radiance at the plane's opacity)
 #ifdef JAH_VOX_SAMPLE_DX

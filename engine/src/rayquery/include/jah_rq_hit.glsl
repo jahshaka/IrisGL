@@ -194,8 +194,17 @@ vec3 jahVoxelRadiance( vec3 hitPos, vec3 rayDir, vec3 hitNormal, bool mirror, ou
 		// (trilinear) took the texel BEHIND a face that sits in the lower half of its own:
 		// a static crate's face on a texel plane read the empty interior and the hit was
 		// handed back (gi.hit_voxel; HIT-SHADE-1's F-A: 0.045 against the raster's 0.366).
-		// Both texels are read whole (their centres along the axis, the lateral position
-		// kept) and the one holding the surface - the larger opacity along the ray - answers.
+		// THE TEXEL HOLDING THE HIT, AND THE ONE ACROSS ONLY ON THEIR PLANE (SKY-LEAK-1, the lead's rulings 7-9): a hit
+		// strictly inside texel A lies on a surface A holds, and every face of the texel across (B) lies at least the hit's
+		// distance from their plane - never the surface hit; reading B there read the light BEHIND the face (a sealed
+		// room's far wall at cascade 2 took the shell's sky-lit outer face, rtreflect.sky_invariant.first). So B is read
+		// only for a hit ON the plane A shares with it (within 1e-4 of a texel: the half-open case above), and the two are
+		// told apart by their FACING half's own coverage (jahVoxFacingK: the faces the ray meets), never by the ray's
+		// opacity, which counts both halves. No length is named: a wall thinner than a cell keeps its two faces in
+		// opposite halves, a thicker one its far face in a texel an off-plane hit never reads. NAMED LIMIT (the store's
+		// resolution, no red today): faces of the SAME orientation in one texel are pooled in its half, a face behind the
+		// hit facing the same way within one coarse cell among them. Each texel is read whole (its centre along the axis,
+		// the lateral position kept).
 		vec4 s;
 #ifdef JAH_VOX_SAMPLE_DX
 		vec3 sD = vec3( 0.0 );   // the direct chain's read, through the same reader (jah_voxel_sample.glsl jahVoxSampleD)
@@ -209,15 +218,23 @@ vec3 jahVoxelRadiance( vec3 hitPos, vec3 rayDir, vec3 hitNormal, bool mirror, ou
 			lsA[ax] = ( k + 0.5 ) * ir[ax];
 			const float kOther = ( at / ir[ax] - k ) < 0.5 ? k - 1.0 : k + 1.0;
 			lsB[ax] = ( kOther + 0.5 ) * ir[ax];
-			const vec4 sA = jahVoxelSample( c, lsA, dir, lod );
+			s = jahVoxelSample( c, lsA, dir, lod );
 #ifdef JAH_VOX_SAMPLE_DX
-			const vec3 dA = jahVoxSampleD;
+			sD = jahVoxSampleD;
 #endif
-			const vec4 sB = jahVoxelSample( c, lsB, dir, lod );
-			s = sB.w > sA.w ? sB : sA;
+			const float fr = at / ir[ax] - k;
+			if( fr < 1e-4 || fr > 1.0 - 1e-4 )
+			{
+				const float kA = jahVoxFacingK;
+				const vec4 sB = jahVoxelSample( c, lsB, dir, lod );
+				if( jahVoxFacingK > kA )
+				{
+					s = sB;
 #ifdef JAH_VOX_SAMPLE_DX
-			sD = sB.w > sA.w ? jahVoxSampleD : dA;
+					sD = jahVoxSampleD;
 #endif
+				}
+			}
 		}
 		if( !jahVoxelSampleUsable( s ) )
 			continue;					// this cascade holds nothing here
