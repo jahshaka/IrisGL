@@ -1080,8 +1080,10 @@ void main()
 	// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the
 	// diffuse's own test AND is this pixel's own surface (jahRoughOwnSurface: the byte and the facing). The nearest
 	// (histAt) first: where it is the own surface - an interior pixel, every pixel at rest - roughAt IS histAt and
-	// nothing more is read; where no texel is, roughAt is histAt and 2A's carry acts. Nothing is rejected, no count
-	// changes: the count and the blend stay histAt's (one N for both). BOTH HALVES read there: the rough history and
+	// nothing more is read. WHERE NO TEXEL OF THE FOOTPRINT IS THE OWN SURFACE THE HISTORY STARTS AGAIN at this pixel
+	// (its count 0: a pixel never carries another surface's history - the lead's ruling 10; one pixel's noise for a frame
+	// or two in motion only, at rest the footprint holds the pixel itself). Otherwise no count changes: the count and the
+	// blend stay histAt's (one N for both). BOTH HALVES read there: the rough history and
 	// the diffuse's mean (the rough output hands over to the diffuse, roughTexel). (A strip's top pixel beside its own
 	// side face kept the face's history: the same byte, another normal - gi.walk_rough.seam.)
 	ivec2 roughAt = histAt;
@@ -1122,6 +1124,12 @@ void main()
 		const vec4 h = vec4( unpackRgbShared( pickTexel.x ), float( pickTexel.y >> 26u ) / 63.0 );
 		if( any( notEqual( roughAt, histAt ) ) && finite3( h.xyz ) && finite1( h.w ) )
 			prev = clamp( h, vec4( 0.0 ), vec4( vec3( kMaxRadiance ), 1.0 ) );
+		// (no own-surface texel: the restart)
+		if( all( equal( roughAt, histAt ) ) )
+		{
+			prevCount = 0u;
+			prev = vec4( 0.0 );
+		}
 	}
 	// ---- THE YOUNG HISTORY'S REACH (GATHER-NOISE-1) ---------------------------
 	// A pixel whose history is short — new to the screen at an edge the camera
