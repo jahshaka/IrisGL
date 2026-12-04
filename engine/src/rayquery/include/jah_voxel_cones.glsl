@@ -78,7 +78,7 @@ vec3 jahConeStart( vec3 posLS, vec3 biasDirLS )
 const int kJahPixelDiffuseRays = 8;
 
 /// THE LAST CALL'S OPEN SHARE (PHOTON-7 10-4 R11): the cosine-weighted share of its rays that left the chain, each by
-/// what the panes it crossed passed (1 with no ray taken) - the no-ray integrate's measured sky visibility (jahSkyVis).
+/// what the panes it crossed passed (1 with no ray taken).
 float gJahRayDiffuseOpen = 1.0;
 
 vec3 jahRayDiffuse( vec3 surfLS, vec3 nLS, mat3 basis, int rays, float epsC0, ivec4 ownCell,
@@ -214,7 +214,7 @@ JahRaySpecular jahRaySpecular( vec3 surfLS, vec3 nLS, vec3 R, vec3 N, float perc
 	return o;
 }
 
-/// THE LAW OF THE NO-RAY SPECULAR (PHOTON-7 stage 10-3, the roughness split, measured on six metal panels against the
+/// THE LAW OF THE SPECULAR BY VOXEL RAYS (PHOTON-7 stage 10-3, the roughness split, measured on six metal panels against the
 /// 256-ray reference: spikes/photon-7/stage10/10-3/specKalphaB and specLaws). THE RAYS, K(alpha): the least count whose
 /// error stays inside the diffuse's own (mae 3.66 codes) - 1 (the mirror direction) below 0.08, 4 below 0.2, 16 below
 /// 0.375, 32 above. Fixed directions draw the lobe's content K times over (petals, visible at 0.15-0.5 at every K up

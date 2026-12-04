@@ -140,8 +140,8 @@
 	@insertpiece( JahVoxelMarch )
 	@insertpiece( JahVoxelRay )
 
-	// THE ONE ENVIRONMENT, BOUND TO THE PIXEL SHADER (PHOTON-ENV-1): the binding, one text for this pass and the no-ray
-	// route's screen-cone pass (PhotonShared_piece_ps.any's JahPhotonEnvBinding, with its rationale).
+	// THE ONE ENVIRONMENT, BOUND TO THE PIXEL SHADER (PHOTON-ENV-1): the binding
+	// (PhotonShared_piece_ps.any's JahPhotonEnvBinding, with its rationale).
 	@insertpiece( JahPhotonEnvBinding )
 
 	// THE ONE DIFFUSE CONE INTEGRATOR, BOUND TO THE PIXEL SHADER (PHOTON-CARDS-2): the
@@ -291,8 +291,8 @@
 		}
 		else
 		{
-			// THE LOBE, BY THE ROUGHNESS SPLIT (PHOTON-7 stage 10-3, R1; L9: the renderer follows the ray) - the no-ray
-			// screen integrate's law, one text (jah_voxel_cones.glsl): K(alpha) fixed GGX rays about R by the world
+			// THE LOBE, BY THE ROUGHNESS SPLIT (PHOTON-7 stage 10-3, R1; L9: the renderer follows the ray) - the
+			// specular's law, one text (jah_voxel_cones.glsl): K(alpha) fixed GGX rays about R by the world
 			// caches' occupancy ray (jahRaySpecular; the mirror direction alone below 0.08), and above the measured
 			// crossing the irradiance field read along R (`jahFieldSpec`, the caller's: its cage on the surface's normal,
 			// the lookup along R). The stopped share's light goes to the specular; the OPEN share (the rays' escapes) is

@@ -73,7 +73,7 @@ vec2 jahFieldAtlasXY( vec3 dir, uint probeIdx, vec4 atlas )
 	return retVal;
 }
 
-/// THE READ ALONG A LOOKUP DIRECTION OF ITS OWN (PHOTON-7 stage 10-3, the no-ray specular's rough lobe): the cage, its
+/// THE READ ALONG A LOOKUP DIRECTION OF ITS OWN (PHOTON-7 stage 10-3, the specular's rough lobe): the cage, its
 /// sample point's bias and its back-face and front-share tests on the SURFACE's normal `gridNormal`, the atlas read along
 /// `lookupDir` (the reflection R: the probes' cosine lobe about it). Read with R as the normal, the bias moved the sample
 /// point through the wall behind a grazing reflection and the cage took the probes beyond it (the sealed box's panel

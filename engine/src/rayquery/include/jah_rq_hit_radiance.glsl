@@ -106,8 +106,8 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 /// at 1 and reads the store there, the named limit), an exit the sky, weighed by the mirror's split DFG
 /// ( F0 A( mu, r ) + w B( mu, r ) ) at its own N.V. A rough surface (past the bound) keeps its store answer. Taken in
 /// jahHitRadianceStore, the one shared hit read; a reader that traces the hit's lobe itself (jahHitTracedLobe: C2's
-/// centre ray at a mirror IS this ray) is not continued twice. The ray tiers only: the no-ray tier has no TLAS, and its
-/// store's answer for a metal is what it is. jahHitSurf is the mirror hit on entry (its material is read here) and on
+/// centre ray at a mirror IS this ray) is not continued twice.
+/// jahHitSurf is the mirror hit on entry (its material is read here) and on
 /// exit. `P2` the mirror hit, `n2` its normal facing the ray, `L2` the ray that met it, `footprint` the caller's at P2;
 /// `answered` false where nothing was traced (not a near-mirror, a grazing hit).
 uint jahHitMirrorSlot = 0xFFFFFFFFu;   // (THE PICK: the last continuation's hit slot, 0xFFFFFFFF none or an exit)

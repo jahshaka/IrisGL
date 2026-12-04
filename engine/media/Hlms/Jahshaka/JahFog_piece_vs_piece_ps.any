@@ -265,7 +265,7 @@
 	// error that loses the frame. JahProbeGather_piece_ps.any carries the
 	// same six terms and the reason for each.
 	@property( jah_sky_vis )
-		// THE MEASURED SKY VISIBILITY (PHOTON-7 10-4 R11): the gather's (or the no-ray integrate's) sky share at this
+		// THE MEASURED SKY VISIBILITY (PHOTON-7 10-4 R11): the gather's sky share at this
 		// pixel - the fog's in-scatter of the sky (jahFogLitAt)
 		vulkan_layout( ogre_t@value(jahSkyVis) ) uniform OGRE_ScreenTexture2D jahSkyVis;
 	@end
@@ -444,8 +444,8 @@
 // point of it (the PSSM split holding that depth, ONE compare tap - the point's own visibility, no receiver PCF - and
 // the R8 transmittance of a pane at the same uv, so a shaft through glass passes 1 - alpha); PAST THE LAST SPLIT (the
 // one read's F9: it read 1 there - fog beyond the shadow distance, in a sealed hall or behind terrain, was sunlit) by R9's
-// means: one TLAS ray toward the sun at the ray tier (jah_lamp_ray.glsl jahSunMediumRay, through the panes), the voxel
-// chain's own march at the no-ray tier (jah_inject_visibility.glsl; past the chain the sun is open - its limit); a
+// means: one TLAS ray toward the sun (jah_lamp_ray.glsl jahSunMediumRay, through the panes; a pass without the lamp
+// rays reads the sun open there - its limit); a
 // segment with no medium in it reads nothing. The point's place in its segment is a
 // FIXED per-pixel pattern (interleaved gradient noise of the pixel - never animated: no colour pass flickers at rest,
 // and the fog has no temporal filter). V_sky, the measured sky visibility, stands at 1 until its screen product lands
