@@ -533,8 +533,8 @@ namespace Ogre
         bool getFeedbackOn() const { return mFeedbackOn; }
         /// THE SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): the ray tier's trace of a pass's listed bricks
         /// (PhotonVoxelSideTrace) before its bounce, which then reads the scratch in place of its voxel rays. The answer:
-        /// 1 traced, 0 the scene does not trace (the voxel rays: the no-ray route), 2 the scene traces but its structure
-        /// is not there (the voxel rays this pass, counted by the tracer).
+        /// 1 traced; 0 (no cascade of the hit set's chain) or 2 (the structure is not there this pass, counted by the
+        /// tracer) not traced: the pass keeps its last value (a waiting side, NO-RAY-CUT-1 stage 3).
         void setSideTracer( std::function<int( const PhotonVoxelSideTrace & )> tracer ) { mSideTracer = std::move( tracer ); }
         /// THE HIDDEN HALVES' JUDGE (GATHER-TRUTH-1 stage 1, the lead's ruling F1): the side tracer in its judge mode over
         /// the bricks holding the cells [cellLo, cellHi) - every voxel there still UNJUDGED (its geometry written since its

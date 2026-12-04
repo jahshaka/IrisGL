@@ -462,9 +462,8 @@ struct CardMoverTrace {
 /// THE CARDS' INDIRECT BY TLAS RAYS (PHOTON-7 stage 10, 10-2a; rq_card_gather.comp): the cards the relight re-gathers
 /// this frame (`count` records of the relight's 36 floats, the still trace's lift in float 3), the rays a texel and the
 /// reach (the outermost cascade's guaranteed radius: a miss there is the sky's), into `gather` (RGBA16F, the atlas's
-/// size). The ray tier's answer: TRACED (the relight reads the layer), WAIT (the scene traces, its structure is not
-/// there this frame: the cards' indirect stays owed - never the voxel rays at the ray tier) or NO_RAYS (the scene does
-/// not trace: the relight's own voxel rays are the estimator, the no-ray route).
+/// size). The ray tier's answer (CardGatherResult): TRACED (the relight reads the layer) or WAIT (the structure is not
+/// there this frame: the cards' indirect stays owed).
 /// THE READ LISTS' BLOCK (10-2c): a card slot's 1 + 2 x 32 words (rq_card_gather.comp kCardReadsBlock).
 constexpr unsigned kCardReadsBlock = 65u;
 struct CardGatherTrace {
@@ -894,8 +893,7 @@ private:
     /// offset u, v, written ) - the still trace writes it at each capture, the traces, the gather and the relight read it
     Ogre::TextureGpu *mOpen = nullptr;
     /// THE GATHER LAYER (PHOTON-7 stage 10, 10-2a): the cards' indirect irradiance by TLAS rays (rq_card_gather.comp),
-    /// RGBA16F at the atlas's size, made the first time the ray tier gathers (none at the no-ray route: +32 MB there
-    /// only) and read by the relight's mode bit 4.
+    /// RGBA16F at the atlas's size, made the first time the ray tier gathers, and read by the relight's mode bit 4.
     Ogre::TextureGpu *mGather = nullptr;
     bool ensureGatherLayer();
     std::vector<float> mGatherCpu;

@@ -333,6 +333,8 @@ class OgreEngine;
 /// engine can hold one and the frame can call it; nothing else in this header
 /// knows what a VkAccelerationStructure is.
 class RayQueryTier;
+/// The device's facts the ray tier needs (RayPredicate.h; OgreEngine::deviceRayQuery measures them).
+struct RayDeviceFacts;
 /// True while the surface cache's capture workspace is executing. The one
 /// question the Hlms listener asks before setting `jah_card_capture` — false in
 /// every pass of every frame that is not a card capture, which is what keeps
@@ -9115,8 +9117,9 @@ public:
     void setVsync(bool on) override;
 
     // ---- The hardware ray-query tier (PHOTON_SPEC §7 R1) -------------------
-    /// The device's own answer (the base's rayQueryAvailable is fixed from it at noteDevice).
-    bool deviceRayQuery() const;
+    /// The device's facts the ray tier needs, measured (RayPredicate.h; the base's rayQueryAvailable is fixed from them
+    /// at noteDevice).
+    RayDeviceFacts deviceRayQuery() const;
     /// Fixes the device's constants (Engine::deviceInfo / rayQueryAvailable / rayQueryWhy) once the device exists;
     /// idempotent. A rendering device without ray query is THE HARD ERROR: its sentence logged as critical here, and
     /// every path that makes the device refuses with it (refuseRaylessDevice).
@@ -9142,12 +9145,14 @@ public:
     /// run while the VkDevice is still alive — i.e. before Root is deleted, on
     /// the same rule as every MeshPtr the engine holds.
     void shutdownRayQuery();
-    /// Null until the first frame that wants the tier (and on every device
-    /// without VK_KHR_ray_query, where it stays null forever). A RAW pointer
+    /// Null until the first frame that wants the tier (and on a refused device
+    /// or after a failed open, where it stays null forever). A RAW pointer
     /// on purpose: the type is incomplete in every TU but OgreRayQuery.cpp, and
     /// a unique_ptr would need it complete wherever ~OgreEngine is compiled.
     /// shutdownRayQuery() is the one owner-side delete.
     RayQueryTier *mRayTier = nullptr;
+    /// The tier's open FAILED (its pipelines; the device held every fact): published once, never retried (ensureRayTier).
+    bool mRayTierFailed = false;
 
     // ---- VR state (all four RAW: the types are incomplete everywhere but
     //      OgreVrSession.cpp, and a unique_ptr would need them complete

@@ -66,6 +66,7 @@
 #include "ReadbackDecode.h"
 #include "ReflectChainRules.h"
 #include "EnginePrivate.h"
+#include "RayPredicate.h"   // the device's facts the ray tier needs (deviceRayQuery)
 #include "HitListLaw.h"   // the reflection rest's record allowance (URGENT #157)
 #include "RayQueryViewCache.h"   // the views of Ogre textures, cached per texture (GATHER-HANG-1)
 #include "RayInputGuard.h"       // a job with a null input view refuses its dispatch, said once (GATHER-HANG-1)
@@ -289,6 +290,13 @@ constexpr unsigned kMaxReflectCascades = kGatherMaxCascades;
 /// command buffer that has not retired may not be rewritten, and this set is
 /// rewritten every frame (every input can be recreated behind our back).
 constexpr unsigned kReflectRing = 3u;
+/// THE FRAMES THE PIN KEEPS IN FLIGHT: its dynamic-buffer multiplier (the depth it retires its own resources on); the
+/// tier's retire logic reads it (RayQueryTier::framesInFlight) and the one predicate asks that it fit the rings above
+/// (OgreEngine::deviceRayQuery, RayFact::FramesInFlight).
+uint32_t framesInFlightOf(const Ogre::VulkanDevice *dev) {
+    const uint32_t n = dev && dev->mVaoManager ? uint32_t(dev->mVaoManager->getDynamicBufferMultiplier()) : kFramesInFlight;
+    return n ? n : kFramesInFlight;
+}
 /// THE REFLECTION'S REST (PHOTON-2 1e, fix F1): the gather's rule — a rest mean restarted at the first rest frame and
 /// handed over from the moving history over N frames, then the hold. N is the gather's own function of the history's
 /// length (gatherSettleFramesOf: a 5-code step under one code through the MaxFrames-12 window, 19 frames).
@@ -537,7 +545,7 @@ public:
     /// Waits for the device (the shutdown's one wait, before releaseScene).
     void waitIdle() { if (mVk) vkDeviceWaitIdle(mVk); }
     /// Destroys a LIVE scene's structures outright, behind an idle device (the tier
-    /// is closing while the scene lives: the no-rays switch, the shutdown).
+    /// is closing while the scene lives: the engine's shutdown).
     void releaseScene(OgreScene *scene);
     bool isOpen() const { return mVk != VK_NULL_HANDLE; }
 
@@ -547,7 +555,7 @@ public:
     void updateScene(OgreScene *scene);
     /// Frees everything held for a scene that is going away.
     void forgetScene(OgreScene *scene);
-    /// THE TIER IS CLOSING WHILE `scene` LIVES (the no-rays switch): its GPU scene
+    /// THE TIER IS CLOSING WHILE `scene` LIVES (the engine's shutdown): its GPU scene
     /// stops telling this tier's feed anything. close() cannot do it — the scenes it
     /// is keyed by may already be gone — so the engine, which knows which live,
     /// calls this first.
@@ -1370,7 +1378,7 @@ private:
     /// where the camera is (w = 1 perspective, 0 orthographic) and the world
     /// basis of its 0..1 image. A MONO view has one; a stereo view has two, each
     /// spanning its own HALF of the target.
-    /// The camera's image (detail::CameraImageF: one text with the no-ray screen integrate's).
+    /// The camera's image (detail::CameraImageF).
     using EyeBasisF = CameraImageF;
 
     struct ReflectView {
@@ -1872,8 +1880,8 @@ private:
         NodeId sceneId = 0u;   ///< the scene's ONE identity (OgreScene::historyId): what a stored view compares
         bool ran = false, finishPending = false, bound = false;
         uint32_t boundFrame = 0xFFFFFFFFu;
-        /// The scene draw it last ran at (OgreScene::drawSerial; a view the tier no longer records - rays switched off,
-        /// the chain gone to the no-ray route - is not reported: the scene's status is its current producer's).
+        /// The scene draw it last ran at (OgreScene::drawSerial; a view the tier no longer records is not reported:
+        /// the scene's status is its current producer's).
         uint32_t ranDraw = 0u;
         unsigned long long rays = 0ull, vramBytes = 0ull;
         float cpuMs = -1.0f;
@@ -2400,12 +2408,7 @@ uint32_t RayQueryTier::frameNow() const {
     return mDev && mDev->mVaoManager ? mDev->mVaoManager->getFrameCount() : 0u;
 }
 
-uint32_t RayQueryTier::framesInFlight() const {
-    const uint32_t n = mDev && mDev->mVaoManager
-                           ? uint32_t(mDev->mVaoManager->getDynamicBufferMultiplier())
-                           : kFramesInFlight;
-    return n ? n : kFramesInFlight;
-}
+uint32_t RayQueryTier::framesInFlight() const { return framesInFlightOf(mDev); }
 
 /// RETIRE, NEVER FREE IN PLACE. Anything this frame recorded a reference to —
 /// a scratch arena a queued build reads, a structure a queued trace reads, the
@@ -2975,65 +2978,27 @@ VkCommandBuffer RayQueryTier::frameCmd() {
 
 // ---------------------------------------------------------------------------
 bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
-    mRs = dynamic_cast<Ogre::VulkanRenderSystem *>(rs);
-    if (!mRs) {
-        err = "rayquery: this engine is not running on the Vulkan render system";
-        return false;
-    }
+    // THE DEVICE HOLDS EVERY FACT THIS TIER NEEDS (NO-RAY-CUT-1 stage 5): the Vulkan render system, an API of 1.2 or
+    // newer, VK_KHR_ray_query, the acceleration-structure entry points, the compute subgroup operations, frames in flight
+    // that fit the rings, the history formats - the one predicate asked each before the device's first view was made
+    // (OgreEngine::deviceRayQuery), and a device failing one was refused there. What fails here is the tier's own work:
+    // its pipelines, a published error latched once (OgreEngine::ensureRayTier).
+    mRs = static_cast<Ogre::VulkanRenderSystem *>(rs);
     mDev = mRs->getVulkanDevice();
-    if (mDev && mDev->mPhysicalDevice) {
-        // SPIR-V 1.4 NEEDS A 1.2 DEVICE (audit C-7). Our module is compiled at
-        // --target-env spirv1.4 and is only legal on a device whose own
-        // apiVersion is at least 1.2; the extension check below does not imply
-        // it. Refusing here is a supported no-rays boot, not a failure.
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(mDev->mPhysicalDevice, &props);
-        // THE RASTERISER'S SUB-PIXEL SNAP (the ray origin's point term, jah_ray_origin.glsl jahDepthPointError): a
-        // vertex's framebuffer position is rounded to subPixelPrecisionBits fractional bits, so each corner moves by up
-        // to half a step per axis - sqrt 2 x 2^-(bits + 1) pixels.
-        mSubPixelSnapPx = float(std::sqrt(2.0) * std::ldexp(1.0, -int(props.limits.subPixelPrecisionBits) - 1));
-        if (props.apiVersion < VK_API_VERSION_1_2) {
-            err = "rayquery: the device reports Vulkan " +
-                  std::to_string(VK_VERSION_MAJOR(props.apiVersion)) + "." +
-                  std::to_string(VK_VERSION_MINOR(props.apiVersion)) +
-                  ", and the tier's SPIR-V 1.4 module needs 1.2";
-            return false;
-        }
-    }
-    if (!mDev || !mDev->hasRayQuery()) {
-        err = "rayquery: the device has no VK_KHR_ray_query (fork d014b064f (was 0038) missing, or the "
-              "driver does not advertise it)";
-        return false;
-    }
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(mDev->mPhysicalDevice, &props);
+    // THE RASTERISER'S SUB-PIXEL SNAP (the ray origin's point term, jah_ray_origin.glsl jahDepthPointError): a
+    // vertex's framebuffer position is rounded to subPixelPrecisionBits fractional bits, so each corner moves by up
+    // to half a step per axis - sqrt 2 x 2^-(bits + 1) pixels.
+    mSubPixelSnapPx = float(std::sqrt(2.0) * std::ldexp(1.0, -int(props.limits.subPixelPrecisionBits) - 1));
     mVk = mDev->mDevice;
-    if (!mFn.load(mVk)) {
-        mVk = VK_NULL_HANDLE;
-        err = "rayquery: a VK_KHR_acceleration_structure entry point is missing";
-        return false;
-    }
-
+    mFn.load(mVk);   // every entry point loads: the predicate's RayFact::AsEntryPoints loaded the same table
     mAsProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
-    // THE SUBGROUP OPERATIONS THE REFLECTION'S TRACE DEALS ITS REST RAYS WITH (rq_reflect.comp, the rest's spread
-    // lanes: a ballot, a prefix sum, a vote and shuffles, in compute) - core since Vulkan 1.1, but each a device's own
-    // claim; a device without them is a supported no-rays boot, like one without ray queries.
-    VkPhysicalDeviceSubgroupProperties subgroupProps{};
-    subgroupProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
-    mAsProps.pNext = &subgroupProps;
     VkPhysicalDeviceProperties2 props2{};
     props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     props2.pNext = &mAsProps;
     vkGetPhysicalDeviceProperties2(mDev->mPhysicalDevice, &props2);
     mAsProps.pNext = nullptr;
-    const VkSubgroupFeatureFlags kSubgroupOps = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
-                                                VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT |
-                                                VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
-    if (!(subgroupProps.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ||
-        (subgroupProps.supportedOperations & kSubgroupOps) != kSubgroupOps) {
-        mVk = VK_NULL_HANDLE;
-        err = "rayquery: the device's compute subgroups lack the ballot / vote / arithmetic / shuffle operations the "
-              "reflection's rest rays are dealt with";
-        return false;
-    }
 
     // COMPACTED SIZES. One slot per in-flight frame; a BLAS asks for its
     // compacted size in the frame it is built and reads the answer back later
@@ -3045,26 +3010,6 @@ bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
     vkCreateQueryPool(mVk, &cci, nullptr, &mCompactSizes);
 
     if (!makePipeline(err)) {
-        close();
-        return false;
-    }
-    // OUR FIXED RINGS MUST COVER THE PIN'S PIPELINE DEPTH (round 3, finding 4).
-    // The retire logic reads the VaoManager's dynamic-buffer multiplier, but
-    // the instance-slot ring and the descriptor rings are
-    // sized by kFramesInFlight. They agree today (both 3) and would disagree
-    // silently if the pin ever deepened: the gather would write the slot a
-    // queued build is still reading. Refusing is the honest answer — the tier
-    // is optional and the no-rays picture is supported.
-    if (framesInFlight() > kReflectRing) {
-        err = "rayquery: this device keeps " + std::to_string(framesInFlight()) +
-              " frames in flight; the reflection pass' descriptor ring holds " +
-              std::to_string(kReflectRing);
-        return false;
-    }
-    if (framesInFlight() > kFramesInFlight) {
-        err = "rayquery: the render system keeps " + std::to_string(framesInFlight()) +
-              " frames in flight and this tier's rings hold " +
-              std::to_string(kFramesInFlight);
         close();
         return false;
     }
@@ -3357,7 +3302,7 @@ bool RayQueryTier::makePipeline(std::string &err) {
     return true;
 }
 
-/// THE TIER IS CLOSING WHILE `scene` LIVES (the no-rays switch, the engine's
+/// THE TIER IS CLOSING WHILE `scene` LIVES (the engine's
 /// shutdown): everything the scene's structures hold on the device dies NOW, behind
 /// the idle device close() waited for. Called for every live scene before close().
 void RayQueryTier::releaseScene(OgreScene *scene) {
@@ -3458,10 +3403,8 @@ void RayQueryTier::close() {
     // (GATHER-0's D1, kept): `ScreenProbeGather::close` frees every atlas and
     // takes every registration away, because `FogHlmsListener`'s map is a plain
     // pointer table the Hlms cannot see into — a map left non-empty here makes
-    // the next colour pass bind a DESTROYED TextureGpu. Reachable: the no-rays
-    // switch flipped while a scene is gathering takes `updateRayQuery`'s early
-    // return, so the frame-head clear never runs and this teardown is the only
-    // place left that knows.
+    // the next colour pass bind a DESTROYED TextureGpu: this teardown is the
+    // last place that knows.
     // THE BIN'S DESCRIPTOR SETS GO FIRST. A set the gather retired on a RESIZE
     // sits in `mRetireBin` naming the gather's OWN pool, and `close()` below
     // destroys that pool — freeing the set afterwards would hand Vulkan a dead
@@ -6503,7 +6446,7 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
 bool OgreEngine::giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) {
     out.clear();
     if (!mRayTier || !mRayTier->isOpen()) {
-        mLastError = "giLaw: the ray tier is not open (no ray-query device, or rays off)";
+        mLastError = "giLaw: the ray tier is not open";
         return false;
     }
     std::string err;
@@ -6518,7 +6461,7 @@ bool OgreEngine::cardReadParity(Scene *scene, const std::vector<CardReadQuery> &
                                 std::vector<CardReadPick> &out) {
     out.clear();
     if (!mRayTier || !mRayTier->isOpen()) {
-        mLastError = "cardReadParity: the ray tier is not open (no ray-query device, or rays off)";
+        mLastError = "cardReadParity: the ray tier is not open";
         return false;
     }
     std::string err;
@@ -10339,8 +10282,8 @@ constexpr float kSunContactFadeFraction = 0.2f;
 /// format (shaderStorageImageExtendedFormats), not a core-mandatory one — so it
 /// is asked of the device here, once, and a device that cannot store it runs
 /// without the contact term rather than refusing the whole ray tier (the
-/// tier-wide table in rayStorageFormatRefused is for the images every ray job
-/// needs).
+/// tier-wide table kRayStorageFormats, the predicate's RayFact::StorageFormats, is
+/// for the images every ray job needs).
 bool sunContactFormatStores(VkPhysicalDevice pd) {
     VkFormatProperties props{};
     vkGetPhysicalDeviceFormatProperties(pd, VK_FORMAT_R8_UNORM, &props);
@@ -14371,76 +14314,99 @@ void RayQueryTier::glassEscapeStatsInto(const OgreScene *scene, RayQueryStatus &
 // CORE-MANDATORY STORAGE FORMATS in Vulkan 1.0 (the spec's Required Format
 // Support; shaderStorageImageExtendedFormats covers the R16G16*, R16*, R8*,
 // A2B10G10R10 and B10G11R11 family, not these), so on a conformant driver this
-// check never refuses. It is kept as a DRIVER-DEFECT GUARD — one query per
-// device, one log line — because the alternative on a driver that got the table
+// check never refuses. It is kept as a DRIVER-DEFECT GUARD because the alternative on a driver that got the table
 // wrong is `makeStorageImage` creating an image the device cannot store to and
 // the first dispatch being undefined behaviour rather than a refusal. A device
-// that lacks one is a no-rays device, and every consumer (the chain's
-// rayReflect, the cards' Auto, the status) reads that same answer.
-//
-// JAHSHAKA_RAY_DENY_STORAGE_FORMAT names a format (R16G16B16A16_SFLOAT or
-// R32G32_UINT) to treat as unsupported: FAULT INJECTION, the refusal path's
-// only door on conformant hardware (a measurement switch for
-// engine.ray_refusal, not a mode).
+// that lacks one is refused (RayFact::StorageFormats).
 namespace {
-struct RayStorageFormat { VkFormat format{}; const char *name{}; };
-constexpr RayStorageFormat kRayStorageFormats[] = {
-    { VK_FORMAT_R16G16B16A16_SFLOAT, "R16G16B16A16_SFLOAT" },   // the reflection mean, the gather atlas
-    { VK_FORMAT_R32G32_UINT,         "R32G32_UINT" },           // the reflection's state texel
+constexpr VkFormat kRayStorageFormats[] = {
+    VK_FORMAT_R16G16B16A16_SFLOAT,   // the reflection mean, the gather atlas
+    VK_FORMAT_R32G32_UINT,           // the reflection's state texel
 };
 
-/// Empty when every format stores; otherwise the first one that does not.
-std::string rayStorageFormatRefused(VkPhysicalDevice pd) {
-    const char *deny = std::getenv("JAHSHAKA_RAY_DENY_STORAGE_FORMAT");
-    for (const RayStorageFormat &f : kRayStorageFormats) {
+bool rayStorageFormatsStore(VkPhysicalDevice pd) {
+    for (VkFormat f : kRayStorageFormats) {
         VkFormatProperties props{};
-        vkGetPhysicalDeviceFormatProperties(pd, f.format, &props);
-        const bool stores = (props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
-        const bool denied = deny && std::strcmp(deny, f.name) == 0;
-        if (!stores || denied) return std::string(f.name) + (denied ? " (denied by JAHSHAKA_RAY_DENY_STORAGE_FORMAT)" : "");
+        vkGetPhysicalDeviceFormatProperties(pd, f, &props);
+        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) return false;
     }
-    return std::string();
+    return true;
+}
+
+/// THE SUBGROUP OPERATIONS THE REFLECTION'S TRACE DEALS ITS REST RAYS WITH (rq_reflect.comp, the rest's spread lanes: a
+/// ballot, a prefix sum, a vote and shuffles, in compute) - core since Vulkan 1.1, but each a device's own claim.
+bool computeSubgroupOps(VkPhysicalDevice pd) {
+    VkPhysicalDeviceSubgroupProperties subgroup{};
+    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    VkPhysicalDeviceProperties2 props2{};
+    props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    props2.pNext = &subgroup;
+    vkGetPhysicalDeviceProperties2(pd, &props2);
+    const VkSubgroupFeatureFlags ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
+                                       VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT |
+                                       VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+    return (subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (subgroup.supportedOperations & ops) == ops;
 }
 }   // namespace
 
-bool OgreEngine::deviceRayQuery() const {
-    if (mHeadless || !mRoot) return false;
+// THE DEVICE's FACTS, MEASURED (NO-RAY-CUT-1 stage 5: every fact RayQueryTier::open used to refuse itself, after the
+// view was made, is asked here, at the device's first view - RayPredicate.h names them and their order). A later fact is
+// measured only on a device that holds the earlier ones; the first one not held names the refusal. Asked once per
+// engine (noteDevice).
+RayDeviceFacts OgreEngine::deviceRayQuery() const {
+    RayDeviceFacts facts;
+    if (mHeadless || !mRoot) return facts;
+    bool *held = facts.held;
     Ogre::VulkanRenderSystem *rs = dynamic_cast<Ogre::VulkanRenderSystem *>(mRoot->getRenderSystem());
     Ogre::VulkanDevice *dev = rs ? rs->getVulkanDevice() : nullptr;
-    if (!dev || !dev->hasRayQuery() || !dev->mPhysicalDevice) return false;
-    // Asked ONCE per physical device: the answer is a property of the device,
-    // and this predicate is read every time a view describes its chain.
-    static VkPhysicalDevice sAsked = VK_NULL_HANDLE;
-    static bool sStores = false;
-    if (sAsked != dev->mPhysicalDevice) {
-        sAsked = dev->mPhysicalDevice;
-        const std::string refused = rayStorageFormatRefused(dev->mPhysicalDevice);
-        sStores = refused.empty();
-        if (!sStores)
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka: ray-query tier refused - the device cannot store to " + refused +
-                " (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT, optimal tiling), which the tier's "
-                "history images need; this is a no-rays device");
+    held[unsigned(RayFact::Vulkan)] = dev && dev->mPhysicalDevice && dev->mDevice;
+    if (held[unsigned(RayFact::Vulkan)]) {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(dev->mPhysicalDevice, &props);
+        // SPIR-V 1.4 NEEDS A 1.2 DEVICE (audit C-7): the tier's modules are compiled at --target-env spirv1.4, legal only
+        // on a device whose own apiVersion is at least 1.2; the extension below does not imply it.
+        held[unsigned(RayFact::Vulkan12)] = props.apiVersion >= VK_API_VERSION_1_2;
+        held[unsigned(RayFact::RayQuery)] = held[unsigned(RayFact::Vulkan12)] && dev->hasRayQuery();
+        held[unsigned(RayFact::AsEntryPoints)] = held[unsigned(RayFact::RayQuery)] && RtFuncs{}.load(dev->mDevice);
+        held[unsigned(RayFact::SubgroupOps)] =
+            held[unsigned(RayFact::AsEntryPoints)] && computeSubgroupOps(dev->mPhysicalDevice);
+        // THE TIER'S FIXED RINGS MUST COVER THE PIN'S PIPELINE DEPTH (round 3, finding 4): the retire logic reads the
+        // VaoManager's dynamic-buffer multiplier, the instance-slot and descriptor rings are sized kFramesInFlight and
+        // kReflectRing - they agree today (all 3) and would disagree silently if the pin deepened (the gather would write
+        // the slot a queued build still reads).
+        const uint32_t inFlight = framesInFlightOf(dev);
+        held[unsigned(RayFact::FramesInFlight)] =
+            held[unsigned(RayFact::SubgroupOps)] && inFlight <= kFramesInFlight && inFlight <= kReflectRing;
+        held[unsigned(RayFact::StorageFormats)] =
+            held[unsigned(RayFact::FramesInFlight)] && rayStorageFormatsStore(dev->mPhysicalDevice);
     }
-    return sStores;
+    if (const char *deny = std::getenv("JAHSHAKA_RAY_DENY")) {
+        if (denyRayFact(facts, deny))
+            Ogre::LogManager::getSingleton().logMessage(std::string("Jahshaka: the ray fact '") + deny +
+                                                        "' denied by JAHSHAKA_RAY_DENY (fault injection)");
+    }
+    return facts;
 }
 
 void OgreEngine::ensureRayTier() {
-    if (mHeadless || !mRoot || mRayTier) return;
+    if (mHeadless || !mRoot || mRayTier || mRayTierFailed) return;
     if (!rayQueryAvailable()) return;             // a refused device (noteDevice's hard error): nothing to open
     mRayTier = new detail::RayQueryTier();
     mRayTier->setArms(&mArms);
     std::string err;
     if (!mRayTier->open(mRoot->getRenderSystem(), err)) {
+        // THE TIER's OWN FAILURE (its pipelines: the device held every fact) - published once and LATCHED: no new / open /
+        // delete again on every frame.
         Ogre::LogManager::getSingleton().logMessage("Jahshaka: the ray-query tier failed to open — " + err);
-        mLastError = "the ray-query tier failed to open: " + err;   // the refusal's hard error (no route without it)
+        mLastError = "the ray-query tier failed to open: " + err;
+        mRayTierFailed = true;
         delete mRayTier;
         mRayTier = nullptr;
     }
 }
 
 void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
-    // (every scene's lamp rays off first: the traced ones are switched on below, after their TLAS is current)
+    // (every scene's lamp rays cleared first: the traced ones are switched on below, after their TLAS is current)
     for (auto &s : mScenes) FogHlmsListener::setLampRays(s->sceneManager(), false, 0ull, 0ull, 0.0f, 0.0f);
     if (mHeadless || !mRoot) return;
     ensureRayTier();
@@ -14670,7 +14636,7 @@ SunContactStatus OgreScene::sunContactStatus() const {
 // ---------------------------------------------------------------------------
 // PHOTON'S RAY PASSES (photon/PhotonComponent.h): photon_trace and photon_resolve,
 // recorded by the tier of the view whose chain holds them. The GATE makes a pass on a
-// view that does not trace (no listener: rays off, a capture workspace) NOTHING — the
+// view that does not trace (no listener: a capture workspace) NOTHING — the
 // render pass Ogre has open stays open.
 namespace {
 RayQueryTier *tierOfPass(Ogre::CompositorPass *pass, const ReflectPassListener *&key, OgreView *&view,

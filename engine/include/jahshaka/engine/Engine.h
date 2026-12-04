@@ -1995,7 +1995,7 @@ public:
     DeviceInfo deviceInfo() const { return mDeviceInfo; }
     bool rayQueryAvailable() const { return mDeviceRayQuery; }
     /// ...and WHY NOT (RayPredicate.h's rayQueryAnswer): empty when it traces, "headless" on the NULL render system,
-    /// else the one sentence a machine without ray query is told at start-up (prepareDevice refuses with it).
+    /// else the one start-up sentence naming the first device fact it fails (every device-making path refuses with it).
     /// "no device yet" before the device exists.
     const std::string &rayQueryWhy() const { return mDeviceRayQueryWhy; }
     virtual ~Engine() = default;

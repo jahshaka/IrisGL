@@ -239,8 +239,7 @@ struct GatherStatus {
 // anything standing on the ground. Beyond the range the map answers alone.
 //
 // OFF BY DEFAULT (a project row, `world.sunContact`); never in VR (the stereo
-// chain declines it); never where the scene does not trace (the project's ray
-// row, the machine, --no-ray-query). With it off nothing is allocated, nothing
+// chain declines it). With it off nothing is allocated, nothing
 // is dispatched, no shader property is set and no pixel moves.
 
 /// THE CONTACT RANGE's default, metres: the distance a ray looks for an

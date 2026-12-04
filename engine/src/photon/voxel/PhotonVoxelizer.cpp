@@ -1275,7 +1275,7 @@ namespace Ogre
         // ever carrying one. It is NOT the delayed-block reuse window (fork b028638c1
         // (was 0067)'s subject: a 16-frame window still hangs 4/6), NOT the 512 MB
         // force-flush (disabled: 6/6), NOT the cached image views (purged on
-        // residency loss: 6/6) and NOT the ray-query tier (rays off: 6/6).
+        // residency loss: 6/6) and NOT the ray-query tier (the tier closed: 6/6).
         // Keeping the image alive is the only arm that cures it, and it is also
         // the right design: under a cascade chain a build happens every frame or
         // two, so the residency round trip never actually saves anything -- it

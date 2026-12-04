@@ -175,8 +175,7 @@ bool areaVisFrame(AreaVisState &st, AreaVisParams &pp, const std::vector<const O
     pp.resolution[2] = float(fullW);
     pp.resolution[3] = float(fullH);
     // THE CLEARANCE'S TERMS, the producer's (jah_area_vis_law.glsl's JAH_AREA_LIFT): the ray tier's drawn footprints and
-    // the depth-rebuilt point's sub-pixel snap (the ray origin's one law, jah_ray_origin.glsl); the no-ray route's 0 and
-    // the voxel march's cell
+    // the depth-rebuilt point's sub-pixel snap (the ray origin's one law, jah_ray_origin.glsl)
     pp.knobs[0] = liftA;
     pp.knobs[1] = liftB;
     pp.knobs[2] = mask;

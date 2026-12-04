@@ -507,8 +507,7 @@ static float probeShapeCellRatio(const Ogre::CubemapProbe *p) {
 // the rays (a hit lit from its card, the decode or the voxels) and the
 // anisotropic cone with the sky as its escape — and a grid of photographs under
 // them is 839 MB of texture and 713-799 ms of the open (Grand Showroom 2 at
-// Epic, measured — GiQualityFacts::rayReflections has the breakdown). A scene that turns its rays OFF is not a ray tier: it keeps
-// the grid, exactly as Low and Medium do.
+// Epic, measured — GiQualityFacts::rayReflections has the breakdown).
 //
 // THE ONE GATE. Every grid path asks `probeGridWanted` and nothing else: the
 // placement (rebuildVct and the staged machine), and the cheap paths' belts
@@ -2318,9 +2317,8 @@ void PhotonComponent::latchProbeCaptures(bool drawn) {
 // ---- GI internals ----
 // THE REFLECTION-PROBE GRID'S PLACEMENT REGION (D4-PHOTON-TIERS). Everything from
 // here to `computeProbeRegion` decides ONE thing: where a reflection-probe grid is
-// placed on a machine that does not trace its reflections (a pinned hybrid, the
-// scene's rays Off, no ray hardware). It is a PLACEMENT HEURISTIC PENDING A9 (the
-// camera-centred probe window, P4's) and NEVER a lighting volume: the voxels are
+// placed where a technique keeps the grid (a pinned hybrid at Low or Medium). It is
+// the grid's PLACEMENT REGION and NEVER a lighting volume: the voxels are
 // the camera's cascade chain and nothing here reaches them. The single scene-fitted
 // voxel volume this machinery used to size is deleted (the owner's law: no fixed
 // GI volume, no "room" in any lighting definition); where the notes below say

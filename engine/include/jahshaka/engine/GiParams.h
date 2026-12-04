@@ -18,8 +18,8 @@ struct GiParams {
     GiQuality quality = GiQuality::Medium;
     /// THE REFLECTION-PROBE GRID'S PLACEMENT REGION — TEST LEVERS (owner
     /// decision D8, 2026-09-13; renamed by D4-PHOTON-TIERS). The region is where a
-    /// probe grid is PLACED on a machine that does not trace its reflections (a
-    /// pinned hybrid, the rays Off, no ray hardware); it is a placement heuristic
+    /// probe grid is PLACED where a technique keeps the grid (a pinned hybrid at
+    /// Low or Medium); it is a placement heuristic
     /// pending A9's camera-centred window, NEVER a lighting volume — the voxels
     /// are the camera's cascade chain and know nothing of it.
     ///
@@ -575,8 +575,7 @@ struct GiQualityFacts {
     /// its card, the decode or the voxels) and the anisotropic cone with the sky
     /// as its escape; a planar mirror stays a planar mirror. True at High (and
     /// Epic, which reads High's rows); Low and Medium keep the grid wherever a
-    /// technique asks for one. A scene that turns its rays OFF is not a ray tier
-    /// for this rule and keeps its grid.
+    /// technique asks for one.
     ///
     /// WHAT IT DELETES, measured on Grand Showroom 2 at Epic (32 probes kept at
     /// 512 px HDR, app.textureMemory A/B): 838,987,760 bytes of texture — the

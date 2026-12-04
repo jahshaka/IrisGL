@@ -2401,8 +2401,9 @@ void OgreEngine::noteDevice() {
         for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
             if (mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) mDeviceInfo.vramBytes += mem.memoryHeaps[i].size;
     }
-    // THE ONE PREDICATE (RayPredicate.h): a rendering device without ray query is THE HARD ERROR - said once, critical,
-    // here at the first view's device; prepareDevice refuses with the same sentence (NO-RAY-CUT-1 ruling e).
+    // THE ONE PREDICATE (RayPredicate.h): a rendering device that fails a fact the ray tier needs is THE HARD ERROR -
+    // said once, critical, here at the first view's device, its sentence naming the fact; every path that makes the
+    // device refuses with it (refuseRaylessDevice; NO-RAY-CUT-1 ruling e, stage 5).
     const RayQueryAnswer rays = rayQueryAnswer(mHeadless, deviceRayQuery());
     mDeviceRayQuery = rays.available;
     mDeviceRayQueryWhy = rays.why;

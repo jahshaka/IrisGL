@@ -544,8 +544,8 @@ struct MonitorStatus {
     /// on its drain timer, and a LAST-FRAME reading (what this field used to
     /// be) missed every dropping frame between two drains. Measured on Grand
     /// Showroom 2 at Epic (POST-C-FIXES-1): the worst frame issued 1,214 marks
-    /// (2,428 of the pool's 4,096 queries — 96 probe faces at updateBudget 64,
-    /// rays off); 0 dropped in every arm.
+    /// (2,428 of the pool's 4,096 queries — 96 probe faces at updateBudget 64);
+    /// 0 dropped in every arm.
     unsigned long long gpuMarksDropped = 0;
     /// FRAMES PUBLISHED BEFORE EVERY GPU SAMPLE ANSWERED, cumulative since the
     /// capture started. A record waits until the GPU has finished its frame
