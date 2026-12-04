@@ -509,10 +509,10 @@ public:
     ///
     /// `giCards` is 0 OFF or -1 AUTO (the default, PHOTON-CARDS-2): the engine
     /// resolves Auto to "on exactly where the rays run" (a ray's hit reads the
-    /// card first, and a card's sun term is traced), so a machine without rays
-    /// pays nothing. There is no ON: it could only equal Auto (ATOM-S3-CARDCAP).
-    /// The World Mode table's `giCards` row writes Off at Low and Medium (no ray
-    /// tier there) and Auto at High and Epic. SceneReader's absent-key default is
+    /// card first, and a card's sun term is traced) - every rendering device
+    /// traces (no rays-off route). There is no ON: it could only equal Auto (ATOM-S3-CARDCAP).
+    /// The World Mode table's `giCards` row writes Off at Low and Medium (ray tiers
+    /// too: the table's choice for those tiers, not a missing tier) and Auto at High and Epic. SceneReader's absent-key default is
     /// this constructor's (the trap), and so is its answer to any other value.
     ///
     /// `giCardBudgetTexels` is the per-frame CAPTURE budget in TEXELS —
