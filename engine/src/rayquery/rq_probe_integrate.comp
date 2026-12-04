@@ -1069,6 +1069,60 @@ void main()
 			}
 		}
 	}
+	// ---- THE PIXEL's OWN SURFACE (ROUGH-LOBE-HISTORY-1 stage 3) -------------
+	// the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection decodes it): its byte and its
+	// facing are the surface word the pick compares
+	const float roughY = texture( gBufShadowRoughness, uv ).y;
+	const float roughness = sqrt( max( roughY * 0.999 + 0.001, 1e-6 ) );
+	const uint surfNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
+	const uint wordNow = surfNow | ( jahFacingCode( pixelNormal ) << 8u );
+	// THE HISTORY IS READ ON THIS PIXEL's OWN SURFACE (stage 3; RoughLobeCarry.h roughHistoryPick): at roughAt,
+	// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the
+	// diffuse's own test AND is this pixel's own surface (jahRoughOwnSurface: the byte and the facing). The nearest
+	// (histAt) first: where it is the own surface - an interior pixel, every pixel at rest - roughAt IS histAt and
+	// nothing more is read; where no texel is, roughAt is histAt and 2A's carry acts. Nothing is rejected, no count
+	// changes: the count and the blend stay histAt's (one N for both). BOTH HALVES read there: the rough history and
+	// the diffuse's mean (the rough output hands over to the diffuse, roughTexel). (A strip's top pixel beside its own
+	// side face kept the face's history: the same byte, another normal - gi.walk_rough.seam.)
+	ivec2 roughAt = histAt;
+	uint wordHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : wordNow;
+	if( prevCount > 0u && !jahRoughOwnSurface( wordHist, wordNow, pixelNormal ) )
+	{
+		const ivec2 eyeSize = ivec2( eyeW, int( p.resolution.w ) );
+		const ivec2 corner = ivec2( floor( histPx - 0.5 ) );
+		float bestD2 = 1e30;
+		uvec2 pickTexel = uvec2( 0u );
+		for( int i = 0; i < 4; ++i )
+		{
+			const ivec2 c = corner + ivec2( i & 1, i >> 1 );
+			if( any( lessThan( c, ivec2( 0 ) ) ) || any( greaterThanEqual( c, eyeSize ) ) || c == histAt )
+				continue;
+			const uint w = imageLoad( roughSurfPrev, ivec3( c, eye ) ).x;
+			if( !jahRoughOwnSurface( w, wordNow, pixelNormal ) )
+				continue;
+			float wasDist, wasCoverage;
+			bool wasFoliage;
+			uint wasCount;
+			const uvec2 t = imageLoad( historyPrev, ivec3( c, eye ) ).xy;
+			unpackGeom( t.y, wasDist, wasFoliage, wasCount, wasCoverage );
+			if( wasCount == 0u ||
+				!( p.knobs5.w > 0.5 ||
+				   jahGatherSameSurface( wasDist, wasFoliage, histZ, pixelFoliage, histNoV, histNoise ) ) )
+				continue;
+			const vec2 d = vec2( c ) + 0.5 - histPx;
+			if( dot( d, d ) < bestD2 )
+			{
+				bestD2 = dot( d, d );
+				roughAt = c;
+				wordHist = w;
+				pickTexel = t;
+			}
+		}
+		// the diffuse's mean at the picked texel (its count stays histAt's: one N)
+		const vec4 h = vec4( unpackRgbShared( pickTexel.x ), float( pickTexel.y >> 26u ) / 63.0 );
+		if( any( notEqual( roughAt, histAt ) ) && finite3( h.xyz ) && finite1( h.w ) )
+			prev = clamp( h, vec4( 0.0 ), vec4( vec3( kMaxRadiance ), 1.0 ) );
+	}
 	// ---- THE YOUNG HISTORY'S REACH (GATHER-NOISE-1) ---------------------------
 	// A pixel whose history is short — new to the screen at an edge the camera
 	// turns toward, or uncovered behind a moving silhouette — has averaged only
@@ -1297,10 +1351,7 @@ void main()
 	// THE FIELD, COMPOSED (7-2): the eye's direction for its sample point's bias
 	const bool composeField = p.fieldWin.w > 0.5;
 	const vec3 toEyeField = toEyeOf( thisEye, pixelWorld );
-	// THE ROUGH SPECULAR (7-3): the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection
-	// decodes it); a young pixel's diffuse read the wide neighbourhood - its lobe reads the bilinear taps
-	const float roughY = texture( gBufShadowRoughness, uv ).y;
-	const float roughness = sqrt( max( roughY * 0.999 + 0.001, 1e-6 ) );
+	// THE ROUGH SPECULAR (7-3): a young pixel's diffuse read the wide neighbourhood - its lobe reads the bilinear taps
 	const bool lobeRead = ( p.rough.x < 0.0 || roughness > p.rough.x - max( p.rough.y, 1e-4 ) ) && roughness < p.rough.w;
 	if( lobeRead && !tapsRead )
 	{
@@ -1500,47 +1551,6 @@ void main()
 		// roughness edited): at rest the camera is a byte copy, the byte equal, and the change is the literal +0.0. Where
 		// the bytes are equal the history side is evaluated at THIS roughness (RoughLobeCarry.h roughLobeHistRough).
 		const JahEye before = jahEyeBefore( eye );
-		const uint surfNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
-		const uint wordNow = surfNow | ( jahFacingCode( pixelNormal ) << 8u );
-		// THE ROUGH HISTORY IS READ ON THIS PIXEL's OWN SURFACE (stage 3; RoughLobeCarry.h roughHistoryPick): at roughAt,
-		// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the
-		// diffuse's own test AND is this pixel's own surface (jahRoughOwnSurface: the byte and the facing). The nearest
-		// (histAt) first: where it is the own surface - an interior pixel, every pixel at rest - roughAt IS histAt and
-		// nothing more is read; where no texel is, roughAt is histAt and 2A's carry acts. Nothing is rejected, no count
-		// changes: the count and the blend stay the diffuse's (one N for both). (A strip's top pixel beside its own side
-		// face kept the face's history: the same byte, another normal - gi.walk_rough.seam.)
-		ivec2 roughAt = histAt;
-		uint wordHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : wordNow;
-		if( prevCount > 0u && !jahRoughOwnSurface( wordHist, wordNow, pixelNormal ) )
-		{
-			const ivec2 eyeSize = ivec2( eyeW, int( p.resolution.w ) );
-			const ivec2 corner = ivec2( floor( histPx - 0.5 ) );
-			float bestD2 = 1e30;
-			for( int i = 0; i < 4; ++i )
-			{
-				const ivec2 c = corner + ivec2( i & 1, i >> 1 );
-				if( any( lessThan( c, ivec2( 0 ) ) ) || any( greaterThanEqual( c, eyeSize ) ) || c == histAt )
-					continue;
-				const uint w = imageLoad( roughSurfPrev, ivec3( c, eye ) ).x;
-				if( !jahRoughOwnSurface( w, wordNow, pixelNormal ) )
-					continue;
-				float wasDist, wasCoverage;
-				bool wasFoliage;
-				uint wasCount;
-				unpackGeom( imageLoad( historyPrev, ivec3( c, eye ) ).y, wasDist, wasFoliage, wasCount, wasCoverage );
-				if( wasCount == 0u ||
-					!( p.knobs5.w > 0.5 ||
-					   jahGatherSameSurface( wasDist, wasFoliage, histZ, pixelFoliage, histNoV, histNoise ) ) )
-					continue;
-				const vec2 d = vec2( c ) + 0.5 - histPx;
-				if( dot( d, d ) < bestD2 )
-				{
-					bestD2 = dot( d, d );
-					roughAt = c;
-					wordHist = w;
-				}
-			}
-		}
 		const uint surfHist = wordHist & 0xFFu;
 		const bool surfMoved = surfHist != surfNow;
 		const float roughHist = surfMoved ? sqrt( max( float( surfHist ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
