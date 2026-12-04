@@ -10,6 +10,8 @@
 #ifndef JAH_PROBE_HISTORY_GLSL
 #define JAH_PROBE_HISTORY_GLSL
 
+#include "jah_oct_dir.glsl"
+
 /// The history's count saturates here (4 bits); the blend reads it only up to
 /// 1 / the floor (GatherTuning::historyFrames, 1..15; 10 shipped).
 const uint kHistoryCountMax = 15u;
@@ -33,6 +35,33 @@ void unpackGeom( uint g, out float dist, out bool foliage, out uint count, out f
 	foliage = ( g & ( 1u << 21u ) ) != 0u;
 	count = ( g >> 22u ) & 15u;
 	coverage = float( g >> 26u ) / 63.0;
+}
+
+/// THE ROUGH HISTORY's SURFACE WORD (ROUGH-LOBE-HISTORY-1 stage 3; the R16_UINT pair beside the rough history): bits 0-7
+/// the G-buffer's roughness byte (2A's), bits 8-15 THE FACING - the pixel's shading normal as a full-sphere octahedral
+/// code (jah_oct_dir.glsl), 4 bits an axis, an exact integer. ONE function makes the code; RoughLobeCarry.h
+/// roughFacingCode mirrors it (source.rough_lobe_transport pins the two).
+uint jahFacingCode( vec3 n )
+{
+	const uvec2 q = uvec2( clamp( jahOctEncode( n ) * 0.5 + 0.5, vec2( 0.0 ), vec2( 1.0 ) ) * 15.0 + 0.5 );
+	return q.x | ( q.y << 4u );
+}
+vec3 jahFacingOf( uint code )
+{
+	return jahOctDecodeDir( vec2( float( code & 15u ), float( ( code >> 4u ) & 15u ) ) / 15.0 * 2.0 - 1.0 );
+}
+/// THE PICK's FACING TEST: within 20 degrees. The code's worst decode error is 15.75 degrees (measured over the sphere by
+/// engine.rough_lobe_transport (i)), under the threshold: an exact same normal always matches, a top against its side face
+/// (90 degrees) never does. THE NAMED LIMIT: two surfaces whose normals differ by under about 36 degrees (the threshold + the
+/// decode error) may be read as one - the pick then chooses among neighbours of that crease, never whether a history is used.
+const float kFacingCos = 0.9396926;
+/// THIS PIXEL's OWN SURFACE: the same roughness byte and the same facing (the code equal, or its decode within kFacingCos
+/// of this pixel's normal) - RoughLobeCarry.h roughOwnSurface.
+bool jahRoughOwnSurface( uint wordHist, uint wordNow, vec3 nNow )
+{
+	const uint codeHist = ( wordHist >> 8u ) & 0xFFu;
+	return ( wordHist & 0xFFu ) == ( wordNow & 0xFFu ) &&
+		   ( codeHist == ( ( wordNow >> 8u ) & 0xFFu ) || dot( jahFacingOf( codeHist ), nNow ) >= kFacingCos );
 }
 
 /// THE SAME-SURFACE TEST, LUMEN'S (PHOTON-2 stage 2d; LumenScreenProbeGatherTemporal.usf, the facts
@@ -67,14 +96,17 @@ bool jahGatherSameSurface( float wasDist, bool wasFoliage, float dist, bool foli
 /// (jahGatherSameSurface: the jittered relative depth over NoV and the class). knobs5.w = 1 is
 /// the test door that turns the test off (GatherTuning::historyValidationOff; never shipped).
 /// False = no usable history (a first frame, off the previous image, behind its camera, another
-/// surface, an empty texel). `at`: the texel it read (the rough specular's history half is read there too,
-/// rq_probe_integrate.comp: one validation for both).
+/// surface, an empty texel). `at`: the texel it read (one validation for both halves). `wasPx` and `wasZ`: where
+/// the point lay in that eye's previous picture, in pixels, and its view distance there - the rough specular's
+/// half picks its texel in the 2 x 2 footprint around wasPx (rq_probe_integrate.comp, ROUGH-LOBE-HISTORY-1 stage 3).
 bool jahHistoryAt( vec3 world, bool foliage, float NoV, float noise, int eye, out uvec2 texel, out uint count,
-				   out ivec2 at )
+				   out ivec2 at, out vec2 wasPx, out float wasZ )
 {
 	texel = uvec2( 0u );
 	count = 0u;
 	at = ivec2( 0 );
+	wasPx = vec2( 0.0 );
+	wasZ = 0.0;
 	vec2 was;
 	float z;
 	const JahEye before = jahEyeBefore( eye );
@@ -82,6 +114,8 @@ bool jahHistoryAt( vec3 world, bool foliage, float NoV, float noise, int eye, ou
 					  before.rayDown, before.fwd, was, z ) != 0 )
 		return false;
 	const ivec2 size = ivec2( jahEyeWidth(), int( p.resolution.w ) );
+	wasPx = was * vec2( size );
+	wasZ = z;
 	const ivec2 pc = clamp( ivec2( was * vec2( size ) ), ivec2( 0 ), size - 1 );
 	const uvec2 t = imageLoad( historyPrev, ivec3( pc, eye ) ).xy;
 	float wasDist;
