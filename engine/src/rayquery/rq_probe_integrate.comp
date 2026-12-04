@@ -1088,7 +1088,7 @@ void main()
 	// side face kept the face's history: the same byte, another normal - gi.walk_rough.seam.)
 	ivec2 roughAt = histAt;
 	uint wordHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : wordNow;
-	if( prevCount > 0u && !jahRoughOwnSurface( wordHist, wordNow, pixelNormal ) )
+	if( prevCount > 0u && !( p.hits.w > 0.5 ) && !jahRoughOwnSurface( wordHist, wordNow, pixelNormal ) )
 	{
 		const ivec2 eyeSize = ivec2( eyeW, int( p.resolution.w ) );
 		const ivec2 corner = ivec2( floor( histPx - 0.5 ) );
