@@ -327,7 +327,7 @@ constexpr unsigned kReflectRestTailDivisor = 8u;
 /// Bindings in rq_reflect.comp's set 0: the trace's fifteen, then the card
 /// read's four (jah_rq_card_bindings.glsl at JAH_CARD_BINDING_BASE 15 — the
 /// card table, the instance table, the Depth and Radiance layers).
-constexpr unsigned kReflectBindings = 64u;
+constexpr unsigned kReflectBindings = 65u;
 constexpr unsigned kReflectCardBinding = 15u;
 /// ...then the hit's geometric normal (PHOTON-CARDS-2 fix round): the per-slot
 /// geometry-row table the TLAS writer fills (19) and the GPU scene's geometry
@@ -436,7 +436,11 @@ constexpr unsigned kReflectRefineBinding = kReflectBricksBinding + GatherRestInp
 /// displayed pixel's colour at rest - read by the filter for the rest's stop share, judged at the pixel the user sees
 /// (rq_reflect_filter.comp); kept across frames on a ray chain, and read before the frame's first writer clears it.
 constexpr unsigned kReflectComposedBinding = kReflectRefineBinding + 1u;
-static_assert(kReflectBindings == kReflectComposedBinding + 1u, "the composed scene is the reflection set's last binding");
+/// ...and THE HELD OUTPUT (64, REDS-C8; rq_reflect_filter.comp heldOutput): rgba16f a FULL-RESOLUTION pixel and eye - what
+/// the filter showed at the view's rest, walked a code a frame to the live answer after a release. A view that can rest
+/// (mono) only: a stereo view never rests, and its stand-in is 1 x 1, never written.
+constexpr unsigned kReflectHeldBinding = kReflectComposedBinding + 1u;
+static_assert(kReflectBindings == kReflectHeldBinding + 1u, "the held output is the reflection set's last binding");
 /// THE COMPACT PATH'S BOUND L (the lead's ruling): 16,384 texels - at or below this count last frame the rest's tail runs
 /// one warp a texel, its samples dealt over that warp's lanes, so the busiest warp is one texel's (clustered edge
 /// texels made it ceil( m k / 32 ) rounds, the dispatch's critical path on a near-idle GPU). The path's ENTRY bound,
@@ -1423,6 +1427,12 @@ private:
         ReflectImage share;
         /// THE REFINEMENT (binding 62, B2's no-pop hand-over): rgba32ui a trace texel, jah_reflect_rest.glsl's layout.
         ReflectImage refine;
+        /// THE HELD OUTPUT (binding 64, REDS-C8): rgba16f a FULL-RESOLUTION pixel and eye for a view that can rest, 1 x 1
+        /// for one that cannot (stereo) - what the filter showed at rest; `walking` from a release until the rest breaks:
+        /// every pixel shows it walked a code a frame toward the live answer (rq_reflect_filter.comp jahShow).
+        ReflectImage heldOut;
+        unsigned heldW = 0u, heldH = 0u;
+        bool walking = false;
         /// THE REST'S COMPACT LIST (binding 52, kReflectCompactBinding): [0..1] the halves' counts, then the halves; the
         /// half this frame lists into flips each traced frame.
         RawBuffer compactList;
@@ -1499,6 +1509,11 @@ private:
         uint32_t recordedDraw = 0u;
         unsigned long long restSerialSeen = 0ull;   ///< the changed-region list's last close read (B2: once each)
         unsigned restListCrossings = 0u;   ///< rest frames the changed-region list or a live brick mask was handed to the trace (status; B2)
+        /// THE RELEASE (REDS-C8): this rest ran while an input was owed (the cards' readers' work or the gather's picture
+        /// still moving), and the releases the view's rests took - each a re-rest once the view held with none owed
+        /// (status: RayQueryStatus::reflectRestReleases).
+        bool restSawOwed = false;
+        unsigned restReleases = 0u;
         /// THE REST's N this view last recorded with (reflectRestLength): its hand-over is 2N rest samples
         /// (jahRestHandOverLength), and past 2N rest frames every texel's composite is its rest mean (PHOTON-7 stage
         /// 10-3, carrier 2: GiStatus::giAtRest waits for it)
@@ -1547,8 +1562,8 @@ private:
     bool makeReflectPipelineNow(std::string &err);
     /// The point and linear samplers every job of the tier binds (made once).
     bool ensureSamplers(std::string &err);
-    bool ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, unsigned layers, bool reference,
-                             std::string &err);
+    bool ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, unsigned heldW, unsigned heldH,
+                             unsigned layers, bool reference, std::string &err);
     /// Records the UNDEFINED -> GENERAL transition and the zero clear for a pair
     /// that was just made. Separate from the creation because the descriptor set
     /// needs the image VIEWS before the command buffer may be taken (see the
@@ -6831,6 +6846,7 @@ constexpr VkDescriptorType kReflectTypes[kReflectBindings] = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 61 ...3
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 62 the refinement word (PHOTON-7 8B, B2's hand-over)
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 63 the composed scene, frame t-1 (PHOTON-7-9A stage 2)
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 64 the held output (REDS-C8)
     };
 static_assert(kReflectTypes[kReflectIdBinding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
               "the id image is sampled (the writer binds it as a sampler)");
@@ -7021,9 +7037,11 @@ bool RayQueryTier::makeReflectPipelineNow(std::string &err) {
     return ensureSamplers(err);
 }
 
-bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, unsigned layers, bool reference,
-                                       std::string &err) {
-    if (rv.imagesReady && rv.w == w && rv.h == h && rv.layers == layers && rv.referenceFull == reference) return true;
+bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, unsigned heldW, unsigned heldH,
+                                       unsigned layers, bool reference, std::string &err) {
+    if (rv.imagesReady && rv.w == w && rv.h == h && rv.heldW == heldW && rv.heldH == heldH && rv.layers == layers &&
+        rv.referenceFull == reference)
+        return true;
     // A RESIZE INVALIDATES THE MEAN, which is correct and not a loss: the
     // history is screen space, and every pixel of it now means a different
     // direction. The images are RETIRED rather than destroyed — frames that
@@ -7037,9 +7055,12 @@ bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, 
     retireImage(rv.reference);
     retireImage(rv.share);
     retireImage(rv.refine);
+    retireImage(rv.heldOut);
     rv.imagesReady = false;
     rv.havePrev = false;
+    rv.walking = false;
     rv.w = w; rv.h = h;
+    rv.heldW = heldW; rv.heldH = heldH;
     rv.layers = layers;
     // The second image, THE STATE TEXEL (PHOTON-7 stage 6, L8; jah_reflect_state.glsl): the surface's distance (the
     // reprojection's validity test) and the mean distance the rays in the mean travelled as halves, the counts, the
@@ -7055,6 +7076,7 @@ bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, 
     if (!makeStorageImage(w, h, formats[0], rv.nee, err, layers)) return false;
     if (!makeStorageImage(w, h, VK_FORMAT_R32_UINT, rv.share, err, layers)) return false;   // the stop share: a float's bits, atomic min
     if (!makeStorageImage(w, h, VK_FORMAT_R32G32B32A32_UINT, rv.refine, err, layers)) return false;   // the refinement (B2): the held answer's bits + the word
+    if (!makeStorageImage(heldW, heldH, formats[0], rv.heldOut, err, layers)) return false;   // the held output (REDS-C8)
     // (the arm toggled re-makes the whole set: a measuring arm, set before the session's measurement)
     if (!makeStorageImage(reference ? w : 1u, reference ? h : 1u, VK_FORMAT_R32G32B32A32_SFLOAT, rv.reference, err,
                           layers))
@@ -7077,10 +7099,10 @@ void RayQueryTier::clearReflectImages(ReflectView &rv, VkCommandBuffer cmd) {
     // clear waits for those stages and makes their writes available before it writes;
     // a freshly made image has no earlier access and the same barrier costs it nothing.
     // The old contents are discarded (UNDEFINED): they are cleared.
-    constexpr int kImages = 9;
+    constexpr int kImages = 10;
     VkImageMemoryBarrier toGeneral[kImages] = {};
     ReflectImage *imgs[kImages] = { &rv.hist[0], &rv.hist[1], &rv.state[0], &rv.state[1], &rv.sample, &rv.reference,
-                                    &rv.share, &rv.nee, &rv.refine };
+                                    &rv.share, &rv.nee, &rv.refine, &rv.heldOut };
     for (int i = 0; i < kImages; ++i) {
         toGeneral[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         toGeneral[i].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -7129,6 +7151,7 @@ void RayQueryTier::dropReflect(ReflectView &rv) {
     retireImage(rv.reference);
     retireImage(rv.share);
     retireImage(rv.refine);
+    retireImage(rv.heldOut);
     retire(rv.compactList);
     retire(rv.histReadback);
     retire(rv.movingSe);
@@ -7189,6 +7212,7 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         st.reflectHeld = rv.held;
         st.reflectRests = rv.restSession;
         st.reflectRestMoverFrames = rv.restListCrossings;
+        st.reflectRestReleases = rv.restReleases;
         st.reflectCameraCuts = std::max(st.reflectCameraCuts, rv.cameraCuts);
         st.reflectRestActive = -1;
         st.reflectRestCapped = -1;
@@ -7489,7 +7513,9 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         Ogre::LogManager::getSingleton().logMessage("Jahshaka: ray-traced reflections off — " + err);
         return;
     }
-    if (!ensureReflectImages(rv, traceW, traceH, eyeLayers, arm(ArmId::ReflectRestReference, false), err)) {
+    // (the held output at the filter's resolution, the full one - OgreChain.cpp's target - for a view that can rest)
+    if (!ensureReflectImages(rv, traceW, traceH, stereo ? 1u : fullW, stereo ? 1u : fullH, eyeLayers,
+                             arm(ArmId::ReflectRestReference, false), err)) {
         mReflectFailed = true;
         Ogre::LogManager::getSingleton().logMessage("Jahshaka: ray-traced reflections off — " + err);
         return;
@@ -7713,8 +7739,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         memset(pp.prevFwd, 0, sizeof(pp.prevFwd));
         memset(pp.prevFwd2, 0, sizeof(pp.prevFwd2));
     }
-    // (stereo.y and screen.y stay zero - pp{} - and unread: the view's age fed the filter's young-view fade, deleted by
-    // PHOTON-7-9A with the age itself; a rest's "one frame of history" is `sameEye` below, which needs havePrev.)
+    // (screen.y stays zero - pp{} - and unread; stereo.y is THE HELD OUTPUT's walk, set below after the rest's key (REDS-C8).
+    // A rest's "one frame of history" is `sameEye` below, which needs havePrev.)
     // knobs2.x: THE REST (PHOTON-2 1e), set below once every parameter is known; a lamp's step, a cloud or a
     // re-injection is the temporal pass' clamp's (the radiance-key cap is deleted with its key, PHOTON-2 1b).
     pp.knobs2[0] = 0.0f;
@@ -7932,6 +7958,25 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             rv.restListFrame = 0u;
             rv.restAllStopped = false;
         }
+        // THE RELEASE (REDS-C8, the lead's rulings: spikes/reds-c8/RULINGS.md 1-2; the cause: spikes/reds-c7/hold/DESIGN.md):
+        // the rest mean holds every sample since its last restart, and the per-texel restarts never see a SUB-QUANTUM card
+        // relight (OgreSurfaceCache.cpp's visible vs sub-quantum) nor the store's tail under the brick mark - so a rest
+        // that ran while its inputs still moved held a time-average over their PATH (two skies, two paths: 6 codes apart
+        // in a sealed room). Its inputs are the cards' readers' work (PhotonComponent::readersHoldOwed), the gather's
+        // picture and the OTHER REFLECTIONS (the screen half reads the lit picture: the panes and the mirror see each
+        // other) - settled only when the VIEW holds (measured: a release when the readers' owed fell left max 6; with the
+        // gather's hold, max 4; at the view's hold, max 3 = the bar - spikes/reds-c8/hold/D1-MEASURED.md). So a rest
+        // that SAW an input owed never holds: on the first frame it WOULD hold with none owed (every texel stopped, the
+        // gather held) it RELEASES instead - every texel at rest re-rests at once (knobs2.z: rq_reflect.comp) and its held
+        // mean is then a function of the scene and the eye. A release is a listed frame: every active count read before it
+        // stale. NO POP: the filter SHOWS what it held and walks a code a frame to the new answer (the held output,
+        // stereo.y: rq_reflect_filter.comp jahShow); the walking pixels count as active, so the view holds once both the
+        // re-rest and the walk are done. The cost: one re-rest per still pose whose rest saw an input owed (+~205 frames
+        // on photon-sealed); none per eye (a stereo view never rests).
+        const bool readersOwed = scene->photon().readersHoldOwed();
+        const bool inputsOwed = readersOwed || (mGather && mGather->holds(key) && !mGather->heldFor(key));
+        if (rv.restFrames == 0u) rv.restSawOwed = false;
+        if (rv.restFrames > 0u && inputsOwed && !restReference) rv.restSawOwed = true;
         if (rv.restFrames > 0u && listed) {
             rv.restListFrame = rv.restFrames;   // the texels it reached resume: every count before it is stale
             rv.restAllStopped = false;
@@ -7943,6 +7988,21 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             (restHits->restActiveTag >> 20u) == (rv.restSession & 0xFFFu) &&
             (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u)
             rv.restAllStopped = true;
+        // THE RELEASE (above): the rest that saw an input owed, every texel stopped, none owed now
+        if (rv.restSawOwed && !inputsOwed && !listed && rv.restAllStopped && rv.restFrames >= 2u) {
+            rv.restSawOwed = false;
+            listed = true;
+            ++rv.restReleases;
+            pp.knobs2[2] = 1.0f;
+            rv.walking = true;
+            rv.restListFrame = rv.restFrames;
+            rv.restAllStopped = false;
+        }
+        // THE WALK (stereo.y, the held output's) from the release until the rest breaks - set AFTER the parameters' key is
+        // folded (the walk is the shown picture's, never a reason to break the rest): 1 = walk, 0 = held only, -1 = the
+        // measuring arm reflect.heldOutputOff (neither held nor walked: the release shows the re-rest at once)
+        if (rv.restFrames == 0u) rv.walking = false;
+        pp.stereo[1] = arm(ArmId::ReflectHeldOutputOff, false) ? -1.0f : rv.walking ? 1.0f : 0.0f;
         // THE REST'S TWO PATHS (kReflectRestRaysCap's note): the TILE pass traces every batching texel at k a frame, the
         // rest's first frame's work on fewer texels; the COMPACT pass (kReflectCompactTexels) takes the tail, its rays a
         // frame the rest's count / kReflectRestTailDivisor - the count fixed from this rest's first read-back that
@@ -7973,8 +8033,9 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         // ...AND THE CACHE OWES THE READERS NOTHING (PHOTON-7 stage 10, (1) (ii): readersHoldOwed): the stop's one decision
         // taken, its work done, no relight's report in flight - the rest runs across a sub-quantum relight, so a hold
         // must wait until the late reading says whether it moved a code (the gather's own rule)
-        hold = rv.restFrames > 0u && !listed &&
-               (restReference ? rv.restFrames > 4096u : rv.restAllStopped) && !scene->photon().readersHoldOwed();
+        // ...AND NO RELEASE OWED (REDS-C8: a rest that saw an input owed holds only after its release)
+        hold = rv.restFrames > 0u && !listed && !rv.restSawOwed &&
+               (restReference ? rv.restFrames > 4096u : rv.restAllStopped) && !readersOwed;
         pp.knobs2[0] = restBreak ? -1.0f : float(rv.restFrames);   // (< 2^20: exact)
         // THE REST'S SEQUENCE BASE (the shader adds each sample's number v; kReflectRestSequence).
         // (the reference arm's value 2 takes a disjoint rest sequence: two references measure their own noise)
@@ -8157,6 +8218,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     composedImg.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     w[kReflectComposedBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w[kReflectComposedBinding].pImageInfo = &composedImg;
+    // THE HELD OUTPUT (64, REDS-C8): the filter writes it at rest and walks from it after a release
+    VkDescriptorImageInfo heldImg{};
+    heldImg.imageView = rv.heldOut.view;
+    heldImg.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    w[kReflectHeldBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    w[kReflectHeldBinding].pImageInfo = &heldImg;
     // THE REST'S COMPACT LIST (52): a half a trace grid (every texel the tile pass can list - it can never overflow),
     // re-made when the trace size changes. 8 bytes a trace texel: 4.15 MB at a 960 x 540 trace.
     {
@@ -9764,20 +9831,25 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
     if (boundOwed || rv.pick.buffer) {
         VkMemoryBarrier toCopy{};
         toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_HOST_READ_BIT;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        // (and TRANSFER: the counters' early copy wrote word 2 of the slot this copy writes again - a write-after-write)
+        toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toCopy, 0, nullptr, 0,
                              nullptr);
     }
     if (boundOwed) {
         HitView &hv = hit->second;
         const VkDescriptorBufferInfo bi = rawBufferInfo(hv.buf);
-        VkBufferCopy region{};
-        region.srcOffset = bi.offset + 8u * 4u;
-        region.dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 8u * 4u;
-        region.size = 2u * 4u;
-        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 1, &region);
+        // (the rest bound's words 8-9, and the active count, word 2: the filter's walking pixels add to it - REDS-C8)
+        VkBufferCopy regions[2]{};
+        regions[0].srcOffset = bi.offset + 8u * 4u;
+        regions[0].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 8u * 4u;
+        regions[0].size = 2u * 4u;
+        regions[1].srcOffset = bi.offset + 2u * 4u;
+        regions[1].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 2u * 4u;
+        regions[1].size = 4u;
+        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 2, regions);
         VkMemoryBarrier h{};
         h.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         h.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
@@ -13684,7 +13756,8 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
         // appended, dropped, the reflection's active resting texels, its CAPPED texels (word 3: the copy stopped at 12
         // bytes, so RayQueryStatus::reflectRestCapped read a word no frame wrote - 0 - until PHOTON-7 stage 6), its
         // batching texels, ... and the NEE's two (PHOTON-7 11-1b) - every counter word but the rest bound's two (8-9),
-        // which the temporal pass writes after this copy: copied after finishReflect (M1)
+        // which the temporal pass writes after this copy: copied after finishReflect (M1) - which copies the active
+        // count (2) AGAIN, over this one, once the filter's walking pixels have added to it (REDS-C8, the held output)
         VkBufferCopy regions[2]{};
         regions[0].srcOffset = bufInfo.offset;
         regions[0].dstOffset = VkDeviceSize(hv.frame % kFramesInFlight) * kHitCounterBytes;

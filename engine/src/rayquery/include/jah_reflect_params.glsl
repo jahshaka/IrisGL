@@ -37,13 +37,16 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// lobe and a ray is spent for nothing. The transition is FEATHERED over
 	/// projParams.w either side of it. y = the ray's maximum length in
 	/// world units, z = the frame index (the sample sequence's only input),
-	/// w unused (the cascades bound are the hit set's: JahHitParams).
+	/// w = THE NEE (PHOTON-7 11-1b; the arm reflect.nee) (the cascades bound are the hit set's: JahHitParams).
 	vec4 knobs;
 	/// x = THE REST FRAME k, 1..N on a frame the view rests (PHOTON-2 1e, fix F1: the gather's rule — a rest mean handed
 	/// over from the frozen moving history, rq_reflect_temporal.comp), 0 while it moves, y = the
 	/// drawn surface's bound in sample footprints (Types.h rayOriginDrawnFootprints) - the RAY ORIGIN's
 	/// (jah_ray_origin.glsl, at the point's Euclidean distance from its eye),
-	/// z unused (the sky cube's flag is the hit set's: JahHitParams), w = the history's minimum blend
+	/// z = 1 = THE RELEASE this frame (REDS-C8, OgreRayQuery.cpp recordReflect: a rest that ran while an input was owed
+	/// would hold with none owed): every texel at rest RESUMES at once (rq_reflect.comp), so the held mean is taken on the
+	/// settled inputs alone, never across their path - what is shown walks to it a code a frame (knobs.w, the held
+	/// output: rq_reflect_filter.comp); 0 every other frame, w = the history's minimum blend
 	/// weight (the floor on 1/n — how long the temporal mean remembers).
 	vec4 knobs2;
 	/// The VIEW space's three axes in world space (the camera's orientation as
@@ -71,8 +74,9 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// above is the one camera's, exactly as before. One dispatch, one
 	/// descriptor set, one history ring: the eye is the layer (gEye).
 	///
-	/// y = unused (was THE VIEW'S AGE for the filter's young-view fade, deleted by PHOTON-7-9A: its fallback was the
-	/// bound environment cube - the sky inside a sealed room).
+	/// y = THE HELD OUTPUT's WALK (REDS-C8, rq_reflect_filter.comp jahShow): 1 from a rest's release until the rest
+	/// breaks (every pixel walks a code a frame from what it showed), 0 otherwise (held at rest), -1 = the measuring arm
+	/// reflect.heldOutputOff (never held) - never in the rest's parameter key.
 	/// z = 1 writes THE PHOTON VIEW'S Hits overlay (binding 37, PHOTON-VIEW-1).
 	/// w = THE REST'S LENGTH N (PHOTON-2 fix F1): the frames the rest mean is handed over in, the gather's own
 	/// settleFramesOf(the reflection's 32-frame history) — after which the view holds.
