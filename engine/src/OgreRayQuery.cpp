@@ -10141,7 +10141,6 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     // block for an identity view (world to grid), its window and counts; and the environment's SH, its own fallback,
     // with the pass buffer's signs (PhotonVct_piece_ps.any's JAH_ENV_SH_C0 .. C8: C2 .. C5 negated)
     in.roughQuadrature = unsigned(std::max(0.0, armValue(ArmId::GatherRoughQuadrature)) + 0.5);
-    in.roughPickOff = unsigned(std::max(0.0, armValue(ArmId::GatherRoughPickOff)) + 0.5);   // (RLH1 S3 measuring arm)
     {
         // THE VIEW'S CHAIN KEY (L2: a settings change restarts what it changes): the rough gate's two numbers (the
         // view's reflection cutoff) and the quadrature door, by their bits
