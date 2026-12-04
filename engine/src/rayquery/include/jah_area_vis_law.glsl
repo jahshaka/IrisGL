@@ -56,8 +56,8 @@ const uint kAreaCountMax = 4096u;
 
 #ifdef JAH_AREA_VISIBLE
 /// THE STORE, ROUNDED STOCHASTICALLY TO HALF PRECISION (PHOTON_2_SPEC R1: EVERY fp16 running statistic is,
-/// jah_half_stochastic.glsl): the four sums' history and their four rest means live in halves (the ray tier's rgba16f,
-/// the no-ray route's packed pairs), and an EMA at its floor 1 / n^2 rounded to nearest stalls within n^2 / 2 half-ulps
+/// jah_half_stochastic.glsl): the four sums' history and their four rest means live in halves (the ray tier's
+/// rgba16f), and an EMA at its floor 1 / n^2 rounded to nearest stalls within n^2 / 2 half-ulps
 /// of its mean (8 ulps at n 4, 18 at Medium's n 6: ~0.4 - 1.8 %; the stage 7 read's F5). The draw a hash of the texel,
 /// the frame's stratum index and the statistic.
 vec4 jahAreaStoreHalf( vec4 v, ivec2 tc, uint which )
@@ -135,8 +135,7 @@ void jahAreaVisTrace( ivec2 tc )
 	// THE CLEARANCE AND THE NORMAL IT IS TAKEN ALONG - THE PRODUCER'S, under the ray origin's one law (jah_ray_origin.glsl;
 	// the start jahAreaRayOrigin: the lift along the normal, each ray aimed from there at its stratum's point): the ray
 	// tier's the pixel's own error bounds along its GEOMETRIC normal, the sun contact's (the float bound, the depth-
-	// rebuilt point's error, the drawn surface's bound against level 0); the no-ray route's the voxel march's own start
-	// bias, a cell of cascade 0 along the shaded normal (the cones' jahConeStart; F6, gi.area_contact)
+	// rebuilt point's error, the drawn surface's bound against level 0)
 	vec3 liftN = N;
 	const float lift = JAH_AREA_LIFT( pix, rawDepth, P, N, dist, liftN );
 
@@ -184,7 +183,7 @@ void jahAreaVisTrace( ivec2 tc )
 										  k, key, kAreaLampEnd, wq, clr2, originQ, wv, reachQ );
 		const float V = f > 0.0 && reachQ > 0.0 ? JAH_AREA_VISIBLE( originQ, wv, reachQ ) : 1.0;
 		if( V < 0.0 )
-			continue;   // NO SAMPLE (no visibility can be read yet: the no-ray route before its chain): neither sum
+			continue;   // NO SAMPLE (no visibility can be read yet): neither sum
 		sampleS[i] = f * V * dc2;
 		sampleU[i] = f * dc2;
 		if( f > 0.0 )
@@ -328,7 +327,7 @@ void jahAreaVisResolve( ivec2 pix )
 		}
 	// A LIGHT WITH NO VISIBILITY YET GIVES NOTHING (PHOTON-7 10-3 R3): U = 0 is a light no stratum was SEEN for - none
 	// in its range, none above the horizon (where its LTC is zero either way), or none whose visibility could be read
-	// (the no-ray route before its chain) - and it reads 0, never "unshadowed": an unknown occluder is not an absent one
+	// yet - and it reads 0, never "unshadowed": an unknown occluder is not an absent one
 	vec4 vis = vec4( 0.0 ), visS = vec4( 0.0 );
 	for( int i = 0; i < kAreaVisLights; ++i )
 	{

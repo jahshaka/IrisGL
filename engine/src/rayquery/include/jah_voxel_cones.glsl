@@ -4,7 +4,7 @@
 // WHO READS IT. THE DIFFUSE IS GATHERED BY RAYS (PHOTON-7 stage 10, 10-1; L5: ONE
 // estimator, jahRayDiffuse below over jah_voxel_ray.glsl): the surface cache's card job
 // (Hlms/Jahshaka/JahCardLight_cs.glsl), the bounce-injection job
-// (Photon/Voxel/LightVctBounceInject_piece_cs.any), the no-ray route's screen integrate and
+// (Photon/Voxel/LightVctBounceInject_piece_cs.any) and
 // the pixel's passes where no field answers (Photon/Hlms/PhotonVct_piece_ps.any) - through
 // the piece `JahVoxelCones` the build WRAPS this file into (irisgl/engine/CMakeLists.txt).
 // The four-cone diffuse set (jahDiffuseCones) and the sky's sixteen-cone share
@@ -63,7 +63,7 @@ vec3 jahConeStart( vec3 posLS, vec3 biasDirLS )
 
 /// THE DIFFUSE GI AT A SURFACE POINT, GATHERED BY RAYS (PHOTON-7 stage 10, 10-1; L5: ONE estimator; L9: no light
 /// passes a wall) - the world caches' (the card relight, the bounce's voxel sides) and the pixel's where it reads no
-/// field (the no-ray route's screen integrate; the blended and refractive passes): the cosine-weighted mean radiance over
+/// field (the blended and refractive passes): the cosine-weighted mean radiance over
 /// the hemisphere as the mean of `rays` fixed cosine-distributed occupancy rays (jah_voxel_ray.glsl's one set). A HIT
 /// reads the side of the voxel facing the ray; an ESCAPE (out of the last cascade: its world shell `lastShellC0`, or its
 /// box in the band) the sky over the ray's bin (a cone of the bin's solid angle, 2 pi / N);
@@ -73,8 +73,7 @@ vec3 jahConeStart( vec3 posLS, vec3 biasDirLS )
 /// world), `epsC0` the start's offset along the normal (cascade 0's units), `ownCell` the voxel side's own cell
 /// (w 0: none), `firstShellC0` its chain's first world shell end (0: the finest cascade's own), `planeTest0` whether the
 /// chain's first cascade is the finest (its planar cells take the plane test: jah_voxel_ray.glsl).
-/// THE PIXEL'S RAYS (the no-ray route's screen integrate and the passes where no field answers): one count for both, so
-/// the two routes are one integral (gi.screen_integrate). A pixel is recomputed every frame, so it traces fewer than a
+/// THE PIXEL'S RAYS (the passes where no field answers). A pixel is recomputed every frame, so it traces fewer than a
 /// cache texel.
 const int kJahPixelDiffuseRays = 8;
 

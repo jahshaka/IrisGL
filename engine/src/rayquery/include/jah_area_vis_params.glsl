@@ -47,7 +47,7 @@ JAH_AREA_VIS_PARAMS_BLOCK AreaVisParams
 	/// xy = the trace grid, zw = the full target.
 	vec4 resolution;
 	/// x, y = the clearance's terms, the producer's (the ray tier's drawn footprints and sub-pixel snap - the ray
-	/// origin's one law; the no-ray route's 0 and the voxel cell), z = the TLAS mask (the shadow casters), w = the
+	/// origin's one law), z = the TLAS mask (the shadow casters), w = the
 	/// trace's divisor (pixels a texel on each axis).
 	vec4 knobs;
 	/// x = n (the strata a side), y = the stratum sequence's frame (the rest frame's own index at rest), z = the history
