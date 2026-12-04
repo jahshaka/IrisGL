@@ -324,7 +324,7 @@ struct PostFxDesc {
     /// MONO chain that traces rays, each reflected sample is answered by THE SCREEN FIRST (this view's previous picture
     /// through the depth it was drawn at, where the screen vouches for the hit) and THE RAYS for the rest (the world
     /// through the acceleration structure, rq_reflect.comp); a STEREO chain's rays answer alone (the screen sources are
-    /// not per layer); a chain without rays marches the screen alone (until NO-RAY-CUT-1). No "Both" / "Rays" / "Screen"
+    /// not per layer); every chain traces (no rays-off route since NO-RAY-CUT-1). No "Both" / "Rays" / "Screen"
     /// switch exists: on the desktop glass walk the rays alone never rested after a walk (6.5 ms of tracing a frame) and
     /// walked at 2.49 % of the glossy pixels over a code of noise against the hybrid's 1.15 % - the lobe's own variance,
     /// which the screen's converged answers carry less of (ledger 3953).

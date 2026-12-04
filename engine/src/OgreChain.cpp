@@ -2105,9 +2105,9 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             // the scene pass that samples this texture, and a compute pass can
             // only reach an image through a UAV. The flag is the ONLY thing R5
             // changes about the graph — the format, the size, the passes and
-            // every pixel are what they were — and it is off unless the machine
-            // has ray queries and the preference allows them, so a build
-            // without rays declares the identical texture it always did.
+            // every pixel are what they were — and it is off on a chain that does
+            // not trace its reflections, which declares the identical texture it
+            // always did.
             if (desc.rayReflect)
                 td->textureFlags |= Ogre::TextureFlags::Uav;
         }
@@ -2130,7 +2130,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         //
         // FULL SIZE ONLY WHERE THE JOB RUNS (the ray tier and the id pass): 8 bytes a
         // pixel — 16.6 MB at 1920x1080 — per screen-traced chain. Every other chain
-        // with screen sources (no rays, the split off) declares it 1x1: its reader
+        // with screen sources (the split off) declares it 1x1: its reader
         // binds a texture it reads as "the camera path" everywhere, clamping its fetch.
         if (screen) {
             const bool velocityJob = desc.rayReflect && desc.atomDraw;

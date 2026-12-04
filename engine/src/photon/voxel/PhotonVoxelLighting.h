@@ -732,8 +732,7 @@ namespace Ogre
         /// chainOrigin / chainRes; PHOTON-7 stage 1, L1): per entry j its box corner relative to this cascade's
         /// (metres; w its cell) and its resolution (xyz) with the world distance its shell ends at (w: D_j, the sum of
         /// 8 cells of every cascade of the WORLD's chain up to j; the last entry's past any march). Both arrays hold
-        /// 4 x getChainLength() floats. The injection's and the no-ray area visibility's one text (PHOTON-7 stage 7,
-        /// 7-6: the screen job marches from cascade 0).
+        /// 4 x getChainLength() floats. The injection's one text (PHOTON-7 stage 7).
         void chainMarchParams( float *chainOrigin, float *chainRes ) const;
         /// The injection job's texture units before the cloud field's (OgreScene::bindCloudInjection binds that
         /// one at this unit): the albedo, emissive, metal and emissive factor per half (0..4), the halves' own faces

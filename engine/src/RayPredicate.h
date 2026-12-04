@@ -65,6 +65,11 @@ constexpr RayQueryAnswer rayQueryAnswer(bool headless, const RayDeviceFacts &fac
     return RayQueryAnswer{ true, "", false };
 }
 
+/// THE DOOR's ONE NAME THAT IS NOT A DEVICE FACT: JAHSHAKA_RAY_DENY=tier-open fails the ray tier's OWN open (as its
+/// pipelines' failure would: RayQueryTier::open) on a device that holds every fact - the latch's row
+/// (engine.ray_tier_latch). denyRayFact names no fact by it: the predicate is untouched.
+inline constexpr const char *kRayDenyTierOpen = "tier-open";
+
 /// THE TEST DOOR's pure half (JAHSHAKA_RAY_DENY=<a fact's name>: fault injection, the refusal's only door on a device that
 /// holds every fact - a measurement switch for engine.ray_refusal, not a mode): the named fact is taken as not held.
 /// False when `name` names no fact (nothing is denied).

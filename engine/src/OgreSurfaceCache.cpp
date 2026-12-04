@@ -2749,7 +2749,7 @@ void SurfaceCache::relightCards() {
         // THE RELIGHT'S MONITOR ROW (lane TEST-1, the perf audit's F1): it runs in
         // this workspace's own end callback, after its passes closed, so no pass
         // row holds it — and before, its GPU time lived only in the ray tier's
-        // private ring (absent at the no-ray tier). One row at every tier now.
+        // private ring. One row at every tier now.
         detail::monitor::CacheScope relight(CacheKind::Gi, WorkReason::Light, 0, "cards.relight", rs, this);
         relight.setUnits(unsigned(mRelight.size()));
         // ...AND ITS INDIRECT SHARE (PHOTON-2 stage 0): the cards whose indirect half this dispatch re-marches

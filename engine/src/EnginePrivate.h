@@ -9153,6 +9153,8 @@ public:
     RayQueryTier *mRayTier = nullptr;
     /// The tier's open FAILED (its pipelines; the device held every fact): published once, never retried (ensureRayTier).
     bool mRayTierFailed = false;
+    /// The tier's opens ATTEMPTED by this engine (RayQueryStatus::tierOpens): 1 on a device that traces, open or failed.
+    unsigned long long mRayTierOpens = 0;
 
     // ---- VR state (all four RAW: the types are incomplete everywhere but
     //      OgreVrSession.cpp, and a unique_ptr would need them complete

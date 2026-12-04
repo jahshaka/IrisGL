@@ -2983,6 +2983,12 @@ bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
     // that fit the rings, the history formats - the one predicate asked each before the device's first view was made
     // (OgreEngine::deviceRayQuery), and a device failing one was refused there. What fails here is the tier's own work:
     // its pipelines, a published error latched once (OgreEngine::ensureRayTier).
+    // THE TEST DOOR's tier name (RayPredicate.h kRayDenyTierOpen): this open fails as a pipeline failure would, before
+    // anything is made - the latch's row drives the failed open with it (fault injection, not a mode).
+    if (const char *deny = std::getenv("JAHSHAKA_RAY_DENY"); deny && std::strcmp(deny, kRayDenyTierOpen) == 0) {
+        err = "rayquery: the tier's open denied by JAHSHAKA_RAY_DENY=tier-open (fault injection)";
+        return false;
+    }
     mRs = static_cast<Ogre::VulkanRenderSystem *>(rs);
     mDev = mRs->getVulkanDevice();
     VkPhysicalDeviceProperties props{};
@@ -7339,8 +7345,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     const bool screenTrace = prevColourTex != nullptr;
     // THE UAV FLAG IS THE CONTRACT (OgreChain.cpp, ChainDesc::rayReflect). A
     // texture declared without it has no storage-image usage and the view
-    // creation below would be a validation error, so a chain built while the
-    // machine's answer was "no rays" is declined here rather than trusted.
+    // creation below would be a validation error, so a chain declared without
+    // the ray reflection is declined here rather than trusted.
     if (!ssrTex->isUav()) return;
 
     const unsigned fullW = ssrTex->getWidth(), fullH = ssrTex->getHeight();
@@ -14394,6 +14400,7 @@ void OgreEngine::ensureRayTier() {
     mRayTier = new detail::RayQueryTier();
     mRayTier->setArms(&mArms);
     std::string err;
+    ++mRayTierOpens;   // (published: RayQueryStatus::tierOpens - the latch's row reads it)
     if (!mRayTier->open(mRoot->getRenderSystem(), err)) {
         // THE TIER's OWN FAILURE (its pipelines: the device held every fact) - published once and LATCHED: no new / open /
         // delete again on every frame.
@@ -14783,9 +14790,11 @@ RayQueryStatus OgreScene::rayQueryStatus() const {
     RayQueryStatus st;
     if (!mEngine) return st;
     st.available = mEngine->rayQueryAvailable();
-    if (!mEngine->mRayTier) return st;   // no tier yet: nothing has drawn on the device
+    st.tierOpens = mEngine->mRayTierOpens;
+    if (!mEngine->mRayTier) return st;   // no tier yet (or its open failed, latched): nothing has drawn on the device
 
     st = mEngine->mRayTier->status(this);
+    st.tierOpens = mEngine->mRayTierOpens;
     // R5's own readings ride the same struct: the tier keeps them per VIEW (a
     // trace is a screen-space pass) and this folds the views of THIS scene into
     // the one answer giStatus asks for.

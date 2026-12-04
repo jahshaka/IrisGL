@@ -2844,8 +2844,8 @@ bool PhotonComponent::probeRegionPinned() const {
 // the ceiling, i.e. everything that is not scenery), then slid to stay inside
 // the union. It never touches a suite's pinned region.
 //
-// WHAT IT IS NOT: the camera-centred probe window A9 owes (the Mac's no-ray story
-// — walk out of this window and there are no probes, only the cones and the sky).
+// WHAT IT IS NOT: the camera-centred probe window A9 owes (walk out of this window
+// and there are no probes, only the cones and the sky).
 bool PhotonComponent::giContentCentre(float maxEdge, Ogre::Vector3 &centre) const {
     Ogre::Vector3 sum(0.0f);
     size_t n = 0;

@@ -279,9 +279,9 @@ struct GiParams {
     // floats above, so dragging either of them re-captures nothing.
     /// Off, or ON WHEREVER THE RAYS RUN (PHOTON-CARDS-2; ATOM-S3-CARDCAP): a
     /// card's readers are the ray jobs' hits and its sun term is itself traced,
-    /// so the cache exists exactly where the ray tier does (the scene's ray row
-    /// resolved against the machine) and nowhere else. There is no "force on":
-    /// without rays nothing could fill a card's sun term or read it.
+    /// so the cache exists exactly where the ray tier does (every rendering
+    /// device: there is no rays-off route) and nowhere else. There is no "force on":
+    /// nothing but the ray tier could fill a card's sun term or read it.
     bool      cards = true;
     /// THE PER-FRAME TEXEL BUDGET — Lumen's shape (its capture budget is 512 x
     /// 512 texels a frame) and the number the whole capture cadence is sized
