@@ -381,10 +381,10 @@ Scene::Scene()
     hdrEnabled = false;
     // EXPOSURE (EXPOSURE-1): MANUAL, at the exposure the default template's
     // lights DERIVE (iris::lens::defaultExposureChain: the sun at 50 degrees and
-    // the Sky Light over the realistic sky put 1.653 + 0.383 = 2.036 on the
-    // floor, measured through the renderer by IMAGE-1, and an 18 % grey card
-    // under that develops at chain E = 0.71894, Unreal's film taking 0.18 to
-    // 0.18). Zero stops IS that grade, so a new scene reads 0.00 in the World panel.
+    // the Sky Light over the realistic sky put 2.27710 + 0.41682 = 2.69392 on the
+    // floor - the light itself, REDS-C7 - and a Lambertian 18 % grey card under
+    // that develops at chain E = 0.43893, Unreal's film taking 0.18 to 0.18).
+    // Zero stops IS that grade, so a new scene reads 0.00 in the World panel.
     //
     // The old +0.6 was a number fitted by eye against 8-bit content and it was
     // the AUTO midpoint, which is a different thing again: the meter then moved
