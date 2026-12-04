@@ -176,6 +176,10 @@ vec3 jahSideOrigin( vec3 P, vec3 n, float pointError, float ownReach )
 /// position quantum past it (the 1/512 grid of its sums) sat "behind" the 0.3 m wall it was buried in, its origin
 /// lifted out through that wall to the sky (photon-sealed's +x corners, gi.sealed_store_sky). Each axis written out
 /// (an axis n does not leave by - its component 0 - reaches the others' exit; never a local array indexed by data).
+/// NAMED LIMIT (the store's resolution, the lead's ruling 17; no row shows it): the reach is bounded by the point's OWN
+/// cell, not by the solids - a wall THINNER than a coarse cell can lie wholly inside the cell of a face buried against it,
+/// and that wall's far face, within the reach, is still taken as the surface the point sits behind: the lift can cross a
+/// wall thinner than the cascade's cell.
 float jahSideOwnReach( vec3 local, vec3 n, vec3 cellSize )
 {
 	const vec3 room = mix( local, vec3( 1.0 ) - local, step( vec3( 0.0 ), n ) ) * cellSize;
