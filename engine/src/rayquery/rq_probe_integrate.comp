@@ -204,10 +204,11 @@ layout( std430, set = 0, binding = 54 ) buffer JahCellStore { uint jahCellStore[
 layout( r8, set = 0, binding = 55 ) uniform readonly image2DArray streakPrev;
 layout( r8, set = 0, binding = 56 ) uniform writeonly image2DArray streakCur;
 // ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 57 last frame's, 58 this frame's - the history's flip):
-// the G-buffer's roughness BYTE the rough history was made on, written at every rough-history store, read only with a history
-// (at histAt, the eye's layer) - an exact integer (r8ui: the rest law compares bytes)
-layout( r8ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
-layout( r8ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
+// THE SURFACE WORD the rough history was made on (stage 3, jah_probe_history.glsl jahFacingCode): the G-buffer's roughness
+// BYTE in bits 0-7 and the facing code in 8-15, written at every rough-history store, read only with a history (in the
+// footprint of histAt, the eye's layer) - an exact integer (r16ui: the rest law compares the word's bits)
+layout( r16ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
+layout( r16ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
 /// A PROBE's MOVING SHARE, this frame's and last (PHOTON-7 stage 8B, B5; the cell's word kCellMovingWord, written by
 /// rq_probe_gather.comp, shifted a frame by the resume's finalize): a uniform probe is its cell's bytes 0 and 2, an
 /// adaptive one - its cell in its record's normal.w, + 1 - bytes 1 and 3; in [0, 1]
@@ -1039,7 +1040,11 @@ void main()
 	// ---- THE PIXEL HISTORY (see the header) ---------------------------------
 	vec4 prev = vec4( 0.0 );
 	uint prevCount = 0u;
-	ivec2 histAt = ivec2( 0 );   // the previous texel read (the rough specular's history half is read there too)
+	ivec2 histAt = ivec2( 0 );   // the previous texel read (the nearest: the diffuse's)
+	// ...and where the point lay in that picture, with the test's inputs: the rough specular's history picks its texel
+	// in the footprint around histPx by the same test (below, ROUGH-LOBE-HISTORY-1 stage 3)
+	vec2 histPx = vec2( 0.0 );
+	float histZ = 0.0, histNoV = 0.0, histNoise = 0.0;
 	if( temporal && p.knobs5.x >= 1.0 )
 	{
 		// THROUGH THIS EYE'S PREVIOUS CAMERA, onto this eye's own half of the
@@ -1050,9 +1055,9 @@ void main()
 		// Lumen's test (jah_probe_history.glsl): the jitter is the pixel's and the view's frame's (the rounding's
 		// own PCG, its own salt), the facing the eye's.
 		const vec3 toEye = toEyeOf( thisEye, pixelWorld );
-		const float NoV = dot( pixelNormal, toEye );
-		if( jahHistoryAt( pixelWorld, pixelFoliage, NoV, roundingDither( ivec2( lx, pix.y ), 3u ), eye, texel,
-						  wasCount, histAt ) )
+		histNoV = dot( pixelNormal, toEye );
+		histNoise = roundingDither( ivec2( lx, pix.y ), 3u );
+		if( jahHistoryAt( pixelWorld, pixelFoliage, histNoV, histNoise, eye, texel, wasCount, histAt, histPx, histZ ) )
 		{
 			if( gFoliageRuleOnly )
 				atomicAdd( gatherCounter.words[1], 1u );
@@ -1496,7 +1501,47 @@ void main()
 		// the bytes are equal the history side is evaluated at THIS roughness (RoughLobeCarry.h roughLobeHistRough).
 		const JahEye before = jahEyeBefore( eye );
 		const uint surfNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
-		const uint surfHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : surfNow;
+		const uint wordNow = surfNow | ( jahFacingCode( pixelNormal ) << 8u );
+		// THE ROUGH HISTORY IS READ ON THIS PIXEL's OWN SURFACE (stage 3; RoughLobeCarry.h roughHistoryPick): at roughAt,
+		// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the
+		// diffuse's own test AND is this pixel's own surface (jahRoughOwnSurface: the byte and the facing). The nearest
+		// (histAt) first: where it is the own surface - an interior pixel, every pixel at rest - roughAt IS histAt and
+		// nothing more is read; where no texel is, roughAt is histAt and 2A's carry acts. Nothing is rejected, no count
+		// changes: the count and the blend stay the diffuse's (one N for both). (A strip's top pixel beside its own side
+		// face kept the face's history: the same byte, another normal - gi.walk_rough.seam.)
+		ivec2 roughAt = histAt;
+		uint wordHist = prevCount > 0u ? imageLoad( roughSurfPrev, ivec3( histAt, eye ) ).x : wordNow;
+		if( prevCount > 0u && !jahRoughOwnSurface( wordHist, wordNow, pixelNormal ) )
+		{
+			const ivec2 eyeSize = ivec2( eyeW, int( p.resolution.w ) );
+			const ivec2 corner = ivec2( floor( histPx - 0.5 ) );
+			float bestD2 = 1e30;
+			for( int i = 0; i < 4; ++i )
+			{
+				const ivec2 c = corner + ivec2( i & 1, i >> 1 );
+				if( any( lessThan( c, ivec2( 0 ) ) ) || any( greaterThanEqual( c, eyeSize ) ) || c == histAt )
+					continue;
+				const uint w = imageLoad( roughSurfPrev, ivec3( c, eye ) ).x;
+				if( !jahRoughOwnSurface( w, wordNow, pixelNormal ) )
+					continue;
+				float wasDist, wasCoverage;
+				bool wasFoliage;
+				uint wasCount;
+				unpackGeom( imageLoad( historyPrev, ivec3( c, eye ) ).y, wasDist, wasFoliage, wasCount, wasCoverage );
+				if( wasCount == 0u ||
+					!( p.knobs5.w > 0.5 ||
+					   jahGatherSameSurface( wasDist, wasFoliage, histZ, pixelFoliage, histNoV, histNoise ) ) )
+					continue;
+				const vec2 d = vec2( c ) + 0.5 - histPx;
+				if( dot( d, d ) < bestD2 )
+				{
+					bestD2 = dot( d, d );
+					roughAt = c;
+					wordHist = w;
+				}
+			}
+		}
+		const uint surfHist = wordHist & 0xFFu;
 		const bool surfMoved = surfHist != surfNow;
 		const float roughHist = surfMoved ? sqrt( max( float( surfHist ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
 		vec3 lobeDelta;
@@ -1507,7 +1552,7 @@ void main()
 		const bool lobeTakes = restTakes && !( gLobeFellBack && fallbackNone );
 		bool roughStarved = false;
 		const vec3 prevLobe =
-			prevCount > 0u ? unpackRgbShared( imageLoad( roughHistoryPrev, ivec3( histAt, eye ) ).x ) + lobeDelta : vec3( 0.0 );
+			prevCount > 0u ? unpackRgbShared( imageLoad( roughHistoryPrev, ivec3( roughAt, eye ) ).x ) + lobeDelta : vec3( 0.0 );
 		vec3 meanLobe = mix( prevLobe, lobe, blend );
 		if( restK >= 1.0 )
 		{
@@ -1541,7 +1586,7 @@ void main()
 			{
 				imageStore( roughHistoryCur, at,
 							uvec4( packRgbShared( meanLobe, roundingDither( ivec2( lx, pix.y ), 4u ) ), 0u, 0u, 0u ) );
-				imageStore( roughSurfCur, at, uvec4( surfNow ) );
+				imageStore( roughSurfCur, at, uvec4( wordNow ) );
 				imageStore( roughRest, at, jahRoundHalf( roughNew ) );
 				const vec3 dc = abs( dispCodes( roughNew.xyz ) - dispCodes( imageLoad( roughSpec, at ).xyz ) );
 				atomicMax( jahCellState[kCellWords * index + 9u], uint( max( max( dc.x, dc.y ), dc.z ) * 16.0 + 0.999 ) );
@@ -1552,7 +1597,7 @@ void main()
 		{
 		imageStore( roughHistoryCur, at,
 					uvec4( packRgbShared( meanLobe, roundingDither( ivec2( lx, pix.y ), 4u ) ), 0u, 0u, 0u ) );
-		imageStore( roughSurfCur, at, uvec4( surfNow ) );
+		imageStore( roughSurfCur, at, uvec4( wordNow ) );
 		imageStore( roughSpec, at, jahRoundHalf( roughNew ) );
 		}
 	}
