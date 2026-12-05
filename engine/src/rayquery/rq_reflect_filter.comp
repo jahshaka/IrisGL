@@ -225,20 +225,20 @@ Answer answerAt( ivec2 t )
 /// stereo.y -1 = the measuring arm reflect.heldOutputOff: nothing held, nothing walked.
 void jahShow( ivec2 px, vec4 live )
 {
-	vec4 shown = jahRoundHalf( live );
+	vec4 shown = live;
 	if( p.stereo.y > 0.5 && live.w > 0.0 )
 	{
 		const vec4 held = imageLoad( heldOutput, ivec3( px, gEye ) );
 		if( finite3( held.xyz ) && held.w > 0.0 )
 		{
-			shown = jahRoundHalf( vec4( refineSlew( held.xyz, live.xyz ), live.w ) );
-			if( JAH_HIT_ON && any( notEqual( shown, jahRoundHalf( live ) ) ) )
+			shown = vec4( refineSlew( held.xyz, live.xyz ), live.w );
+			if( JAH_HIT_ON && any( notEqual( jahRoundHalf( shown ), jahRoundHalf( live ) ) ) )
 				atomicAdd( jahHitBuf[2], 1u );
 		}
 	}
-	imageStore( ssrReflection, ivec3( px, gEye ), shown );
+	imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( shown ) );
 	if( p.knobs2.x >= 0.5 && p.stereo.y > -0.5 )
-		imageStore( heldOutput, ivec3( px, gEye ), shown );
+		imageStore( heldOutput, ivec3( px, gEye ), jahRoundHalf( shown ) );
 }
 /// The disocclusion factor's extra Reinhard (Lumen's Tm / InvTm).
 vec3 tm( vec3 x, float d ) { return x / ( 1.0 + d * jahDenoiseLuma( x ) ); }

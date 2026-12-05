@@ -196,16 +196,26 @@ float jahDisplayCodes( float L, float seL )
 /// THE CODE-A-FRAME SLEW (B2's refinement; and the held output's walk, REDS-C8 - rq_reflect_filter.comp): the shown
 /// answer D moved toward the answer T by at most ONE display code per channel - the code distance from D to T integrated along the line (the display slope at four midpoints), and
 /// D moved that fraction of the way that is one code of it (all of it under a code). The same curve at every brightness.
+/// THE STEP MEASURED OVER ITSELF (REDS-C8): that fraction is one code of the way's AVERAGE density, and where the curve
+/// is concave (the film's shoulder, the sRGB encode) the density near D is higher than the average - an upward step
+/// moved up to 1.4 codes (1.17 in the mid-tones; spikes/reds-c8/b/ARMS.md): the step is measured again over its own
+/// length (about a code: the four midpoints are exact there) and shrunk to one code; never grown (a step whose start
+/// is flatter than the way's average stays as it is, under a code).
+float jahCodesAlong( float D, float s )
+{
+	float codes = 0.0;
+	for( int k = 0; k < 4; ++k )
+		codes += jahDisplayCodes( D + s * ( ( float( k ) + 0.5 ) * 0.25 ), 0.25 * abs( s ) );
+	return codes;
+}
 vec3 refineSlew( vec3 D, vec3 T )
 {
 	vec3 r;
 	for( int c = 0; c < 3; ++c )
 	{
-		const float d = abs( T[c] - D[c] );
-		float codes = 0.0;
-		for( int k = 0; k < 4; ++k )
-			codes += jahDisplayCodes( mix( D[c], T[c], ( float( k ) + 0.5 ) * 0.25 ), 0.25 * d );
-		r[c] = codes <= 1.0 ? T[c] : D[c] + ( T[c] - D[c] ) / codes;
+		const float codes = jahCodesAlong( D[c], T[c] - D[c] );
+		const float s = ( T[c] - D[c] ) / max( codes, 1.0 );
+		r[c] = codes <= 1.0 ? T[c] : D[c] + s / max( jahCodesAlong( D[c], s ), 1.0 );
 	}
 	return r;
 }
