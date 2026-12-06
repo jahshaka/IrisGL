@@ -221,6 +221,8 @@ struct StillnessFrame {
     /// THE FOLIAGE RULE'S OWN ACCEPTS that reached the host this frame (GatherStatus::foliageRuleAccepts' step; PHOTON-2
     /// L8: a few frames late, so a window's SUM is the reading).
     unsigned long long foliageRule = 0;
+    /// THE OWN-SURFACE RESTARTS that reached the host this frame (GatherStatus::ownSurfaceRestarts' step; RLH1-S4).
+    unsigned long long restarts = 0;
     /// THE VIEW HELD (PHOTON-7 stage 10): every reader held - the gather (GatherStatus::held) and, where the reflection
     /// traces, the reflection (reflHeld below). The door's hold frame (StillnessWindow::holdFrame) is the first such.
     bool               held = false;

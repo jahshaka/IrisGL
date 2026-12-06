@@ -350,7 +350,7 @@ constexpr unsigned kCellStateWords = 12u;   // jah_probe_rest.glsl kCellWords (B
 constexpr unsigned kCellStoreWords = 130u;
 constexpr unsigned kClockWords = 8u;
 /// THE READ-BACK RING'S SLOT: the placement's and the integrate's four words, then the clock's eight.
-constexpr unsigned kReadbackSlotBytes = 20u + 4u * kClockWords;   // (+ word 4: the longest hand-over begun, B3)
+constexpr unsigned kReadbackSlotBytes = 24u + 4u * kClockWords;   // (+ word 4: the longest hand-over begun, B3; + word 5: the restarts, RLH1-S4)
 /// THE BLOCKS' SIDE, the least (the ring's least reach 2: 2 (2 + 1) + 1) - the clock buffer is sized for it.
 constexpr unsigned kLeastBlockSide = 7u;
 VkDeviceSize clockWordsOf(unsigned gridW, unsigned gridH) {
@@ -763,12 +763,12 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
         if (!mHost.gatherMakeImage(in.width, in.height, v.layers, VK_FORMAT_R32_UINT, v.roughSurf[k], v.roughSurfMemory[k],
                                    v.roughSurfView[k], err))
             return false;
-    // THE COUNTER: the demand (one word, read back), the integrate's four (words 1-4), and then each eye's row's count
+    // THE COUNTER: the demand (one word, read back), the integrate's five (words 1-5), and then each eye's row's count
     // of the cells asking for a second probe — what the placement's select pass ranks
     // in a fixed order (rq_probe_place.comp, PHOTON-VIEW-NOISE-1).
     v.placeRows = (in.stereo ? 2u : 1u) * v.gridH;   // one word per eye and grid row
     // (+ two words: each eye's adaptive slots counted out past the share - rq_probe_place.comp's select, 8B B1)
-    if (!mHost.gatherMakeBuffer(20u + 4ull * v.placeRows + 8u,
+    if (!mHost.gatherMakeBuffer(24u + 4ull * v.placeRows + 8u,
                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                     VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -1019,7 +1019,12 @@ void ScreenProbeGather::readPending(View &v) {
             v.starvedRough = starved[1];
             // ...AND THE CELLS' REST of that frame (PHOTON-7 stage 8B, B1): its clock as the finalize and the ring left it
             uint32_t clock[kClockWords] = {};
-            std::memcpy(clock, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 20u, sizeof(clock));
+            std::memcpy(clock, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 24u, sizeof(clock));
+            // ...and THE OWN-SURFACE RESTARTS of that frame (RLH1-S4: word 5)
+            uint32_t restarts = 0u;
+            std::memcpy(&restarts, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 20u,
+                        sizeof(restarts));
+            v.ownSurfaceRestarts += restarts;
             uint32_t handoverM = 0u;   // (B3: the longest hand-over the frame began)
             std::memcpy(&handoverM, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 16u,
                         sizeof(handoverM));
@@ -1498,6 +1503,7 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
         out.resumes = std::max(out.resumes, o.resumes);
         if (&o == latest) out.restLog = o.restLog;
         out.foliageRuleAccepts = std::max(out.foliageRuleAccepts, o.foliageRuleAccepts);
+        out.ownSurfaceRestarts = std::max(out.ownSurfaceRestarts, o.ownSurfaceRestarts);
         out.starvedDiffuse = std::max(out.starvedDiffuse, o.starvedDiffuse);
         out.starvedRough = std::max(out.starvedRough, o.starvedRough);
         out.cameraCuts = std::max(out.cameraCuts, o.cameraCuts);
@@ -2887,11 +2893,11 @@ void ScreenProbeGather::finish(const void *key) {
         VkBufferCopy region{};
         region.srcOffset = 4u;
         region.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 4u;
-        region.size = 16u;   // (words 1-4: the foliage rule, the two starved counts, the longest hand-over begun)
+        region.size = 20u;   // (words 1-5: the foliage rule, the two starved counts, the longest hand-over begun, the restarts)
         vkCmdCopyBuffer(cmd, v.counter, v.readback, 1, &region);
         // ...and THE CELLS' CLOCK as the finalize and the ring left it (PHOTON-7 stage 8B, B1: GatherStatus's cells)
         VkBufferCopy clockRegion{};
-        clockRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 20u;
+        clockRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 24u;
         clockRegion.size = kClockWords * 4u;
         vkCmdCopyBuffer(cmd, v.clock, v.readback, 1, &clockRegion);
         VkMemoryBarrier h{};
