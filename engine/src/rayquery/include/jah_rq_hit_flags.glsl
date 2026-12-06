@@ -10,9 +10,8 @@
 #ifndef JAH_RQ_HIT_FLAGS_GLSL
 #define JAH_RQ_HIT_FLAGS_GLSL
 
-/// GpuScene.h GpuInstanceFlag: kGpuSkinned | kGpuPlanar.
+/// GpuScene.h GpuInstanceFlag: kGpuSkinned.
 const uint kJahHitGpuSkinned = 1u << 5u;
-const uint kJahHitGpuPlanar = 1u << 10u;
 /// GpuScene.h kGpuTwoSided (a CULL_NONE macroblock: both faces are the surface) - a cache ray's back-face rule
 /// (rq_card_gather.comp) and rule W's sheet that bounds no solid (jah_rq_alpha.glsl JAH_RQ_PROCEED_CROSSINGS).
 const uint kJahHitGpuTwoSided = 1u << 11u;

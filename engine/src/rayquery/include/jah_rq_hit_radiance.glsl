@@ -153,8 +153,9 @@ vec3 jahHitMirrorContinue( vec3 P2, vec3 n2, vec3 L2, float footprint, out bool 
 	vec3 wound3;
 	const bool known3 = jahHitWoundNormal( slot3, geom3, prim3, toWorld3, wound3 );
 	const bool back3 = known3 && dot( wound3, L3 ) > 0.0 && ( jahHitFlags( slot3 ) & kJahHitGpuTwoSided ) == 0u;
-	if( back3 || ( jahHitFlags( slot3 ) & ( kJahHitGpuSkinned | kJahHitGpuPlanar ) ) != 0u )
-		return vec3( 0.0 );   // (the secondary's own rules: a back face, a rigged item, a planar mirror answer none)
+	if( back3 || ( jahHitFlags( slot3 ) & kJahHitGpuSkinned ) != 0u )
+		return vec3( 0.0 );   // (the secondary's own rules: a back face, a rigged item answer none; a planar mirror is a
+							  // mirror's hit like any - its store, no further continuation: REFLECT-ESTIMATOR-1 3b)
 	const vec3 n3 = known3 ? ( dot( wound3, L3 ) > 0.0 ? -wound3 : wound3 ) : -L3;
 	const JahHitSurface mirrorHit = jahHitSurf;
 	jahHitSurf = JahHitSurface( slot3, geom3, prim3, bary3, toWorld3, carried + t3, false, known3 );
@@ -200,9 +201,9 @@ vec3 jahHitRadianceStore( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, floa
 // the F-free A + B, jahReflectGain), the hit at its end read by the STORE - the card, the cascades, the direct - whose
 // own specular is its lobe's integral: NO RECURSION (the store IS the environment lobe; a sky with no visibility would
 // be light through a wall, L9) - save a NEAR-MIRROR's, which the store does not hold: that hit continues by ONE
-// mirror ray, depth 1 (jahHitMirrorContinue, 11-2 (7)). An escape past the world's exit is the sky (JAH_HIT_LOBE_SKY, the includer's), a back
-// face of a one-sided surface none, a hit only a record could shade (a rigged item, a planar mirror) none (the store does not
-// hold it). ALWAYS TRACED (the lead's ruling (3b)): a Russian roulette on the weight was unbiased in linear radiance but
+// mirror ray, depth 1 (jahHitMirrorContinue, 11-2 (7)), an armed PLANAR mirror's too (REFLECT-ESTIMATOR-1 3b). An escape
+// past the world's exit is the sky (JAH_HIT_LOBE_SKY, the includer's), a back face of a one-sided surface none, a hit only
+// a record could shade (a rigged item) none (the store does not hold it). ALWAYS TRACED (the lead's ruling (3b)): a Russian roulette on the weight was unbiased in linear radiance but
 // the reflection's denoiser averages in Lumen's compressive space, where the mean of a 1 / p-spiky sample is biased low
 // (Jensen; measured: a roughness-0.12 mirror's slab 20 % dark) - REFUSED. The lights' direct lobe stays the store's (a
 // light is not geometry).
@@ -338,9 +339,10 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			const bool known = jahHitWoundNormal( slot2, geom2, prim2, toWorld2, wound );
 			const bool backFace = known && dot( wound, L2 ) > 0.0 && ( jahHitFlags( slot2 ) & kJahHitGpuTwoSided ) == 0u;
 			// (a MOVER answers from the store like any hit since A1 - PHOTON-7 8A, A3/A4: the store holds it at its pose; a
-			// rigged item, whose bind pose is what the store holds without the ray tier's skin cache, and a planar mirror,
-			// whose picture is a reflection, answer none)
-			if( !backFace && ( jahHitFlags( slot2 ) & ( kJahHitGpuSkinned | kJahHitGpuPlanar ) ) == 0u )
+			// rigged item, whose bind pose is what the store holds without the ray tier's skin cache, answers none; a PLANAR
+			// MIRROR reflects - its store and one mirror ray, the read below, as unarmed: REFLECT-ESTIMATOR-1 3b, B2's
+			// armed mirror read 28.9 % under the store's own lobe integral when it answered none)
+			if( !backFace && ( jahHitFlags( slot2 ) & kJahHitGpuSkinned ) == 0u )
 			{
 				const vec3 n2 = known ? ( dot( wound, L2 ) > 0.0 ? -wound : wound ) : -L2;
 				// (the second hit's read: its own store answer whole - its lobe's integral is the environment lobe)

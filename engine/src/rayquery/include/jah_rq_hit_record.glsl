@@ -133,14 +133,13 @@ const uint kJahHitAuxWords = 11u;
 #include "jah_rq_hit_flags.glsl"
 
 /// A RIGGED item: the caches hold its bind pose (the ray tier's skin cache is not theirs), the decode always shades it.
-/// A PLANAR MIRROR (D3-HIT-SHADE-2): the caches hold only its diffuse (black for a
-/// metal mirror), and a second ray from every such hit is a second bounce; the
-/// decode shades its own material with the pass' specular environment (the voxel
-/// cone, the sky) — a mirror seen in a reflection, never a black one.
-/// (A MOVER is not decoded: it answers from the store like any hit since PHOTON-7 8A A1 - the store holds it at its pose.)
+/// (A MOVER is not decoded: it answers from the store like any hit since PHOTON-7 8A A1 - the store holds it at its pose.
+/// Nor is a PLANAR MIRROR since REFLECT-ESTIMATOR-1 3b: a mirror reflects for every reader - the store at its hit and
+/// ONE mirror ray, jahHitRadianceStore's near-mirror continuation, as at the same mirror unarmed; the decode shaded it
+/// with the pass' specular environment, the probes' rays read an armed mirror 11.5 % dark against the unarmed one.)
 bool jahHitAlwaysDecodes( uint slot )
 {
-	return ( jahHitFlags( slot ) & ( kJahHitGpuSkinned | kJahHitGpuPlanar ) ) != 0u;
+	return ( jahHitFlags( slot ) & kJahHitGpuSkinned ) != 0u;
 }
 
 
