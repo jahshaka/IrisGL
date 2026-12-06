@@ -49,6 +49,7 @@ namespace detail {
 const char *const PhotonComponent::kUpdatePass = "photon_update";
 const char *const PhotonComponent::kTracePass = "photon_trace";
 const char *const PhotonComponent::kResolvePass = "photon_resolve";
+const char *const PhotonComponent::kWalkPass = "photon_walk";
 
 void PhotonComponent::registerPasses(AtomPassProvider *provider) {
     registerPhotonRayPasses(provider);

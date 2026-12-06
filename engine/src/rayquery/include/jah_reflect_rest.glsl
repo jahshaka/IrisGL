@@ -67,36 +67,11 @@ float jahRestHandOverWeight( float v, float N )
 	const float x = 1.0 - min( v / jahRestHandOverLength( N ), 1.0 );
 	return 1.0 - x * x;
 }
-/// THE NO-POP FOLLOW OF A CACHE REFINEMENT (PHOTON-7 8B, B2 - the gather's B3 in the reflection's form; the set's binding
-/// 62, OgreRayQuery.cpp kReflectRefineBinding: an rgba32ui a trace texel and eye - x, y.lo the SHOWN answer D in halves,
-/// z the stop window's start v, w
-/// the word). A texel reached at rest by an ESTIMATE CONVERGING alone (rq_reflect.comp restHitKind 1: a card's capture,
-/// relight or card-to-card round, a scroll's slab, the store's bricks relighting on a close that lists no scene change -
-/// the caches refined what its hit reads, the world did not change), stopped or still converging, RE-RESTS AT A CODE A
-/// FRAME (a scene change - a mover, an edit, a lamp, a lamp's shadow range - resumes it at once): its
-/// rest restarts as a resume's, and every reader SHOWS D, which the temporal pass SLEWS each frame toward the texel's
-/// COMPOSED answer T (the accumulated estimate, never a frame's raw sample: D does not random-walk on the estimator's
-/// noise) by at most ONE DISPLAY CODE per channel - the code distance integrated along the step as the delta is, the
-/// same curve at every brightness. The picture follows the re-convergence and never steps by more than a code. (The
-/// first build HELD the old answer until the new rest stopped and then walked: a glossy texel's ~500-frame re-convergence
-/// frozen - the instrument's read, 2026-10-29.) The texel counts active until D has reached T on a stopped texel, when
-/// the word clears. A real change (a mover, a light, a slab, an edit, a brick) resumes it at once from what it shows.
-/// The word: kRefineReach = the trace found a card-only reach THIS frame (the temporal pass consumes it), kRefineRefining
-/// = D is shown.
-/// kRefineWindow = the stop window's start (z) is held.
-const uint kRefineReach = 1u, kRefineRefining = 2u, kRefineWindow = 4u;
-vec3 jahRefineD( uvec4 r ) { return vec3( unpackHalf2x16( r.x ), unpackHalf2x16( r.y ).x ); }
-uvec4 jahRefineWithD( uvec4 r, vec3 D )
-{
-	r.x = packHalf2x16( D.xy );
-	r.y = ( r.y & 0xFFFF0000u ) | ( packHalf2x16( vec2( D.z, 0.0 ) ) & 0xFFFFu );
-	return r;
-}
-/// What a reader SHOWS of a texel's composed answer under its refinement word `r`.
-vec3 jahRefineShown( vec3 answer, uvec4 r )
-{
-	return ( r.w & kRefineRefining ) != 0u ? jahRefineD( r ) : answer;
-}
+/// A CACHE REFINEMENT AT REST (PHOTON-7 8B, B2): a texel reached at rest by an ESTIMATE CONVERGING alone (rq_reflect.comp
+/// restHitKind 1: a card's capture, relight or card-to-card round, a scroll's slab, the store's bricks relighting on a close
+/// that lists no scene change) re-rests like any resume, and the SHOWN PIXEL follows its re-convergence at most one display
+/// code a frame (rq_reflect_walk.comp: the composite's walk, REDS-C8 ruling 17' - the texel-space walk of the shown answer
+/// it replaces was bounded in the reflection's own codes, not the pixel's).
 /// THE COMPOSED ANSWER (G2): the hand-over from the frozen history H (`hasH`: the texel carried one) to the rest mean
 /// M of v samples, the rest mean after it.
 vec3 jahRestAnswer( vec3 H, bool hasH, vec3 M, float v, float N )
@@ -194,89 +169,6 @@ float jahDisplayCodes( float L, float seL )
 	return perX * JAH_DENOISE_EXPOSURE * max( seL, 0.0 );
 }
 #endif   // JAH_DISPLAY_LUT
-#ifdef JAH_DISPLAY_NODE
-/// THE DISPLAY's CODE NODES (REDS-C8, the lead's ruling 8): the host's table (ReflectParams::displayCodes,
-/// OgreRayQuery.cpp fillDisplayCodes) of x_j, the smallest pre-exposed luma at which a grey's display code reaches j,
-/// j = 0..255 (x_0 = 0; a code the curve never reaches, kDisplayNever) - the display curve's inverse at every code. In
-/// the walk's linear space a node is x_j / E.
-float jahCodeNode( int j )
-{
-	return JAH_DISPLAY_NODE( j ) / JAH_DENOISE_EXPOSURE;
-}
-/// The largest j whose node is at or under D (strict: under D) - x_0 = 0 always is.
-int jahCodeNodeUnder( float D, bool strict )
-{
-	int j = 0;
-	for( int s = 128; s >= 1; s >>= 1 )
-	{
-		const float x = jahCodeNode( min( j + s, 255 ) );
-		if( j + s <= 255 && ( strict ? x < D : x <= D ) )
-			j += s;
-	}
-	return j;
-}
-/// THE HALF LATTICE the shown answer is stored on (rgba16f, the refinement's packed halves), for 0 <= v <= 65504: the
-/// largest half at or under v, and a half's neighbours (+-one mantissa unit; 2^-24 among the denormals).
-float jahHalfUnder( float v )
-{
-	return v >= 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( v ) & 0xFFFFE000u ) : floor( v * 16777216.0 ) / 16777216.0;
-}
-float jahHalfNext( float h )
-{
-	return h >= 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( h ) + 0x2000u ) : h + 1.0 / 16777216.0;
-}
-float jahHalfPrev( float h )
-{
-	return h > 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( h ) - 0x2000u ) : max( h - 1.0 / 16777216.0, 0.0 );
-}
-float jahHalfOver( float v )
-{
-	const float h = jahHalfUnder( v );
-	return h < v ? jahHalfNext( h ) : h;
-}
-/// THE CODE-A-FRAME SLEW (B2's refinement; and the held output's walk, REDS-C8 - rq_reflect_filter.comp): the shown
-/// answer D (a half: what the last frame stored) moved toward the answer T by at most ONE display code per channel, BY
-/// CONSTRUCTION (the lead's ruling 8): the step ends at the next CODE NODE of the display curve - up, the first node
-/// over D's code; down, the last node under it - or at T where T is nearer. As the curve is monotone, D's code lies
-/// between the node at or under D (code k) and the next (k + 1), so the step's end, at most at node k + 1, is at most
-/// one code from D's whatever the curve's shape (no concave stretch leaves a residue; the residue of the measured step
-/// it replaces: 1.50 codes at code 253.5, spikes/reds-c8/FINAL-READ-c3836076a.md B2). The end is a HALF ROUNDED
-/// TOWARD D (never past the node, and what the store keeps is exactly it) - and where that is D itself (D the last half
-/// under the node) the step is the one half past it, a fraction of a code (one 10-bit mantissa unit, 2^-10 relative).
-/// So an arrival is exact (r = T as stored: jahHalfStored) and a node takes at most two frames.
-/// The bound needs a MONOTONE display curve: a grade with the highlights' gain under about -0.64 stops falls over luma
-/// 0.5 .. 1 (PostFx.h ImageGrade; the nodes take the first crossing there) - a named limit.
-float jahSlewChannel( float d, float tIn )
-{
-	const float t = clamp( tIn, 0.0, 65504.0 );
-	const float h = jahHalfStored( t );
-	if( t > d )
-	{
-		const int k = jahCodeNodeUnder( d, false );
-		const float B = k < 255 ? jahCodeNode( k + 1 ) : 65504.0;
-		const float e = t <= B ? ( h <= B ? h : jahHalfUnder( t ) ) : jahHalfUnder( B );
-		return e > d ? e : min( jahHalfNext( d ), h );
-	}
-	if( t < d )
-	{
-		const float B = jahCodeNode( jahCodeNodeUnder( d, true ) );
-		const float e = t >= B ? ( h >= B ? h : jahHalfOver( t ) ) : jahHalfOver( B );
-		return e < d ? e : max( jahHalfPrev( d ), h );
-	}
-	return h;
-}
-vec3 refineSlew( vec3 D, vec3 T )
-{
-	// (one call site, the channel by constant selects: no local vector indexed by a non-constant)
-	vec3 r = D;
-	for( int c = 0; c < 3; ++c )
-	{
-		const float s = jahSlewChannel( c == 0 ? D.x : ( c == 1 ? D.y : D.z ), c == 0 ? T.x : ( c == 1 ? T.y : T.z ) );
-		r = vec3( c == 0 ? s : r.x, c == 1 ? s : r.y, c == 2 ? s : r.z );
-	}
-	return r;
-}
-#endif   // JAH_DISPLAY_NODE
 #endif   // JAH_REFLECT_DENOISE_GLSL
 
 /// A SEGMENT THROUGH AN AXIS BOX (the slab test): origin o, unit direction d, length t.

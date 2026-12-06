@@ -2732,11 +2732,15 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // frame is Undefined to the barrier solver (the colour history's rule, below).
     // ...AND SO IS THE SCREEN TRACE's SOURCE (screenTraceSource: jahRt0 or the refractives' copy), read the same way by
     // the trace (the hybrid's screen half) - one texture where neither AO nor distortion runs.
+    // ...AND THE COMPOSED SCENE IS A UAV on a ray chain (REDS-C8 ruling 17): the shown pixel's walk (photon_walk, below)
+    // reads and writes it in place after the composite, every eye's layer in one pass.
     if (desc.rayReflect) {
         const Ogre::IdString composed(desc.composedTexture()), traced(desc.screenTraceSource());
-        for (auto &td : n->getLocalTextureDefinitionsNonConst())
+        for (auto &td : n->getLocalTextureDefinitionsNonConst()) {
             if (td.getName() == composed || td.getName() == traced)
                 td.textureFlags &= ~Ogre::uint32(Ogre::TextureFlags::DiscardableContent);
+            if (td.getName() == composed) td.textureFlags |= Ogre::TextureFlags::Uav;
+        }
     }
 
     // The scene result the post passes read. (No MSAA resolve stands here any
@@ -2946,6 +2950,12 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         }
     }
     sceneResult = desc.composedTexture();   // (the last linear stage: the picture the composed stop reads, by the one rule)
+    // THE SHOWN PIXEL's WALK (REDS-C8, the lead's ruling 17; PhotonComponent::kWalkPass, rq_reflect_walk.comp): on a ray
+    // chain, after the last linear stage and before the exposure, the tonemap and the AA - the pixel the no-pop law
+    // judges. Its gate and its own decision make it nothing on a frame with no walk (moving, a real change; a view that
+    // does not rest - a stereo view today - never walks).
+    if (prepass && desc.rayReflect)
+        addPhotonPass(n, sceneResult, PhotonComponent::kWalkPass, "Jahshaka photon walk");
 
     // THE PHOTON VIEW'S TERM SHOWN (ChainDesc::photonTerm): ONE quad (Jahshaka/PhotonTerm) reads the scene result and the
     // opaque surfaces' term and writes the term where a term shader wrote it (straight alpha: 1 written, 0 the
@@ -3992,25 +4002,31 @@ void setImageGrade(const ImageGrade &g) {
     if (gImagePushed && g == gImageGradePushed) return;
     gImagePushed = true;
     gImageGradePushed = g;
+    float block[7][4];
+    tonemapImageBlock(g, block);
+    const char *names[7] = { "jahImage0", "jahImage1", "jahFilm0", "jahFilm1", "jahWhite0", "jahWhite1", "jahWhite2" };
+    for (int i = 0; i < 7; ++i)
+        tonemapSet(names[i], Ogre::Vector4(block[i][0], block[i][1], block[i][2], block[i][3]));
+}
+
+void tonemapImageBlock(const ImageGrade &g, float (&out)[7][4]) {
     const ImageGrade d;
-    tonemapSet(
-        "jahImage0", Ogre::Vector4(g.contrast - d.contrast, g.saturation - d.saturation,
-                                   g.shadows, g.highlights));
-    tonemapSet("jahImage1", Ogre::Vector4(g.vignette, 0.0f, 0.0f, 0.0f));
-    tonemapSet(
-        "jahFilm0", Ogre::Vector4(g.filmSlope - d.filmSlope, g.filmToe - d.filmToe,
-                                  g.filmShoulder - d.filmShoulder, g.filmBlackClip));
-    tonemapSet(
-        "jahFilm1", Ogre::Vector4(g.filmWhiteClip - d.filmWhiteClip, 0.0f, 0.0f, 0.0f));
+    const float rows4[4][4] = {
+        { g.contrast - d.contrast, g.saturation - d.saturation, g.shadows, g.highlights },
+        { g.vignette, 0.0f, 0.0f, 0.0f },
+        { g.filmSlope - d.filmSlope, g.filmToe - d.filmToe, g.filmShoulder - d.filmShoulder, g.filmBlackClip },
+        { g.filmWhiteClip - d.filmWhiteClip, 0.0f, 0.0f, 0.0f },
+    };
+    std::memcpy(out, rows4, sizeof(rows4));
     double m[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
     if (g.whiteTemperature != d.whiteTemperature || g.whiteTint != d.whiteTint)
         whiteBalanceMatrix(g.whiteTemperature, g.whiteTint, m);
-    const char *rows[3] = { "jahWhite0", "jahWhite1", "jahWhite2" };
-    for (int i = 0; i < 3; ++i)
-        tonemapSet(
-            rows[i], Ogre::Vector4(float(m[i * 3] - (i == 0 ? 1.0 : 0.0)),
-                                   float(m[i * 3 + 1] - (i == 1 ? 1.0 : 0.0)),
-                                   float(m[i * 3 + 2] - (i == 2 ? 1.0 : 0.0)), 0.0f));
+    for (int i = 0; i < 3; ++i) {
+        out[4 + i][0] = float(m[i * 3] - (i == 0 ? 1.0 : 0.0));
+        out[4 + i][1] = float(m[i * 3 + 1] - (i == 1 ? 1.0 : 0.0));
+        out[4 + i][2] = float(m[i * 3 + 2] - (i == 2 ? 1.0 : 0.0));
+        out[4 + i][3] = 0.0f;
+    }
 }
 
 void setDither(bool off) {

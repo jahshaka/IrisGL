@@ -316,6 +316,19 @@ bool OgreScene::setBillboards(NodeId id, const BillboardInstance *data, size_t c
             n.billboards->deallocBillboard(n.billboardHandles.back());
             n.billboardHandles.pop_back();
         }
+        // (REDS-C8 ruling 17'' (b): quads that moved are a raster change; an unchanged re-push is none)
+        {
+            unsigned long long digest = 1469598103934665603ull ^ count;
+            const unsigned char *bytes = reinterpret_cast<const unsigned char *>(data);
+            for (size_t i = 0; i < count * sizeof(BillboardInstance); ++i) {
+                digest ^= bytes[i];
+                digest *= 1099511628211ull;
+            }
+            if (digest != n.billboardDigest) {
+                n.billboardDigest = digest;
+                noteRasterChange();
+            }
+        }
         for (size_t i = 0; i < n.billboardHandles.size(); ++i) {
             const BillboardInstance &src = data[i];
             // The shader spans the quad pos +/- dim: dim is the HALF extent.
@@ -337,7 +350,7 @@ bool OgreScene::destroyBillboardSet(NodeId id) {
     JAH_HOST_CALL("Scene::destroyBillboardSet");
     auto it = mNodes.find(id);
     if (it == mNodes.end() || !it->second.billboards) return false;
-    JAH_TRY { releaseBillboards(it->second); return true; } JAH_CATCH(mError, false);
+    JAH_TRY { releaseBillboards(it->second); it->second.billboardDigest = 0; noteRasterChange(); return true; } JAH_CATCH(mError, false);
 }
 
 // ---- The helper overlay queue (kHelperOverlayRenderQueue) -----------------
@@ -806,6 +819,7 @@ bool OgreScene::setParticleSystem(NodeId id, const ParticleSystemDesc &d) {
         // reaches it.
         n.particleDistortion = d.distortion;
         n.particleDef->setVisibilityFlags(n.shown ? particleVisibilityBits(n) : 0u);
+        noteRasterChange();   // (REDS-C8 ruling 17'' (b))
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -815,7 +829,23 @@ bool OgreScene::removeParticleSystem(NodeId id) {
     JAH_HOST_CALL("Scene::removeParticleSystem");
     auto it = mNodes.find(id);
     if (it == mNodes.end() || !it->second.particleDef) return false;
-    JAH_TRY { releaseParticleSystem(it->second); return true; } JAH_CATCH(mError, false);
+    JAH_TRY { releaseParticleSystem(it->second); noteRasterChange(); return true; } JAH_CATCH(mError, false);
+}
+
+// THE RASTER's CLOCKED CHANGE (REDS-C8 ruling 17'' (b)): a particle system with live particles on a shown node moves
+// the picture every frame the scene's clock runs (ParticleSystemManager2 steps by the frame delay OgreEngine sets from
+// the scene's time, applyFrameDelta - the one meaning of scene time) - and no reflection ray reads a particle - so it
+// moves the raster-change serial every such frame. A paused clock moves no particle.
+void OgreScene::tickRasterClock() {
+    if (mParticleNodeIds.empty() || !(mClock.dt > 0.0)) return;
+    for (NodeId id : mParticleNodeIds) {
+        auto it = mNodes.find(id);
+        if (it == mNodes.end() || !it->second.shown || !it->second.particleDef) continue;
+        if (it->second.particleDef->getNumSimdActiveParticles() > 0u) {
+            noteRasterChange();
+            return;
+        }
+    }
 }
 
 unsigned OgreScene::particleCount(NodeId id) const {

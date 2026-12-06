@@ -632,6 +632,7 @@ bool OgreScene::setSubItemMaterial(NodeId id, unsigned subItem, MaterialId matId
     }
     JAH_TRY {
         MaterialRec &rec = tit->second;
+        noteRasterChange();   // (REDS-C8 ruling 17'' (b): a sub-item's material swapped)
         // The NODE'S cull picks the master or its twin (CULL-MODE-2).
         wearDatablock(nit->second.item->getSubItem(subItem), wornDatablock(nit->second, rec));
         markShadowShapeDirty(nit->second);

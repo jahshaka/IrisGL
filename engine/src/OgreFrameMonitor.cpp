@@ -1419,9 +1419,9 @@ constexpr ArmDef kArms[] = {
       "unfiltered (reach 0): the per-texel integral the held picture is compared against; 2 = the same over a disjoint "
       "rest sequence (two references measure the reference's own noise). 0 = shipped (the image is 1 x 1)." },
     { ArmId::ReflectHeldOutputOff, 0.0, 0.0, 1.0,
-      "THE HELD OUTPUT OFF (REDS-C8's measuring arm): the reflection filter neither keeps what it showed at rest nor "
-      "walks it a code a frame to the live answer after a rest's release - the release shows the re-rest's answer at "
-      "once. The held output's GPU cost (its ABBA) and the no-pop row's red. 0 = shipped." },
+      "THE SHOWN PIXEL's WALK OFF (REDS-C8's measuring arm; rq_reflect_walk.comp): the composite is neither held at rest "
+      "nor walked a code a frame to the live one - a rest's release shows the re-rest's picture at once. The walk's GPU "
+      "cost (its ABBA) and the no-pop row's red. 0 = shipped." },
     { ArmId::GatherDecodeHits, 0.0, 0.0, 1.0,
       "EVERY screen-probe gather hit is a hit RECORD shaded by the visibility-buffer decode, "
       "never read from the cards or the voxels (SPECKLE-FIX-1). The route-agreement instrument: "

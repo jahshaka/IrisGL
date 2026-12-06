@@ -317,9 +317,6 @@ layout( std430, set = 0, binding = 58 ) readonly buffer JahRestBricks0 { uint w[
 layout( std430, set = 0, binding = 59 ) readonly buffer JahRestBricks1 { uint w[]; } restBricks1;
 layout( std430, set = 0, binding = 60 ) readonly buffer JahRestBricks2 { uint w[]; } restBricks2;
 layout( std430, set = 0, binding = 61 ) readonly buffer JahRestBricks3 { uint w[]; } restBricks3;
-/// THE REFINEMENT (binding 62, jah_reflect_rest.glsl kRefine*): the trace marks an estimate-only reach of any texel at rest
-/// (kRefineReach, this frame's), and counts a stopped texel still refining as active.
-layout( rgba32ui, set = 0, binding = 62 ) uniform uimage2DArray restRefine;
 /// A BRICK's CHANGE this frame by its CAUSE (PHOTON-7 8B, the lead's ruling): 2 its DIRECT word moved (word 0: the most
 /// a voxel's direct term changed in the frame's injections - the direct term moves only when a light, a shadow or the
 /// geometry does: the world changing, over every frame its injection is spread across), 1 only its FEEDBACK word moved
@@ -804,7 +801,6 @@ struct JahReflectSample
 	uint c2MirrorSlot;
 	uint recSlot, recPrim, recGeom, photonSource;
 	bool ok, record, recFar, slotHit, screenHit, blend, centre, vndf, folded, resume;
-	bool card;   // (B2: this sample's resume is an ESTIMATE CONVERGING's alone - the caches: restHitKind 1)
 };
 JahReflectSample jahReflectSampleNone( JahReflectTexel x )
 {
@@ -837,7 +833,7 @@ JahReflectSample jahReflectSampleNone( JahReflectTexel x )
 	o.c2MirrorSlot = 0xFFFFFFFFu;
 	o.recSlot = 0u; o.recPrim = 0u; o.recGeom = 0u; o.photonSource = 0u;
 	o.ok = false; o.record = false; o.recFar = false; o.slotHit = false; o.screenHit = false;
-	o.blend = false; o.centre = false; o.vndf = false; o.folded = false; o.resume = false; o.card = false;
+	o.blend = false; o.centre = false; o.vndf = false; o.folded = false; o.resume = false;
 	return o;
 }
 // THE SAMPLE at index `frame` (every random input of it is keyed on it: the draw, the screen's coin, the mover gate's turn).
@@ -1449,8 +1445,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 				 neeHitMoving || ( neeT > 0.0 && restSegmentMoved( origin, nee.L, min( neeT, maxT ) ) );
 		for( int k = 0; k < 3 && !resume; ++k )
 			resume = jahC2Seg[k].w > 0.0 && restSegmentMoved( jahC2SegO, jahC2Seg[k].xyz, jahC2Seg[k].w );
-		// ...AND WHAT ITS HITS READ (B2): a scene change there resumes it at once; an estimate converging there (the
-		// caches) resumes it marked, and the readers follow at a code a frame
+		// ...AND WHAT ITS HITS READ (B2): a scene change there or an estimate converging there (the caches) resumes it - the
+		// shown pixel follows a cache's re-convergence at a code a frame (rq_reflect_walk.comp)
 		if( !resume )
 		{
 			const uint k0 = hitT < maxT ? restHitKind( origin + L * hitT, reflectFootprint( lobeAlpha, hitT ) ) : 0u;
@@ -1458,7 +1454,6 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			const uint k2 = jahC2HitR > 0.0 ? restHitKind( jahC2SegO + jahC2Seg[0].xyz * jahC2Seg[0].w, jahC2HitR ) : 0u;
 			const uint most = max( k0, max( k1, k2 ) );
 			resume = most > 0u;
-			o.card = most == 1u;
 		}
 	}
 	o.L = L; o.traced = traced; o.recN = recN; o.screenRadiance = screenRadiance; o.recBary = recBary;
@@ -1546,7 +1541,7 @@ void jahPickSample( ivec2 tc, JahReflectSample s, uint vNow, uint restStop, bool
 void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf, bool ownMoving, float lobeAlpha,
 					EyeImage thisEye, bool atRest, bool restInPlace, bool restBatch, uint batchRays,
 					JahReflectState inPlace, uint restStop, float throwT, JahRestStats rs, bool restHasH, float restN,
-					uint vNow, uint folds, uint consumed, float restT, bool stoppedCard, bool centreOnly, JahReflectSample s )
+					uint vNow, uint folds, uint consumed, float restT, bool centreOnly, JahReflectSample s )
 {
 	jahPickSample( tc, s, vNow, restStop, atRest );   // THE PICK (the reds' instrument; nothing unless the arm names tc)
 	bool resume;
@@ -1587,20 +1582,6 @@ void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf
 	st.v = restInPlace ? vNow : 0u;
 	st.stop = restInPlace && !resume ? restStop : 0u;
 	st.resume = atRest && resume;
-	// THE REFINEMENT's MARK (B2): a resume by an ESTIMATE CONVERGING alone (restHitKind 1: the cards, a slab, the store's
-	// bricks relighting) - on a stopped texel (its mean hit's test, main) or one still converging - re-rests with its
-	// shown answer slewed at a code a frame (the temporal pass). A converging texel too, unlike the gather's active cell:
-	// its resume restarts its rest mid-batch, and the eased hand-over of 2N samples at k samples a frame lands the new
-	// read in 2N / k frames (measured: rtreflect.lamp_step_held's eref bursts, unchanged when only stopped texels were
-	// marked). A scene change resumes at once. The mark is this frame's.
-	if( atRest )
-	{
-		uvec4 rw = imageLoad( restRefine, ivec3( tc, gEye ) );
-		const bool reach = resume && ( stoppedCard || s.card );
-		const uint w = ( rw.w & ~kRefineReach ) | ( reach ? kRefineReach : 0u );
-		if( w != rw.w )
-			imageStore( restRefine, ivec3( tc, gEye ), uvec4( rw.xyz, w ) );
-	}
 	st.centre = centre;
 	st.folded = folded;
 	st.delta = !centre && !vndf;
@@ -1904,7 +1885,7 @@ void main()
 			live = false;   // the compact pass's (this lane works in the tile's deal)
 		}
 	}
-	bool resume = false, stoppedCard = false;
+	bool resume = false;
 	if( live && restStop >= kReflectStopFrames )
 	{
 		const float meanT = inPlace.hitT;
@@ -1913,12 +1894,8 @@ void main()
 		const uint meanKind = meanT > 0.0 ? restHitKind( origin + meanL * meanT, meanR ) : 0u;
 		const bool real = p.knobs2.z > 0.5 ||   // (THE RELEASE, REDS-C8: every stopped texel resumes)
 						  ( meanT > 0.0 && ( restSegmentMovedR( origin, meanL, meanT, meanR ) || meanKind == 2u ) );
-		stoppedCard = !real && meanKind == 1u;
-		if( !real && !stoppedCard )
+		if( !real && meanKind != 1u )
 		{
-			// (a stopped texel still REFINING - B2's code-a-frame slew - is still active: the view holds once each arrived)
-			if( JAH_HIT_ON && ( imageLoad( restRefine, ivec3( tc, gEye ) ).w & kRefineRefining ) != 0u )
-				atomicAdd( jahHitBuf[2], 1u );
 			// No sample - and the texel's state is left as it is. A CAPPED texel (its count at the field's ceiling: it
 			// stopped by the cap, not by its standard error) is counted every frame into the hit list's fourth word -
 			// RayQueryStatus::reflectRestCapped, the defect reading (commit 8).
@@ -2349,7 +2326,7 @@ void main()
 			}
 			reflectFinish( tc, dist, world, origin, prevSurf, ownMoving, lobeAlpha, thisEye, atRest, restInPlace,
 						   restBatch, batchRays, inPlace, restStop, throwT, rs, restHasH, restN, vNow, folds,
-						   folds + runUsed, restT, stoppedCard, centreOnly, s );
+						   folds + runUsed, restT, centreOnly, s );
 			phase = 2u;
 		}
 	}

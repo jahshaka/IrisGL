@@ -74,9 +74,10 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// above is the one camera's, exactly as before. One dispatch, one
 	/// descriptor set, one history ring: the eye is the layer (gEye).
 	///
-	/// y = THE HELD OUTPUT's WALK (REDS-C8, rq_reflect_filter.comp jahShow): 1 from a rest's release until the rest
-	/// breaks (every pixel walks a code a frame from what it showed), 0 otherwise (held at rest), -1 = the measuring arm
-	/// reflect.heldOutputOff (never held) - never in the rest's parameter key.
+	/// y = THE SHOWN PIXEL's WALK's MODE (REDS-C8, rq_reflect_walk.comp; OgreRayQuery.cpp's real-change list): 2 = its
+	/// first frame (the composite held), 1 = the walk (a code a frame toward the live composite), 0 = no walk this frame
+	/// (moving, a real change, a stereo view, the measuring arm reflect.heldOutputOff: nothing dispatched) - never in the
+	/// rest's parameter key.
 	/// z = 1 writes THE PHOTON VIEW'S Hits overlay (binding 37, PHOTON-VIEW-1).
 	/// w = THE REST'S LENGTH N (PHOTON-2 fix F1): the frames the rest mean is handed over in, the gather's own
 	/// settleFramesOf(the reflection's 32-frame history) — after which the view holds.
@@ -147,9 +148,10 @@ layout( set = 0, binding = 1 ) uniform Params
 	vec4 denoiser;
 	/// (the filter's display table, beside: this pass reads none of it)
 	vec4 display[16];
-	/// (and the display's CODE NODES, REDS-C8: the pre-exposed luma at which a grey's code first reaches 0..255 - the
-	/// walks' steps, jah_reflect_rest.glsl refineSlew; the temporal pass' and the filter's)
-	vec4 displayCodes[64];
+	/// (and THE TONEMAP BLOCK, REDS-C8 ruling 19: 0..6 the tonemap quad's own jahImage0, jahImage1, jahFilm0, jahFilm1,
+	/// jahWhite0..2 - one writer, OgreChain.cpp tonemapImageBlock - and 7.x = 1 where the chain tonemaps: the shown
+	/// pixel's walk measures the displayed colour with them, jah_reflect_walk.glsl)
+	vec4 tone[8];
 	/// THE REST'S COMPACT PATH (OgreRayQuery.cpp kReflectCompactTexels): x = the half of the list this frame fills (last
 	/// frame's count, in the other half, decides the path), y = the tail's rays a frame (the rest's count / 8), z = L,
 	/// w = 1 when the compact pass runs this frame.

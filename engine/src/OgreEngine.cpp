@@ -1657,6 +1657,8 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
                             // THE CLOUD LAYER'S FRAME (CLOUDS-2D-1): its clock, its scroll
                             // and its capture cadence — before the capture below it may ask for.
                             s->tickCloudClock();
+                            // ...AND THE RASTER's CLOCKED CHANGES (REDS-C8 ruling 17'' (b): live particles).
+                            s->tickRasterClock();
                             s->applyPendingGiDeferrable(); s->applyPendingIbl(); s->applyPendingPlanar();
                             // THIS SCENE'S IBL CHAIN LENGTH (SceneGiBinding::iblMipmaps), after
                             // the pendings that can change what its env slots hold.

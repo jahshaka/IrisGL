@@ -1,14 +1,13 @@
 #version 460
-// rtreflect.slew_law's GPU half (REDS-C8, the lead's ruling 8'): THE CODE-A-FRAME SLEW AS THE REFLECTION COMPILES IT - the
-// shipped refineSlew (jah_reflect_rest.glsl: the held output's walk, rq_reflect_filter.comp jahShow, and B2's refinement,
-// rq_reflect_temporal.comp) over a list of questions, one step each, for the suite to walk frame by frame and hold every
-// step's true display-code move against the exact curve (PostFx.h filmToneGrey and the sRGB encode). A test-only job:
-// nothing in a frame dispatches it (RayQueryTier::lawBlocking records it on its own command buffer and stalls on the answer).
-// ONE QUESTION: q = ( D, T, E, - ) - the shown answer D (a half), the answer T, the view's exposure E; u = ( 0, -, -, - ).
-// ITS ANSWER: a.x = refineSlew( D, T )'s channel (all three channels asked alike: a.y, a.z the same), a.w = 0; b = 0.
-// THE TABLES (binding 2, after the count; the host's for the default grade under a tonemap): the display's slope (64,
-// OgreRayQuery.cpp fillDisplaySlope), then its code nodes (256, fillDisplayCodes) - the reflection's own ReflectParams
-// display and displayCodes.
+// rtreflect.slew_law's GPU half (REDS-C8, the lead's rulings 8' and 19): THE SHOWN PIXEL's STEP AS THE WALK COMPILES IT -
+// the shipped jahWalkStep (jah_reflect_walk.glsl, rq_reflect_walk.comp's) over a list of questions, one step each, for the
+// suite to walk frame by frame and hold every step's DISPLAYED colour move against the tonemap pass's colour path, ported
+// in the suite (test_slew_law.cpp). A test-only job: nothing in a frame dispatches it (RayQueryTier::lawBlocking records
+// it on its own command buffer and stalls on the answer).
+// ONE QUESTION: q = ( D.rgb, E ) - the shown colour D (halves) and the exposure; u = ( mode 0, T.rgb's float bits ).
+// ITS ANSWER: a.xyz = jahWalkStep( D, T ) at the picture's centre (uv 0.5: no vignette at the default grade), a.w = 0.
+// THE TABLE (binding 2, after the count): the tonemap block (8 vec4: the quad's seven at the default grade, then 1 where
+// the chain tonemaps - OgreRayQuery.cpp lawBlocking, from tonemapImageBlock).
 #extension GL_GOOGLE_include_directive : require
 
 layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
@@ -36,10 +35,10 @@ layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf
 #include "jah_rq_finite.glsl"
 float gExposure = 1.0;
 #define JAH_DENOISE_EXPOSURE gExposure
-#include "jah_reflect_denoise.glsl"
-#define JAH_DISPLAY_LUT( i ) lawTable[( i )]
-#define JAH_DISPLAY_NODE( j ) lawTable[64 + ( j )]
-#include "jah_reflect_rest.glsl"
+#define JAH_TONE( i ) vec4( lawTable[4 * ( i )], lawTable[4 * ( i ) + 1], lawTable[4 * ( i ) + 2], lawTable[4 * ( i ) + 3] )
+#include "JahSrgb.glsl"
+#include "JahToneColour.glsl"
+#include "jah_reflect_walk.glsl"
 
 void main()
 {
@@ -47,9 +46,9 @@ void main()
 	if( i >= questionCount )
 		return;
 	const Question qu = questions[i];
-	gExposure = qu.q.z;
+	gExposure = qu.q.w;
 	Answer an;
-	an.a = vec4( refineSlew( vec3( qu.q.x ), vec3( qu.q.y ) ), 0.0 );
+	an.a = vec4( jahWalkStep( qu.q.xyz, uintBitsToFloat( qu.mode.yzw ), vec2( 0.5 ) ), 0.0 );
 	an.b = vec4( 0.0 );
 	answers[i] = an;
 }

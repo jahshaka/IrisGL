@@ -62,22 +62,11 @@ layout( set = 0, binding = 50 ) uniform sampler2D jahExposure;
 /// floats order as their bits); the temporal pass read and reset it (all ones: no pixel measured the texel) before
 /// this pass. A statistic, never colour fed back.
 layout( r32ui, set = 0, binding = 51 ) uniform uimage2DArray restShare;
-/// THE REFINEMENT (binding 62, jah_reflect_rest.glsl jahRefineShown): a card-only reach's held answer and its walk.
-layout( rgba32ui, set = 0, binding = 62 ) uniform readonly uimage2DArray restRefine;
 /// THE COMPOSED SCENE (binding 63, PHOTON-7-9A stage 2; ChainDesc::composedTexture): frame t-1's linear composite, every
 /// eye's layer - at rest the colour the user sees at this pixel, within a code by the stillness laws. The flat stand-in
 /// (0) where the chain has none of the view's shape, or is LETTERBOXED (its prologue fills the target before this pass:
 /// the host declines it, ReflectChainRules.h reflectComposedRead): the reflection term alone, stricter, never looser.
 layout( set = 0, binding = 63 ) uniform sampler2DArray composedScene;
-/// THE HELD OUTPUT (binding 64, REDS-C8, the lead's ruling 4): what this pass SHOWED, every eye's layer, at the view's
-/// rest (a stereo view never rests: its stand-in is never written). From a RELEASE on (stereo.y: the rest restarted on
-/// its settled inputs, OgreRayQuery.cpp recordReflect) every pixel SHOWS the held answer walked at most one display code
-/// a frame toward the live one (refineSlew) - exact at what is shown, whatever the filter's taps do across the restart
-/// (their luminance stop at a stopped texel's standard error swung 9 codes a frame: spikes/reds-c8/hold/D1-MEASURED.md).
-layout( rgba16f, set = 0, binding = 64 ) uniform image2DArray heldOutput;
-/// THE HIT LIST's COUNTERS (binding 28): a pixel still walking counts in word 2, the rest's active count - the view
-/// holds only once every pixel has arrived (copied after this pass: OgreRayQuery.cpp finishReflect).
-layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 
 #include "jah_rq_finite.glsl"
 #include "jah_reflect_draw.glsl"
@@ -86,8 +75,6 @@ float gExposure = 1.0;
 #include "jah_reflect_denoise.glsl"
 /// (after the denoiser space: the stop's share is carried through the display's code)
 #define JAH_DISPLAY_LUT( i ) p.display[( i ) >> 2][( i ) & 3]
-/// (and the display's code nodes: the walk's steps, refineSlew)
-#define JAH_DISPLAY_NODE( j ) p.displayCodes[( j ) >> 2][( j ) & 3]
 #include "jah_reflect_rest.glsl"
 #include "jah_reflect_state.glsl"
 
@@ -189,14 +176,12 @@ Answer answerAt( ivec2 t )
 	// floor's reflection, 14,978 px) - so once the rest is past its hand-over length (the rest frame p.knobs2.x, one
 	// sample a frame) a texel still holding none answers nothing: the composite's weight 0, the probe or the sky answers.
 	// ...UNLESS IT RESUMED (PHOTON-7 8B, B2): a texel resumed at rest this frame (a per-texel break: its composed answer
-	// taken into its history, its rest restarted at v = 0) holds the answer it showed - not the path's - and one REFINING
-	// shows its slewed answer; dropping them to the probe or the sky flashed the mirror 98 codes for a frame
-	// (rtreflect.lamp_step_held's eref, frames 143-161, the first rest frames past 2N)
-	const uvec4 refineW = imageLoad( restRefine, ivec3( t, gEye ) );
-	if( !( v > 0.0 ) && p.knobs2.x >= jahRestHandOverLength( N ) && !sc.resume &&
-		( refineW.w & kRefineRefining ) == 0u )
+	// taken into its history, its rest restarted at v = 0) holds the answer it showed - not the path's; dropping it to the
+	// probe or the sky flashed the mirror 98 codes for a frame (rtreflect.lamp_step_held's eref, frames 143-161, the first
+	// rest frames past 2N)
+	if( !( v > 0.0 ) && p.knobs2.x >= jahRestHandOverLength( N ) && !sc.resume )
 		return a;
-	const vec3 answer = jahRefineShown( jahRestAnswer( hasH ? Hr.xyz : vec3( 0.0 ), hasH, M.xyz, v, N ), refineW );
+	const vec3 answer = jahRestAnswer( hasH ? Hr.xyz : vec3( 0.0 ), hasH, M.xyz, v, N );
 	if( !finite3( answer ) )
 		return a;
 	a.ok = true;
@@ -219,29 +204,11 @@ Answer answerAt( ivec2 t )
 	a.n = ( hasH ? Hn : 0.0 ) + v;
 	return a;
 }
-/// THE WRITE OF WHAT IS SHOWN (REDS-C8, the held output): `live` is this frame's answer (w the feather; 0 = none, the
-/// probe's); at rest it is also held. While the walk runs (stereo.y 1) a pixel with an answer held and live shows the held
-/// answer walked a code a frame toward the live one, and counts as active until it arrives (the view holds only once no
-/// pixel walks). A live NO-answer is shown at once (the composite then shows the probe, which this pass cannot walk to:
-/// a named limit - the release never takes a texel's answer away, rq_reflect_filter.comp answerAt keeps its history).
-/// stereo.y -1 = the measuring arm reflect.heldOutputOff: nothing held, nothing walked.
+/// THE WRITE OF WHAT IS SHOWN: this frame's answer (w the feather; 0 = none, the probe's). The no-pop walk across a rest's
+/// re-rest is the composite's (rq_reflect_walk.comp, REDS-C8 ruling 17: the shown pixel, after the composite).
 void jahShow( ivec2 px, vec4 live )
 {
-	vec4 shown = live;
-	if( p.stereo.y > 0.5 && live.w > 0.0 )
-	{
-		const vec4 held = imageLoad( heldOutput, ivec3( px, gEye ) );
-		if( finite3( held.xyz ) && held.w > 0.0 )
-		{
-			shown = vec4( refineSlew( held.xyz, live.xyz ), live.w );
-			// (arrived = the walk shows the live answer as the store keeps it - refineSlew's end is exactly that half)
-			if( JAH_HIT_ON && any( notEqual( shown.xyz, jahHalfStored( live.xyz ) ) ) )
-				atomicAdd( jahHitBuf[2], 1u );
-		}
-	}
-	imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( shown ) );
-	if( p.knobs2.x >= 0.5 && p.stereo.y > -0.5 )
-		imageStore( heldOutput, ivec3( px, gEye ), jahRoundHalf( shown ) );
+	imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( live ) );
 }
 /// The disocclusion factor's extra Reinhard (Lumen's Tm / InvTm).
 vec3 tm( vec3 x, float d ) { return x / ( 1.0 + d * jahDenoiseLuma( x ) ); }

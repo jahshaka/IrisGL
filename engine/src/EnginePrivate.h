@@ -1909,6 +1909,11 @@ void setBloomAmount(float amount);
 /// uniforms (offsets from the defaults; the white balance as its matrix).
 /// Debounced on the last grade pushed.
 void setImageGrade(const ImageGrade &grade);
+/// THE TONEMAP QUAD's IMAGE BLOCK as its seven vec4s (jahImage0, jahImage1, jahFilm0, jahFilm1, jahWhite0 .. jahWhite2:
+/// offsets from the defaults, the white balance as its matrix minus the identity) - THE ONE SOURCE (REDS-C8 ruling 19):
+/// setImageGrade pushes it to the quad and the reflection's walk takes it into its ReflectParams (JahToneColour.glsl
+/// is the one text both run).
+void tonemapImageBlock(const ImageGrade &grade, float (&out)[7][4]);
 /// Drops the cached tonemap parameter block (the dither's off switch and the
 /// bloom amount). Called from destroySsao, i.e. from ~OgreEngine, because the
 /// cache is a SharedPtr into a material that is about to stop existing.
@@ -2108,7 +2113,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GiFreeze, "gi.freeze") /* the GI frozen: no cache work, every history kept (M1's measuring arm); 2 = the world held, the reflections live */ \
     X(HitListCap, "rq.hitListCap") /* the hit list holds at most N records (0: its demand-sized capacity) - the overflow arm */ \
     X(ReflectRestReference, "reflect.restReference") /* the reflection's 4,096-sample reference at rest, no stop, no filter (R1 (f)'s measuring arm) */ \
-    X(ReflectHeldOutputOff, "reflect.heldOutputOff") /* the held output neither kept nor walked: a release shows the live answer at once (REDS-C8's measuring arm) */ \
+    X(ReflectHeldOutputOff, "reflect.heldOutputOff") /* the shown pixel neither held nor walked (rq_reflect_walk.comp): a release shows the live picture at once (REDS-C8's measuring arm) */ \
     X(GatherDecodeHits, "gather.decodeHits") /* every gather hit a record (the decode route), never the caches */ \
     X(GatherOctRes, "gather.octRes") /* the probe map's resolution (rays = octRes^2; 0 = the tier's) */ \
     X(GatherStride, "gather.stride") /* the probe stride in pixels (0 = the tier's) */ \
@@ -5631,6 +5636,8 @@ private:
         std::vector<Ogre::uint32> billboardHandles;   // live handles, dense, in order
         std::string               billboardDatablockName;
         unsigned                  billboardCapacity = 0;
+        /// the last pushed quads' digest (FNV-1a of their bytes): a push that changes none moves no raster serial
+        unsigned long long        billboardDigest = 0;
         // Engine-simulated particle system (PARTICLES_FX2_SPEC): the def is NOT
         // uniquely owned — it outlives the node and returns to mParticleDefPool
         // (there is no destroyParticleSystemDef). The INSTANCE is ours to
@@ -7140,7 +7147,20 @@ public:
     FogHlmsListener::SceneBinds &passRecord() { return mPassRecord; }
     unsigned long long textureUploadSerial() const { return mTextureUploadSerial; }
     unsigned long long cloudGiSerial() const { return mCloudGiSerial; }
+    /// THE RASTER-CHANGE SERIAL (REDS-C8, the lead's ruling 17'' (b)): moved by every change the PICTURE shows that no
+    /// reflection ray reads - so no input of the reflection's rest key (RayQueryTier::reflectRestKey, PhotonComponent::
+    /// reflectionReadsKey) carries it: an editor helper's item, material, transform or visibility (and any node's: a
+    /// visibility, an item or a material swapped, a free node moved), an overlay's colour, a billboard set, a decal, a
+    /// particle system (set, removed, and every frame one is live), the sky and the environment (any change of their
+    /// descriptions, before the capture lands), the fog, the grid, the shadow settings, a light mask, a caster flag, the
+    /// environment light's gain, the cloud sheet's scroll and a clocked material's clock (every frame either moves). The
+    /// reflection's shown-pixel walk ends at once on it (OgreRayQuery.cpp THE REAL-CHANGE LIST, its source clause).
+    unsigned long long rasterChangeSerial() const { return mRasterChangeSerial; }
+    void noteRasterChange() { ++mRasterChangeSerial; }
+    /// Once per drawn frame (OgreEngine, beside tickCloudClock): a particle system live in the scene moves the picture.
+    void tickRasterClock();
 private:
+    unsigned long long mRasterChangeSerial = 0ull;
     PhotonComponent mPhoton{ *this, mRoot, mSceneMgr, mEngine, mError };
     /// THE SCENE'S TWO GI SEAMS: every structural edit (an attach, a detach, a material or
     /// texture replaced, a light removed, a hide or a show) and every probe input reaches
