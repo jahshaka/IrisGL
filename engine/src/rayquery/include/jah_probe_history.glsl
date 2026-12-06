@@ -38,7 +38,9 @@ void unpackGeom( uint g, out float dist, out bool foliage, out uint count, out f
 }
 
 /// THE ROUGH HISTORY's SURFACE WORD (ROUGH-LOBE-HISTORY-1 stage 3; the R16_UINT pair beside the rough history): bits 0-7
-/// the G-buffer's roughness byte (2A's), bits 8-15 THE FACING - the pixel's shading normal as a full-sphere octahedral
+/// the material's OWN roughness byte (RLH1-S4: the prepass's jahOwnRough, before the geometric specular AA widens it -
+/// the widened alpha is per pixel and per view, so a normal map in motion changed it every frame), bits 8-15 THE
+/// FACING - the pixel's shading normal as a full-sphere octahedral
 /// code (jah_oct_dir.glsl), 4 bits an axis, an exact integer. ONE function makes the code; RoughLobeCarry.h
 /// roughFacingCode mirrors it (source.rough_lobe_transport pins the two).
 uint jahFacingCode( vec3 n )
@@ -53,9 +55,10 @@ vec3 jahFacingOf( uint code )
 /// THE PICK's FACING TEST: within 20 degrees. The code's worst decode error is 15.75 degrees (measured over the sphere by
 /// engine.rough_lobe_transport (i)), under the threshold: an exact same normal always matches, a top against its side face
 /// (90 degrees) never does. THE NAMED LIMIT: two surfaces whose normals differ by under about 36 degrees (the threshold + the
-/// decode error) may be read as one - the pick then chooses among neighbours of that crease, never whether a history is used.
+/// decode error) may be read as one - the pick may then carry the other side's history across that crease. The test also
+/// decides a RESTART: where no texel of the footprint passes it, the history starts again at the pixel (count 0).
 const float kFacingCos = 0.9396926;
-/// THIS PIXEL's OWN SURFACE: the same roughness byte and the same facing (the code equal, or its decode within kFacingCos
+/// THIS PIXEL's OWN SURFACE: the same own roughness byte and the same facing (the code equal, or its decode within kFacingCos
 /// of this pixel's normal) - RoughLobeCarry.h roughOwnSurface.
 bool jahRoughOwnSurface( uint wordHist, uint wordNow, vec3 nNow )
 {

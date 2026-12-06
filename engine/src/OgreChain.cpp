@@ -301,6 +301,10 @@ constexpr const char *kPhotonRtv        = "jahPhotonRtv";
 /// reflection HlmsPbs samples, and the one-frame colour history the resolve
 /// reads. See the SSR block in build() for the whole shape and why.
 constexpr const char *kSsrShadowRough = "jahSsrShadowRough";
+/// ...and its THIRD G-buffer (RLH1-S4): the material's OWN roughness, before the geometric specular AA widens it
+/// (JahOwnRough_piece_ps.any) - the surface's identity byte the gather's history is keyed on (OgreRayQuery.cpp
+/// reads it by this name).
+constexpr const char *kOwnRough       = "jahOwnRough";
 constexpr const char *kSsrPrepassRtv  = "jahSsrPrepassRtv";
 constexpr const char *kSsrReflection  = "jahSsrReflection";
 constexpr const char *kSsrVelocity    = "jahSsrVelocity";
@@ -1867,7 +1871,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     //
     // Textures first: addTextureDefinition may reallocate, so no
     // TextureDefinition pointer is held across another call.
-    n->setNumLocalTextureDefinitions(35);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask
+    n->setNumLocalTextureDefinitions(36);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask + the prepass's own roughness
     // Float under the display encode, as in the passthrough shape (SRGB-ENCODE-1).
     if (desc.letterbox)
         addTex(n, kLetterboxFill, desc.displayEncode ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM, 4u, 4u);
@@ -2062,18 +2066,23 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // roughness in y, packed as (r - 0.02) * 1.02040816. RG16_UNORM is the
         // sample's own format for it and there is no reason to differ.
         addTex(n, kSsrShadowRough, Ogre::PFG_RG16_UNORM);
-        // The prepass renders colour into the two G-buffers and depth into the
+        // ...and the THIRD (RLH1-S4): the material's own roughness, one byte - the surface's identity, never the
+        // widened, view-dependent alpha of .y (JahOwnRough_piece_ps.any). +1 B a pixel a layer.
+        addTex(n, kOwnRough, Ogre::PFG_R8_UNORM);
+        // The prepass renders colour into the three G-buffers and depth into the
         // SAME depth texture the main pass then depth-TESTS against read-only
         // (setUseDepthPrePass sets mReadOnlyDepth). Sharing it is not a saving,
         // it is the contract: the main pass writes no depth, so every fragment
         // it draws has to find its own exact depth already there.
         {
             Ogre::RenderTargetViewDef *rtv = n->addRenderTextureView(kSsrPrepassRtv);
-            Ogre::RenderTargetViewEntry normals, shadowRough;
+            Ogre::RenderTargetViewEntry normals, shadowRough, ownRough;
             normals.textureName = kGBufNormals;
             shadowRough.textureName = kSsrShadowRough;
+            ownRough.textureName = kOwnRough;
             rtv->colourAttachments.push_back(normals);
             rtv->colourAttachments.push_back(shadowRough);
+            rtv->colourAttachments.push_back(ownRough);
             rtv->depthAttachment.textureName = kDepth;
             rtv->stencilAttachment.textureName = kDepth;
             rtv->preferDepthTexture = true;
@@ -2466,6 +2475,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             skipSceneHelpers(p);
             p->mStoreActionColour[0] = Ogre::StoreAction::Store;
             p->mStoreActionColour[1] = Ogre::StoreAction::Store;
+            p->mStoreActionColour[2] = Ogre::StoreAction::Store;   // the own roughness (RLH1-S4): the gather reads it
             p->mStoreActionDepth     = Ogre::StoreAction::Store;
             p->mStoreActionStencil   = Ogre::StoreAction::DontCare;
             p->mFirstRQ = 0u;

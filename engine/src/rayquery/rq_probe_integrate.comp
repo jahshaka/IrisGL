@@ -204,11 +204,16 @@ layout( std430, set = 0, binding = 54 ) buffer JahCellStore { uint jahCellStore[
 layout( r8, set = 0, binding = 55 ) uniform readonly image2DArray streakPrev;
 layout( r8, set = 0, binding = 56 ) uniform writeonly image2DArray streakCur;
 // ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 57 last frame's, 58 this frame's - the history's flip):
-// THE SURFACE WORD the rough history was made on (stage 3, jah_probe_history.glsl jahFacingCode): the G-buffer's roughness
-// BYTE in bits 0-7 and the facing code in 8-15, written at every rough-history store, read only with a history (in the
-// footprint of histAt, the eye's layer) - an exact integer (r16ui: the rest law compares the word's bits)
+// THE SURFACE WORD the rough history was made on (stage 3, jah_probe_history.glsl jahFacingCode): the material's OWN
+// roughness BYTE (binding 59) in bits 0-7 and the facing code in 8-15, written at every rough-history store, read only
+// with a history (in the footprint of histAt, the eye's layer) - an exact integer (r16ui: the rest law compares the
+// word's bits)
 layout( r16ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
 layout( r16ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
+// ...and THE PREPASS's OWN ROUGHNESS (RLH1-S4, jahOwnRough, JahOwnRough_piece_ps.any): the material's GGX alpha in .y's
+// encoding at 8 bits, taken BEFORE the geometric specular AA widens it by the shading normal's screen derivatives - a
+// value of the surface, never of the view (the widened .y moves every frame on a normal map in motion)
+layout( set = 0, binding = 59 ) uniform sampler2DArray gBufOwnRough;
 /// A PROBE's MOVING SHARE, this frame's and last (PHOTON-7 stage 8B, B5; the cell's word kCellMovingWord, written by
 /// rq_probe_gather.comp, shifted a frame by the resume's finalize): a uniform probe is its cell's bytes 0 and 2, an
 /// adaptive one - its cell in its record's normal.w, + 1 - bytes 1 and 3; in [0, 1]
@@ -1070,11 +1075,12 @@ void main()
 		}
 	}
 	// ---- THE PIXEL's OWN SURFACE (ROUGH-LOBE-HISTORY-1 stage 3) -------------
-	// the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection decodes it): its byte and its
-	// facing are the surface word the pick compares
+	// the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection decodes it: the lobe's, widened
+	// by the specular AA); the material's OWN roughness byte (unwidened, RLH1-S4) and the facing are the surface word the
+	// pick compares
 	const float roughY = texture( gBufShadowRoughness, uv ).y;
 	const float roughness = sqrt( max( roughY * 0.999 + 0.001, 1e-6 ) );
-	const uint surfNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
+	const uint surfNow = uint( clamp( texture( gBufOwnRough, uv ).x, 0.0, 1.0 ) * 255.0 + 0.5 );
 	const uint wordNow = surfNow | ( jahFacingCode( pixelNormal ) << 8u );
 	// THE HISTORY IS READ ON THIS PIXEL's OWN SURFACE (stage 3; RoughLobeCarry.h roughHistoryPick): at roughAt,
 	// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the

@@ -457,10 +457,13 @@ struct GatherInputs {
     HitSetSources hits;
 
     /// The prepass' G-buffers, by the names the chain declares them under: the normals, the depth, and the shadow /
-    /// roughness pair (`jahSsrShadowRough`: the rough specular's roughness, PHOTON-7 stage 7, 7-3).
+    /// roughness pair (`jahSsrShadowRough`: the rough specular's roughness, PHOTON-7 stage 7, 7-3), and the material's
+    /// OWN roughness (`jahOwnRough`, RLH1-S4: the byte before the geometric specular AA widens it - the surface word's
+    /// identity, rq_probe_integrate.comp).
     Ogre::TextureGpu *normals = nullptr;
     Ogre::TextureGpu *depth = nullptr;
     Ogre::TextureGpu *shadowRough = nullptr;
+    Ogre::TextureGpu *ownRough = nullptr;
     /// THE ROUGH SPECULAR'S GATE (PHOTON-7 stage 7, 7-3), in perceptual roughness: the view's TRACED REFLECTION's
     /// cutoff less its feather - where the probes' lobe is the environment term whole (below it the reflection owns
     /// the lobe and its warm-up hands over to the material's cube) - and the gate's ramp below it; a view with no
