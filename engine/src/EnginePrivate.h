@@ -7209,8 +7209,8 @@ public:
     /// (OgreShadow.cpp's post-graph block) and in the warm-up's second frame.
     void updateAtomDraw() { mAtom.step(); }
     /// THE ATOM VIEW CAN PAINT in this scene's viewport: the split is live and no
-    /// view of the scene draws straight into a window without the id pass (the Low
-    /// tier's passthrough viewport — AtomDrawStatus::passthroughViews). A VR eye
+    /// view of the scene draws straight into a window without the id pass (a
+    /// passthrough viewport — AtomDrawStatus::passthroughViews). A VR eye
     /// pair carries no id pass either, but the desktop view beside it does.
     bool atomViewPaintable() const { return atomDrawOn() && !mAtom.hasPassthroughViews(); }
 

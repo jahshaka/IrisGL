@@ -171,13 +171,13 @@ struct AtomDrawStatus {
     /// (VR) chains carry no id pass (it renders one eye).
     unsigned stereoViews = 0;
     /// ...and views whose scene pass renders STRAIGHT INTO A WINDOW or a
-    /// multisampled target (the passthrough shape — the Low tier's editor viewport,
-    /// which has no post chain and takes its anti-aliasing from the window's
-    /// samples): the id pass's depth cannot be that pass's depth (Ogre pairs a
+    /// multisampled target (the passthrough shape — a view with no post chain at
+    /// all: no tier's editor viewport since the gather runs at every tier, AA-PROFILES-1
+    /// U4): the id pass's depth cannot be that pass's depth (Ogre pairs a
     /// window's colour only with the window's own depth, and one sample with one).
     unsigned passthroughViews = 0;
     /// THE ATOM VIEW CAN PAINT (Scene::atomViewPaintable): `on` and no passthrough
-    /// view — at the Low tier the viewport carries no id pass and the view paints
+    /// view — a passthrough viewport carries no id pass and the view paints
     /// nothing, so Scene::setAtomView's callers refuse there.
     bool     viewPaintable = false;
     /// THE CUT (ATOM-CLUSTER-CUT), as the first enabled view of this scene last read

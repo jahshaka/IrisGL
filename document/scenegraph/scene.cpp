@@ -350,11 +350,11 @@ Scene::Scene()
     giTier = 3;
 
     // THE ANTI-ALIASING PROFILE (AA-PROFILES-1, THE DOMAIN's defaults at stage 1): SMAA on both outputs, at the
-    // Epic column's quality (a document no tier has decided: the giTier above's precedent). The reader's absent-key
-    // default is THIS value (sceneformat::readAa; document.aa_profile_round_trip).
+    // ENGINE's default quality (PostFxDesc::aaQuality, 0) until a tier writes its own (the lead, 2026-12-06: the
+    // reader-default law). The reader's absent-key default is THIS value (sceneformat::readAa).
     aaDesktop = AaMethod::Smaa;
     aaHeadset = AaMethod::Smaa;
-    aaQuality = 3;
+    aaQuality = 0;
 
     // shadow-map resolution: 0 = Auto, i.e. derive the one global atlas base
     // from the largest per-light request (the historical behaviour)

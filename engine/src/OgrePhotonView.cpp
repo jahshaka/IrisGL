@@ -281,7 +281,7 @@ std::string PhotonComponent::photonViewRefusal(PhotonView view) const {
         stereo = stereo || kv.second.stereo;
     }
     if (!passes)
-        return "no viewport of this scene draws the post chain (the Low tier's viewport draws straight "
+        return "no viewport of this scene draws the post chain (a viewport with no post chain draws straight "
                "into its window), so the photon view has nowhere to paint";
     const auto stereoRefusal = [](const char *what) {
         return std::string("a stereo (headset) view draws this scene, and Ogre's ") + what +
