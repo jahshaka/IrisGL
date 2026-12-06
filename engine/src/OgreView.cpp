@@ -1937,9 +1937,13 @@ bool OgreView::readPixels(Image &out) {
         out.rgba.resize(static_cast<size_t>(W) * h * 4u);
         for (Ogre::uint32 k = 0; k < layers; ++k) {
             const Ogre::TextureBox box = t->map(k);
-            for (Ogre::uint32 y = 0; y < h; ++y)
-                std::memcpy(&out.rgba[(static_cast<size_t>(y) * W + size_t(k) * w) * 4u],
-                            box.at(0, y, 0), w * 4u);
+            for (Ogre::uint32 y = 0; y < h; ++y) {
+                Ogre::uint8 *o = &out.rgba[(static_cast<size_t>(y) * W + size_t(k) * w) * 4u];
+                std::memcpy(o, box.at(0, y, 0), w * 4u);
+                // the presented frame is opaque (mapTicket's rule): the composite's alpha - a blended surface's, the
+                // walk's coverage mark (REDS-C8 ruling 22') - never reaches a picture
+                for (Ogre::uint32 x = 0; x < w; ++x) o[x * 4u + 3u] = 255u;
+            }
             t->unmap();
         }
         tm->destroyAsyncTextureTicket(t);
