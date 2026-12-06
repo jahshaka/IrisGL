@@ -7638,8 +7638,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // THE HIT's OWN SPECULAR's PICKS (REFLECT-ESTIMATOR-1 0c, call E): 1 = C2 draws its portal and lamp-image picks by the
     // balance heuristic; the arm "reflect.c2Picks" 0 = its BRDF draw alone (rtreflect.c2_pair's reference). In the rest
     // key (screen, folded whole below).
-    // (the measuring arm reflect.c2Off, stage 1: 2 = C2 not called at all; the same word, in the rest key already)
-    pp.screen[1] = arm(ArmId::ReflectC2Off, false) ? 2.0f : arm(ArmId::ReflectC2Picks, true) ? 1.0f : 0.0f;
+    pp.screen[1] = arm(ArmId::ReflectC2Picks, true) ? 1.0f : 0.0f;
     // THE ONE ESTIMATOR'S SOURCES (PHOTON-7 stage 6): the screen trace (its march: the chain's length, thickness, steps
     // and phase rule - the raster march's own numbers, PostFxDesc::ssr*) and the FAR COPIES' query
     // for an escape (from the near length less the far copies' widest hand-over gap to the far plane: the gather's

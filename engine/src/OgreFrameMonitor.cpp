@@ -1608,11 +1608,6 @@ constexpr ArmDef kArms[] = {
       "reflection's C2 (jahHitSpecularLobeTraced) draws its two NEE picks - toward the sky's portals and the lamps' "
       "images - with its BRDF draw by the balance heuristic, on every lobe draw; 0 = its BRDF draw alone, the pair's "
       "reference (rtreflect.c2_pair). The cards' gather's C2 is untouched. Shipped 1." },
-    { ArmId::ReflectC2Off, 0.0, 0.0, 1.0,
-      "THE REFLECTION'S C2 OFF (REFLECT-ESTIMATOR-1 stage 1, a MEASURING arm, reverted after its session): 1 = the "
-      "reflection's hit answers from the store whole (its lobe's integral, as the flat-hits arm's hit) - "
-      "jahHitSpecularLobeTraced not called, so the pick's C2 parts read 0; the cards' gather's C2 is untouched. "
-      "Shipped 0." },
     { ArmId::GiHitDirect, 1.0, 0.0, 1.0,
       "THE HIT'S DIRECT LIGHT AT THE HIT (FAR-SUN-2, jah_rq_hit_direct.glsl): a voxel-answered gather or "
       "reflection hit sums every light's direct term at the hit (its material, its normal, its own shadow "

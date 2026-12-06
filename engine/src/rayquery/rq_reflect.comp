@@ -1090,8 +1090,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// reflector's metal hit sent to the decode from metalness 0.5, is deleted: a step on the alpha -> F0 continuum).
 			// Only a hit the caches cannot hold decodes: a mover, a rigged item.
 			const bool decodeAlways = jahHitAlwaysDecodes( recSlot );
-			// (the flat-hits arm answers the hit by a constant: no lobe; the measuring arm reflect.c2Off, screen.y 2: no C2)
-			const bool c2 = p.denoiser.w < 0.5 && p.screen.y < 1.5;
+			const bool c2 = p.denoiser.w < 0.5;   // (the flat-hits arm answers the hit by a constant: no lobe)
 			jahC2Picks = p.screen.y > 0.5;        // (the arm reflect.c2Picks: C2's two picks, 1 shipped)
 			// (the C2 draw's two uniforms: this sample's)
 			const uint c2h0 = jahReflectPcg( uint( seedPix.x ) * 2246822519u ^ uint( seedPix.y ) * 3266489917u ^
