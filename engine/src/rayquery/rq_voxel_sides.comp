@@ -442,15 +442,21 @@ void main()
 	else if( p.cascade.w == 1u && coverage > 0.0 )
 	{
 		// THE ESCAPE SHARES per voxel (the openings' instrument; VOXEL-R13 stage 2: per half - the most any half's rays
-		// exit, and the halves' coverage-weighted mean)
+		// exit, and the halves' coverage-weighted mean) and THE HALF that has the most (REFLECT-ESTIMATOR-1 0a: the
+		// portals' facing, PortalCodec.h - a tie takes the first half; a scalar, never an array indexed by q)
 		float most = 0.0, sum = 0.0, wSum = 0.0;
+		uint arg = 0u;
 		for( int q = 0; q < 6; ++q )
 		{
 			const float k = jahHalf1( halfK, q );
 			if( !( k > 0.0 ) )
 				continue;
 			const float s = jahHalf1( shares, q );
-			most = max( most, s );
+			if( s > most )
+			{
+				most = s;
+				arg = uint( q );
+			}
 			sum += k * s;
 			wSum += k;
 		}
@@ -459,7 +465,8 @@ void main()
 		const uint idx = cell.x + w * ( cell.y + h * cell.z );
 		if( idx < uint( jahSideShare.length() ) )
 			jahSideShare[idx] = uint( round( clamp( most, 0.0, 1.0 ) * 255.0 ) ) |
-								( uint( round( clamp( mean, 0.0, 1.0 ) * 255.0 ) ) << 8u ) | ( 1u << 16u );
+								( uint( round( clamp( mean, 0.0, 1.0 ) * 255.0 ) ) << 8u ) | ( 1u << 16u ) |
+								( ( arg & 7u ) << 17u );
 	}
 	if( !jahJudge )
 	{

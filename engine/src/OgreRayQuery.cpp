@@ -68,6 +68,7 @@
 #include "EnginePrivate.h"
 #include "RayPredicate.h"   // the device's facts the ray tier needs (deviceRayQuery)
 #include "HitListLaw.h"   // the reflection rest's record allowance (URGENT #157)
+#include "PortalCodec.h"  // the side-share word's facing (REFLECT-ESTIMATOR-1 0a)
 #include "RayQueryViewCache.h"   // the views of Ogre textures, cached per texture (GATHER-HANG-1)
 #include "RayInputGuard.h"       // a job with a null input view refuses its dispatch, said once (GATHER-HANG-1)
 #include "GpuCheckpoints.h"
@@ -8630,10 +8631,11 @@ constexpr double kSphereLobeK = 0.777;
 /// THE SKY's PORTALS (PHOTON-7 11-2 (6), the lead's ruling - the RIM form): an opening to the sky is bounded by the surfaces
 /// around it, and the voxel sides' TLAS gather measured each surface voxel's ESCAPE SHARE (rq_voxel_sides.comp: the share
 /// of its cosine rays that left the world). A RIM PAIR is two surface voxels facing each other across empty cells along
-/// one axis (each one's front normal dominant on that axis, the signs opposed), both of an intermediate share (they see
+/// one axis (each one's FACING - the half its largest share left by, the word's bits 17-19, PortalCodec.h - on that axis,
+/// the sides opposed), both of an intermediate share (they see
 /// the sky in part: 0 < s <= kRimHigh - an interior wall's sides read 0, an exterior face ~1); the empty cells between
 /// them are the OPENING's cells. Connected opening cells are one opening; its cells' principal axes give its quad, whose
-/// bounding sphere is the table's target (the 8-word emitter form, slot kPortalSlot), its weight the sky's largest
+/// bounding sphere is the table's target (the 12-word emitter form, slot kPortalSlot), its weight the sky's largest
 /// mean radiance over the quad's two normals (the SH in force). The set is an OPTIMISATION'S: the reflection's C2 draws
 /// toward it by NEE and weighs the BRDF's sky escapes by the balance heuristic against it, unbiased for ANY set - a soft
 /// or empty set (a courtyard, a porch, no rim) costs variance only, never bias. Re-built when the shares were written
@@ -8650,15 +8652,6 @@ PortalScanOut scanPortals(const PortalScanIn &in) {
     constexpr float kRimHigh = 0.85f;
     constexpr int kMaxGap = 64;
     const auto shareOf = [](uint32_t w) { return float(w & 255u) / 255.0f; };
-    const auto normalOf = [](uint32_t w) {
-        const float ex = float((w >> 18u) & 127u) / 127.0f * 2.0f - 1.0f, ey = float((w >> 25u) & 127u) / 127.0f * 2.0f - 1.0f;
-        float n[3] = { ex, ey, 1.0f - std::fabs(ex) - std::fabs(ey) };
-        if (n[2] < 0.0f) {
-            const float ox = (1.0f - std::fabs(ey)) * (ex >= 0.0f ? 1.0f : -1.0f), oy = (1.0f - std::fabs(ex)) * (ey >= 0.0f ? 1.0f : -1.0f);
-            n[0] = ox; n[1] = oy;
-        }
-        return std::array<float, 3>{ n[0], n[1], n[2] };
-    };
     const auto rim = [&](uint32_t w) {
         const float f = shareOf(w);
         return (w & (1u << 16u)) && f > 0.0f && f <= kRimHigh;
@@ -8674,10 +8667,9 @@ PortalScanOut scanPortals(const PortalScanIn &in) {
         const int x = int(i0 % uint32_t(W)), y = int((i0 / uint32_t(W)) % uint32_t(H)), z = int(i0 / uint32_t(W * H));
         const uint32_t w = words[i0];
         {
-            const auto n = normalOf(w);
-            int a = 0;
-            for (int k = 1; k < 3; ++k) if (std::fabs(n[k]) > std::fabs(n[a])) a = k;
-            const int sg = n[a] > 0.0f ? 1 : -1;
+            // (the half the word's largest share left by: its axis and its side, PortalCodec.h)
+            const detail::portalcodec::Facing f = detail::portalcodec::facingOf(w);
+            const int a = f.axis, sg = f.sign;
             int p[3] = { x, y, z };
             int steps = 0;
             bool paired = false;
@@ -8686,10 +8678,8 @@ PortalScanOut scanPortals(const PortalScanIn &in) {
                 const uint32_t q = at(p[0], p[1], p[2]);
                 if (!(q & (1u << 16u))) continue;   // an empty cell (or a solid's inside: no surface)
                 if (steps > 0 && rim(q)) {
-                    const auto m = normalOf(q);
-                    int b = 0;
-                    for (int k = 1; k < 3; ++k) if (std::fabs(m[k]) > std::fabs(m[b])) b = k;
-                    paired = b == a && (m[a] > 0.0f ? 1 : -1) == -sg;
+                    const detail::portalcodec::Facing m = detail::portalcodec::facingOf(q);
+                    paired = m.axis == a && m.sign == -sg;
                 }
                 break;
             }

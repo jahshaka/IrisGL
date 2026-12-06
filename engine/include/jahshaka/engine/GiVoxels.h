@@ -142,7 +142,7 @@ struct GiFeedbackBricks {
 /// THE VOXEL SIDES' ESCAPE SHARE (PHOTON-7 11-2 (6), the openings' instrument): cascade 0's grid (GiVoxelVolume's
 /// width/height/depth, x fastest), one word a voxel as the sides' TLAS gather last wrote it - over its six halves (VOXEL-R13)
 /// the share of their cosine rays that left the world (an EXIT: the sky): bits 0-7 the largest half's, 8-15 the halves'
-/// coverage-weighted mean, bit 16 written. 0 = never gathered (empty, or no pass since the placement).
+/// coverage-weighted mean, bit 16 written, 17-19 that half's q (PortalCodec.h). 0 = never gathered (or no pass since).
 struct GiVoxelSideShares {
     bool available = false;
     int  width = 0, height = 0, depth = 0;
