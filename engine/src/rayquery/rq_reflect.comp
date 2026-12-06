@@ -1711,11 +1711,16 @@ void main()
 	const uint compactPrev = compactWords[compactHalf ^ 1u];
 	const bool compactOn = p.compact.w > 0.5 && compactPrev > 0u && compactPrev <= compactL;
 	// THE TAIL's RAMP (jahTailRampPrev): last frame's rate R and the samples V; a new rest (knobs2.x <= 1: its first
-	// frame) restarts V, and a missing record (0) starts R at the tile pass's k.
+	// frame) restarts V - and so does THE RELEASE (knobs2.z, REDS-C8 ruling 15): every texel's rest restarts there from v
+	// = 0, so the samples a texel holds "since the rest began" are counted from the release. A V kept from the first rest
+	// (thousands of samples) held the growth ( 1 + R / V )^2 at ~1 and the re-rest's tail at the tile's k: B1's re-rest
+	// 3,836 frames against its first rest's 639 (spikes/reds-c8/rerest/DESIGN.md). A missing record (0) starts R at the
+	// tile pass's k.
 	const float rampK = max( p.rest.z, 1.0 );
 	vec2 rampPrev = jahTailRampPrev( compactHalf );
-	if( p.knobs2.x < 1.5 || !( rampPrev.x > 0.0 ) || !( rampPrev.y >= 0.0 ) )
-		rampPrev = vec2( rampK, p.knobs2.x < 1.5 ? 0.0 : max( rampPrev.y, 0.0 ) );
+	const bool rampRestart = p.knobs2.x < 1.5 || p.knobs2.z > 0.5;
+	if( rampRestart || !( rampPrev.x > 0.0 ) || !( rampPrev.y >= 0.0 ) )
+		rampPrev = vec2( rampK, rampRestart ? 0.0 : max( rampPrev.y, 0.0 ) );
 	// ...the tile pass's frames (no compact pass this frame) ride the ramp at the tile's k: its record, one lane
 	if( !kCompactPass && !compactOn && all( equal( gl_GlobalInvocationID, uvec3( 0u ) ) ) )
 		jahTailRampStore( compactHalf, rampK, rampPrev.y + rampK );
