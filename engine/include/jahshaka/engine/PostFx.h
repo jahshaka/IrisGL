@@ -173,7 +173,10 @@ struct ImageGrade {
     bool operator!=(const ImageGrade &o) const { return !(*this == o); }
 };
 
-enum class AaMethod : unsigned char { None = 0, Smaa = 1 };   ///< a view's AA method (iris::AaMethod's ordinals)
+/// A view's AA method (iris::AaMethod's ordinals). SmaaSmoothed is SMAA whose blend WEIGHTS move 1/16 a frame toward this
+/// frame's while the view's eye holds still (AA-PROFILES-1 stage 3; chain: the smoothing quad); a picture with no
+/// history to smooth - a view born PictureHistory::SingleShot - draws plain Smaa (OgreView::chainDesc).
+enum class AaMethod : unsigned char { None = 0, Smaa = 1, SmaaSmoothed = 2 };
 /// The post-processing chain for a View (POST_CHAIN_SPEC.md).
 ///
 /// Everything here is OFF by default, and every field is IGNORED on an offscreen
@@ -619,7 +622,7 @@ inline void applyVrViewPolicy(PostFxDesc &fx, int ssrOverride = -1) {
     fx.allowOffscreen = true;
     fx.bloom          = false;
     fx.ssao           = false;
-    if (fx.aa == AaMethod::Smaa) fx.aa = AaMethod::None;
+    if (fx.aa == AaMethod::Smaa || fx.aa == AaMethod::SmaaSmoothed) fx.aa = AaMethod::None;
     fx.hzb            = false;
     fx.hzbFarthest    = true;
     fx.refractions    = false;

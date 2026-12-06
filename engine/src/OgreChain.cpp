@@ -324,6 +324,15 @@ constexpr const char *kHitRadiance = "jahHitRadiance";
 constexpr const char *kLdr      = "jahLdr";
 constexpr const char *kSmaaEdges = "jahSmaaEdges";
 constexpr const char *kSmaaBlend = "jahSmaaBlend";
+/// THE SMOOTHED SMAA (AA-PROFILES-1 stage 3, AaMethod::SmaaSmoothed; JahSmaaSmooth_ps.glsl says the law): the weights'
+/// history and its luma's (keep_content: read next frame), this frame's smoothed weights (what the blend reads) and
+/// this frame's luma, and the two MRT views that write them in pairs.
+constexpr const char *kSmaaHist     = "jahSmaaHist";
+constexpr const char *kSmaaSmooth   = "jahSmaaSmooth";
+constexpr const char *kSmaaLumaHist = "jahSmaaLumaHist";
+constexpr const char *kSmaaLumaNext = "jahSmaaLumaNext";
+constexpr const char *kSmaaSmoothRtv = "jahSmaaSmoothRtv";
+constexpr const char *kSmaaHistRtv   = "jahSmaaHistRtv";
 /// THE LOOKS STAGE'S PING-PONG PAIR (POST_LOOKS_SPEC.md §4.2). Two full-res
 /// targets shared by every look in the stack: look i reads one and writes the
 /// other, and the LAST look writes the window.
@@ -525,7 +534,7 @@ void syncRtvDepth(Ogre::CompositorNodeDef *n, const char *name,
 /// copies still point at — a read-after-destroy the moment the next pass is added.
 /// So it is called EXACTLY ONCE, with a capacity no chain can exceed, before
 /// the first addTargetPass. Nothing below may call it again.
-constexpr size_t kMaxTargetPasses = 80;   // 52 (the bloom ladder is 11) + up to 14 HZB mip passes, the photon view's 4, the decode passes' 2, and headroom
+constexpr size_t kMaxTargetPasses = 80;   // 52 (the bloom ladder is 11) + up to 14 HZB mip passes, the photon view's 4, the decode passes' 2, the smoothed SMAA's 2, and headroom
 
 /// THE STORE ACTION OF THE LAST PASS ANY WORKSPACE OF OURS PUTS ON A TARGET.
 ///
@@ -652,7 +661,7 @@ bool ChainDesc::anyEffect() const {
     // the description has to be on for that to be true.
     // ...and so is a RADIANCE READBACK (HDR-READBACK-1): the float scene
     // target it downloads exists only in the chain's shape.
-    return hdr || ssao || aa == AaMethod::Smaa || ssr > 0 || probeGather || sunContact || refractions ||
+    return hdr || ssao || aa != AaMethod::None || ssr > 0 || probeGather || sunContact || refractions ||
            distortion || hzb || !looks.empty() || hdrReadback;
 }
 
@@ -1874,7 +1883,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     //
     // Textures first: addTextureDefinition may reallocate, so no
     // TextureDefinition pointer is held across another call.
-    n->setNumLocalTextureDefinitions(36);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask + the prepass's own roughness
+    n->setNumLocalTextureDefinitions(40);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask + the prepass's own roughness + the smoothed SMAA's four
     // Float under the display encode, as in the passthrough shape (SRGB-ENCODE-1).
     if (desc.letterbox)
         addTex(n, kLetterboxFill, desc.displayEncode ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM, 4u, 4u);
@@ -2251,7 +2260,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         if (desc.looks.size() > 1) addTex(n, kLookB, Ogre::PFG_RGBA8_UNORM);
     }
 
-    if (desc.aa == AaMethod::Smaa) {
+    if (desc.aa != AaMethod::None) {
         // SMAA is LDR edge detection and MUST run after tonemapping (§4.3 item
         // 2), so the chain gains one full-res target for the tonemapped image
         // plus SMAA's own two working buffers and its output.
@@ -2293,6 +2302,27 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             td->depthBufferId = 8u;
             td->depthBufferFormat = Ogre::PFG_D32_FLOAT_S8X24_UINT;
             syncRtvDepth(n, kSmaaBlend, td);
+        }
+        // THE SMOOTHED SMAA's FOUR (kSmaaHist's note). The histories are keep_content (RenderToTexture, not the default
+        // DiscardableContent: read before this frame writes them) and hold garbage in a new workspace - its first frame
+        // runs shut (a = 1: OgreView::smaaSmoothGates), which re-seeds them. UNORM16, not a half-float: every RGBA8
+        // weight k is the exact code k * 257.
+        if (desc.aa == AaMethod::SmaaSmoothed) {
+            addTex(n, kSmaaHist, Ogre::PFG_RGBA16_UNORM)->textureFlags = Ogre::TextureFlags::RenderToTexture;
+            addTex(n, kSmaaLumaHist, Ogre::PFG_R16_UNORM)->textureFlags = Ogre::TextureFlags::RenderToTexture;
+            addTex(n, kSmaaSmooth, Ogre::PFG_RGBA16_UNORM);
+            addTex(n, kSmaaLumaNext, Ogre::PFG_R16_UNORM);
+            const auto mrt = [n](const char *rtvName, const char *colour0, const char *colour1) {
+                Ogre::RenderTargetViewDef *rtv = n->addRenderTextureView(rtvName);
+                Ogre::RenderTargetViewEntry a, b;
+                a.textureName = colour0;
+                b.textureName = colour1;
+                rtv->colourAttachments.push_back(a);
+                rtv->colourAttachments.push_back(b);
+                rtv->depthBufferId = 0;   // no depth (addTex's post-process rule)
+            };
+            mrt(kSmaaSmoothRtv, kSmaaSmooth, kSmaaLumaNext);
+            mrt(kSmaaHistRtv, kSmaaHist, kSmaaLumaHist);
         }
     }
 
@@ -3081,7 +3111,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
 
     // Composite into the LDR image SMAA works on, or straight into the window
     // (or, with looks and no SMAA, straight into the looks stage's input).
-    const char *ldrTarget = desc.aa == AaMethod::Smaa ? kLdr : aaTarget;
+    const char *ldrTarget = desc.aa != AaMethod::None ? kLdr : aaTarget;
     {
         Ogre::CompositorPassQuadDef *q = nullptr;
         if (desc.hdr) {
@@ -3102,8 +3132,8 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         if (desc.letterbox) scissor(handlesOut, q);
     }
 
-    // SMAA: edge detection, blending weights, neighbourhood blend.
-    if (desc.aa == AaMethod::Smaa) {
+    // SMAA: edge detection, blending weights, [the smoothing,] neighbourhood blend.
+    if (desc.aa != AaMethod::None) {
         // Pass 1 writes stencil = 1 wherever it found an edge; pass 2 runs only
         // where the stencil equals 1. That early-out is most of SMAA's speed.
         {
@@ -3155,11 +3185,31 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             off->mStencilParams.enabled = false;
             off->mProfilingId = "Jahshaka SMAA stencil off";
         }
+        // THE SMOOTHED SMAA (AaMethod::SmaaSmoothed; JahSmaaSmooth_ps.glsl): the weights move 1/16 a frame toward this
+        // frame's while the eye and the pixel's input hold, and the blend reads the smoothed weights. Then ONE copy
+        // quad writes both histories (MRT); it runs on every pixel, unscissored: the bars' weights are zero.
+        // ORDER with REDS-C8's walk (the rulings (v)): the walk shapes SMAA's INPUT before the tonemap, on reflection
+        // pixels; this bounds SMAA's OUTPUT, on all pixels - two mechanisms, one fixed order, no shared state.
+        const bool smooth = desc.aa == AaMethod::SmaaSmoothed;
+        if (smooth) {
+            auto *q = addQuad(n, kSmaaSmoothRtv, "Jahshaka/SmaaSmooth", "Jahshaka SMAA smoothing");
+            q->addQuadTextureSource(0, kSmaaBlend);
+            q->addQuadTextureSource(1, kSmaaHist);
+            q->addQuadTextureSource(2, kLdr);
+            q->addQuadTextureSource(3, kSmaaLumaHist);
+            q->mStoreActionColour[0] = Ogre::StoreAction::Store;
+            q->mStoreActionColour[1] = Ogre::StoreAction::Store;
+            auto *c = addQuad(n, kSmaaHistRtv, "Jahshaka/SmaaHistoryCopy", "Jahshaka SMAA history copy");
+            c->addQuadTextureSource(0, kSmaaSmooth);
+            c->addQuadTextureSource(1, kSmaaLumaNext);
+            c->mStoreActionColour[0] = Ogre::StoreAction::Store;
+            c->mStoreActionColour[1] = Ogre::StoreAction::Store;
+        }
         {
             auto *q = addQuad(n, aaTarget, smaaMaterial("SMAA/NeighborhoodBlending", desc.aaQuality).c_str(),
                               "Jahshaka SMAA blend");
             q->addQuadTextureSource(0, kLdr);
-            q->addQuadTextureSource(1, kSmaaBlend);
+            q->addQuadTextureSource(1, smooth ? kSmaaSmooth : kSmaaBlend);
             q->mStoreActionColour[0] = Ogre::StoreAction::Store;
             if (desc.letterbox) scissor(handlesOut, q);
         }
@@ -4242,6 +4292,36 @@ void createSmaaPresets(Ogre::Root *root) {
     }
 }
 
+// THE SMOOTHED SMAA's TWO QUADS AND THEIR MULTIVIEW TWINS, UP FRONT (AA-PROFILES-1 stage 3, the spec's R8): made where
+// the presets are, so no frame compiles them and the app-off warm-up's dump carries all four programs
+// (source.shaders_spirv_valid reads it).
+void createSmaaSmooth() {
+    for (const char *name : { "Jahshaka/SmaaSmooth", "Jahshaka/SmaaHistoryCopy" }) {
+        Ogre::MaterialPtr m = std::static_pointer_cast<Ogre::Material>(Ogre::MaterialManager::getSingleton().getByName(
+            name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME));
+        if (!m) continue;
+        m->load();
+        multiviewMaterial(name);
+    }
+}
+
+// THE SMOOTHED SMAA's GATE, PER VIEW AND PER EYE (OgreView::smaaSmoothGates; JahSmaaSmooth_ps.glsl): pushed from
+// ViewGlobalsListener::workspacePreUpdate - immediately before THIS workspace's passes, the looks' mechanism - onto the
+// quad and its multiview twin (the material is a process-wide singleton). The dead-band: SMAA's own luma threshold of
+// the preset (SMAA.hlsl's SMAA_PRESET_* blocks: 0.15, 0.1, 0.1, 0.05) / 2 - an input change under half the threshold
+// cannot make or unmake an edge by its own contrast (OPEN CALL 4: derived, never tuned).
+void pushSmaaSmooth(const bool eyeOpen[2], int preset) {
+    static const float kThreshold[4] = { 0.15f, 0.1f, 0.1f, 0.05f };
+    const Ogre::Vector4 gate(eyeOpen[0] ? 1.0f : 0.0f, eyeOpen[1] ? 1.0f : 0.0f,
+                             0.5f * kThreshold[std::clamp(preset, 0, 3)], 0.0f);
+    for (const char *name : { "Jahshaka/SmaaSmooth", "Jahshaka/SmaaSmooth/Multiview" }) {
+        if (!Ogre::MaterialManager::getSingleton().resourceExists(name)) continue;
+        Ogre::Pass *pass = materialPass(name);
+        if (!pass || !pass->hasFragmentProgram()) continue;
+        pass->getFragmentProgramParameters()->setNamedConstant("smaaSmoothGate", gate);
+    }
+}
+
 // ---- DISTORTION -----------------------------------------------------------
 // One uniform: the world's global strength, multiplied into every material's
 // own (POST_LOOKS_SPEC.md §5.3). Per view, through the same listener as
@@ -4367,9 +4447,16 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     // THE CAPTURE'S WORKSPACE (CLOSE-SHOT-2) pushes the same globals — it draws the
     // same view — but steps nothing: no push counted.
     if (mView->isCaptureWorkspace(ws)) {
-        applyViewGlobals(mRoot, mView->camera(), mView->chainDesc(), mView->width(),
+        const ChainDesc desc = mView->chainDesc();
+        applyViewGlobals(mRoot, mView->camera(), desc, mView->width(),
                          mView->height(), mView->ogreScene(),
                          mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
+        // ...ITS SMOOTHED SMAA RUNS SHUT: the capture's second workspace draws one frame from its own histories, which
+        // hold no earlier frame of this one's - a single shot (plain SMAA, the converged picture).
+        if (desc.aa == AaMethod::SmaaSmoothed) {
+            const bool shut[2] = { false, false };
+            pushSmaaSmooth(shut, desc.aaQuality);
+        }
         return;
     }
     // COUNTED, because "did this view's globals reach the frame at all" is a
@@ -4385,9 +4472,16 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     // material parameters these writes land in are read at pass execute time —
     // so two workspaces in one frame can carry two different exposures even
     // though the materials themselves are process-wide singletons.
-    mView->mMeterSecondsPushed = applyViewGlobals(mRoot, mView->camera(), mView->chainDesc(),
+    const ChainDesc desc = mView->chainDesc();
+    mView->mMeterSecondsPushed = applyViewGlobals(mRoot, mView->camera(), desc,
                                                   mView->width(), mView->height(), mView->ogreScene(),
                                                   mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
+    // THE SMOOTHED SMAA's GATE (pushSmaaSmooth): this view's eyes, this frame.
+    if (desc.aa == AaMethod::SmaaSmoothed) {
+        bool open[2] = { false, false };
+        mView->smaaSmoothGates(open);
+        pushSmaaSmooth(open, desc.aaQuality);
+    }
 }
 
 }   // namespace chain

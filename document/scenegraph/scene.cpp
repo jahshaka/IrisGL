@@ -349,10 +349,11 @@ Scene::Scene()
     // which is what the editor's new-scene path and the reader do.
     giTier = 3;
 
-    // THE ANTI-ALIASING PROFILE (AA-PROFILES-1, THE DOMAIN's defaults at stage 1): SMAA on both outputs, at the
-    // ENGINE's default quality (PostFxDesc::aaQuality, 1: Medium, the floor at every tier) until a tier writes its
-    // own (the lead, 2026-12-06: the reader-default law). The reader's absent-key default is THIS value.
-    aaDesktop = AaMethod::Smaa;
+    // THE ANTI-ALIASING PROFILE (AA-PROFILES-1, THE DOMAIN's defaults at stage 3): the smoothed SMAA on the desktop, SMAA
+    // on the headset (until stage 5), at the ENGINE's default quality (PostFxDesc::aaQuality, 1: Medium, the floor at
+    // every tier) until a tier writes its own (the lead, 2026-12-06: the reader-default law). The reader's absent-key
+    // default is THIS value.
+    aaDesktop = AaMethod::SmaaSmoothed;
     aaHeadset = AaMethod::Smaa;
     aaQuality = 1;
 

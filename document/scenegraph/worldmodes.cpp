@@ -176,7 +176,9 @@ std::vector<Row> buildRows()
         r.group = "Rendering";
         r.type = RowType::Enum;
         r.options = { { iris::aaMethodName(iris::AaMethod::None), "None", int(iris::AaMethod::None) },
-                      { iris::aaMethodName(iris::AaMethod::Smaa), "SMAA", int(iris::AaMethod::Smaa) } };
+                      { iris::aaMethodName(iris::AaMethod::Smaa), "SMAA", int(iris::AaMethod::Smaa) },
+                      { iris::aaMethodName(iris::AaMethod::SmaaSmoothed), "SMAA Smoothed",
+                        int(iris::AaMethod::SmaaSmoothed) } };
         r.tierSpace = TierSpace::None;
         r.cost = cost;
         r.get = [field](const iris::ScenePtr &s) { return int((*s).*field); };
@@ -185,7 +187,8 @@ std::vector<Row> buildRows()
     };
     aaRow("aaDesktop", "Anti-Aliasing (Desktop)",
           "The desktop's edge anti-aliasing: SMAA after the tonemap, at the render tier's quality (Low and Medium its "
-          "Medium preset, High its High, Epic its Ultra), or none.", &iris::Scene::aaDesktop);
+          "Medium preset, High its High, Epic its Ultra); SMAA Smoothed holds SMAA's edges still while the view does "
+          "(no flicker at rest, plain SMAA in motion and in a photo); or none.", &iris::Scene::aaDesktop);
     aaRow("aaHeadset", "Anti-Aliasing (Headset)",
           "The headset's edge anti-aliasing, the same methods in both eyes. SMAA does not reach the eyes yet (its passes "
           "are not per eye): the headset draws without anti-aliasing until it does.", &iris::Scene::aaHeadset);

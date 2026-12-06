@@ -22,12 +22,13 @@ For more information see the LICENSE file
 
 namespace iris {
 
-enum class AaMethod : int { None = 0, Smaa = 1 };
+/// SmaaSmoothed: SMAA whose blend weights move 1/16 a frame toward this frame's while the eye holds still (stage 3).
+enum class AaMethod : int { None = 0, Smaa = 1, SmaaSmoothed = 2 };
 
-/// "none" | "smaa": the file's and the scripts' spelling.
+/// "none" | "smaa" | "smaaSmoothed": the file's and the scripts' spelling.
 inline const char *aaMethodName(AaMethod m)
 {
-    return m == AaMethod::Smaa ? "smaa" : "none";
+    return m == AaMethod::Smaa ? "smaa" : m == AaMethod::SmaaSmoothed ? "smaaSmoothed" : "none";
 }
 
 /// The method of a name; an unknown name answers *ok false (the caller refuses it by name) and None.
@@ -37,12 +38,13 @@ inline AaMethod aaMethodFromName(const char *name, bool *ok = nullptr)
     if (ok) *ok = true;
     if (std::strcmp(n, "none") == 0) return AaMethod::None;
     if (std::strcmp(n, "smaa") == 0) return AaMethod::Smaa;
+    if (std::strcmp(n, "smaaSmoothed") == 0) return AaMethod::SmaaSmoothed;
     if (ok) *ok = false;
     return AaMethod::None;
 }
 
 /// The names a refusal lists.
-inline const char *aaMethodNames() { return "none, smaa"; }
+inline const char *aaMethodNames() { return "none, smaa, smaaSmoothed"; }
 
 }   // namespace iris
 
