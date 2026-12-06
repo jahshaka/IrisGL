@@ -225,6 +225,11 @@ vec3 jahC2PickImage = vec3( 0.0 );   // ...and the image draw's part (11-2 (8))
 vec3 jahC2SegO = vec3( 0.0 );
 vec4 jahC2Seg[3] = vec4[3]( vec4( 0.0 ), vec4( 0.0 ), vec4( 0.0 ) );
 float jahC2HitR = 0.0;
+/// THE ARM reflect.c2Picks (REFLECT-ESTIMATOR-1 0c, the lead's call E; a KEPT measuring arm): false = C2's two NEE picks -
+/// the sky's portals and the lamps' images - not drawn, its BRDF draw alone (the pair's reference, rtreflect.c2_pair). The
+/// reflection sets it from its parameter word (screen.y) before its C2 calls; every other includer (the cards' gather)
+/// leaves it on.
+bool jahC2Picks = true;
 
 vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roughness, vec4 metal, vec2 u )
 {
@@ -243,6 +248,10 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	const bool centre = alpha <= kMirrorPackAlpha;
 	vec3 L2;
 	float gain = 1.0;
+	// A DRAW THAT LEFT THE SURFACE (REFLECT-ESTIMATOR-1 0c): the BRDF strategy's sample of no light (G2 is 0 there: its
+	// part 0, its ray NOT traced, qB 0 - the strategy has no density below), but BOTH PICKS ARE STILL DRAWN: each pick's
+	// balance heuristic is an expectation over every lobe draw, and returning here left them short by P_below x their parts
+	bool below = false;
 	if( centre )
 		L2 = reflect( -V, N );
 	else
@@ -252,9 +261,8 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 		const vec3 Ve = vec3( dot( V, T ), dot( V, B ), dot( V, N ) );
 		const vec3 Ht = jahGgxVndf( Ve, alpha, u );
 		L2 = reflect( -V, normalize( Ht.x * T + Ht.y * B + Ht.z * N ) );
-		if( !( dot( L2, N ) > 0.0 ) )
-			return vec3( 0.0 );   // a draw that left the surface: no light (G2 is 0)
-		gain = jahReflectGain( N, N, V, L2, alpha, sa + sb );
+		below = !( dot( L2, N ) > 0.0 );
+		gain = below ? 0.0 : jahReflectGain( N, N, V, L2, alpha, sa + sb );
 	}
 	// THE SKY's PORTALS (PHOTON-7 11-2 (6), the lead's ruling): the sky seen through an opening is a small emitter, so its
 	// share of this lobe is estimated by BOTH strategies at the balance heuristic - the BRDF draw's escape weighs
@@ -264,7 +272,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	JahNeePick sky;
 	sky.ok = false;
 	sky.pdfB = 0.0;
-	if( !centre )
+	if( !centre && jahC2Picks )   // (the arm reflect.c2Picks 0: the BRDF draw alone)
 	{
 		const uint k0 = jahReflectPcg( floatBitsToUint( u.x ) ^ jahReflectPcg( floatBitsToUint( u.y ) ^ 0x5CA1AB1Eu ) );
 		const uint k1 = jahReflectPcg( k0 ^ 0xA54FF53Au );
@@ -282,24 +290,19 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	JahImagePick img;
 	img.ok = false;
 	img.W = 0.0;
-	if( !centre )
+	if( !centre && jahC2Picks )
 	{
 		const uint k4 = jahReflectPcg( floatBitsToUint( u.y ) ^ jahReflectPcg( floatBitsToUint( u.x ) ^ 0x1A6E5u ) );
 		const uint k5 = jahReflectPcg( k4 ^ 0x6C8E9CF5u );
 		img = jahImagePick( P, N, vec3( float( k4 & 0xFFFFFFu ) * ( 1.0 / 16777216.0 ), float( k5 & 0xFFFFu ) / 65536.0,
 										float( k5 >> 16u ) / 65536.0 ) );
 	}
-	const float qB = centre ? 0.0 : jahReflectFoldedPdf( N, N, V, L2, alpha );
+	// (the BRDF strategy's density at L2: none for a draw that left the surface)
+	const float qB = centre || below ? 0.0 : jahReflectFoldedPdf( N, N, V, L2, alpha );
 	const float wSkyB = centre || !( sky.pdfB > 0.0 ) ? 1.0 : qB / max( qB + sky.pdfB, 1e-30 );
 	// THE RAY: the one origin law off a hit on level 0 (no drawn surface's bound), to the world's exit
 	const vec3 o = jahRayOrigin( P, N, carried, 0.0 );
-	JahRq q;
-	const float exitB = jahWorldExitT( o, L2, 1.0e4 );
-	JAH_RQ_INIT( q, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), JAH_HIT_LOBE_MASK, o, 0.0, L2, exitB );
-	bool cutB;
-	JAH_RQ_PROCEED( q, cutB )
 	jahC2SegO = o;
-	jahC2Seg[0] = vec4( L2, exitB );
 	vec3 rad = vec3( 0.0 );
 	jahC2PickSlot = 0xFFFFFFFFu;
 	jahC2PickT = 0.0;
@@ -307,65 +310,74 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	jahC2PickSpec = vec3( 0.0 );
 	jahC2PickMirror = vec3( 0.0 );
 	jahC2PickMirrorSlot = 0xFFFFFFFFu;
-	if( cutB )
-		rad = vec3( 0.0 );   // a cut ray answers as a black hit (jah_rq_alpha.glsl THE BOUND)
-	else if( jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE )
-		rad = JAH_HIT_LOBE_SKY( L2, alpha, centre ) * wSkyB;   // an exit: the sky, at its balance weight (11-2 (6))
-	else
+	if( !below )
 	{
-		const float t2 = jahRqT( q, true );
-		const uint slot2 = uint( jahRqCustomIndex( q, true ) );
-		jahC2PickSlot = slot2;
-		jahC2PickT = t2;
-		jahC2Seg[0].w = t2;
-		jahC2HitR = max( 2.0 * t2 * sqrt( alpha ), 1e-4 );
-		const uint prim2 = uint( jahRqPrimitive( q, true ) );
-		const uint geom2 = uint( jahRqGeometry( q, true ) );
-		const vec2 bary2 = jahRqBary( q, true );
-		const mat4x3 toWorld2 = jahRqObjectToWorld( q, true );
-		vec3 wound;
-		const bool known = jahHitWoundNormal( slot2, geom2, prim2, toWorld2, wound );
-		const bool backFace = known && dot( wound, L2 ) > 0.0 && ( jahHitFlags( slot2 ) & kJahHitGpuTwoSided ) == 0u;
-		// (a MOVER answers from the store like any hit since A1 - PHOTON-7 8A, A3/A4: the store holds it at its pose; a
-		// rigged item, whose bind pose is what the store holds without the ray tier's skin cache, and a planar mirror,
-		// whose picture is a reflection, answer none)
-		if( !backFace && ( jahHitFlags( slot2 ) & ( kJahHitGpuSkinned | kJahHitGpuPlanar ) ) == 0u )
+		JahRq q;
+		const float exitB = jahWorldExitT( o, L2, 1.0e4 );
+		JAH_RQ_INIT( q, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), JAH_HIT_LOBE_MASK, o, 0.0, L2, exitB );
+		bool cutB;
+		JAH_RQ_PROCEED( q, cutB )
+		jahC2Seg[0] = vec4( L2, exitB );
+		if( cutB )
+			rad = vec3( 0.0 );   // a cut ray answers as a black hit (jah_rq_alpha.glsl THE BOUND)
+		else if( jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE )
+			rad = JAH_HIT_LOBE_SKY( L2, alpha, centre ) * wSkyB;   // an exit: the sky, at its balance weight (11-2 (6))
+		else
 		{
-			const vec3 n2 = known ? ( dot( wound, L2 ) > 0.0 ? -wound : wound ) : -L2;
-			// (the second hit's read: its own store answer whole - its lobe's integral is the environment lobe)
-			const JahHitSurface first = jahHitSurf;
-			const bool tracedWas = jahHitTracedLobe;
-			jahHitTracedLobe = false;
-			jahHitSurf = JahHitSurface( slot2, geom2, prim2, bary2, toWorld2, t2, false, known );
-			bool ok2 = false;
-			uint src2 = 0u;
-			jahHitDirectPickSpec = vec3( 0.0 );
-			const vec3 r2 = jahHitRadianceStore( slot2, o + L2 * t2, n2, L2, max( 2.0 * t2 * sqrt( alpha ), 1e-4 ),
-												 centre, ok2, src2 );
-			jahC2PickSpec = jahHitDirectPickSpec;   // (THE PICK: the secondary hit's own lamps' specular, inside r2)
-			// (8): each image component this hit holds - its mirror, L2 in its cone - kept at the BRDF draw's weight
-			vec3 imageCut = vec3( 0.0 );
-			if( img.W > 0.0 )
+			const float t2 = jahRqT( q, true );
+			const uint slot2 = uint( jahRqCustomIndex( q, true ) );
+			jahC2PickSlot = slot2;
+			jahC2PickT = t2;
+			jahC2Seg[0].w = t2;
+			jahC2HitR = max( 2.0 * t2 * sqrt( alpha ), 1e-4 );
+			const uint prim2 = uint( jahRqPrimitive( q, true ) );
+			const uint geom2 = uint( jahRqGeometry( q, true ) );
+			const vec2 bary2 = jahRqBary( q, true );
+			const mat4x3 toWorld2 = jahRqObjectToWorld( q, true );
+			vec3 wound;
+			const bool known = jahHitWoundNormal( slot2, geom2, prim2, toWorld2, wound );
+			const bool backFace = known && dot( wound, L2 ) > 0.0 && ( jahHitFlags( slot2 ) & kJahHitGpuTwoSided ) == 0u;
+			// (a MOVER answers from the store like any hit since A1 - PHOTON-7 8A, A3/A4: the store holds it at its pose; a
+			// rigged item, whose bind pose is what the store holds without the ray tier's skin cache, and a planar mirror,
+			// whose picture is a reflection, answer none)
+			if( !backFace && ( jahHitFlags( slot2 ) & ( kJahHitGpuSkinned | kJahHitGpuPlanar ) ) == 0u )
 			{
-				const uint nE = jahEmitterCount();
-				for( uint i = 0u; i < nE; ++i )
+				const vec3 n2 = known ? ( dot( wound, L2 ) > 0.0 ? -wound : wound ) : -L2;
+				// (the second hit's read: its own store answer whole - its lobe's integral is the environment lobe)
+				const JahHitSurface first = jahHitSurf;
+				const bool tracedWas = jahHitTracedLobe;
+				jahHitTracedLobe = false;
+				jahHitSurf = JahHitSurface( slot2, geom2, prim2, bary2, toWorld2, t2, false, known );
+				bool ok2 = false;
+				uint src2 = 0u;
+				jahHitDirectPickSpec = vec3( 0.0 );
+				const vec3 r2 = jahHitRadianceStore( slot2, o + L2 * t2, n2, L2, max( 2.0 * t2 * sqrt( alpha ), 1e-4 ),
+													 centre, ok2, src2 );
+				jahC2PickSpec = jahHitDirectPickSpec;   // (THE PICK: the secondary hit's own lamps' specular, inside r2)
+				// (8): each image component this hit holds - its mirror, L2 in its cone - kept at the BRDF draw's weight
+				vec3 imageCut = vec3( 0.0 );
+				if( img.W > 0.0 )
 				{
-					JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
-					if( T.u[T.u[5] + i * kJahEmitterWords + 7u] != kJahImageSlot || T.u[T.u[5] + i * kJahEmitterWords + 5u] != slot2 )
-						continue;
-					const float pk = jahImagePdfAt( i, P, N, L2, img.W );
-					if( !( pk > 0.0 ) )
-						continue;
-					const vec3 gk = jahCardLampLobe( slot2, o + L2 * t2, n2, -L2, T.u[T.u[5] + i * kJahEmitterWords + 6u] );
-					imageCut += gk * ( 1.0 - qB / max( qB + pk, 1e-30 ) );
+					const uint nE = jahEmitterCount();
+					for( uint i = 0u; i < nE; ++i )
+					{
+						JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
+						if( T.u[T.u[5] + i * kJahEmitterWords + 7u] != kJahImageSlot || T.u[T.u[5] + i * kJahEmitterWords + 5u] != slot2 )
+							continue;
+						const float pk = jahImagePdfAt( i, P, N, L2, img.W );
+						if( !( pk > 0.0 ) )
+							continue;
+						const vec3 gk = jahCardLampLobe( slot2, o + L2 * t2, n2, -L2, T.u[T.u[5] + i * kJahEmitterWords + 6u] );
+						imageCut += gk * ( 1.0 - qB / max( qB + pk, 1e-30 ) );
+					}
 				}
+				// (a near-mirror's reflection is continued inside the read: 11-2 (7), the one law)
+				jahC2PickMirror = w * jahHitMirrorPart * gain;
+				jahC2PickMirrorSlot = jahHitMirrorSlot;
+				jahHitSurf = first;
+				jahHitTracedLobe = tracedWas;
+				rad = ok2 && finite3( r2 ) ? r2 - imageCut : vec3( 0.0 );   // (imageCut is a part of r2: no clamp)
 			}
-			// (a near-mirror's reflection is continued inside the read: 11-2 (7), the one law)
-			jahC2PickMirror = w * jahHitMirrorPart * gain;
-			jahC2PickMirrorSlot = jahHitMirrorSlot;
-			jahHitSurf = first;
-			jahHitTracedLobe = tracedWas;
-			rad = ok2 && finite3( r2 ) ? r2 - imageCut : vec3( 0.0 );   // (imageCut is a part of r2: no clamp)
 		}
 	}
 	vec3 c = w * rad * gain;

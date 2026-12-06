@@ -1603,6 +1603,11 @@ constexpr ArmDef kArms[] = {
       "the table reaches is paired with ONE ray drawn in an emitter's bounding-sphere cone, the two combined by the "
       "balance heuristic (unbiased: each strategy takes the first hit's emission); 0 = the BRDF-only estimator, the "
       "acceptance's reference. Shipped 1." },
+    { ArmId::ReflectC2Picks, 1.0, 0.0, 1.0,
+      "THE HIT'S OWN SPECULAR'S PICKS (REFLECT-ESTIMATOR-1 0c, the lead's call E; a KEPT measuring arm): 1 = the "
+      "reflection's C2 (jahHitSpecularLobeTraced) draws its two NEE picks - toward the sky's portals and the lamps' "
+      "images - with its BRDF draw by the balance heuristic, on every lobe draw; 0 = its BRDF draw alone, the pair's "
+      "reference (rtreflect.c2_pair). The cards' gather's C2 is untouched. Shipped 1." },
     { ArmId::GiHitDirect, 1.0, 0.0, 1.0,
       "THE HIT'S DIRECT LIGHT AT THE HIT (FAR-SUN-2, jah_rq_hit_direct.glsl): a voxel-answered gather or "
       "reflection hit sums every light's direct term at the hit (its material, its normal, its own shadow "

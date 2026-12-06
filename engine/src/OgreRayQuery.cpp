@@ -7632,6 +7632,10 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // THE NEE (PHOTON-7 11-1b): 1 = next-event estimation toward the emitter table with the BRDF draw by the balance
     // heuristic; the arm "reflect.nee" 0 = the BRDF-only estimator (the acceptance's reference)
     pp.knobs[3] = arm(ArmId::ReflectNee, true) ? 1.0f : 0.0f;
+    // THE HIT's OWN SPECULAR's PICKS (REFLECT-ESTIMATOR-1 0c, call E): 1 = C2 draws its portal and lamp-image picks by the
+    // balance heuristic; the arm "reflect.c2Picks" 0 = its BRDF draw alone (rtreflect.c2_pair's reference). In the rest
+    // key (screen, folded whole below).
+    pp.screen[1] = arm(ArmId::ReflectC2Picks, true) ? 1.0f : 0.0f;
     // THE ONE ESTIMATOR'S SOURCES (PHOTON-7 stage 6): the screen trace (its march: the chain's length, thickness, steps
     // and phase rule - the raster march's own numbers, PostFxDesc::ssr*) and the FAR COPIES' query
     // for an escape (from the near length less the far copies' widest hand-over gap to the far plane: the gather's
@@ -7714,7 +7718,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         memset(pp.prevFwd, 0, sizeof(pp.prevFwd));
         memset(pp.prevFwd2, 0, sizeof(pp.prevFwd2));
     }
-    // (stereo.y and screen.y stay zero - pp{} - and unread: the view's age fed the filter's young-view fade, deleted by
+    // (stereo.y stays zero - pp{} - and unread: the view's age fed the filter's young-view fade, deleted by
     // PHOTON-7-9A with the age itself; a rest's "one frame of history" is `sameEye` below, which needs havePrev.)
     // knobs2.x: THE REST (PHOTON-2 1e), set below once every parameter is known; a lamp's step, a cloud or a
     // re-injection is the temporal pass' clamp's (the radiance-key cap is deleted with its key, PHOTON-2 1b).
