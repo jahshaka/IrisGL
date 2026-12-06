@@ -126,9 +126,8 @@ bool ssaoRefusedByGi(const iris::ScenePtr &scene)
 
 /// The four tier columns, in order: Low, Medium, High, Epic.
 /// Values and reasons come from POST_CHAIN_SPEC.md §9.3, with two documented
-/// departures: hardware MSAA is 2x in every tier (the scene under the post chain
-/// renders at 1x regardless — see that row — so 2x buys the helpers' and the
-/// chain-off scenes' edges for a cost below measurement), and screen-space reflections are DECLARED but not
+/// departures: the anti-aliasing METHOD is no tier's (AA-PROFILES-1: the author's per output, the
+/// tier writes only its quality, kAaQuality), and screen-space reflections are DECLARED but not
 /// yet served, the same contract shape planar reflections used before its lane
 /// landed. A row that silently does nothing is worse than a row that says so.
 ///
@@ -165,37 +164,31 @@ std::vector<Row> buildRows()
     std::vector<Row> out;
 
     // ---- Rendering ---------------------------------------------------------
-    {
+    // THE ANTI-ALIASING PROFILE (AA-PROFILES-1): ONE METHOD PER OUTPUT, the author's (TierSpace::None: a tier never
+    // writes a method - a tier switch must not change the AA's kind). The desktop's reaches every presenting view, the
+    // headset's the VR eye pair (the mirror: iris::aaMethodFor). Its QUALITY is no row: the tier's column, written
+    // through by setMode (kAaQuality). The window's own samples are a fixed 2 (SceneMirror::windowPass): they
+    // anti-alias only what is drawn into the window after the scene - the gizmos, the wires, the helpers.
+    const auto aaRow = [&out](const char *id, const char *label, const char *cost, iris::AaMethod iris::Scene::*field) {
         Row r;
-        r.id = "msaa";
-        r.label = "Anti-Aliasing (MSAA)";
+        r.id = id;
+        r.label = label;
         r.group = "Rendering";
         r.type = RowType::Enum;
-        r.options = { { "off", "Off", 1 },
-                      { "2x",  "2x",  2 },
-                      { "4x",  "4x",  4 },
-                      { "8x",  "8x",  8 } };
-        // 2x in every tier (owner, 2026-09-15, ledger §339, on DEFAULTS-1's
-        // measurement). What the number CAN and CANNOT do: with the post chain
-        // on, hardware MSAA either crashes the driver (HDR) or renders black
-        // (ambient occlusion) — both reproduced in tests/engine — so the chain
-        // renders the SCENE at 1x regardless of what is asked here and SMAA
-        // smooths its edges. What a multisampled window still anti-aliases is
-        // everything drawn INTO the window outside the chain: the gizmos, the
-        // light wires and the helpers (measured: 1x vs 2x at Epic moves only
-        // the helper-wire pixels), and the whole scene at Low, which runs with
-        // the chain off and had no anti-aliasing at all at 1x. 2x costs below
-        // the rig's noise on the target GPU; 4x/8x stay a user's choice.
-        r.tier[0] = 2; r.tier[1] = 2; r.tier[2] = 2; r.tier[3] = 2;
-        r.cost = "Hardware edge smoothing. Costs render-target memory and "
-                                "bandwidth in proportion to the sample count, and the driver may "
-                                "clamp the request. While HDR or ambient occlusion is on the "
-                                "scene itself renders at 1x and SMAA smooths it; the gizmos, "
-                                "light wires and helpers still get this sample count.";
-        r.get = [](const iris::ScenePtr &s) { return s->antiAliasing; };
-        r.set = [](const iris::ScenePtr &s, int v) { s->antiAliasing = v; };
+        r.options = { { iris::aaMethodName(iris::AaMethod::None), "None", int(iris::AaMethod::None) },
+                      { iris::aaMethodName(iris::AaMethod::Smaa), "SMAA", int(iris::AaMethod::Smaa) } };
+        r.tierSpace = TierSpace::None;
+        r.cost = cost;
+        r.get = [field](const iris::ScenePtr &s) { return int((*s).*field); };
+        r.set = [field](const iris::ScenePtr &s, int v) { (*s).*field = iris::AaMethod(v); };
         out.push_back(r);
-    }
+    };
+    aaRow("aaDesktop", "Anti-Aliasing (Desktop)",
+          "The desktop's edge anti-aliasing: SMAA after the tonemap, at the render tier's quality (Low and Medium its "
+          "Medium preset, High its High, Epic its Ultra), or none.", &iris::Scene::aaDesktop);
+    aaRow("aaHeadset", "Anti-Aliasing (Headset)",
+          "The headset's edge anti-aliasing, the same methods in both eyes. SMAA does not reach the eyes yet (its passes "
+          "are not per eye): the headset draws without anti-aliasing until it does.", &iris::Scene::aaHeadset);
 
     // ---- Post-processing chain (POST_CHAIN_SPEC.md phases 3-7) --------------
     // These rows appear only once the renderer can actually serve them: a row
@@ -354,29 +347,6 @@ std::vector<Row> buildRows()
             s->ssaoEnabled = v != 0;
             if (v) s->ssaoScale = v >= 2 ? 1.0f : 0.5f;
         };
-        out.push_back(r);
-    }
-    {
-        Row r;
-        r.id = "smaa";
-        r.label = "SMAA (post AA)";
-        r.group = "Rendering";
-        r.type = RowType::Enum;
-        r.options = { { "off",    "Off",    -1 },
-                      { "low",    "Low",     0 },
-                      { "medium", "Medium",  1 },
-                      { "high",   "High",    2 },
-                      { "ultra",  "Ultra",   3 } };
-        // SMAA is the chain's anti-aliasing at every tier that has a chain.
-        // POST_CHAIN_SPEC §9.3 proposed MSAA at High/Epic and SMAA only at
-        // Medium; that split is not available (see the MSAA row above), so the
-        // preset simply climbs with the tier instead. Low has no chain and no AA.
-        r.tier[0] = -1; r.tier[1] = 1; r.tier[2] = 2; r.tier[3] = 3;
-        r.cost = "Edge anti-aliasing after tonemapping, at a fixed cost per pixel "
-                                "instead of MSAA's per-sample memory. Every preset is compiled "
-                                "when the app starts: changing it compiles nothing.";
-        r.get = [](const iris::ScenePtr &s) { return s->smaaPreset; };
-        r.set = [](const iris::ScenePtr &s, int v) { s->smaaPreset = v; };
         out.push_back(r);
     }
     {
@@ -996,6 +966,11 @@ const Row *row(const std::string &id)
     return nullptr;
 }
 
+const Row *postKeyRow(const std::string &key)
+{
+    return row(key == "aa" ? std::string("aaDesktop") : key);
+}
+
 std::string optionLabel(const Row &r, const EnumOption &o, const iris::ScenePtr &scene)
 {
     return r.optionLabelAt ? r.optionLabelAt(o.value, scene) : o.label;
@@ -1362,7 +1337,7 @@ const std::vector<std::string> &postFxRowIds()
         "hdr", "exposureMode",
         "exposureMetering", "bloom",
         "ssao",
-        "smaa", "ssr",
+        "ssr",
         "reflectionResolution", "refractions",
         "distortion",
     };
@@ -1872,11 +1847,17 @@ void writeField(const iris::ScenePtr &scene, const Row &r, int value)
 
 }   // namespace
 
+/// THE ANTI-ALIASING QUALITY's TIER COLUMN (AA-PROFILES-1, OPEN CALLS 2 and 9): SMAA's preset, Low Medium High Epic.
+/// No row: the tier's, with no user surface. Low = Medium's preset - U5 measured Low separable from Medium (0.0914 against
+/// 0.0951 ms at 1080p on an edge-heavy scene, spread 0.0007: spikes/aa-profiles-1/s0/U3-U4-U5.md), so Medium is the floor.
+static const int kAaQuality[4] = { 1, 1, 2, 3 };
+
 void setMode(const iris::ScenePtr &scene, Mode m)
 {
     if (!scene) return;
     scene->worldMode = int(m);
-    if (m == Mode::Custom) return;   // no tier to write through
+    if (m == Mode::Custom) return;   // no tier to write through (the quality keeps the last tier's)
+    scene->aaQuality = kAaQuality[int(m)];
     // THE IDENTITY COVERS THE TECHNIQUE (WORLD-MODE-1 fix round, owner: "switching World Mode
     // back resets Photon to what matches it"): a Photon Technique pinned under Advanced
     // (giMode, e.g. VCT under Epic) would survive the `photon` row's setPhoton below, which

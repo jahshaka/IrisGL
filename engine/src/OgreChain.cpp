@@ -652,7 +652,7 @@ bool ChainDesc::anyEffect() const {
     // the description has to be on for that to be true.
     // ...and so is a RADIANCE READBACK (HDR-READBACK-1): the float scene
     // target it downloads exists only in the chain's shape.
-    return hdr || ssao || smaaPreset >= 0 || ssr > 0 || probeGather || sunContact || refractions ||
+    return hdr || ssao || aa == AaMethod::Smaa || ssr > 0 || probeGather || sunContact || refractions ||
            distortion || hzb || !looks.empty() || hdrReadback;
 }
 
@@ -707,7 +707,7 @@ bool ChainDesc::sameShape(const ChainDesc &a, const ChainDesc &b) {
            a.tonemapFixed == b.tonemapFixed &&
            a.letterbox == b.letterbox &&
            a.ssao == b.ssao && a.ssaoScale == b.ssaoScale &&
-           a.smaaPreset == b.smaaPreset && a.ssr == b.ssr &&
+           a.aa == b.aa && a.aaQuality == b.aaQuality && a.samples == b.samples && a.ssr == b.ssr &&
            a.rayReflect == b.rayReflect && a.hitDecode == b.hitDecode &&
            // (hitListRows is NOT shape: the view resizes the list in place, OgreView::sizeHitList)
            a.atomDraw == b.atomDraw && a.atomOcclusion == b.atomOcclusion &&
@@ -1699,7 +1699,9 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         const char *sceneColour = desc.displayEncode ? kPassScene : kTargetChannel;
         if (desc.displayEncode) {
             auto *td = addTex(n, kPassScene, Ogre::PFG_RGBA16_FLOAT);
-            td->fsaa = "";                 // the target's own sample count, resolved implicitly
+            // THE PROFILE's COUNT, NEVER THE WINDOW's (AA-PROFILES-1, OPEN CALL 3): with "" the scene took the
+            // window's own samples (a fixed 2) and profile None would have been MSAA 2x of the scene
+            td->fsaa = std::to_string(desc.samples);
             td->depthBufferId = 1u;        // the scene needs depth (unless the RTV below names one)
             syncRtvDepth(n, kPassScene, td);
         }
@@ -1858,10 +1860,10 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // (HDR-MSAA-CRUD 2026-09-18, then CHAIN-MSAA-CRUD 2026-09-18). This
     // paragraph used to END with `msaa = false;` — an assignment over a local
     // initialised from `desc.samples`, with fourteen `if (msaa)` sites below it
-    // that no build could reach. They are gone, `ChainDesc` no longer carries a
-    // sample count at all (the rule is written where the description is, and the
-    // reasons with it), and the ones worth naming because a reader will look for
-    // them are: `fsaa` on the scene, depth, normals-GBuffer and refraction-clone
+    // that no build could reach. They are gone; `ChainDesc::samples` is the scene's
+    // count in the chain's own targets again (AA-PROFILES-1: 1 under every method
+    // until MSAA 4x and its own box resolve are built and proved on this driver), and
+    // the ones worth naming because a reader will look for them are: `fsaa` on the scene, depth, normals-GBuffer and refraction-clone
     // targets; the `jahDepthNoMsaa` resolve the refraction pass sampled; the
     // `Jahshaka/HzbSeedMsaa` compute job and its `hzb_msaa` shader branch; the
     // `Ogre/Depth/DownscaleMax_Subsample0` SSAO downscale; and the
@@ -2248,7 +2250,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         if (desc.looks.size() > 1) addTex(n, kLookB, Ogre::PFG_RGBA8_UNORM);
     }
 
-    if (desc.smaaPreset >= 0) {
+    if (desc.aa == AaMethod::Smaa) {
         // SMAA is LDR edge detection and MUST run after tonemapping (§4.3 item
         // 2), so the chain gains one full-res target for the tonemapped image
         // plus SMAA's own two working buffers and its output.
@@ -3078,7 +3080,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
 
     // Composite into the LDR image SMAA works on, or straight into the window
     // (or, with looks and no SMAA, straight into the looks stage's input).
-    const char *ldrTarget = desc.smaaPreset >= 0 ? kLdr : aaTarget;
+    const char *ldrTarget = desc.aa == AaMethod::Smaa ? kLdr : aaTarget;
     {
         Ogre::CompositorPassQuadDef *q = nullptr;
         if (desc.hdr) {
@@ -3100,7 +3102,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     }
 
     // SMAA: edge detection, blending weights, neighbourhood blend.
-    if (desc.smaaPreset >= 0) {
+    if (desc.aa == AaMethod::Smaa) {
         // Pass 1 writes stencil = 1 wherever it found an edge; pass 2 runs only
         // where the stencil equals 1. That early-out is most of SMAA's speed.
         {
@@ -3118,7 +3120,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             st->mStencilRef = 1u;
             st->mProfilingId = "Jahshaka SMAA stencil write";
             auto *q = static_cast<Ogre::CompositorPassQuadDef *>(t->addPass(Ogre::PASS_QUAD));
-            q->mMaterialName = smaaMaterial("SMAA/EdgeDetection", desc.smaaPreset);
+            q->mMaterialName = smaaMaterial("SMAA/EdgeDetection", desc.aaQuality);
             q->addQuadTextureSource(0, kLdr);
             q->setAllLoadActions(Ogre::LoadAction::Clear);
             q->setAllClearColours(Ogre::ColourValue(0, 0, 0, 0));
@@ -3140,7 +3142,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             st->mStencilRef = 1u;
             st->mProfilingId = "Jahshaka SMAA stencil test";
             auto *q = static_cast<Ogre::CompositorPassQuadDef *>(t->addPass(Ogre::PASS_QUAD));
-            q->mMaterialName = smaaMaterial("SMAA/BlendingWeightCalculation", desc.smaaPreset);
+            q->mMaterialName = smaaMaterial("SMAA/BlendingWeightCalculation", desc.aaQuality);
             q->addQuadTextureSource(0, kSmaaEdges);
             q->mLoadActionColour[0] = Ogre::LoadAction::Clear;
             q->mClearColour[0] = Ogre::ColourValue(0, 0, 0, 0);
@@ -3153,7 +3155,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             off->mProfilingId = "Jahshaka SMAA stencil off";
         }
         {
-            auto *q = addQuad(n, aaTarget, smaaMaterial("SMAA/NeighborhoodBlending", desc.smaaPreset).c_str(),
+            auto *q = addQuad(n, aaTarget, smaaMaterial("SMAA/NeighborhoodBlending", desc.aaQuality).c_str(),
                               "Jahshaka SMAA blend");
             q->addQuadTextureSource(0, kLdr);
             q->addQuadTextureSource(1, kSmaaBlend);
@@ -4180,7 +4182,7 @@ std::string smaaMaterial(const char *base, int preset) {
 // FOUR SETS, A PRESET SELECTS ONE, NO RELOAD (SHADER-SYSTEM-1 7a, R3). A preset's defines drive both programs (the vertex
 // shader's edge offsets and the fragment thresholds), so each preset is its own material with its own program twins,
 // the defines fixed at creation; the chain's SMAA passes name the preset's set (smaaMaterial) and a preset change is the
-// workspace rebuild the chain's shape already makes (ChainDesc::smaaPreset). Nothing is ever reloaded: a reload is what
+// workspace rebuild the chain's shape already makes (ChainDesc::aaQuality). Nothing is ever reloaded: a reload is what
 // left a quad drawing the old code (the low-level key held no program identity before the fork's content key).
 void createSmaaPresets(Ogre::Root *root) {
     const Ogre::RenderSystemCapabilities *caps = root->getRenderSystem()->getCapabilities();

@@ -17,12 +17,13 @@ JAH_ENUM_NAMES(LookKind, {JAH_ENUMERATOR(LookKind, Desaturate), JAH_ENUMERATOR(L
 JAH_ENUM_NAMES(ExposureMeterPattern, {JAH_ENUMERATOR(ExposureMeterPattern, Average),
                                       JAH_ENUMERATOR(ExposureMeterPattern, CentreWeighted),
                                       JAH_ENUMERATOR(ExposureMeterPattern, Spot)});
+JAH_ENUM_NAMES(AaMethod, {JAH_ENUMERATOR(AaMethod, None), JAH_ENUMERATOR(AaMethod, Smaa)});
 JAH_ENUM_NAMES(FrameCaptureState, {JAH_ENUMERATOR(FrameCaptureState, Idle), JAH_ENUMERATOR(FrameCaptureState, Armed),
                                    JAH_ENUMERATOR(FrameCaptureState, InFlight), JAH_ENUMERATOR(FrameCaptureState, Ready)});
 
 JAH_RECORD_COUNT(CameraDesc, 12);
 JAH_RECORD_COUNT(LookDesc, 2);
 JAH_RECORD_COUNT(ImageGrade, 12);
-JAH_RECORD_COUNT(PostFxDesc, 35);
+JAH_RECORD_COUNT(PostFxDesc, 36);
 
 }}}  // namespace jahshaka::engine::script

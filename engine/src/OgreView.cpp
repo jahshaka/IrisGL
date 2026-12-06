@@ -280,7 +280,8 @@ ChainDesc OgreView::chainDesc() const {
     // grain where there was a band. On the _SRGB contract (every runtime seen so
     // far) this term is false and the eye dithers like the desktop.
     d.ditherOff      = mPostFx.ditherOff || (mStereo && !vr::colourEncodedOnce());
-    d.smaaPreset     = mPostFx.smaaPreset;
+    d.aa             = mPostFx.aa;
+    d.aaQuality      = mPostFx.aaQuality;
     d.ssr            = mPostFx.ssr;
     d.ssrMaxDistance = mPostFx.ssrMaxDistance;
     d.ssrSteps = mPostFx.ssrSteps;
@@ -349,8 +350,8 @@ ChainDesc OgreView::chainDesc() const {
     // scene pass renders straight into that target, and the id pass's depth cannot be
     // that pass's depth — Ogre pairs a window's colour with the window's own depth
     // only (TextureGpu::supportsAsDepthBufferFor: isRenderWindowSpecific), and one
-    // sample with one. That is the Low tier's editor viewport: no post chain, its
-    // anti-aliasing the window's samples. The post shapes render at 1x into their own
+    // sample with one: a view with no post chain at all (no tier's editor viewport since the
+    // gather is the diffuse at every tier). The post shapes render at 1x into their own
     // targets and always carry it. AtomDrawStatus::passthroughViews counts these.
     d.atomDraw = d.atomDraw && (d.anyEffect() || (!mWindow && targetSamples() <= 1u));
     // THE PHOTON VIEW'S TERM TARGET (ChainDesc::photonTerm): the scene's view isolates a term, on a post chain of either

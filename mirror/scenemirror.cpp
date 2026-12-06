@@ -7581,13 +7581,16 @@ void SceneMirror::buildViewEnvironment(FrameInputView &part, View *view, const i
     if (cut) part.resetExposure = true;
 }
 
-SceneMirror::WindowPass SceneMirror::windowPass(const iris::Scene &doc)
+SceneMirror::WindowPass SceneMirror::windowPass(const iris::Scene &)   // (the world's: every field fixed today)
 {
     WindowPass p;
     // SHADOWS ARE ALWAYS ON (PHOTON-7 10-4 fix round, F7: the World panel's switch is deleted - turning every map off
     // let every light through every wall). A view's shadows stay the engine's door for tests (View::setShadows).
     p.shadows = true;
-    p.samples = unsigned(qBound(1, doc.antiAliasing, 16));
+    // THE WINDOW's OWN SAMPLES ARE A FIXED 2 (AA-PROFILES-1, OPEN CALL 3): no setting. The scene's AA is the view's
+    // profile (buildViewPostFx: PostFxDesc::aa); a window's count anti-aliases only what is drawn into it after the
+    // scene - the gizmos, the wires, the helpers - for a cost below measurement.
+    p.samples = 2u;
     return p;
 }
 
@@ -7595,7 +7598,7 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
 {
     const WindowPass pass = windowPass(*mSource);
     part.shadows = pass.shadows;
-    // World-panel Anti-Aliasing: per-scene MSAA sample count. Safe to push per
+    // The window's own sample count (windowPass: a fixed 2). Safe to push per
     // frame — the engine ignores a repeat of the value already REQUESTED (the
     // achieved count may be clamped lower by the driver, so comparing against
     // view->sampleCount() here would rebuild the target every frame).
@@ -7642,7 +7645,12 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
         fx.ssaoScale      = mSource->ssaoScale;
         fx.ssaoPower      = mSource->ssaoPower;
         fx.ssaoRadius     = mSource->ssaoRadius;
-        fx.smaaPreset     = mSource->smaaPreset;
+        // THE VIEW's OUTPUT PICKS ITS PROFILE (AA-PROFILES-1): the headset's for the VR eye pair, the desktop's for
+        // every other view (iris::aaMethodFor: the same ordinals); the quality is the tier's. The VR policy then
+        // filters what the eye pair cannot draw yet (applyVrViewPolicy) - it no longer decides the AA.
+        fx.aa = AaMethod(int(iris::aaMethodFor(*mSource, mTarget && mTarget->engine() &&
+                                                             view == mTarget->engine()->vrView())));
+        fx.aaQuality      = mSource->aaQuality;
         // THE SSR ROW'S MEANING AT A RAY TIER (D4-PHOTON-TIERS). OFF IS HONOURED
         // AT EVERY TIER: a document whose row is off gets no trace and no march
         // (fx.ssr 0 — the ray tier rides the SSR chain, so nothing records).
@@ -8770,9 +8778,12 @@ static void applyCameraPostFx(const iris::CameraNodePtr &camera, PostFxDesc &fx)
     flag("ssao", fx.ssao);
     num("ssaoPower", fx.ssaoPower);
     num("ssaoRadius", fx.ssaoRadius);
-    // SMAA accepts only "off" from a camera (the document refuses anything
-    // else): a per-camera PRESET would be a shader recompile on every cut.
-    whole("smaa", fx.smaaPreset);
+    // THE METHOD accepts only None from a camera (the document refuses any other): a per-camera method would
+    // rebuild the chain on every cut.
+    {
+        const iris::Value v = camera->postOverride("aa");
+        if (!v.isNull() && v.asNumber() == double(int(iris::AaMethod::None))) fx.aa = AaMethod::None;
+    }
     whole("ssr", fx.ssr);
     // Refraction is the world's three-state mode (0 off / 1 auto / 2 always) on
     // the document side but a BOOL by the time it reaches the view — the "auto"

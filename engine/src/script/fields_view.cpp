@@ -73,7 +73,8 @@ const Table<PostFxDesc> &Record<PostFxDesc>::table()
         JAH_FIELD(PostFxDesc, ssaoPower).above(0),
         JAH_FIELD(PostFxDesc, ssaoRadius).above(0).in("m"),
         JAH_FIELD(PostFxDesc, ditherOff),   // (a measuring arm: setPostFx refuses it on, engine.view.setPostFxArms sets it)
-        JAH_FIELD(PostFxDesc, smaaPreset).range(-1, 3),
+        JAH_FIELD(PostFxDesc, aa),
+        JAH_FIELD(PostFxDesc, aaQuality).range(0, 3),
         JAH_FIELD(PostFxDesc, ssr).range(0, 2),
         JAH_FIELD(PostFxDesc, ssrMaxDistance).above(0).in("m"),
         JAH_FIELD(PostFxDesc, ssrSteps).range(0, 128),   // (a measuring knob: as ditherOff; 1..7 the arm's command refuses)

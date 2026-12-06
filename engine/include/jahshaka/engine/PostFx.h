@@ -173,6 +173,7 @@ struct ImageGrade {
     bool operator!=(const ImageGrade &o) const { return !(*this == o); }
 };
 
+enum class AaMethod : unsigned char { None = 0, Smaa = 1 };   ///< a view's AA method (iris::AaMethod's ordinals)
 /// The post-processing chain for a View (POST_CHAIN_SPEC.md).
 ///
 /// Everything here is OFF by default, and every field is IGNORED on an offscreen
@@ -295,8 +296,8 @@ struct PostFxDesc {
     ///
     /// A uniform, not a graph term: setting it rebuilds no workspace.
     bool  ditherOff = false;
-    /// SMAA: -1 off, 0 Low, 1 Medium, 2 High, 3 Ultra. Runs AFTER tonemapping.
-    int   smaaPreset = -1;
+    AaMethod aa = AaMethod::None;   ///< the view's output's AA method (AA-PROFILES-1); SMAA runs AFTER tonemapping
+    int   aaQuality = 0;            ///< its quality, the tier's: SMAA's preset 0 Low .. 3 Ultra (read only for SMAA)
     /// Screen-space reflections: 0 off, 1 half-resolution rays, 2 full.
     ///
     /// The one reflection source that knows about things that MOVE. A depth +
@@ -553,7 +554,7 @@ struct PostFxDesc {
                ssao == o.ssao &&
                ssaoScale == o.ssaoScale && ssaoPower == o.ssaoPower &&
                ssaoRadius == o.ssaoRadius && ditherOff == o.ditherOff &&
-               smaaPreset == o.smaaPreset &&
+               aa == o.aa && aaQuality == o.aaQuality &&
                ssr == o.ssr &&
                ssrMaxDistance == o.ssrMaxDistance && ssrSteps == o.ssrSteps &&
                ssrMarchPhase == o.ssrMarchPhase &&
@@ -599,7 +600,7 @@ struct PostFxDesc {
 ///     arm (BLOOM-1), but the tonemap quad's multiview arm still reads its bloom
 ///     input as one 2D texture; that read, per layer, is the work
 ///     (chain::build refuses the ladder in stereo until it is done).
-///   * ssao, smaaPreset, hzb — their passes and media are not per layer (the
+///   * ssao, SMAA (aa), hzb — their passes and media are not per layer (the
 ///     half-resolution SSAO targets, the SMAA lookup tables' passes, the
 ///     pyramid's compute), and a layered chain refuses a pass that reads a
 ///     layered texture into a single-layer target (chain::applyStereo).
@@ -607,12 +608,10 @@ struct PostFxDesc {
 ///     offset, whose copy and composite passes are not per layer (and the pin's
 ///     refraction piece has no multiview arm, fork F4's stated limitation).
 ///
-/// AND WHAT IS DELIBERATELY *NOT* HERE. MSAA is not a PostFxDesc field: the
-/// session pins `setSampleCount(1)` itself (HDR + MSAA segfaults this driver,
-/// OgreChain's own note) and the mirror never pushes a count into an offscreen
-/// view. The exposure (mode, stops, window), the meter's pattern and clips, the
-/// looks, the image block, the reflection row and the grade follow the project,
-/// whole.
+/// AND WHAT IS DELIBERATELY *NOT* HERE. MSAA is not a PostFxDesc field: the session pins
+/// `setSampleCount(1)` itself and the mirror never pushes a count into an offscreen view. The
+/// exposure (mode, stops, window), the meter's pattern and clips, the looks, the image block,
+/// the reflection row and the grade follow the project, whole.
 ///
 /// `ssrOverride` is the ONE session-scoped override: -1 means "the project's
 /// row", 0/1/2 are `vr.begin({reflections:n})`'s measurement arm (VrConfig::ssr).
@@ -620,7 +619,7 @@ inline void applyVrViewPolicy(PostFxDesc &fx, int ssrOverride = -1) {
     fx.allowOffscreen = true;
     fx.bloom          = false;
     fx.ssao           = false;
-    fx.smaaPreset     = -1;
+    if (fx.aa == AaMethod::Smaa) fx.aa = AaMethod::None;
     fx.hzb            = false;
     fx.hzbFarthest    = true;
     fx.refractions    = false;

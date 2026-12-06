@@ -1440,8 +1440,11 @@ bool VrSession::create(std::string &reason) {
     //     arm over the project's row (VrConfig::ssr; -1 = follow the project).
     //   * an HDR base, which is what the view renders with for the frames
     //     BEFORE a host's first environment push — and for an
-    //     engine-only caller (tests/vr) that has no mirror at all. Every other
-    //     field is the struct's default and is replaced on the first push.
+    //     engine-only caller (tests/vr) that has no mirror at all — with the
+    //     headset's default method (AA-PROFILES-1: SMAA, which the policy drops
+    //     until its passes are per eye), so the warm-up compiles the wearer's
+    //     shape. Every other field is the struct's default and is replaced on the
+    //     first push.
     // BORN LAYERED (LAYERED-STEREO-1): the target is the two-layer eye pair from
     // the start, so setStereo below re-creates nothing.
     View *v = mEngine->createStereoPairView("jahshaka-vr", mEyeWidth, mEyeHeight,
@@ -1462,6 +1465,7 @@ bool VrSession::create(std::string &reason) {
     {
         PostFxDesc fx;
         fx.hdr = true;
+        fx.aa = AaMethod::Smaa;
         mView->applyPostFx(fx);   // the policy is applied by setStereo, below
     }
     mView->setStereo(true, "JahshakaVrCullCamera");

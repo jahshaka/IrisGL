@@ -4948,7 +4948,7 @@ void OgreEngine::registerCommonMaterials() {
         Ogre::LogManager::getSingleton().logMessage("Jahshaka: common material scripts not registered: " + e.getFullDescription());
     }
     // EVERY SMAA PRESET's SET, HERE, WHERE THE MATERIALS ARE PARSED (SHADER-SYSTEM-1 7a, R3). The preset is a
-    // DOCUMENT's (iris::Scene::smaaPreset), unknown until a world opens: each preset is its own material set with its
+    // DOCUMENT's TIER's (iris::Scene::aaQuality), unknown until a world opens: each preset is its own material set with its
     // defines fixed at creation (chain::createSmaaPresets), so a preset asked later selects a set and compiles nothing.
     // Engine tests: engine.smaa_up_front, engine.smaa_preset_picture.
     {

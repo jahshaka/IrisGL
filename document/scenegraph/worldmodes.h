@@ -31,7 +31,7 @@ For more information see the LICENSE file
 // single consumer of this file.
 //
 // STORAGE IS WRITE-THROUGH. The per-scene fields that already existed
-// (antiAliasing, shadowResolution, shadowFilterTier, giMode, giQuality)
+// (shadowResolution, shadowFilterTier, giMode, giQuality, ...)
 // stay the backing store and the single
 // source of truth for SceneMirror, the serializer and every existing panel.
 // setMode() writes the tier value into each backing field EXCEPT rows the user
@@ -41,8 +41,7 @@ For more information see the LICENSE file
 //
 // Editing a row through setRowValue() writes the field AND records the
 // override; clearOverride() drops the override and writes the tier value back.
-// Panels that edit a backing field directly (World > Anti-Aliasing, World >
-// Shadows) must route through setRowValue() or the override bookkeeping goes
+// Panels that edit a backing field directly (World > Shadows) must route through setRowValue() or the override bookkeeping goes
 // stale — that is the bug this design invites, and the one the tests pin.
 
 #include <string>
@@ -212,6 +211,9 @@ IRIS_DOCUMENT_API bool fogColourAuthored(const iris::ScenePtr &scene);
 IRIS_DOCUMENT_API const std::vector<Row> &rows();
 /// The row with this id, or null.
 IRIS_DOCUMENT_API const Row *row(const std::string &id);
+/// THE WORLD ROW A CAMERA's POST KEY INHERITS: the row of the key's own id, but `aa` - a camera drives a presenting
+/// view, which takes the desktop's method (`aaDesktop`, AA-PROFILES-1). Null for a key with no row.
+IRIS_DOCUMENT_API const Row *postKeyRow(const std::string &key);
 
 /// An Enum row option's display name for `scene` (see Row::optionLabelAt).
 /// Every surface that names an option reads it here.
@@ -449,8 +451,7 @@ IRIS_DOCUMENT_API bool setRowValue(const iris::ScenePtr &scene, const std::strin
 ///
 /// Records a pin for a value the caller has ALREADY written to the backing
 /// field. This is the path the pre-existing setters take (world.setAntiAliasing,
-/// world.setShadowResolution, the World > Anti-Aliasing and World > Shadows
-/// panels): they validate in their own, wider terms — setShadowResolution
+/// world.setShadowResolution, the World > Shadows panel): they validate in their own, wider terms — setShadowResolution
 /// accepts any value in 256..8192, not just the five the row lists — but the
 /// override bookkeeping must still see the edit or a later mode switch would
 /// silently undo it. Unknown ids are ignored.

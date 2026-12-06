@@ -12,6 +12,7 @@ For more information see the LICENSE file
 #include "core/math/mat4.h"
 #include "core/math/vec.h"
 #include "document/scenegraph/cameranode.h"
+#include "document/scenegraph/aamethod.h"
 #include "document/scenegraph/looks.h"
 
 
@@ -46,11 +47,9 @@ namespace iris
 // WHAT IS DELIBERATELY MISSING, and why:
 //   * exposure / exposureMin / exposureMax — the camera has a §4 exposure BLOCK
 //     with a mode, in stops. Two dials for one value is worse than one.
-//   * antiAliasing (MSAA) and the SMAA PRESET — both rebuild the view's chain
-//     (the preset selects one of four program sets, chain::createSmaaPresets),
-//     and a per-camera value would rebuild on every cut. A camera may still turn SMAA OFF, which is
-//     compositor shape and free, so `smaa` is here as an Enum that accepts only
-//     the off value; the preset stays world-level by decision, not by omission.
+//   * the anti-aliasing METHOD and its QUALITY — a per-camera value would rebuild
+//     the chain on every cut. A camera may still turn the AA OFF, so `aa` is here
+//     as an Enum that accepts only None (AA-PROFILES-1); the quality is the tier's.
 //   * `ssr` is here, and inert until the world row that owns it reports
 //     available — the same contract POST_CHAIN_SPEC §9.2 gives the world row.
 static const CameraPostKey kPostKeys[] = {
@@ -62,7 +61,7 @@ static const CameraPostKey kPostKeys[] = {
     { "ssao",           CameraPostKeyType::Toggle },
     { "ssaoPower",      CameraPostKeyType::Number },
     { "ssaoRadius",     CameraPostKeyType::Number },
-    { "smaa",           CameraPostKeyType::Enum   },
+    { "aa",             CameraPostKeyType::Enum   },
     { "ssr",            CameraPostKeyType::Enum   },
     { "refractions",    CameraPostKeyType::Enum   },
     // Distortion, the same three-state mode as refractions and resolved the
@@ -185,9 +184,8 @@ bool CameraNode::setPostOverride(std::string_view id, const Value &value)
         if (value.kind() != Kind::Int) return false;
         const std::int64_t v = value.asInt();
         // THE ONE CROSS-KEY RULE the table cannot express (see kPostKeys):
-        // a camera may switch SMAA OFF, but not to another PRESET — that is a
-        // shader recompile and would hitch on every cut.
-        if (name == "smaa" && v >= 0) return false;
+        // a camera may switch the AA OFF, never pick a method (a rebuild on every cut).
+        if (name == "aa" && v != int(iris::AaMethod::None)) return false;
         (void)postOverrides.set(name, Value(static_cast<int>(v)));
         return markedParams();
     }

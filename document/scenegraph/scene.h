@@ -22,6 +22,7 @@ For more information see the LICENSE file
 #include "irisglfwd.h"
 #include "document/assets/texture2d.h"
 #include "document/input/possession.h"
+#include "document/scenegraph/aamethod.h"
 #include "document/scenegraph/cameralens.h"
 #include "document/scenegraph/nodegraph.h"
 #include "document/scenegraph/nodedirtyset.h"
@@ -644,9 +645,13 @@ public:
     /// acted on and asks the renderer to re-render every cached map once per
     /// bump.
     std::uint64_t shadowRefreshSerial = 0;
-    // anti-aliasing: MSAA sample count for the scene's viewport — 1 (off), 2, 4
-    // or 8 (rendered by the engine viewport only; the driver may clamp).
-    int antiAliasing;
+    // THE ANTI-ALIASING PROFILE (AA-PROFILES-1): ONE METHOD PER OUTPUT - the desktop's for every presenting view,
+    // the headset's for the VR eye pair (aaMethodFor) - the author's (World > Anti-Aliasing; no tier writes it).
+    AaMethod aaDesktop;
+    AaMethod aaHeadset;
+    /// The method's QUALITY, the render tier's (worldmodes::setMode writes it; no user surface): SMAA's preset,
+    /// 0 Low, 1 Medium, 2 High, 3 Ultra.
+    int aaQuality;
 
     // shadow-map resolution for the WHOLE scene (VISUAL_PARITY_SPEC item 2,
     // option A). The renderer has ONE shadow atlas whose sizes derive from a
@@ -782,7 +787,6 @@ public:
     /// only occlusion the cone trace does not already compute. The constructor
     /// carries the measurement.
     float ssaoRadius;
-    int   smaaPreset;        ///< -1 off, 0 Low, 1 Medium, 2 High, 3 Ultra
     int   ssrMode;           ///< 0 off, 1 half-res rays, 2 HQ
     /// WHICH SAMPLE ANSWERS THE SCREEN-SPACE MARCH'S TWO QUESTIONS — is this a
     /// hit, and how much does the depth buffer vouch for it (SSR-RINGS-1;
@@ -883,7 +887,7 @@ public:
     // A scalability tier for the whole scene. -1 = Custom (no tier: the fields
     // below are whatever the user/document set them to), 0 = Low, 1 = Medium,
     // 2 = High, 3 = Epic. Resolution is WRITE-THROUGH: setting a mode writes the
-    // tier value into each backing field (antiAliasing, shadowResolution,
+    // tier value into each backing field (aaQuality, shadowResolution,
     // shadowFilterTier, giMode, giQuality,
     // ...) EXCEPT rows listed in worldOverrides, so every existing consumer —
     // the mirror, the serializer, the panels, the verbs — keeps reading the one
@@ -1446,6 +1450,13 @@ private:
     /// See _setMirrorEvacuationHook. One-shot: bindMirror clears it as it fires.
     std::function<void()> mEvacuationHook;
 };
+
+/// THE VIEW's OUTPUT PICKS ITS PROFILE (AA-PROFILES-1): the headset's method for the VR eye pair, the desktop's for
+/// every other view - the mirror's one rule (SceneMirror::buildViewPostFx).
+inline AaMethod aaMethodFor(const Scene &scene, bool headset)
+{
+    return headset ? scene.aaHeadset : scene.aaDesktop;
+}
 
 }
 
