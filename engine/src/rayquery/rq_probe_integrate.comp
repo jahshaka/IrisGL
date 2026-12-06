@@ -204,12 +204,12 @@ layout( std430, set = 0, binding = 54 ) buffer JahCellStore { uint jahCellStore[
 layout( r8, set = 0, binding = 55 ) uniform readonly image2DArray streakPrev;
 layout( r8, set = 0, binding = 56 ) uniform writeonly image2DArray streakCur;
 // ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 57 last frame's, 58 this frame's - the history's flip):
-// THE SURFACE WORD the rough history was made on (stage 3, jah_probe_history.glsl jahFacingCode): the material's OWN
-// roughness BYTE (binding 59) in bits 0-7 and the facing code in 8-15, written at every rough-history store, read only
-// with a history (in the footprint of histAt, the eye's layer) - an exact integer (r16ui: the rest law compares the
-// word's bits)
-layout( r16ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
-layout( r16ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
+// THE SURFACE WORD the rough history was made on (stage 3; RLH1-S4; jah_probe_history.glsl): the material's OWN roughness
+// BYTE (binding 59) in bits 0-7, the shading normal's code in 8-23 and the widened byte in 24-31, written at every
+// rough-history store, read only with a history (in the footprint of histAt, the eye's layer) - an exact integer (r32ui:
+// the rest law compares the word's bits)
+layout( r32ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
+layout( r32ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
 // ...and THE PREPASS's OWN ROUGHNESS (RLH1-S4, jahOwnRough, JahOwnRough_piece_ps.any): the material's GGX alpha in .y's
 // encoding at 8 bits, taken BEFORE the geometric specular AA widens it by the shading normal's screen derivatives - a
 // value of the surface, never of the view (the widened .y moves every frame on a normal map in motion)
@@ -869,19 +869,20 @@ bool eyeViewMoved( JahEye a, JahEye b )
 /// THIS FRAME'S LOBE where it is read (the gate open, the diffuse not owning it), the diffuse E/pi elsewhere - AND, with
 /// `carry` (a pixel with a history whose eye's view moved or whose surface's byte differs), THE LOBE's CHANGE SINCE THE
 /// HISTORY's VIEW AND SURFACE (ROUGH-LOBE-HISTORY-1, stage 1 and 2A):
-///     delta = f( N, roughness, V ) - f( N, roughPrev, Vprev ),
+///     delta = f( N, roughness, V ) - f( Nprev, roughPrev, Vprev ),
 /// f the lobe where its gate is open and the diffuse where it is not (the gate and the hand-over read the roughness, so
 /// they run per evaluation: a floor texel carries as f says), both evaluated on THIS frame's taps and normal - the
 /// history's own estimand, its fallback and its clamp included - so the history is carried to the current view and
 /// surface before it is blended (the same quantity: no clamp, no switch, no history rejected; on a walk the bare blend
 /// lagged the view by ( N - 1 ) times the lobe's change a frame, and a seam's history kept the other surface's lobe).
-/// roughPrev is the history's own surface (its byte) where that differs, else THIS roughness (main's select). Without
+/// Nprev and roughPrev are the history's own normal and widened roughness (the word's) where they differ, else THIS
+/// pixel's (main's selects; RLH1-S4: a normal map's texels differ in both). Without
 /// `carry` delta is the literal +0.0 and the history side is not evaluated: at rest the eye's bits and the byte are equal
 /// and the identity f - f = 0 holds by construction, not by the compiler evaluating two bodies alike. A LOOP OF TWO, the
 /// history FIRST and now LAST (so gLobeFellBack is now's - the rough rest's carrier reads it), each evaluator keeping its
 /// one call site (one call site for a heavy function); the evaluation's roughness a SELECT on the counter, never an array
 /// indexed by it. The update's law: RoughLobeCarry.h, engine.rough_lobe_transport.
-vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, float roughPrev, uint tapIdx[4], float tapW[4],
+vec3 roughLobeNow( vec3 N, vec3 Nprev, vec3 V, vec3 Vprev, bool carry, float roughness, float roughPrev, uint tapIdx[4], float tapW[4],
 				   int nTap, float floorW, vec3 diffuse, out vec3 delta )
 {
 	delta = vec3( 0.0 );
@@ -898,8 +899,9 @@ vec3 roughLobeNow( vec3 N, vec3 V, vec3 Vprev, bool carry, float roughness, floa
 		if( roughGate( r ) > 0.0 && roughToDiffuse( r ) < 1.0 )
 		{
 			const vec3 v = k == 0 ? Vprev : V;
-			lobe = clamp( p.roughLevels.w > 1.5 ? probeLobeBrute( N, v, r, tapIdx, tapW, nTap, floorW, diffuse )
-												: probeLobe( N, v, r, tapIdx, tapW, nTap, floorW, diffuse ),
+			const vec3 n = k == 0 ? Nprev : N;
+			lobe = clamp( p.roughLevels.w > 1.5 ? probeLobeBrute( n, v, r, tapIdx, tapW, nTap, floorW, diffuse )
+												: probeLobe( n, v, r, tapIdx, tapW, nTap, floorW, diffuse ),
 						  vec3( 0.0 ), vec3( kMaxRadiance ) );
 		}
 		if( k == 0 )
@@ -1076,12 +1078,13 @@ void main()
 	}
 	// ---- THE PIXEL's OWN SURFACE (ROUGH-LOBE-HISTORY-1 stage 3) -------------
 	// the pixel's perceptual roughness (the G-buffer's alpha, decoded as the reflection decodes it: the lobe's, widened
-	// by the specular AA); the material's OWN roughness byte (unwidened, RLH1-S4) and the facing are the surface word the
-	// pick compares
+	// by the specular AA); the surface word: the material's OWN roughness byte (unwidened: the identity the pick compares,
+	// RLH1-S4), the shading normal's code and the widened byte (what the lobe's history is transported from)
 	const float roughY = texture( gBufShadowRoughness, uv ).y;
 	const float roughness = sqrt( max( roughY * 0.999 + 0.001, 1e-6 ) );
-	const uint surfNow = uint( clamp( texture( gBufOwnRough, uv ).x, 0.0, 1.0 ) * 255.0 + 0.5 );
-	const uint wordNow = surfNow | ( jahFacingCode( pixelNormal ) << 8u );
+	const uint ownNow = uint( clamp( texture( gBufOwnRough, uv ).x, 0.0, 1.0 ) * 255.0 + 0.5 );
+	const uint widenedNow = uint( clamp( roughY, 0.0, 1.0 ) * 255.0 + 0.5 );
+	const uint wordNow = ownNow | ( jahFacingCode( pixelNormal ) << 8u ) | ( widenedNow << 24u );
 	// THE HISTORY IS READ ON THIS PIXEL's OWN SURFACE (stage 3; RoughLobeCarry.h roughHistoryPick): at roughAt,
 	// the NEAREST texel of the reprojected point's 2 x 2 footprint that holds a history of the same surface by the
 	// diffuse's own test AND is this pixel's own surface (jahRoughOwnSurface: the byte and the facing). The nearest
@@ -1386,7 +1389,7 @@ void main()
 		const vec3 diffuseNow = answer.xyz * answer.w;
 		vec3 noCarry;   // (no history here: nothing is carried)
 		imageStore( roughSpec, at,
-					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, toEyeField, toEyeField, false, roughness, roughness, tapIdx,
+					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, pixelNormal, toEyeField, toEyeField, false, roughness, roughness, tapIdx,
 											  tapW, nTap, weightFloor, diffuseNow, noCarry ),
 								diffuseNow, roughness ) ) );
 		return;
@@ -1558,18 +1561,32 @@ void main()
 			}
 		}
 		// THE HISTORY CARRIED TO THIS VIEW AND SURFACE (ROUGH-LOBE-HISTORY-1, stage 1 and 2A): the history was blended in
-		// this EYE's previous view on the surface whose roughness byte it stores, so the lobe's change since then (both on
-		// this frame's taps, roughLobeNow) is added where the history is read - every reader below (the blend, the rest's
+		// this EYE's previous view at the normal and widened roughness its word stores, so the lobe's change since then (both
+		// on this frame's taps, roughLobeNow) is added where the history is read - every reader below (the blend, the rest's
 		// answer) takes the carried value; the sum is left unclamped before the mix (the one clamp is the mean's, below).
-		// Evaluated only with a history and only where this eye's view moved or the byte differs (a seam crossed, a
-		// roughness edited): at rest the camera is a byte copy, the byte equal, and the change is the literal +0.0. Where
-		// the bytes are equal the history side is evaluated at THIS roughness (RoughLobeCarry.h roughLobeHistRough).
+		// Evaluated only with a history and only where this eye's view moved or the word's normal or widened byte differs:
+		// at rest the camera is a byte copy, the word the pixel's own, and the change is the literal +0.0. Where the widened
+		// bytes are equal the history side is evaluated at THIS roughness (RoughLobeCarry.h roughLobeHistRough).
 		const JahEye before = jahEyeBefore( eye );
-		const uint surfHist = wordHist & 0xFFu;
-		const bool surfMoved = surfHist != surfNow;
-		const float roughHist = surfMoved ? sqrt( max( float( surfHist ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
+		// THE HISTORY's NORMAL AND WIDENED ROUGHNESS (RLH1-S4, the lead's rulings 7, 12 and 13): on a normal map the history
+		// is read at another texel of the bump - another shading normal, another specular-AA widening - so the lobe's history
+		// side is evaluated at the normal and the widened alpha the history was blended at (the word's bits 8-23 and 24-31),
+		// where they differ from this pixel's; equal, this pixel's own (the rest law: at rest the word is the pixel's own,
+		// bit for bit, and nothing is evaluated twice). THE BIAS BOUND (spikes/rlh1-s4/MEASURE-W.md): the delta is the
+		// lobe's own change on this frame's taps - the same estimator the history was blended with, so it adds no bias of
+		// its own beyond the word's quantisation (the normal's decode, under a degree; the widened byte, 1/255 of y); on
+		// photon-rough-nm's walk the transported mean read against a fresh-start reference (a history refused wherever the
+		// normal moved: never another normal's value) differs by <= 0.64 code at k14 and <= 0.25 at k28 (0.41 / 0.16 % of
+		// the grey), the reference itself young (one frame) and moving by 1.1 codes between the two. The diffuse takes no
+		// such delta (ruling 11): its SH irradiance is a cosine-convolved, slow function of the normal (measured: no gain).
+		const uint surfHist = wordHist >> 8u;
+		const bool surfMoved = surfHist != ( wordNow >> 8u );
+		const float roughHist = ( wordHist >> 24u ) != widenedNow
+									? sqrt( max( float( wordHist >> 24u ) / 255.0 * 0.999 + 0.001, 1e-6 ) ) : roughness;
+		const vec3 normalHist = ( surfHist & 0xFFFFu ) != ( ( wordNow >> 8u ) & 0xFFFFu ) ? jahFacingOf( surfHist & 0xFFFFu )
+																							: pixelNormal;
 		vec3 lobeDelta;
-		const vec3 lobe = roughLobeNow( pixelNormal, toEyeField, toEyeOf( before, pixelWorld ),
+		const vec3 lobe = roughLobeNow( pixelNormal, normalHist, toEyeField, toEyeOf( before, pixelWorld ),
 										prevCount > 0u && ( eyeViewMoved( thisEye, before ) || surfMoved ), roughness,
 										roughHist, tapIdx, tapW, nTap, weightFloor, lobeFallback, lobeDelta );
 		// (a lobe that fell back to a diffuse with no rest sample is no sample: the rough rest takes none this frame)
