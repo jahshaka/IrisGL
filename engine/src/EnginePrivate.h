@@ -7157,7 +7157,9 @@ public:
     /// reflection's shown-pixel walk ends at once on it (OgreRayQuery.cpp THE REAL-CHANGE LIST, its source clause).
     unsigned long long rasterChangeSerial() const { return mRasterChangeSerial; }
     void noteRasterChange() { ++mRasterChangeSerial; }
-    /// Once per drawn frame (OgreEngine, beside tickCloudClock): a particle system live in the scene moves the picture.
+    /// A particle system live in the scene moves the picture this frame (REDS-C8 ruling 20 (d)): asked by the reflection's
+    /// record (RayQueryTier::recordReflect), which runs AFTER the frame's particle simulation (SceneManager::
+    /// updateSceneGraph) - so an emission's first frame counts.
     void tickRasterClock();
 private:
     unsigned long long mRasterChangeSerial = 0ull;

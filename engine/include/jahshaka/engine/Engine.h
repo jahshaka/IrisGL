@@ -3191,7 +3191,7 @@ public:
     /// (rayquery/include/jah_rq_hit.glsl jahVoxelRadiance) over a fixture store (rq_share_law.comp, gi.share_law);
     /// GiLaw::Card a card texel's stored terms, read and move (jah_card_view.glsl, rq_card_law.comp, gi.card_law);
     /// GiLaw::Lobe the coupled diffuse lobe as the ray jobs compile it (rq_lobe_law.comp, gi.lobe_parity); GiLaw::Slew the
-    /// reflection's code-a-frame slew (jah_reflect_rest.glsl refineSlew, rq_slew_law.comp, rtreflect.slew_law) - each a
+    /// shown pixel's walk step (jah_reflect_walk.glsl jahWalkStep, rq_slew_law.comp, rtreflect.slew_law) - each a
     /// test-only compute job. A MEASUREMENT (dispatch, stall) - a suite, never a frame. False without a ray-query device
     /// (the reason in takeLastError()).
     virtual bool giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) = 0;

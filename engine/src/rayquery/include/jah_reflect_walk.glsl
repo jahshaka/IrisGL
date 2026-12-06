@@ -6,13 +6,13 @@
 // desaturations), so a bound per channel on a grey's curve let a displayed channel move two codes (spikes/reds-c8/
 // walk17/NOTES.md: (876,481) red 70 -> 72).
 // THE STEP: the whole colour moves along the segment from the shown D toward the live T by the largest fraction s that
-// the search (in log s) finds whose every displayed channel moves at most 1 - kWalkMargin codes from D's; the colour path is
+// the search (in log s) finds whose every displayed channel moves at most 1 - the margin codes from D's; the colour path is
 // evaluated a FIXED kWalkEvaluations times (D, then T - the arrival - then a bisection of s), ONE call site, the loop's
 // body. The result is a half rounded TOWARD D per channel (what the rgba16f store keeps, and never past the segment's
 // point); a frame that would not move at all moves one half toward T in each channel that differs (never a stall).
 // The requirements, the includer's: JAH_DENOISE_EXPOSURE (the exposure), JAH_TONE( i ) (vec4 i of the tonemap block:
-// 0..6 the quad's jahImage0, jahImage1, jahFilm0, jahFilm1, jahWhite0..2 - OgreChain.cpp tonemapImageBlock - and 7.x =
-// 1 where the chain tonemaps), jahHalfStored (jah_half_round.glsl), jahSrgbEncode (JahSrgb.glsl), jahToneColour
+// 0..6 the quad's jahImage0, jahImage1, jahFilm0, jahFilm1, jahWhite0..2 - OgreChain.cpp tonemapImageBlock - 7.x =
+// 1 where the chain tonemaps, 7.y the margin), jahHalfStored (jah_half_round.glsl), jahSrgbEncode (JahSrgb.glsl), jahToneColour
 // (JahToneColour.glsl).
 // NOT IN THE MEASURE (named): the bloom (its light is the neighbours' and it adds before the curve: the pixel's own
 // operating point moves by it) and the dither (a fixed pattern that rounds the encoded value: a move of at most one
@@ -26,12 +26,9 @@
 /// resolve s to 2^( 24 / 4096 ) = 0.4 % of itself.
 const int kWalkEvaluations = 14;
 const float kWalkSpan = 24.0;
-/// THE MARGIN, derived: the search judges the UNROUNDED point; the store keeps it rounded toward D, by at most one half's
-/// unit a channel (2^-11 of its value), and the colour path couples the channels - so a rounding can move a displayed
-/// channel the other way by at most (the encode's and the film's steepest code slope against ln x, under 100 codes at
-/// the default grade: rtreflect.slew_law's note) x (the largest absolute row sum of the AP1 -> sRGB matrix, 2.41; the
-/// sRGB -> AP1 rows sum to 1 and the desaturations are convex) x 2^-11 = 0.118 codes. The step aims at 1 - 0.125.
-const float kWalkMargin = 0.125;
+/// THE MARGIN (ruling 20 (e)): JAH_TONE( 7 ).y, derived PER FRAME on the host from the grade in force (OgreRayQuery.cpp
+/// walkMarginOf: the store's rounding toward D, one half's unit a channel, times the colour path's channel coupling and its
+/// steepest code slope at this grade - 0.125 at the default grade). The step aims each displayed channel at 1 - it.
 
 /// THE HALF LATTICE the shown value is stored on (rgba16f: the composite and the held pixel), for 0 <= v <= 65504: the
 /// largest half at or under v, the smallest at or over it, and a half's neighbours (+-one mantissa unit; 2^-24 among the
@@ -79,7 +76,7 @@ vec3 jahWalkStep( vec3 D, vec3 Tin, vec2 uv )
 		const float u = i == 0 ? 0.0 : ( i == 1 ? 1.0 : 0.5 * ( lo + hi ) );
 		const float s = i == 0 ? 0.0 : exp2( kWalkSpan * ( u - 1.0 ) );
 		const vec3 c = jahWalkCodes( i == 1 ? h : D + ( T - D ) * s, uv );   // (the colour path's one call site)
-		const bool within = all( lessThanEqual( abs( c - c0 ), vec3( 1.0 - kWalkMargin ) ) );
+		const bool within = all( lessThanEqual( abs( c - c0 ), vec3( 1.0 - JAH_TONE( 7 ).y ) ) );
 		if( i == 0 )
 			c0 = c;
 		else if( i == 1 )

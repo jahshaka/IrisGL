@@ -122,9 +122,9 @@ struct CardSample {
 /// Card - A CARD TEXEL's STORED TERMS, ITS READ AND ITS MOVE (gi.card_law, rq_card_law.comp says the modes).
 /// Lobe - THE COUPLED DIFFUSE LOBE AS THE RAY JOBS COMPILE IT (gi.lobe_parity, rq_lobe_law.comp says the question):
 /// q = (mu_l, mu_v, r, kS), u[1..3] F0 as float bits; a.xyz the pixel's lobe, b.xyz the card store's and read's.
-/// Slew - THE REFLECTION's CODE-A-FRAME SLEW (rtreflect.slew_law, rq_slew_law.comp says the question; REDS-C8): q = (D, T,
-/// E, -), the shown half D walked one frame toward T at exposure E by the shipped refineSlew at the default grade; a.x
-/// the next shown value.
+/// Slew - THE SHOWN PIXEL's WALK STEP (rtreflect.slew_law, rq_slew_law.comp says the question; REDS-C8): q = (D.rgb, E),
+/// u[1..3] T.rgb as float bits; the shown colour D stepped one frame toward T by the shipped jahWalkStep at the default
+/// grade; a.xyz the next shown colour.
 enum class GiLaw : unsigned { Share = 0u, Card = 1u, Lobe = 2u, Slew = 3u };
 struct GiLawQuestion {
     float q[4] = { 0.f, 0.f, 0.f, 0.f };

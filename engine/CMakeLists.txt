@@ -309,8 +309,8 @@ if(JAH_RAY_QUERY_OK)
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h.d"
         COMMENT "Compiling the coupled lobe law compute shader at SPIR-V 1.4"
         VERBATIM)
-    # rtreflect.slew_law's harness (REDS-C8, the lead's ruling 8'): the reflection's code-a-frame slew (refineSlew) over a
-    # list of questions - a test-only job, same rule.
+    # rtreflect.slew_law's harness (REDS-C8, the lead's rulings 8' and 19): the shown pixel's walk step (jahWalkStep) over
+    # a list of questions - a test-only job, same rule (and the media include: the tonemap's colour path).
     add_custom_command(
         OUTPUT "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h"
         COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h.d" --target-env spirv1.4 -S comp -x

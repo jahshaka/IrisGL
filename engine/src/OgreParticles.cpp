@@ -835,7 +835,9 @@ bool OgreScene::removeParticleSystem(NodeId id) {
 // THE RASTER's CLOCKED CHANGE (REDS-C8 ruling 17'' (b)): a particle system with live particles on a shown node moves
 // the picture every frame the scene's clock runs (ParticleSystemManager2 steps by the frame delay OgreEngine sets from
 // the scene's time, applyFrameDelta - the one meaning of scene time) - and no reflection ray reads a particle - so it
-// moves the raster-change serial every such frame. A paused clock moves no particle.
+// moves the raster-change serial every such frame. A paused clock moves no particle. ASKED AFTER THE SIMULATION (ruling
+// 20 (d): the reflection's record, inside the frame's passes, reads the count this frame's simulation left - an
+// emission's first frame included).
 void OgreScene::tickRasterClock() {
     if (mParticleNodeIds.empty() || !(mClock.dt > 0.0)) return;
     for (NodeId id : mParticleNodeIds) {

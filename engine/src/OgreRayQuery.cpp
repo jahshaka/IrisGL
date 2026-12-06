@@ -1444,6 +1444,9 @@ private:
         /// pixel only then); `walkTex` = this frame's composite to walk (null: none), `walkRing` its set's ring slot.
         unsigned walkMode = 0u;
         bool walkRan = false;
+        /// THE WALK's WINDOW (ruling 20 (a)): false from a real change until the view's rest has every texel stopped (the
+        /// frame before its first hold or its release) - a converging estimate toward a CHANGED truth shows at its own pace.
+        bool walkAllowed = false;
         Ogre::TextureGpu *walkTex = nullptr, *walkSsr = nullptr;
         unsigned walkRing = 0u;
         uint32_t walkFrame = 0xFFFFFFFFu;   ///< the frame walkTex was decided for (a later frame never takes it)
@@ -6335,6 +6338,10 @@ bool RayQueryTier::cardPickBlocking(OgreScene *scene, const std::vector<CardRead
 // move, jah_card_view.glsl), rq_lobe_law.comp (gi.lobe_parity: the coupled lobe as the ray jobs compile it) or
 // rq_slew_law.comp (rtreflect.slew_law: the reflection's code-a-frame slew, REDS-C8) - recorded on its own command buffer,
 // submitted and waited on. Three storage buffers: the questions, the answers, the count and the law's table.
+namespace {
+void fillDisplaySlope(float (&out)[16][4], bool tonemap, const ImageGrade &g);
+float walkMarginOf(const float (&block)[7][4], const float (&slope)[16][4]);
+}   // namespace
 bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out,
                                std::string &err) {
     out.clear();
@@ -6409,6 +6416,9 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         chain::tonemapImageBlock(ImageGrade{}, block);
         std::memcpy(toneBlock, block, sizeof(block));
         toneBlock[7][0] = 1.0f;
+        float slope[16][4];
+        fillDisplaySlope(slope, true, ImageGrade{});
+        toneBlock[7][1] = walkMarginOf(block, slope);
     }
     const void *table = law == GiLaw::Slew ? static_cast<const void *>(toneBlock)
                                            : static_cast<const void *>(Ogre::PhotonSpecularAlbedo::kTable);
@@ -6638,7 +6648,7 @@ struct ReflectParams {
     /// film curve and the sRGB encode as the view's tonemap pass runs them (jah_reflect_rest.glsl jahDisplayCodes).
     float display[16][4] = {};
     /// THE TONEMAP BLOCK (REDS-C8 ruling 19; jah_reflect_walk.glsl): [0..6] the tonemap quad's Params (tonemapImageBlock,
-    /// its one writer), [7][0] = 1 where the chain tonemaps.
+    /// its one writer), [7][0] = 1 where the chain tonemaps, [7][1] the walk's margin at this grade (walkMarginOf).
     float tone[8][4] = {};
     /// THE REST'S COMPACT PATH (rq_reflect.comp; kReflectCompactTexels): [0] the half of the list this frame's tile
     /// pass fills (last frame's count, in the other, decides the path), [1] the tail's rays a frame (the rest's count /
@@ -6686,6 +6696,26 @@ void fillDisplaySlope(float (&out)[16][4], bool tonemap, const ImageGrade &g) {
         out[i >> 2][i & 3] = float((displayCodeGrey(std::exp(l + h), tonemap, g) -
                                     displayCodeGrey(std::exp(l - h), tonemap, g)) / (2.0 * h));
     }
+}
+/// THE WALK's MARGIN (REDS-C8 ruling 20 (e); jah_reflect_walk.glsl JAH_TONE( 7 ).y), PER FRAME FROM THE GRADE IN FORCE: the
+/// step is judged at its unrounded point and stored rounded toward D by at most one half's unit a channel (2^-11 of its
+/// value); the displayed colour couples the channels, so a rounding can move a displayed channel the other way by at most
+/// 2^-11 x (the grade's steepest code slope against ln x: the slope table's maximum, which carries the contrast and the
+/// shadows' and highlights' gains) x (the colour path's largest absolute row sum: the AP1 -> sRGB matrix's 2.41, times the
+/// saturation's max( 1, 2 s - 1 ) - mix( luma, w, s ) - times the white balance matrix's largest row sum). With 6 %
+/// above it for the table's own sampling: 0.125 at the default grade.
+float walkMarginOf(const float (&block)[7][4], const float (&slope)[16][4]) {
+    float steepest = 0.0f;
+    for (int i = 0; i < 64; ++i) steepest = std::max(steepest, slope[i >> 2][i & 3]);
+    const float sat = 1.0f + block[0][1];
+    float white = 0.0f;
+    for (int r = 0; r < 3; ++r) {
+        float row = 0.0f;
+        for (int c = 0; c < 3; ++c) row += std::fabs(block[4 + r][c] + (r == c ? 1.0f : 0.0f));
+        white = std::max(white, row);
+    }
+    const float coupling = 2.41f * std::max(1.0f, 2.0f * sat - 1.0f) * std::max(1.0f, white);
+    return std::min(1.06f * steepest * coupling / 2048.0f, 0.5f);
 }
 
 /// THE REST's INPUTS (PHOTON-7 stage 8B, B1/B2; GatherRestInputs): the frame's changed-region list as it closed before
@@ -7778,6 +7808,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         chain::tonemapImageBlock(chainD.image, block);
         std::memcpy(pp.tone, block, sizeof(block));
         pp.tone[7][0] = chainD.hdr ? 1.0f : 0.0f;
+        pp.tone[7][1] = walkMarginOf(block, pp.display);   // (the slope table just filled for this grade)
     }
     pp.denoiser[0] = chainD.hdr && chainD.tonemapFixed
                          ? chain::fixedExposureColour(chainD.exposureScale, chainD.exposure).r : 1.0f;
@@ -8085,8 +8116,14 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             (restHits->restActiveTag >> 20u) == (rv.restSession & 0xFFFu) &&
             (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u)
             rv.restAllStopped = true;
+        // THE WALK's WINDOW OPENS (ruling 20 (a)) when every texel of the rest has stopped - the picture the view would hold
+        if (rv.restAllStopped) rv.walkAllowed = true;
+        // (the walk's place, the first frame of a walk holding the composite before anything moves: a release waits one
+        // frame for it - the re-rest moves the picture from its own first frame, 87 codes measured with the walk off)
+        const bool walkCan = walkTex && mWalkPipeline && !restReference && !arm(ArmId::ReflectHeldOutputOff, false);
         // THE RELEASE (above): the rest that saw an input owed, every texel stopped, none owed now
-        if (rv.restSawOwed && !inputsOwed && !listed && rv.restAllStopped && rv.restFrames >= 2u) {
+        if (rv.restSawOwed && !inputsOwed && !listed && rv.restAllStopped && rv.restFrames >= 2u &&
+            (rv.walkRan || !walkCan)) {
             rv.restSawOwed = false;
             listed = true;
             ++rv.restReleases;
@@ -8094,11 +8131,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             rv.restListFrame = rv.restFrames;
             rv.restAllStopped = false;
         }
-        // THE WALK (REDS-C8 rulings 17, 17', 17''; rq_reflect_walk.comp, recorded by walkShown after the composite): at
-        // every rest frame the shown pixel is held and walked at most one display code a frame toward the live composite,
-        // so an ESTIMATE CONVERGING - the release's re-rest, a relight's or a capture's re-rest (B2), the readers' owed work
-        // - reaches the screen without a pop; a REAL CHANGE ends it AT ONCE and the live picture shows in its first frame
-        // (what moves, moves). Set AFTER the parameters' key is folded: the walk is the shown picture's, never a reason to
+        // THE WALK (REDS-C8 rulings 17, 17', 17'', 20; rq_reflect_walk.comp, recorded by walkShown after the composite):
+        // from the frame the rest has every texel stopped (the picture the view would hold) the shown pixel is held and
+        // walked at most one display code a frame toward the live composite, so what changes a HELD picture - the
+        // release's re-rest, a relight's or a capture's re-rest after the hold (B2) - reaches the screen without a pop; a
+        // REAL CHANGE ends it AT ONCE, the live picture shows in its first frame (what moves, moves), and the walk stays
+        // off until the rest has stopped again (the convergence toward a changed truth at the estimator's own pace). Set AFTER the parameters' key is folded: the walk is the shown picture's, never a reason to
         // break the rest. stereo.y = 0 none (nothing dispatched), 2 its first frame (the composite held), 1 the walk.
         // THE REAL-CHANGE LIST (ruling 17': complete by code; THE SOURCE CLAUSE - this list and the rest's key are ONE SET:
         // an input added to reflectRestKey / PhotonComponent::reflectionReadsKey, to the parameters' key above or to the
@@ -8124,14 +8162,18 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         // IT RUNS THROUGH an estimate converging: relights (B2's restHitKind 1, a sub-quantum relight), the readers'
         // owed work, the release's re-rest - none of them is on the list.
         {
+            scene->tickRasterClock();   // (after this frame's particle simulation: ruling 20 (d))
             const unsigned long long raster = scene->rasterChangeSerial();
             const bool realChange = rv.restFrames == 0u || pp.restLists[3] > 0.5f || rv.framesSinceMoverMoved <= 2u ||
                                     rv.framesSincePoseMoved <= 2u || raster != rv.rasterSerialSeen;
             rv.rasterSerialSeen = raster;
-            // (the measuring arms: reflect.heldOutputOff - neither held nor walked, the re-rest shown at once; the rest's
-            // reference - the rest's own mean shown unwalked)
-            const bool walkOn = !realChange && walkTex && mWalkPipeline && !restReference &&
-                                !arm(ArmId::ReflectHeldOutputOff, false);
+            // AFTER A REAL CHANGE THE WALK STAYS OFF until the rest has stopped again (ruling 20 (a): a lamp edit's bounce
+            // converges at the estimator's own pace, never a code a frame; the walk smooths only what changes a HELD
+            // picture - the release's re-rest, a refinement after the hold)
+            if (realChange) rv.walkAllowed = false;
+            // (the measuring arms, walkCan: reflect.heldOutputOff - neither held nor walked, the re-rest shown at once;
+            // the rest's reference - the rest's own mean shown unwalked)
+            const bool walkOn = !realChange && rv.walkAllowed && walkCan;
             rv.walkMode = !walkOn ? 0u : rv.walkRan ? 1u : 2u;
             rv.walkRan = false;
             pp.stereo[1] = float(rv.walkMode);
