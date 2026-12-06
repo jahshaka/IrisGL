@@ -35,6 +35,7 @@
 #define JAH_RQ_GEOM_GLSL
 
 #include "jah_geom_rows.glsl"
+#include "jah_shading_normal.glsl"
 
 /// A device address plus a byte offset (the carry by hand: shaderInt64 is off).
 uvec2 jahGeomAddressPlus( uvec2 a, uint bytes )
@@ -43,23 +44,33 @@ uvec2 jahGeomAddressPlus( uvec2 a, uint bytes )
 	return uvec2( lo, a.y + ( lo < a.x ? 1u : 0u ) );
 }
 
-/// The hit triangle's WOUND normal in WORLD space - cross( w1 - w0, w2 - w0 ) of its transformed corners, the side the
-/// rasteriser draws as the front (Ogre's counter-clockwise front faces, after the instance's transform: a mirrored
-/// instance's world winding is the one its pixels are culled by) - unturned. False when the slot has no geometry row.
-bool jahHitWoundNormal( uint slot, uint geometryIndex, uint primitive, mat4x3 objectToWorld, out vec3 n )
+/// The hit's GEOMETRY ROW (the slot's near row plus the BLAS geometry - the submesh); false where the slot has none or
+/// the scene never staged it (zero addresses).
+bool jahHitGeomRow( uint slot, uint geometryIndex, out GeometryRow g )
 {
-	n = vec3( 0.0, 0.0, 1.0 );
+	g.addresses = uvec4( 0u );
+	g.layout0 = uvec4( 0u );
+	g.layout1 = uvec4( 0u );
 	if( slot >= JAH_GEOM_SLOTS )
 		return false;
 	uint row = JAH_GEOM_ROW_OF( slot );
 	if( row == 0xFFFFFFFFu )
 		return false;
 	row += geometryIndex;
-	GeometryRow g;
 	g.addresses = JAH_GEOM_LANE( row, 0u );
 	g.layout0 = JAH_GEOM_LANE( row, 1u );
 	g.layout1 = JAH_GEOM_LANE( row, 2u );
-	if( ( g.addresses.x | g.addresses.y ) == 0u || ( g.addresses.z | g.addresses.w ) == 0u )
+	return ( g.addresses.x | g.addresses.y ) != 0u && ( g.addresses.z | g.addresses.w ) != 0u;
+}
+
+/// The hit triangle's WOUND normal in WORLD space - cross( w1 - w0, w2 - w0 ) of its transformed corners, the side the
+/// rasteriser draws as the front (Ogre's counter-clockwise front faces, after the instance's transform: a mirrored
+/// instance's world winding is the one its pixels are culled by) - unturned. False when the slot has no geometry row.
+bool jahHitWoundNormal( uint slot, uint geometryIndex, uint primitive, mat4x3 objectToWorld, out vec3 n )
+{
+	n = vec3( 0.0, 0.0, 1.0 );
+	GeometryRow g;
+	if( !jahHitGeomRow( slot, geometryIndex, g ) )
 		return false;
 	// the three corners by name (DYN-INDEX-1: no local array indexed by a loop counter)
 	const vec3 w0 = objectToWorld * vec4( geomPosition( g, geomIndex( g, primitive * 3u + 0u ) ), 1.0 );
@@ -86,6 +97,25 @@ bool jahHitGeometricNormal( uint slot, uint geometryIndex, uint primitive, mat4x
 	if( dot( n, dir ) > 0.0 )
 		n = -n;
 	return true;
+}
+
+/// THE HIT's SHADING NORMAL in WORLD space (FLAT-MIRROR-1 stage 3; jah_shading_normal.glsl the arithmetic): the
+/// mesh's vertex normals at the hit's barycentrics, turned to the side of `g` - the triangle's geometric normal facing the
+/// ray's origin - and over the view's floor toward `V`. False (n = g) when the slot has no geometry row, or THE MESH HAS
+/// NO NORMALS: the triangle's own normal then, tested by the row's FLAG (geomNormal's (0, 1, 0) for such a mesh is a
+/// silent fallback, never a normal).
+bool jahHitShadingNormal( uint slot, uint geometryIndex, uint primitive, vec2 bary, mat4x3 objectToWorld, vec3 g,
+						  vec3 V, out vec3 n )
+{
+	n = g;
+	GeometryRow r;
+	if( !jahHitGeomRow( slot, geometryIndex, r ) || ( r.layout1.x & GeomNormalMask ) == GeomNormalNone )
+		return false;
+	// the three corners by name (DYN-INDEX-1)
+	const vec3 n0 = geomNormal( r, geomIndex( r, primitive * 3u + 0u ) );
+	const vec3 n1 = geomNormal( r, geomIndex( r, primitive * 3u + 1u ) );
+	const vec3 n2 = geomNormal( r, geomIndex( r, primitive * 3u + 2u ) );
+	return jahShadingNormal( n0, n1, n2, bary, objectToWorld[0], objectToWorld[1], objectToWorld[2], g, V, n );
 }
 
 #endif   // JAH_RQ_GEOM_GLSL

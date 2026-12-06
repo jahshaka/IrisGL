@@ -50,8 +50,7 @@
 /// decode shades it with the scene's own lighting text. A hit on a MOVER or a
 /// RIGGED item never asks this function at all: the caches cannot hold it.
 /// ...and WHICH of the two answered (`source`: 1 the card, 2 the cascades, 0
-/// neither) — the photon view's Hits picture (PHOTON-VIEW-1) reads it; the answer
-/// itself is the same arithmetic as jahHitRadiance's, which is this function.
+/// neither) — the photon view's Hits picture (PHOTON-VIEW-1) reads it.
 // (THE MOVER HIT GATE IS DELETED, PHOTON-7 8A A3: four rays a hit against the movers alone, subtracting their occlusion from
 // the store's non-direct share because the store was built without them. Since A1 the store holds every mover at its
 // pose - its occlusion and its bounce are in the voxels and the cards - so the gate counted them twice, and its 4 m
@@ -107,9 +106,23 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 /// ( F0 A( mu, r ) + w B( mu, r ) ) at its own N.V. A rough surface (past the bound) keeps its store answer. Taken in
 /// jahHitRadianceStore, the one shared hit read; a reader that traces the hit's lobe itself (jahHitTracedLobe: C2's
 /// centre ray at a mirror IS this ray) is not continued twice.
-/// jahHitSurf is the mirror hit on entry (its material is read here) and on
-/// exit. `P2` the mirror hit, `n2` its normal facing the ray, `L2` the ray that met it, `footprint` the caller's at P2;
+/// jahHitSurf is the mirror hit on entry (its material and its SHADING normal are read here) and on
+/// exit. `P2` the mirror hit, `n2` its GEOMETRIC normal facing the ray (the origin's and the fold's), `L2` the ray that
+/// met it, `footprint` the caller's at P2;
 /// `answered` false where nothing was traced (not a near-mirror, a grazing hit).
+/// THE HIT's SHADING NORMAL for the hit jahHitSurf describes (FLAT-MIRROR-1 stage 3): its mesh's vertex normals
+/// interpolated (jah_rq_geom.glsl jahHitShadingNormal), turned to `g`'s side and over the view's floor toward `V`. `g` - the
+/// GEOMETRIC normal facing the ray's origin - stays what the ray's origin, the fold and the picks' plane take. A hit
+/// whose triangle names no near row (a far copy's), a rigged item's (its row is the bind pose the ray tier does not
+/// trace) or a hit described by no geometry keeps `g`. Read inside the two readers below, so every caller takes it.
+vec3 jahHitSurfShadingNormal( vec3 g, vec3 V )
+{
+	vec3 n = g;
+	if( jahHitSurf.valid && !jahHitSurf.far && ( jahHitFlags( jahHitSurf.slot ) & kJahHitGpuSkinned ) == 0u )
+		jahHitShadingNormal( jahHitSurf.slot, jahHitSurf.geom, jahHitSurf.prim, jahHitSurf.bary, jahHitSurf.objectToWorld, g,
+							 V, n );
+	return n;
+}
 uint jahHitMirrorSlot = 0xFFFFFFFFu;   // (THE PICK: the last continuation's hit slot, 0xFFFFFFFF none or an exit)
 /// THE HIT's OWN CARD's EMITTED PART (jahCardPickFlat of jahHitRadianceStore's first read: 0 where the card did not answer -
 /// the cascades' path takes the material's emission already, jahHitStoreRead): the reflection's pair swaps it for the
@@ -127,7 +140,8 @@ vec3 jahHitMirrorContinue( vec3 P2, vec3 n2, vec3 L2, float footprint, out bool 
 		return vec3( 0.0 );
 	const float carried = jahHitSurf.t;
 	const float alpha = max( rough2 * rough2, 1e-6 );
-	const float mu2 = clamp( dot( n2, -L2 ), 0.0, 1.0 );
+	const vec3 s2 = jahHitSurfShadingNormal( n2, -L2 );   // (the mirror's own surface: its vertex normals, stage 3)
+	const float mu2 = clamp( dot( s2, -L2 ), 0.0, 1.0 );
 	if( !( mu2 > 0.0 ) )
 		return vec3( 0.0 );
 	float sa2, sb2;
@@ -136,7 +150,11 @@ vec3 jahHitMirrorContinue( vec3 P2, vec3 n2, vec3 L2, float footprint, out bool 
 	if( !( max( w2.x, max( w2.y, w2.z ) ) > 0.0 ) )
 		return vec3( 0.0 );
 	answered = true;
-	const vec3 L3 = reflect( L2, n2 );
+	vec3 L3 = reflect( L2, s2 );
+	// ...UNDER THE GEOMETRIC PLANE (the shading normal tilted from the triangle's): folded about it, as the reflection's
+	// own draw folds (rq_reflect.comp, READ_A W4) - the ray leaves the side the surface reflects into
+	if( dot( L3, n2 ) < 0.0 )
+		L3 -= 2.0 * dot( L3, n2 ) * n2;
 	const vec3 o3 = jahRayOrigin( P2, n2, carried, 0.0 );
 	JahRq q3;
 	JAH_RQ_INIT( q3, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), JAH_HIT_LOBE_MASK, o3, 0.0, L3,
@@ -212,8 +230,12 @@ vec3 jahHitRadianceStore( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, floa
 // the reflection's denoiser averages in Lumen's compressive space, where the mean of a 1 / p-spiky sample is biased low
 // (Jensen; measured: a roughness-0.12 mirror's slab 20 % dark) - REFUSED. The lights' direct lobe stays the store's (a
 // light is not geometry).
-// `P` the hit, `N` its geometric normal facing the ray's origin, `V` toward that origin, `carried` the distance P was
-// carried along (its float bound), `roughness` and `metal` the hit's (jahHitMaterial), `u` two uniforms (the draw).
+// `P` the hit, `N` its GEOMETRIC normal facing the ray's origin, `V` toward that origin, `carried` the distance P was
+// carried along (its float bound), `roughness` and `metal` the hit's (jahHitMaterial), `u` two uniforms (the draw). THE
+// LOBE IS THE SHADING NORMAL's (FLAT-MIRROR-1 stage 3: the vertex normals at the hit, jahHitSurfShadingNormal - a
+// smooth mesh's reflection showed its facets on the geometric one); N is the plane the ray leaves by (the origin's lift,
+// the fold of a draw below it, the picks' hemisphere): EVERY strategy takes the same pair ( S, N ) - the BRDF draw's
+// gain and density and both picks' weights - so the balance heuristic combines estimates of ONE lobe.
 #include "jah_rq_emitters.glsl"
 /// THE PICK's VIEW OF C2 (the reds' instrument, rq_reflect.comp jahPickSample): the last secondary ray's - its hit slot
 /// (0xFFFFFFFF an exit), its distance, the BRDF draw's part and the portal draw's part (every caller may ignore them)
@@ -241,7 +263,8 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 {
 	jahC2Seg[0] = jahC2Seg[1] = jahC2Seg[2] = vec4( 0.0 );
 	jahC2HitR = 0.0;
-	const float mu = clamp( dot( N, V ), 0.0, 1.0 );
+	const vec3 S = jahHitSurfShadingNormal( N, V );
+	const float mu = clamp( dot( S, V ), 0.0, 1.0 );
 	if( !( mu > 0.0 ) || !( metal.w > 0.0 || any( greaterThan( metal.xyz, vec3( 0.0 ) ) ) ) )
 		return vec3( 0.0 );
 	float sa, sb;
@@ -249,7 +272,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	const vec3 w = metal.xyz * sa + metal.w * sb;
 	if( !( max( w.x, max( w.y, w.z ) ) > 0.0 ) )
 		return vec3( 0.0 );
-	// THE DRAW: the hit's lobe toward V (its geometric normal: the store's own frame)
+	// THE DRAW: the hit's lobe toward V about its shading normal
 	const float alpha = max( roughness * roughness, 1e-6 );
 	const bool centre = alpha <= kMirrorPackAlpha;
 	vec3 L2;
@@ -259,17 +282,22 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	// balance heuristic is an expectation over every lobe draw, and returning here left them short by P_below x their parts
 	bool below = false;
 	if( centre )
-		L2 = reflect( -V, N );
+		L2 = reflect( -V, S );
 	else
 	{
 		vec3 T, B;
-		jahReflectFrame( N, T, B );
-		const vec3 Ve = vec3( dot( V, T ), dot( V, B ), dot( V, N ) );
+		jahReflectFrame( S, T, B );
+		const vec3 Ve = vec3( dot( V, T ), dot( V, B ), dot( V, S ) );
 		const vec3 Ht = jahGgxVndf( Ve, alpha, u );
-		L2 = reflect( -V, normalize( Ht.x * T + Ht.y * B + Ht.z * N ) );
-		below = !( dot( L2, N ) > 0.0 );
-		gain = below ? 0.0 : jahReflectGain( N, N, V, L2, alpha, sa + sb );
+		L2 = reflect( -V, normalize( Ht.x * T + Ht.y * B + Ht.z * S ) );
+		below = !( dot( L2, S ) > 0.0 );
 	}
+	// ...A DRAW UNDER THE GEOMETRIC PLANE (above the shaded one): folded about it, as the reflection's primary folds
+	// (rq_reflect.comp, READ_A W4) - its density the folded one, q( L ) = pv( L ) + pv( R_N L ), the gain's and the picks'
+	if( !below && dot( L2, N ) < 0.0 )
+		L2 -= 2.0 * dot( L2, N ) * N;
+	if( !centre )
+		gain = below ? 0.0 : jahReflectGain( S, N, V, L2, alpha, sa + sb );
 	// THE SKY's PORTALS (PHOTON-7 11-2 (6), the lead's ruling): the sky seen through an opening is a small emitter, so its
 	// share of this lobe is estimated by BOTH strategies at the balance heuristic - the BRDF draw's escape weighs
 	// q / ( q + p_l ), and one NEE draw toward the table's portals (jah_rq_emitters.glsl, kind portals) adds what it sees
@@ -284,7 +312,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 		const uint k1 = jahReflectPcg( k0 ^ 0xA54FF53Au );
 		const vec3 u3 = vec3( float( k0 & 0xFFFFFFu ) * ( 1.0 / 16777216.0 ), float( k1 & 0xFFFFu ) / 65536.0,
 							  float( k1 >> 16u ) / 65536.0 );
-		sky = jahNeePick( P, N, reflect( -V, N ), alpha, L2, true, u3, kJahNeeKindPortals );
+		sky = jahNeePick( P, N, reflect( -V, S ), alpha, L2, true, u3, kJahNeeKindPortals );
 	}
 	// THE LAMPS' IMAGES IN PLANAR NEAR-MIRRORS (PHOTON-7 11-2 (8), the lead's ruling): a lamp's glint in a mirror whose
 	// roughness the lamp's own angular size dominates (the host's gate, RayQueryTier::updateHitTable) is a near-delta
@@ -305,7 +333,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 										float( k5 >> 16u ) / 65536.0 ) );
 	}
 	// (the BRDF strategy's density at L2: none for a draw that left the surface)
-	const float qB = centre || below ? 0.0 : jahReflectFoldedPdf( N, N, V, L2, alpha );
+	const float qB = centre || below ? 0.0 : jahReflectFoldedPdf( S, N, V, L2, alpha );
 	const float wSkyB = centre || !( sky.pdfB > 0.0 ) ? 1.0 : qB / max( qB + sky.pdfB, 1e-30 );
 	// THE RAY: the one origin law off a hit on level 0 (no drawn surface's bound), to the world's exit
 	const vec3 o = jahRayOrigin( P, N, carried, 0.0 );
@@ -402,12 +430,12 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 										? jahRqT( qn, true ) : exitN );
 		if( !cutN && jahRqType( qn, true ) != JAH_RQ_HIT_TRIANGLE )   // (a cut ray is occluded: no sky)
 		{
-			const float qL = jahReflectFoldedPdf( N, N, V, sky.L, alpha );
+			const float qL = jahReflectFoldedPdf( S, N, V, sky.L, alpha );
 			const float ab = sa + sb;
 			if( ab > 1e-4 )
 			{
 				jahC2PickPortal = w * JAH_HIT_LOBE_SKY( sky.L, alpha, false ) *
-								  ( jahReflectFoldedTarget( N, N, V, sky.L, alpha ) / ( ab * max( qL + sky.pdfL, 1e-30 ) ) );
+								  ( jahReflectFoldedTarget( S, N, V, sky.L, alpha ) / ( ab * max( qL + sky.pdfL, 1e-30 ) ) );
 				c += jahC2PickPortal;
 			}
 		}
@@ -437,21 +465,14 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			{
 				const vec3 nI = knownI ? ( dot( wi, img.L ) > 0.0 ? -wi : wi ) : -img.L;
 				const vec3 gk = jahCardLampLobe( m.mirror, o + img.L * ti, nI, -img.L, m.lamp );
-				const float qL = jahReflectFoldedPdf( N, N, V, img.L, alpha );
+				const float qL = jahReflectFoldedPdf( S, N, V, img.L, alpha );
 				jahC2PickImage = w * gk *
-								 ( jahReflectFoldedTarget( N, N, V, img.L, alpha ) / ( ( sa + sb ) * max( qL + img.pdf, 1e-30 ) ) );
+								 ( jahReflectFoldedTarget( S, N, V, img.L, alpha ) / ( ( sa + sb ) * max( qL + img.pdf, 1e-30 ) ) );
 				c += jahC2PickImage;
 			}
 		}
 	}
 	return finite3( c ) ? clamp( c, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
-}
-
-vec3 jahHitRadiance( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float footprint,
-					 bool mirror, out bool ok )
-{
-	uint source;
-	return jahHitRadianceStore( slot, hitPos, hitNormal, dir, footprint, mirror, ok, source );
 }
 
 #endif   // JAH_RQ_HIT_RADIANCE_GLSL

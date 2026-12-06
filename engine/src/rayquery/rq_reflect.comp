@@ -684,7 +684,7 @@ bool screenAnswer( EyeImage e, EyeImage before, vec3 world, vec3 L, vec3 V, ivec
 /// resolve re-derives a neighbour's direction from.
 #include "jah_reflect_draw.glsl"
 
-/// THE RADIANCE AT A HIT is `jahHitRadiance` (jah_rq_hit_radiance.glsl): the
+/// THE RADIANCE AT A HIT is `jahHitRadianceStore` (jah_rq_hit_radiance.glsl): the
 /// CARD first, the VOXELS where no card answers — ONE function, read by this
 /// trace and by the gather's hits (PHOTON-GATHER-1d, GA-1e), whose header says
 /// what each read does. What this trace hands it is its FOOTPRINT, below.

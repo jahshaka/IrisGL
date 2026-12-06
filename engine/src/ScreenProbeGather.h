@@ -30,7 +30,7 @@
 // running mean). The trace stays the stratified sampler: reprojected importance
 // sampling was measured and refused (spikes/photon-gather-1c). SINCE
 // PHOTON-GATHER-1d: a hit reads its surface CARD first (the reflection's own
-// `jahHitRadiance`, GA-1e), and the row is ON BY TIER — `GiToggle::Auto`
+// `jahHitRadianceStore`, GA-1e), and the row is ON BY TIER — `GiToggle::Auto`
 // resolves through the tier table's gather row (GiParams.h `GiGatherFacts`: High
 // and Epic on, Medium at 36 rays, Low off). SINCE PHOTON-GA-VR: STEREO — a
 // two-eye target gathers per EYE in the same four dispatches (each eye its own
