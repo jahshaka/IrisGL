@@ -1,0 +1,55 @@
+#version 460
+// rtreflect.slew_law's GPU half (REDS-C8, the lead's ruling 8'): THE CODE-A-FRAME SLEW AS THE REFLECTION COMPILES IT - the
+// shipped refineSlew (jah_reflect_rest.glsl: the held output's walk, rq_reflect_filter.comp jahShow, and B2's refinement,
+// rq_reflect_temporal.comp) over a list of questions, one step each, for the suite to walk frame by frame and hold every
+// step's true display-code move against the exact curve (PostFx.h filmToneGrey and the sRGB encode). A test-only job:
+// nothing in a frame dispatches it (RayQueryTier::lawBlocking records it on its own command buffer and stalls on the answer).
+// ONE QUESTION: q = ( D, T, E, - ) - the shown answer D (a half), the answer T, the view's exposure E; u = ( 0, -, -, - ).
+// ITS ANSWER: a.x = refineSlew( D, T )'s channel (all three channels asked alike: a.y, a.z the same), a.w = 0; b = 0.
+// THE TABLES (binding 2, after the count; the host's for the default grade under a tonemap): the display's slope (64,
+// OgreRayQuery.cpp fillDisplaySlope), then its code nodes (256, fillDisplayCodes) - the reflection's own ReflectParams
+// display and displayCodes.
+#extension GL_GOOGLE_include_directive : require
+
+layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
+
+struct Question
+{
+	vec4 q;
+	uvec4 mode;
+};
+layout( std430, set = 0, binding = 0 ) readonly buffer QuestionBuf { Question questions[]; };
+struct Answer
+{
+	vec4 a;
+	vec4 b;
+};
+layout( std430, set = 0, binding = 1 ) writeonly buffer AnswerBuf { Answer answers[]; };
+layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf
+{
+	uint questionCount;
+	uint lawPad[3];
+	float lawTable[];
+};
+
+#include "jah_half_round.glsl"
+#include "jah_rq_finite.glsl"
+float gExposure = 1.0;
+#define JAH_DENOISE_EXPOSURE gExposure
+#include "jah_reflect_denoise.glsl"
+#define JAH_DISPLAY_LUT( i ) lawTable[( i )]
+#define JAH_DISPLAY_NODE( j ) lawTable[64 + ( j )]
+#include "jah_reflect_rest.glsl"
+
+void main()
+{
+	const uint i = gl_GlobalInvocationID.x;
+	if( i >= questionCount )
+		return;
+	const Question qu = questions[i];
+	gExposure = qu.q.z;
+	Answer an;
+	an.a = vec4( refineSlew( vec3( qu.q.x ), vec3( qu.q.y ) ), 0.0 );
+	an.b = vec4( 0.0 );
+	answers[i] = an;
+}

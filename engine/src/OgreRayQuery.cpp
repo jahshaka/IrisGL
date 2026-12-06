@@ -110,6 +110,7 @@
 #include "rayquery/rq_share_law_spv.h"
 #include "rayquery/rq_card_law_spv.h"
 #include "rayquery/rq_lobe_law_spv.h"
+#include "rayquery/rq_slew_law_spv.h"
 #include "rayquery/rq_sun_contact_spv.h"
 #include "rayquery/rq_area_vis_spv.h"
 #include "rayquery/rq_area_vis_resolve_spv.h"
@@ -1662,7 +1663,7 @@ private:
     VkShaderModule        mComposeModule = VK_NULL_HANDLE;
     VkDescriptorPool      mReflectPool = VK_NULL_HANDLE;
     /// The laws' harness (lawBlocking: gi.share_law, gi.card_law), one per GiLaw, made on first use.
-    static constexpr unsigned kGiLaws = 3u;
+    static constexpr unsigned kGiLaws = 4u;
     VkDescriptorSetLayout mLawSetLayout[kGiLaws] = {};
     VkPipelineLayout      mLawPipeLayout[kGiLaws] = {};
     VkShaderModule        mLawModule[kGiLaws] = {};
@@ -6310,14 +6311,20 @@ bool RayQueryTier::cardPickBlocking(OgreScene *scene, const std::vector<CardRead
 
 // THE LAWS' HARNESS (BISTRO-REST-1): a law's test-only job - rq_share_law.comp (gi.share_law: the shipped bounce share,
 // jah_rq_hit.glsl, over a fixture store), rq_card_law.comp (gi.card_law: a card texel's shipped stored terms, read and
-// move, jah_card_view.glsl) or rq_lobe_law.comp (gi.lobe_parity: the coupled lobe as the ray jobs compile it) - recorded on its own command buffer, submitted and waited on. Three storage buffers: the
-// questions, the answers, the count.
+// move, jah_card_view.glsl), rq_lobe_law.comp (gi.lobe_parity: the coupled lobe as the ray jobs compile it) or
+// rq_slew_law.comp (rtreflect.slew_law: the reflection's code-a-frame slew, REDS-C8) - recorded on its own command buffer,
+// submitted and waited on. Three storage buffers: the questions, the answers, the count and the law's table.
+namespace {
+void fillDisplaySlope(float (&out)[16][4], bool tonemap, const ImageGrade &g);
+void fillDisplayCodes(float (&out)[64][4], bool tonemap, const ImageGrade &g);
+}   // namespace
 bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out,
                                std::string &err) {
     out.clear();
     const unsigned l = unsigned(law);
     if (l >= kGiLaws) { err = "giLaw: no such law"; return false; }
-    static const char *const kLawNames[kGiLaws] = { "rayquery/share-law", "rayquery/card-law", "rayquery/lobe-law" };
+    static const char *const kLawNames[kGiLaws] = { "rayquery/share-law", "rayquery/card-law", "rayquery/lobe-law",
+                                                        "rayquery/slew-law" };
     if (!isOpen()) { err = "giLaw: the ray tier is not open"; return false; }
     if (questions.empty()) { err = "giLaw: no questions"; return false; }
     VkDescriptorSetLayout &setLayout = mLawSetLayout[l];
@@ -6342,9 +6349,11 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         pli.pSetLayouts = &setLayout;
         VkShaderModuleCreateInfo smi{};
         smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        smi.codeSize = law == GiLaw::Lobe ? sizeof(krq_lobeLawSpv)
+        smi.codeSize = law == GiLaw::Slew   ? sizeof(krq_slewLawSpv)
+                       : law == GiLaw::Lobe ? sizeof(krq_lobeLawSpv)
                        : law == GiLaw::Card ? sizeof(krq_cardLawSpv) : sizeof(krq_shareLawSpv);
-        smi.pCode = law == GiLaw::Lobe ? krq_lobeLawSpv : law == GiLaw::Card ? krq_cardLawSpv : krq_shareLawSpv;
+        smi.pCode = law == GiLaw::Slew   ? krq_slewLawSpv
+                    : law == GiLaw::Lobe ? krq_lobeLawSpv : law == GiLaw::Card ? krq_cardLawSpv : krq_shareLawSpv;
         if (vkCreatePipelineLayout(mVk, &pli, nullptr, &pipeLayout) != VK_SUCCESS ||
             vkCreateShaderModule(mVk, &smi, nullptr, &module) != VK_SUCCESS) {
             err = "giLaw: the harness pipeline could not be made";
@@ -6373,9 +6382,18 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         return false;
     }
     // THE COUNT, then THE STORE'S TABLE (MATERIAL-ENERGY-1 stage 4: the card law's read and relight take the shipped
-    // table, PhotonSpecularAlbedo::kTable, as every card read does; a law that reads none ignores it)
+    // table, PhotonSpecularAlbedo::kTable, as every card read does; a law that reads none ignores it) - or, for the slew
+    // law, THE DISPLAY's TABLES the reflection's ReflectParams carry: its slope, then its code nodes, at the default grade
+    // under a tonemap
     constexpr size_t kLawHead = 4u * sizeof(uint32_t);
-    const size_t tableBytes = sizeof(Ogre::PhotonSpecularAlbedo::kTable);
+    struct { float slope[16][4]; float codes[64][4]; } displayTables = {};   // (rq_slew_law.comp's lawTable[0..319])
+    if (law == GiLaw::Slew) {
+        fillDisplaySlope(displayTables.slope, true, ImageGrade{});
+        fillDisplayCodes(displayTables.codes, true, ImageGrade{});
+    }
+    const void *table = law == GiLaw::Slew ? static_cast<const void *>(&displayTables)
+                                           : static_cast<const void *>(Ogre::PhotonSpecularAlbedo::kTable);
+    const size_t tableBytes = law == GiLaw::Slew ? sizeof(displayTables) : sizeof(Ogre::PhotonSpecularAlbedo::kTable);
     if (!makeBuffer(kLawHead + tableBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cBuf, err)) {
         dropBuffer(qBuf); dropBuffer(aBuf);
         return false;
@@ -6389,7 +6407,7 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         std::memset(aBuf.mapped, 0, n * 8u * sizeof(float));
         const uint32_t head[4] = { uint32_t(n), 0u, 0u, 0u };
         std::memcpy(cBuf.mapped, head, kLawHead);
-        std::memcpy(static_cast<char *>(cBuf.mapped) + kLawHead, Ogre::PhotonSpecularAlbedo::kTable, tableBytes);
+        std::memcpy(static_cast<char *>(cBuf.mapped) + kLawHead, table, tableBytes);
     }
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
