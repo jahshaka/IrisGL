@@ -72,12 +72,16 @@ void OgreScene::setRefractionsActive(bool active) {
             auto *db = static_cast<Ogre::HlmsPbsDatablock *>(
                 hlmsPbs->getDatablock(Ogre::IdString(kv.second.datablockName)));
             if (!db) continue;
+            // (the block first, ours - applyPbr's rule: Ogre's factors, the alpha kept - then the mode, the block left)
+            Ogre::HlmsBlendblock want = *db->getBlendblock();
+            want.mSourceBlendFactor = Ogre::SBF_ONE;
+            want.mDestBlendFactor = active ? Ogre::SBF_ZERO : Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
+            want.setForceTransparentRenderOrder(active);
+            keepComposedAlpha(want);
+            if (want != *db->getBlendblock()) db->setBlendblock(want);
             db->setTransparency(db->getTransparency(),
                                 active ? Ogre::HlmsPbsDatablock::Refractive
-                                       : Ogre::HlmsPbsDatablock::Transparent);
-            Ogre::HlmsBlendblock keep = *db->getBlendblock();   // (setTransparency wrote the alpha factors: ruling 23)
-            keepComposedAlpha(keep);
-            db->setBlendblock(keep);
+                                       : Ogre::HlmsPbsDatablock::Transparent, true, false);
             syncCullTwins(kv.second);   // applyPbr reads mRefractionsActive
         }
     } JAH_CATCH(mError, );
@@ -257,6 +261,42 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
     // so the per-frame push costs nothing at an unchanged value.
     db->setReceiveShadows(p.receiveShadows);
     db->setUseEmissiveAsLightmap(p.emissiveAsLightmap);
+    // THE BLENDBLOCK, SET ONCE, BEFORE setTransparency (REDS-C8 ruling 23 and the read's leftover): every mode's colour
+    // factors are ours - Ogre's own for Fade (SRC_ALPHA / ONE_MINUS_SRC_ALPHA), Transparent (ONE / ONE_MINUS_SRC_ALPHA)
+    // and Refractive (ONE / ZERO, the transparent render order: OgreHlmsPbsDatablock.cpp setTransparency), SRC_ALPHA / ONE
+    // for Additive (Fade puts alpha in .a and the source factor scales the contribution by it), SBT_MODULATE, REPLACE
+    // for Opaque / Cutout - with a blended surface's ALPHA KEPT (keepComposedAlpha), and setTransparency below is told
+    // to leave it (changeBlendblock false): one swap and one flush, only when the block changes. Set first, so Ogre's
+    // check of an enabled transparency finds the block transparent already.
+    {
+        Ogre::HlmsBlendblock want = *db->getBlendblock();   // (its other fields - the A2C below - kept)
+        const bool refracts = p.alphaMode == PbrAlphaMode::Refractive && refractionsActive;
+        switch (p.alphaMode) {
+        case PbrAlphaMode::Blend:
+            want.mSourceBlendFactor = Ogre::SBF_SOURCE_ALPHA;
+            want.mDestBlendFactor   = Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
+            break;
+        case PbrAlphaMode::Glass:
+        case PbrAlphaMode::Refractive:   // (refracting: Ogre's ONE / ZERO, drawn in the transparent order; else glass)
+            want.mSourceBlendFactor = Ogre::SBF_ONE;
+            want.mDestBlendFactor   = refracts ? Ogre::SBF_ZERO : Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
+            break;
+        case PbrAlphaMode::Additive:
+            want.mSourceBlendFactor = Ogre::SBF_SOURCE_ALPHA;
+            want.mDestBlendFactor   = Ogre::SBF_ONE;
+            break;
+        case PbrAlphaMode::Modulate:
+            want.setBlendType(Ogre::SBT_MODULATE);
+            break;
+        case PbrAlphaMode::Opaque:
+        case PbrAlphaMode::Cutout:
+            want.setBlendType(Ogre::SBT_REPLACE);
+            break;
+        }
+        want.setForceTransparentRenderOrder(refracts);
+        if (isBlendedMode(p.alphaMode)) keepComposedAlpha(want);
+        if (want != *db->getBlendblock()) db->setBlendblock(want);
+    }
     switch (p.alphaMode) {
     case PbrAlphaMode::Opaque:
         db->setAlphaTest(Ogre::CMPF_ALWAYS_PASS);
@@ -275,14 +315,14 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
     case PbrAlphaMode::Blend:
         db->setAlphaTest(Ogre::CMPF_ALWAYS_PASS);
         // Fade = plain alpha blending (glTF BLEND); imports keep spec semantics.
-        db->setTransparency(p.alpha, Ogre::HlmsPbsDatablock::Fade);
+        db->setTransparency(p.alpha, Ogre::HlmsPbsDatablock::Fade, true, false);   // (the block: above)
         break;
     case PbrAlphaMode::Glass:
         db->setAlphaTest(Ogre::CMPF_ALWAYS_PASS);
         // Ogre's own words: "realistic transparency that preserves lighting
         // reflections (particularly specular on the edges). Great for glass."
         // Fade here was why authored glass looked merely faded.
-        db->setTransparency(p.alpha, Ogre::HlmsPbsDatablock::Transparent);
+        db->setTransparency(p.alpha, Ogre::HlmsPbsDatablock::Transparent, true, false);   // (the block: above)
         break;
     case PbrAlphaMode::Additive:
         db->setAlphaTest(Ogre::CMPF_ALWAYS_PASS);
@@ -304,7 +344,7 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
         // (setRefractionsActive owns that decision).
         db->setTransparency(p.alpha, refractionsActive
                                          ? Ogre::HlmsPbsDatablock::Refractive
-                                         : Ogre::HlmsPbsDatablock::Transparent);
+                                         : Ogre::HlmsPbsDatablock::Transparent, true, false);   // (the block: above)
         db->setRefractionStrength(p.refractionStrength);
         break;
     case PbrAlphaMode::Modulate:
@@ -315,8 +355,7 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
         db->setTransparency(1.0f, kTransparencyNone, true, false);
         break;
     }
-    // Additive/Modulate ride an explicit blendblock preset (setTransparency
-    // only knows alpha blending). NO BLENDED SURFACE WRITES DEPTH, in any mode: it
+    // NO BLENDED SURFACE WRITES DEPTH, in any mode: it
     // does not occlude what it blends over (PHOTON-7 10-4; gi.glass_pass). Ogre's
     // Fade and Transparent keep the macroblock's depth write, and in a DEPTH-ONLY
     // pass (the Atom stock depth between the id passes, OgreChain.cpp) a pane's
@@ -326,30 +365,6 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
     // indirect light. Managed idempotently both ways, the same discipline as the
     // culling macroblock above.
     {
-        const bool srcDest = p.alphaMode == PbrAlphaMode::Additive ||
-                             p.alphaMode == PbrAlphaMode::Modulate;
-        Ogre::HlmsBlendblock want = *db->getBlendblock();
-        if (p.alphaMode == PbrAlphaMode::Additive) {
-            // SRC_ALPHA/ONE, not SBT_ADD's ONE/ONE: Fade puts alpha in .a and
-            // the source factor scales the contribution by it.
-            want.mSeparateBlend = false;
-            want.mSourceBlendFactor      = Ogre::SBF_SOURCE_ALPHA;
-            want.mDestBlendFactor        = Ogre::SBF_ONE;
-            want.mSourceBlendFactorAlpha = Ogre::SBF_SOURCE_ALPHA;
-            want.mDestBlendFactorAlpha   = Ogre::SBF_ONE;
-        }
-        else if (p.alphaMode == PbrAlphaMode::Modulate)
-            want.setBlendType(Ogre::SBT_MODULATE);
-        else if (p.alphaMode == PbrAlphaMode::Opaque || p.alphaMode == PbrAlphaMode::Cutout)
-            want.setBlendType(Ogre::SBT_REPLACE);   // undo a previous Additive/Modulate
-        if (isBlendedMode(p.alphaMode) || p.alphaMode == PbrAlphaMode::Modulate) keepComposedAlpha(want);
-        const Ogre::HlmsBlendblock &cur = *db->getBlendblock();
-        if (want.mSourceBlendFactor != cur.mSourceBlendFactor ||
-            want.mDestBlendFactor != cur.mDestBlendFactor ||
-            want.mSourceBlendFactorAlpha != cur.mSourceBlendFactorAlpha ||
-            want.mDestBlendFactorAlpha != cur.mDestBlendFactorAlpha ||
-            want.mSeparateBlend != cur.mSeparateBlend)
-            db->setBlendblock(want);
         Ogre::HlmsMacroblock macro = *db->getMacroblock();
         const bool wantDepthWrite = !isBlendedMode(p.alphaMode);
         if (macro.mDepthWrite != wantDepthWrite) {
