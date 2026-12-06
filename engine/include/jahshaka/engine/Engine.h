@@ -1940,6 +1940,7 @@ protected:
     std::string mIdentityName;
     bool        mIdentityOffscreen = false;
     bool        mIdentityStandIn = false;   ///< OffscreenContract::PresentedStandIn at creation (presentsAsWindow)
+    bool        mIdentitySingleShot = false;   ///< PictureHistory::SingleShot at creation (its AA: plain SMAA)
     Scene      *mBoundScene = nullptr;
     PostFxDesc  mPushedPostFx;
     Colour      mPushedBackground;
@@ -2055,10 +2056,12 @@ public:
     /// `format`: the target's pixel format (RGBA8 by default) - a host drawing what a WINDOW will draw gives the
     /// window's (windowTargetShape), so the final passes' pipelines it builds are the window's. readPixels answers
     /// RGBA in every format.
+    /// `history`: SingleShot for a view that takes ONE picture (PictureHistory's note); fixed at birth.
     virtual View  *createOffscreenView(const std::string &name,
                                        unsigned width, unsigned height,
                                        const Colour &background, OffscreenContract contract,
-                                       TargetFormat format = TargetFormat::Rgba8Unorm) = 0;
+                                       TargetFormat format = TargetFormat::Rgba8Unorm,
+                                       PictureHistory history = PictureHistory::Frames) = 0;
     /// THE SHAPE A WINDOW's FINAL TARGET WILL HAVE, before any view is created on it (SHADER-SYSTEM-1 stage 7a, R4
     /// (A)): a TEMPORARY surface on `window` (the host's display connection, the one createView uses), the
     /// swapchain's own choice of format and its own validation of `requestedSamples` applied to it, the surface

@@ -801,7 +801,8 @@ Ogre::PixelFormatGpu ogreTargetFormat(TargetFormat f) {
 }  // namespace
 
 View *OgreEngine::createOffscreenView(const std::string &name, unsigned width, unsigned height,
-                                      const Colour &background, OffscreenContract contract, TargetFormat format) {
+                                      const Colour &background, OffscreenContract contract, TargetFormat format,
+                                      PictureHistory history) {
     // THE HOST'S CREATE IS A MESSAGE (U3 stage 4a, decision 39 b): the view is the host's handle at once (its id, name,
     // size); its target and chain are made at the drain (adoptOffscreenView), before the view's own record part.
     if (hostPosts()) {
@@ -819,11 +820,14 @@ View *OgreEngine::createOffscreenView(const std::string &name, unsigned width, u
         // THE CONTRACT BEFORE THE ADOPTION (PHOTON-7 stage 10-3): the view is the render thread's from the message
         // below, and no frame may see it without its contract (a setter's value would arrive as a later frame field).
         raw->initOffscreenContract(contract);
+        raw->declareHistory(history);
         raw->mTargetFormat = ogreTargetFormat(format);   // the same: before its first target (adoptOffscreenView)
         postedAsMessage([holder](OgreEngine &e) { return e.adoptOffscreenView(std::move(*holder)); });
         return raw;
     }
-    return createOffscreen(name, width, height, background, 1u, contract, ogreTargetFormat(format));
+    OgreView *v = createOffscreen(name, width, height, background, 1u, contract, ogreTargetFormat(format));
+    if (v) v->declareHistory(history);   // (the engine's own thread: no frame runs between these lines)
+    return v;
 }
 
 bool OgreEngine::windowTargetShape(NativeWindowHandle window, unsigned requestedSamples, WindowTargetShape &out) {
@@ -4955,11 +4959,12 @@ void OgreEngine::registerCommonMaterials() {
         const Ogre::RenderSystem::JahCompileCosts before = Ogre::RenderSystem::getJahCompileCosts();
         const auto t0 = std::chrono::steady_clock::now();
         chain::createSmaaPresets(mRoot);
+        chain::createSmaaSmooth();   // the smoothed SMAA's two quads and their multiview twins (AA-PROFILES-1 stage 3)
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         const Ogre::RenderSystem::JahCompileCosts after = Ogre::RenderSystem::getJahCompileCosts();
         Ogre::LogManager::getSingleton().logMessage(
-            "Jahshaka: SMAA presets 0-3 prepared up front in " + std::to_string(ms) + " ms (" +
+            "Jahshaka: SMAA presets 0-3 and the smoothing's quads prepared up front in " + std::to_string(ms) + " ms (" +
             std::to_string(after.shaderCompiles - before.shaderCompiles) + " compiled, the rest from the microcode cache)");
     }
 }

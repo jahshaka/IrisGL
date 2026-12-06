@@ -1880,6 +1880,10 @@ void updateSsao(Ogre::Camera *camera, unsigned aoWidth, unsigned aoHeight,
 void createSmaaPresets(Ogre::Root *root);
 /// The material of an SMAA pass (`base` = "SMAA/EdgeDetection", ...) in the set of `preset` (0-3).
 std::string smaaMaterial(const char *base, int preset);
+/// THE SMOOTHED SMAA's quads and their multiview twins, made up front beside the presets (AA-PROFILES-1 stage 3).
+void createSmaaSmooth();
+/// The smoothed SMAA's gate for the workspace about to draw: each eye open or shut, SMAA's `preset` (its dead-band).
+void pushSmaaSmooth(const bool eyeOpen[2], int preset);
 // ---- The per-frame push, per VIEW (CAMERA_LENS_SPEC §4) ------------------------
 //
 // Exposure, the bloom threshold, the AO kernel's camera terms: a handful of setNamedConstant
@@ -8059,6 +8063,11 @@ public:
     float meterSeconds() const override { return mMeterSecondsPushed; }
     /// The time the last globals push handed this view's HDR meter (applyViewGlobals' answer; -1 = no meter).
     float mMeterSecondsPushed = -1.0f;
+    /// THE SMOOTHED SMAA's EYE GATE, this frame (AA-PROFILES-1 stage 3; OgreView.cpp says the law): per eye, open when
+    /// the eye holds within one pixel's angle of turn and one travel quantum of the pose its gate last opened at; shut
+    /// (and re-anchored) otherwise, and on the first frame of a new workspace. Called once a frame, by the view's
+    /// ViewGlobalsListener, for a chain that smooths.
+    void smaaSmoothGates(bool open[2]);
     /// The BUILT chain carries the ray reflection (its recordReflect runs each frame it draws: the build's need).
     bool chainRayReflect() const { return mChainRayReflect; }
     /// ChainDesc::photonTerm as the definition was built: the opaque passes' term attachment exists (OgrePhotonView.cpp).
@@ -8072,6 +8081,8 @@ public:
     /// THE STAND-IN's IDENTITY AT BIRTH (TEST-STREAMLINE-1 3a item 2b; View::presentsAsWindow): set once, before the
     /// view is anyone's but its creator's - never after (setOffscreenContract refuses a change either way).
     void declareStandIn(OffscreenContract c) { mIdentityStandIn = c == OffscreenContract::PresentedStandIn; }
+    /// THE SINGLE SHOT's IDENTITY AT BIRTH (PictureHistory; AA-PROFILES-1 stage 3): set once, with the contract.
+    void declareHistory(PictureHistory h) { mIdentitySingleShot = h == PictureHistory::SingleShot; }
     float measuredExposureScale() const override;
 
     void setOverlay(const ViewOverlayDesc &d) override;
@@ -8581,6 +8592,11 @@ private:
     AtomCutStats mAtomCutStats;
     bool mAtomStatsValid = false;
     unsigned                   mWorkspaceGeneration = 0;
+    /// The smoothed SMAA's state (smaaSmoothGates): the workspace generation its histories were seeded in, and per eye
+    /// the pose its gate last opened at (the eye's view matrix and its projection's [1][1]; none = shut).
+    unsigned                   mSmaaSeededGeneration = ~0u;
+    Ogre::Matrix4              mSmaaAnchorView[2];
+    Ogre::Real                 mSmaaAnchorP11[2] = { 0, 0 };
     /// What `ChainDesc::rayReflect` was when the CURRENT workspace definition
     /// was built. The scene arrives AFTER the chain is first built (the
     /// constructor has no scene), and the project's ray row can change under a
@@ -8845,7 +8861,8 @@ public:
 
     View *createOffscreenView(const std::string &name, unsigned width, unsigned height,
                               const Colour &background, OffscreenContract contract,
-                              TargetFormat format = TargetFormat::Rgba8Unorm) override;
+                              TargetFormat format = TargetFormat::Rgba8Unorm,
+                              PictureHistory history = PictureHistory::Frames) override;
     bool windowTargetShape(NativeWindowHandle window, unsigned requestedSamples, WindowTargetShape &out) override;
     /// THE VR SESSION'S EYE PAIR (LAYERED-STEREO-1): an offscreen view whose target
     /// is BORN a two-layer array (one eye per layer, `eyeW` x `eyeH`), so the

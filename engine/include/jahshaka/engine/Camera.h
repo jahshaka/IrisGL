@@ -241,6 +241,13 @@ struct ViewPipDesc {
 /// the chain and the pass the window draws - SHADER-SYSTEM-1 stage 7a).
 enum class OffscreenContract { StillPicture, Live, PresentedStandIn };
 
+/// WHETHER A VIEW's PICTURE HAS A HISTORY (AA-PROFILES-1 stage 3; Engine::createOffscreenView's `history`, fixed at
+/// birth). SingleShot: the view exists to take ONE picture (the editor's photo, the Player's shot, a thumbnail, a
+/// preview's snapshot) - nothing earlier to smooth, so its anti-aliasing is plain SMAA where the document asks the
+/// smoothed SMAA (View::chainDesc). Frames: every other view, a StillPicture one included (the video recorder, the lab).
+/// Not the contract: the contract says whether the exposure meter keeps a history; this says what the AA may keep.
+enum class PictureHistory { Frames, SingleShot };
+
 /// Where a view's one-shot readback of its own presented frame stands
 /// (View::requestFrameCapture, CLOSE-SHOT-2). Idle = nothing asked; Armed = the
 /// next frame this view renders is the one copied; InFlight = that frame's copy

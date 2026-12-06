@@ -280,7 +280,9 @@ ChainDesc OgreView::chainDesc() const {
     // grain where there was a band. On the _SRGB contract (every runtime seen so
     // far) this term is false and the eye dithers like the desktop.
     d.ditherOff      = mPostFx.ditherOff || (mStereo && !vr::colourEncodedOnce());
-    d.aa             = mPostFx.aa;
+    // A SINGLE SHOT HAS NO HISTORY TO SMOOTH (AA-PROFILES-1 stage 3, the lead's ruling): plain SMAA, the converged
+    // picture of the smoothed method by its own design - the photo, the Player's shot, a thumbnail, a preview.
+    d.aa             = (mIdentitySingleShot && mPostFx.aa == AaMethod::SmaaSmoothed) ? AaMethod::Smaa : mPostFx.aa;
     d.aaQuality      = mPostFx.aaQuality;
     d.ssr            = mPostFx.ssr;
     d.ssrMaxDistance = mPostFx.ssrMaxDistance;
@@ -1238,6 +1240,53 @@ void OgreView::destroyBlankChain() {
             mBlankCamera = nullptr;
         }
     } JAH_CATCH(mError, );
+}
+
+// THE SMOOTHED SMAA's EYE GATE (AA-PROFILES-1 stage 3; the spec's OPEN CALL 4, and OPEN CALL 11 as proposed at the
+// signing). Per eye - the camera's own pose for a mono view, each eye's from its VrData in the pair (getVrViewMatrix /
+// getVrProjectionMatrix: one anchor and one bit per eye, read at gl_ViewIndex) - the gate is OPEN while the eye holds
+// within ONE PIXEL's ANGLE of turn (that eye's fov / its pixel height) and ONE TRAVEL QUANTUM (the eye travel that moves
+// a point at 1 m by one pixel: 2 / (|P11| H), the size of a pixel at 1 m) of the pose its gate last opened at, under
+// the same projection. Outside either it is SHUT for this frame (a = 1: plain SMAA, this frame's decision whole) and
+// the anchor moves to this pose. A still pose is never bit-exact in a headset (DOCS/traps/VR.md "A STILL POSE IS NEVER
+// BIT-EXACT IN VR"): the quanta, not equality, are the law. THE OPPOSITE CASE of "a moved camera is not a new view"
+// (traps engine/rays-and-reflection.md): the weights are not a radiance history - a moved eye sees new edges, and a
+// pixel takes this frame's decision whole. The first frame of a new workspace is shut: its histories are garbage until
+// that frame writes them. An orthographic eye: its turn quantum is the same 1 m pixel (no fov).
+void OgreView::smaaSmoothGates(bool open[2]) {
+    open[0] = open[1] = false;
+    const bool reseed = mSmaaSeededGeneration != mWorkspaceGeneration;
+    mSmaaSeededGeneration = mWorkspaceGeneration;
+    Ogre::Camera *cam = camera();
+    if (!cam) return;
+    const unsigned eyes = cam->getVrData() ? 2u : 1u;
+    const Ogre::Real pixels = Ogre::Real(std::max(1u, height()));
+    for (unsigned eye = 0; eye < eyes; ++eye) {
+        const Ogre::Matrix4 view = cam->getVrViewMatrix(eye);
+        const Ogre::Real p11 = std::abs(cam->getVrProjectionMatrix(eye)[1][1]);
+        const bool ortho = cam->getVrProjectionMatrix(eye)[3][3] == Ogre::Real(1);
+        const Ogre::Real travelQuantum = Ogre::Real(2) / (p11 * pixels);
+        const Ogre::Real turnQuantum = ortho ? travelQuantum : Ogre::Real(2) * std::atan(Ogre::Real(1) / p11) / pixels;
+        const Ogre::Matrix4 &anchor = mSmaaAnchorView[eye];
+        bool holds = !reseed && p11 > Ogre::Real(0) && mSmaaAnchorP11[eye] == p11;
+        if (holds) {
+            // THE TURN: two rotations differ by ||Ra - Rb||_F = 2 sqrt(2) sin(theta / 2) (no acos near 1: a pixel's angle
+            // is ~1e-3 rad, which a cosine in float cannot resolve).
+            Ogre::Real f = 0;
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c) f += (view[r][c] - anchor[r][c]) * (view[r][c] - anchor[r][c]);
+            const Ogre::Real turn =
+                Ogre::Real(2) * std::asin(std::min(Ogre::Real(1), std::sqrt(f) / Ogre::Real(2.0 * std::sqrt(2.0))));
+            const Ogre::Real travel = view.inverseAffine().getTrans().distance(anchor.inverseAffine().getTrans());
+            holds = turn <= turnQuantum && travel <= travelQuantum;
+        }
+        open[eye] = holds;
+        if (!holds) {
+            mSmaaAnchorView[eye] = view;
+            mSmaaAnchorP11[eye] = p11;
+        }
+    }
+    if (eyes == 1u) open[1] = open[0];   // a mono view's one entry (its quad reads .x only)
 }
 
 void OgreView::syncGlobalsListener() {

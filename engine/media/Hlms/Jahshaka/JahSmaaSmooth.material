@@ -1,0 +1,103 @@
+// THE SMOOTHED SMAA's TWO QUADS (AA-PROFILES-1 stage 3; OgreChain.cpp, the SMAA section; the shaders say the law).
+//
+//   Jahshaka/SmaaSmooth       unit 0 SMAA's weights (this frame), 1 the weights' history, 2 the tonemapped input,
+//                             3 the luma's history -> MRT: the smoothed weights, this frame's luma
+//   Jahshaka/SmaaHistoryCopy  unit 0 the smoothed weights, 1 this frame's luma -> MRT: the two histories
+//
+// Point fetches at the target's own texel. Their multiview twins (JahScreen.glsl) are made up front with SMAA's
+// presets (chain::createSmaaSmooth). Vulkan only.
+fragment_program Jahshaka/SmaaSmooth_ps_VK glslvk
+{
+	source JahSmaaSmooth_ps.glsl
+	enable_include_header true
+}
+fragment_program Jahshaka/SmaaSmooth_ps unified
+{
+	delegate Jahshaka/SmaaSmooth_ps_VK
+}
+
+fragment_program Jahshaka/SmaaHistoryCopy_ps_VK glslvk
+{
+	source JahSmaaHistoryCopy_ps.glsl
+	enable_include_header true
+}
+fragment_program Jahshaka/SmaaHistoryCopy_ps unified
+{
+	delegate Jahshaka/SmaaHistoryCopy_ps_VK
+}
+
+material Jahshaka/SmaaSmooth
+{
+	technique
+	{
+		pass
+		{
+			depth_check off
+			depth_write off
+			cull_hardware none
+
+			vertex_program_ref Ogre/Compositor/Quad_vs
+			{
+			}
+
+			fragment_program_ref Jahshaka/SmaaSmooth_ps
+			{
+				// Overwritten every frame, per view, by chain::pushSmaaSmooth. All zero = shut: plain SMAA.
+				param_named smaaSmoothGate float4 0 0 0 0
+			}
+
+			texture_unit weightsTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+			texture_unit historyTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+			texture_unit colourTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+			texture_unit lumaHistoryTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+		}
+	}
+}
+
+material Jahshaka/SmaaHistoryCopy
+{
+	technique
+	{
+		pass
+		{
+			depth_check off
+			depth_write off
+			cull_hardware none
+
+			vertex_program_ref Ogre/Compositor/Quad_vs
+			{
+			}
+
+			fragment_program_ref Jahshaka/SmaaHistoryCopy_ps
+			{
+			}
+
+			texture_unit smoothTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+			texture_unit lumaTexture
+			{
+				tex_address_mode	clamp
+				filtering			none
+			}
+		}
+	}
+}
