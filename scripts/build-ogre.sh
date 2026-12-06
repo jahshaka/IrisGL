@@ -47,7 +47,6 @@ SRC="$(one_spelling "${OGRE_SOURCE:-$REPO_ROOT/thirdparty/ogre-next}")"
 # workspace keeps its own convention until its docs migrate).
 PREFIX="$(one_spelling "${OGRE_PREFIX:-$REPO_ROOT/thirdparty/ogre-next-install}")"
 if [ "$(uname -s)" = "Darwin" ]; then
-    JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
     # macOS: Vulkan via MoltenVK (LunarG SDK — source its setup-env.sh first).
     # No X11 exists: OGRE_CONFIG_UNIX_NO_X11 drops XCB windowing (which would
     # otherwise default ON — CMake counts APPLE as UNIX) and forces the null
@@ -78,7 +77,6 @@ if [ "$(uname -s)" = "Darwin" ]; then
     # nothing and is the lowest we can honestly claim.
     PLATFORM_FLAGS="$PLATFORM_FLAGS -DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 else
-    JOBS="${JOBS:-$(nproc)}"
     # $ORIGIN so the INSTALLED Ogre libraries find their siblings beside
     # themselves, with no LD_LIBRARY_PATH and no help from the consumer.
     #
@@ -358,11 +356,20 @@ grep -q "OgreNextOverlay" "$SRC/build/build.ninja" || {
     exit 1
 }
 
-cmake --build "$SRC/build" -j"$JOBS"
+# THE BUILD's PLACE AND WIDTH (BUILD-PLACE-1; URGENT #66: two ninjas in one build dir lose its .ninja_deps; the lead's
+# ruling 25): the build runs under the box's build-slot.sh --run - its place held for the build's life only (at most two
+# builds on the box, one ninja a build dir), the box's measured width and ninja's load throttle appended to `cmake --build`.
+# The lead repo's tool, found as Studio's rig.sh finds the box root: JAH_LEAD_ROOT, else the user's own ~/Developer.
 # Outputs of targets the configure no longer has (a component switched off: GL3Plus,
 # the tools) stay in the build dir for ever otherwise — 63 MB of them per tree when
-# GL3Plus went (D6-FORK-TOOLING). Ninja knows exactly which they are.
-ninja -C "$SRC/build" -t cleandead > /dev/null
+# GL3Plus went (D6-FORK-TOOLING). Ninja knows exactly which they are: its cleandead
+# runs under the same place (it rewrites the build dir's .ninja_log).
+SLOT="${JAH_LEAD_ROOT:-$(getent passwd "$(id -u)" | cut -d: -f6)/Developer}/scripts/lead/build-slot.sh"
+[ -f "$SLOT" ] || { echo "no build-slot.sh at $SLOT - the box's lead tools place every build (JAH_LEAD_ROOT)" >&2; exit 2; }
+TREE="$(git -C "$REPO_ROOT" rev-parse --show-superproject-working-tree)"   # (the Studio tree whose lane builds: git's answer)
+TREE="$(one_spelling "${TREE:-$REPO_ROOT}")"
+bash "$SLOT" "$TREE" --build "$SRC/build" --run \
+    bash -c 'cmake --build "$0" "$@" && ninja -C "$0" -t cleandead > /dev/null' "$SRC/build"
 # `cmake --install` overwrites, it never REMOVES: a component switched off (or
 # a rename upstream) leaves its old .so behind for ever, and an orphan that no
 # longer has its dependencies installed beside it fails the gate below with a
