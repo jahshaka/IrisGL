@@ -12,8 +12,9 @@
 // the mode): 2 = the walk's first frame - every pixel's composite is HELD as it is, nothing shown changes; 1 = the walk -
 // a pixel the reflection ANSWERS this frame (ssrReflection.w > 0, ruling 17'' (a)) shows its held value moved at most
 // ONE DISPLAYED CODE a frame in every channel toward the live composite (jahWalkStep, jah_reflect_walk.glsl: the
-// tonemap pass's own colour path at the exposure, ruling 19), written into the composite and held; every other pixel
-// shows the live composite and holds it. So the
+// tonemap pass's own colour path at the exposure, ruling 19), written into the composite IN PLACE (the next frame's
+// reflection reads it: the walked colour at a walking pixel - the transient OgreRayQuery.cpp's binding 65 names) and
+// held; every other pixel shows the live composite and holds it. So the
 // release's re-rest and the cache refinements' re-rests (B2) reach the screen at a code a frame, and a real change -
 // which ends the walk at once on the host - shows in its first frame (what moves, moves).
 // SAME DESCRIPTOR SET as rq_reflect.comp - the same layout, the same bound set, the same Params.

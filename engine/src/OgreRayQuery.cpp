@@ -444,7 +444,12 @@ constexpr unsigned kReflectComposedBinding = kReflectWindowBinding + 1u;
 constexpr unsigned kReflectHeldBinding = kReflectComposedBinding + 1u;
 /// ...and THE SHOWN SCENE (65, REDS-C8 ruling 17; rq_reflect_walk.comp shownScene): ChainDesc::composedTexture THIS frame,
 /// as a storage image - the walk reads the live composite and writes the walked pixel into it (the held pixel stands in
-/// where the chain has none to walk: the walk is then never dispatched).
+/// where the chain has none to walk: the walk is then never dispatched). THE TRANSIENT IT NAMES (ruling 21'): the write is
+/// IN PLACE, so while a desktop walk runs the composed scene (63) the next frame reads holds the WALKED colour at the
+/// walking pixels - a mirror seen in a mirror reflects the walked colour, off the truth by at most the walk's remaining
+/// distance, at rest only, gone at the hold (the held picture is the truth). The trade, VR first: a picture of its own
+/// would cost a per-eye full-resolution image and a full-screen copy every frame on every ray chain, VR included, for a
+/// walk a stereo view never runs.
 constexpr unsigned kReflectShownBinding = kReflectHeldBinding + 1u;
 static_assert(kReflectBindings == kReflectShownBinding + 1u, "the shown scene is the reflection set's last binding");
 /// THE COMPACT PATH'S BOUND L (the lead's ruling): 16,384 texels - at or below this count last frame the rest's tail runs
