@@ -491,6 +491,22 @@ void jahPanesPush( inout JahPanes p, JahPane s )
 			jahRqConfirm( q );                                                                        \
 	JAH_RQ_LOOP_END_
 
+/// THE LOOP of a ray that PASSES the panes as a crossing ray does but lists none (REFLECT-ESTIMATOR-1 stage 3: the
+/// reflection's NEE ray, whose first opaque hit and escape must be its BRDF ray's - JAH_RQ_PROCEED_PANES's - so the two
+/// strategies read one light along a direction): a pane candidate is never confirmed, an alpha-tested one where its mask
+/// is solid. `cut` a bool the caller declares and reads first.
+#define JAH_RQ_PROCEED_PAST_PANES( q, cut )                                                           \
+	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
+		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                        \
+			( uint( jahRqPaneWord( q, false ) ) & kJahPaneOn ) == 0u &&                                  \
+			jahAlphaSolid( uint( jahRqCustomIndex( q, false ) ),                                        \
+						   uint( jahRqInstanceId( q, false ) ),                                         \
+						   uint( jahRqGeometry( q, false ) ),                                           \
+						   uint( jahRqPrimitive( q, false ) ),                                          \
+						   jahRqBary( q, false ) ) )                                                    \
+			jahRqConfirm( q );                                                                        \
+	JAH_RQ_LOOP_END_
+
 JahPanes jahPanesNone()
 {
 	JahPanes p;

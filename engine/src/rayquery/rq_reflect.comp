@@ -913,23 +913,31 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// (gainB 0; q 0 below the surface), but the NEE's half of the heuristic is an expectation over EVERY lobe draw - drawn
 	// only on a VNDF draw that stayed above, the pair fell short by P_below x E[ NEE ] (engine.reflect_mis_expectation).
 	// There w_b is moot (the BRDF part is 0 by gainB) and q + p_l may be 0 (the guard).
+	// THE PICK TAKES EVERY KIND (REFLECT-ESTIMATOR-1 stage 3; jah_rq_emitters.glsl jahReflectNeePick): the emitters, the
+	// sky's portals and the lamps' images in one draw, each kind's component of the light at its own balance weight - the
+	// emission at the first hit (w_b against p_E), the sky at an escape (against p_P), an image's lamp lobe at its mirror's
+	// hit (against that image's own p_k). Stage 1 named the image: a lamp's glint in a mirror found by rare BRDF draws
+	// (worldB's walk noise, photon-glass's highlight at a tenth of its reference). The same one ray.
 	const bool neeArm = p.knobs.w > 0.5 && p.denoiser.w < 0.5;
 	JahNeePick nee;
 	nee.ok = false; nee.W = 0.0; nee.pdfB = 0.0; nee.L = geomN; nee.pdfL = 0.0; nee.slot = 0xFFFFFFFFu;
+	nee.pdfBSky = 0.0; nee.index = 0u;
 	float neeQB = 0.0;
 	if( neeArm && !centre )
 	{
-		nee = jahNeePick( world, geomN, reflect( -V, worldN ), lobeAlpha, L, true,
-						  jahNeeSample3( seedPix, frame + uint( p.denoiser.z ) ), kJahNeeKindEmitters );
+		nee = jahReflectNeePick( world, geomN, L, jahNeeSample3( seedPix, frame + uint( p.denoiser.z ) ) );
 		if( nee.W > 0.0 && vndf )
 			neeQB = jahReflectFoldedPdf( worldN, geomN, V, L, lobeAlpha );
 	}
 	const bool neeActive = nee.W > 0.0;          // this sample is an NEE + MIS pair
 	const float neeWb = neeActive && neeQB + nee.pdfB > 0.0 ? neeQB / ( neeQB + nee.pdfB ) : 1.0;
+	const float neeWbSky = neeActive && neeQB + nee.pdfBSky > 0.0 ? neeQB / ( neeQB + nee.pdfBSky ) : 1.0;
 	const float neeQL = nee.ok ? jahReflectFoldedPdf( worldN, geomN, V, nee.L, lobeAlpha ) : 0.0;
 	const bool neeTrace = neeActive && nee.ok && neeQL > 0.0;    // (a draw under the surface is a sample of 0: no ray)
 	float neeVouch = 0.0;   // the screen's vouch along L_l (Both)
 	vec3 neeEb = vec3( 0.0 );   // E at the BRDF's hit (only where p_l( L ) > 0)
+	vec3 neeImgB = vec3( 0.0 );   // the images' components at the BRDF's hit, each at its own ( 1 - w_b ) (stage 3)
+	vec3 neeSkyB = vec3( 0.0 );   // the sky at the BRDF's escape, through the fog's transmittance (stage 3)
 	traced = vec3( 0.0 );
 	ok = false;
 	// How far this ray went: the hit's distance, or — for a ray that
@@ -1145,6 +1153,23 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// the hit as the NEE reads its own (jahHitSurf is this hit's).
 			if( neeActive && nee.pdfB > 0.0 && !recFar && p.denoiser.w < 0.5 )
 				neeEb = jahNeeEmission( reflectFootprint( lobeAlpha, t ) );
+			// ...AND THE IMAGES' COMPONENTS IT HOLDS (stage 3): each image whose mirror this hit is, its lamp's lobe here
+			// (jahCardLampLobe, the pick's own function) at ( 1 - w_b ), w_b against that image's own density p_k
+			if( neeActive && !recFar && p.denoiser.w < 0.5 )
+			{
+				JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
+				const uint nE = jahEmitterCount();
+				for( uint i = 0u; i < nE; ++i )
+				{
+					const uint b = T.u[5] + i * kJahEmitterWords;
+					if( T.u[b + 7u] != kJahImageSlot || T.u[b + 5u] != recSlot )
+						continue;
+					const float pk = jahImagePdfAt( i, world, geomN, L, nee.W );
+					if( pk > 0.0 )
+						neeImgB += jahCardLampLobe( recSlot, origin + L * t, hitN, -L, T.u[b + 6u] ) *
+								   ( 1.0 - neeQB / max( neeQB + pk, 1e-30 ) );
+				}
+			}
 			// THE MEDIA ALONG THE REFLECTION (PHOTON-I-1, the one law jah_fog_along.glsl):
 			// the hit's light crossed the leg from the hit to the REFLECTING SURFACE — not
 			// to the ray's lifted origin — and the colour pass fogs the eye's leg, which the
@@ -1177,10 +1202,14 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		else
 		{
 			// (4) THE SKY: nothing near, nothing far.
-			traced = paneLight + through * jahFogAlongSky( skyRadiance( L, lobeAlpha, centre ), world.y, L,
-														   length( world - thisEye.camPos ) );
+			const vec3 sky = skyRadiance( L, lobeAlpha, centre );
+			const float eyeS = length( world - thisEye.camPos );
+			traced = paneLight + through * jahFogAlongSky( sky, world.y, L, eyeS );
 			ok = true;
 			photonSource = 3u;
+			// ...the portals' component (stage 3): the sky through the fog's transmittance (the pick's own function)
+			if( neeActive && nee.pdfBSky > 0.0 )
+				neeSkyB = jahFogAlongSky( sky, world.y, L, eyeS ) - jahFogAlongSky( vec3( 0.0 ), world.y, L, eyeS );
 		}
 	}
 	// THE BLEND (1): the screen's share and the ray's, one sample - its distance the shares' mean, so the hit history's
@@ -1207,16 +1236,23 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	screenRadiance *= gainB;
 	// ---- THE NEE's SAMPLE AND THE PAIR COMBINED (11-1b) -------------------------------------------------------------------
 	// ONE CLOSEST-HIT RAY along L_l (the near copies, then the far ones for an escape - the BRDF ray's own route, so E( L )
-	// is one function of the direction), where the screen does not vouch for it whole.
+	// is one function of the direction), where the screen does not vouch for it whole. It PASSES THE PANES as the BRDF ray
+	// does (stage 3: JAH_RQ_PROCEED_PAST_PANES - a pane confirmed here was a hit the BRDF ray never has, so an emitter, a
+	// mirror or the sky behind glass read 0 on this strategy alone). The kind drawn says which component it reads: the
+	// emitters the emission at the first hit, a portal the sky at an escape, an image its lamp's lobe at its mirror.
 	vec3 neePart = vec3( 0.0 ), recDelta = vec3( 0.0 );
 	float neeT = 0.0;
 	bool neeHitMoving = false;
 	if( neeTrace && neeVouch < 1.0 )
 	{
+		const bool neeSky = nee.slot == kJahPortalSlot, neeImage = nee.slot == kJahImageSlot;
+		JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
+		const uint neeRow = T.u[5] + nee.index * kJahEmitterWords;   // (an image's: word 5 its mirror, 6 its lamp)
+		const uint neeMirror = neeImage ? T.u[neeRow + 5u] : 0xFFFFFFFFu;
 		JahRq nq;
 		JAH_RQ_INIT( nq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, nee.L, maxT );
 		bool cutNee = false, cutNeeFar = false;
-		JAH_RQ_PROCEED( nq, cutNee )
+		JAH_RQ_PROCEED_PAST_PANES( nq, cutNee )
 		vec3 El = vec3( 0.0 );
 		bool neeHit = false, neeFar = false;
 		uint nSlot = 0u, nPrim = 0u, nGeom = 0u;
@@ -1235,7 +1271,13 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			vec3 nN = -nee.L;
 			const bool nKnown = jahHitGeometricNormal( nSlot, nGeom, nPrim, nToWorld, nee.L, nN );
 			jahHitSurf = JahHitSurface( nSlot, nGeom, nPrim, nBary, nToWorld, neeT, false, nKnown );
-			El = jahNeeEmission( reflectFootprint( lobeAlpha, neeT ) );
+			if( neeImage )
+			{
+				if( nSlot == neeMirror )
+					El = jahCardLampLobe( nSlot, origin + nee.L * neeT, nN, -nee.L, T.u[neeRow + 6u] );
+			}
+			else if( !neeSky )
+				El = jahNeeEmission( reflectFootprint( lobeAlpha, neeT ) );
 		}
 		else if( p.screen2.w > maxT )
 		{
@@ -1243,7 +1285,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			JahRq nqFar;
 			JAH_RQ_INIT( nqFar, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, p.screen2.z, nee.L,
 								   p.screen2.w );
-			JAH_RQ_PROCEED( nqFar, cutNeeFar )
+			JAH_RQ_PROCEED_PAST_PANES( nqFar, cutNeeFar )
 			if( !cutNeeFar && jahRqType( nqFar, true ) == JAH_RQ_HIT_TRIANGLE )
 			{
 				neeHit = true;
@@ -1252,22 +1294,30 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 				nSlot = uint( jahRqCustomIndex( nqFar, true ) );
 			}
 		}
-		if( any( greaterThan( El, vec3( 0.0 ) ) ) )
+		const bool neeEscaped = !cutNee && !cutNeeFar && !neeHit;
+		const float eyeD = length( world - thisEye.camPos );
+		vec3 ElT = vec3( 0.0 );
+		if( neeSky && neeEscaped )
+			// (the portals' component: the sky at the escape through the fog's transmittance - the BRDF escape's own)
+			ElT = jahFogAlongSky( skyRadiance( nee.L, lobeAlpha, false ), world.y, nee.L, eyeD ) -
+				  jahFogAlongSky( vec3( 0.0 ), world.y, nee.L, eyeD );
+		else if( any( greaterThan( El, vec3( 0.0 ) ) ) )
 		{
 			const float lenL = length( origin + nee.L * neeT - world );
-			const float eyeD = length( world - thisEye.camPos );
-			const vec3 ElT = max( jahFogAlong( El, world.y, nee.L, lenL, eyeD ) -
-									  jahFogAlong( vec3( 0.0 ), world.y, nee.L, lenL, eyeD ),
-								  vec3( 0.0 ) );
-			// (at the NEE direction's own gain: the target t( L_l ) = q( L_l ) gain( L_l ), 11-2 (1))
+			ElT = max( jahFogAlong( El, world.y, nee.L, lenL, eyeD ) - jahFogAlong( vec3( 0.0 ), world.y, nee.L, lenL, eyeD ),
+					   vec3( 0.0 ) );
+		}
+		// (at the NEE direction's own gain: the target t( L_l ) = q( L_l ) gain( L_l ), 11-2 (1))
+		if( any( greaterThan( ElT, vec3( 0.0 ) ) ) )
 			neePart = ( 1.0 - neeVouch ) * ElT * ( neeQL / ( neeQL + nee.pdfL ) ) *
 					  reflectGainAt( worldN, geomN, V, nee.L, lobeAlpha );
-		}
-		// THE CONE'S HIT RATE (the lead's condition): the NEE rays, and those whose first hit is the target drawn
+		// THE CONE'S HIT RATE (the lead's condition): the NEE rays, and those that met the target drawn - an emitter's
+		// slot, an image's mirror, a portal's escape
 		if( JAH_HIT_ON )
 		{
 			const uint nRays = subgroupAdd( 1u );
-			const uint nHits = subgroupAdd( neeHit && !neeFar && nSlot == nee.slot ? 1u : 0u );
+			const bool met = neeSky ? neeEscaped : neeHit && !neeFar && nSlot == ( neeImage ? neeMirror : nee.slot );
+			const uint nHits = subgroupAdd( met ? 1u : 0u );
 			if( subgroupElect() )
 			{
 				atomicAdd( jahHitBuf[10], nRays );
@@ -1284,17 +1334,22 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	}
 	if( neeActive )
 	{
-		// THE BRDF's SHARE OF THE EMISSION IT FOUND taken out where the NEE covers it: ( 1 - v ) ( 1 - w_b ) E T
+		// THE BRDF's SHARE OF THE LIGHT IT FOUND taken out where the pick covers it: ( 1 - v ) ( 1 - w_b ) x each component
+		// through the fog's transmittance - the emission at its hit, the images' lamp lobes there (each at its own w_b, in
+		// neeImgB), or the sky at its escape (stage 3)
 		vec3 corrB = vec3( 0.0 );
-		if( slotHit && any( greaterThan( neeEb, vec3( 0.0 ) ) ) )
+		const float vb = screenHit ? blendVouch : 0.0;
+		if( slotHit && any( greaterThan( neeEb + neeImgB, vec3( 0.0 ) ) ) )
 		{
-			const float vb = screenHit ? blendVouch : 0.0;
 			const float lenB = length( origin + L * hitT - world );
 			const float eyeD = length( world - thisEye.camPos );
-			corrB = -gainB * ( 1.0 - vb ) * ( 1.0 - neeWb ) *
-					max( jahFogAlong( neeEb, world.y, L, lenB, eyeD ) - jahFogAlong( vec3( 0.0 ), world.y, L, lenB, eyeD ),
+			const vec3 found = ( 1.0 - neeWb ) * neeEb + neeImgB;
+			corrB = -gainB * ( 1.0 - vb ) *
+					max( jahFogAlong( found, world.y, L, lenB, eyeD ) - jahFogAlong( vec3( 0.0 ), world.y, L, lenB, eyeD ),
 						 vec3( 0.0 ) );
 		}
+		else if( any( greaterThan( neeSkyB, vec3( 0.0 ) ) ) )
+			corrB = -gainB * ( 1.0 - vb ) * ( 1.0 - neeWbSky ) * neeSkyB;
 		if( record )
 			recDelta = corrB + neePart;
 		else if( finite3( traced ) )

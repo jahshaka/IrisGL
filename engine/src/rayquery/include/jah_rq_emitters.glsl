@@ -29,14 +29,15 @@
 const uint kJahEmitterWords = 12u;
 const uint kJahEmitterMax = 96u;   // (the tier cap 64 emitters + kMaxPortals 16 portals + 16 lamp images, 11-2 (8))
 /// A PORTAL (PHOTON-7 11-2 (6), RayQueryTier::updatePortals): an opening to the sky in the table's emitter form, slot
-/// this word - the reflection's emitter NEE skips it, C2's sky NEE (jah_rq_hit_radiance.glsl) takes portals alone; each
-/// strategy's density p_l is its own kind's (`portals` below)
+/// this word - C2's sky NEE (jah_rq_hit_radiance.glsl) takes portals alone, the reflection's pick (jahReflectNeePick) every
+/// kind; each strategy's density p_l is its own kind's (`portals` below)
 const uint kJahPortalSlot = 0xFFFFFFFFu;
 /// A LAMP's IMAGE IN A PLANAR NEAR-MIRROR (PHOTON-7 11-2 (8); RayQueryTier::updateHitTable): the lamp reflected through
-/// the mirror's plane, its sphere the lamp's widened by the mirror's lobe - C2's image draw takes these alone; its words
+/// the mirror's plane, its sphere the lamp's widened by the mirror's lobe - C2's image draw takes these alone, the
+/// reflection's pick (jahReflectNeePick) every kind; its words
 /// 5 / 6 hold the mirror's instance slot and the lamp's index in the light table (uint bits), word 4 its weight
 const uint kJahImageSlot = 0xFFFFFFFEu;
-/// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters (the reflection's NEE), the sky's portals (C2's sky NEE);
+/// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters, the sky's portals (C2's sky NEE);
 /// kJahNeeKindGather the emitters BY THE GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: words 8-11, the mesh's true
 /// radius; the world caches' gathers, jah_gather_trip.glsl)
 const uint kJahNeeKindEmitters = 0u, kJahNeeKindPortals = 1u, kJahNeeKindImages = 2u, kJahNeeKindGather = 3u;
@@ -151,6 +152,8 @@ struct JahNeePick
 	vec3 L;
 	float pdfL;   // p_l( L )
 	uint slot;    // the chosen target's (the hit-rate counter's)
+	float pdfBSky;   // (jahReflectNeePick alone: the portals' density at Lb; pdfB is then the emitters')
+	uint index;      // (jahReflectNeePick alone: the chosen target's table index - an image's mirror and lamp)
 };
 /// THE TARGETS' WALK (the pick's (1) and (3), and the gather's cosine rays' density, jah_gather_trip.glsl): W, the sum of
 /// Lmax_e Omega_e over the kind's gated targets, and - returned - the sum of Lmax_e over those whose set holds L (haveL):
@@ -182,6 +185,8 @@ JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb
 	o.L = g;
 	o.pdfL = 0.0;
 	o.slot = 0xFFFFFFFFu;
+	o.pdfBSky = 0.0;
+	o.index = 0u;
 	const uint n = jahEmitterCount();
 	if( n == 0u )
 		return o;
@@ -349,6 +354,119 @@ float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 	e.r = m.r;
 	const JahEmitterCone k = jahEmitterConeFrom( e, x );
 	return jahImageCounts( m, k, x, g ) && jahEmitterConeHolds( k, g, Lb ) ? m.lmax / W : 0.0;
+}
+
+/// THE REFLECTION's PICK OVER EVERY KIND (REFLECT-ESTIMATOR-1 stage 3: stage 1 named a LAMP's IMAGE in a mirror, found by
+/// the reflection's own BRDF draws, as worldB's walk noise and photon-glass's highlight). ONE draw among ALL the table's
+/// targets - the emitters, the sky's portals and the lamps' images - with probability w / W, w = lmax Omega (an image's
+/// lmax its weight, word 4), W the sum over every kind; one ray. A target COUNTS at x where its kind's gate says: an image
+/// by jahImageCounts (x on the lamp's side of its mirror), every other by jahEmitterGate. EACH KIND ESTIMATES ITS OWN
+/// COMPONENT of the light along a direction by the balance heuristic against the BRDF draw:
+///   the emitters  the first surface's emission (jahNeeEmission),  p_E( L ) = the sum of lmax over the emitters whose set
+///                 holds L, over W;
+///   the portals   the sky an escaped ray reads,                    p_P( L ) = the same sum over the portals, over W;
+///   image k       its lamp's lobe at its mirror's hit (jahCardLampLobe), p_k( L ) = lmax_k / W where its set holds L -
+///                 its own component's alone (jahImagePdfAt), as C2's image draw.
+/// Each component's density is P( its kind's targets ) x their cones', so each pair - the BRDF draw and the pick's draws
+/// of that kind - is the balance heuristic of that component alone; the shared W is the pick's only coupling.
+/// pdfB / pdfBSky: the BRDF direction Lb's emitter and portal densities (an image's is read at the BRDF draw's hit, which
+/// names the mirror: jahImagePdfAt with this W); pdfL: the chosen target's own component's density at L; slot its slot
+/// word, index its table index.
+struct JahTarget
+{
+	bool counts;
+	float lmax;
+	JahEmitterCone k;
+	uint slot;
+};
+JahTarget jahTargetAt( uint i, vec3 x, vec3 g )
+{
+	const JahEmitter e = jahEmitterAt( i, false );
+	JahTarget t;
+	t.k = jahEmitterConeFrom( e, x );
+	t.slot = e.slot;
+	t.lmax = e.lmax;
+	t.counts = e.lmax > 0.0 && jahEmitterGate( t.k, g, g, 0.0 );
+	if( e.slot == kJahImageSlot )
+	{
+		const JahImage m = jahImageAt( i );
+		t.lmax = m.lmax;
+		t.counts = jahImageCounts( m, t.k, x, g );
+	}
+	return t;
+}
+JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 Lb, vec3 u )
+{
+	JahNeePick o;
+	o.ok = false;
+	o.W = 0.0;
+	o.pdfB = 0.0;
+	o.pdfBSky = 0.0;
+	o.L = g;
+	o.pdfL = 0.0;
+	o.slot = 0xFFFFFFFFu;
+	o.index = 0u;
+	const uint n = jahEmitterCount();
+	// (1) W over every kind, and the BRDF direction's emitter and portal sums
+	float sumE = 0.0, sumP = 0.0;
+	for( uint i = 0u; i < n; ++i )
+	{
+		const JahTarget t = jahTargetAt( i, x, g );
+		if( !t.counts )
+			continue;
+		o.W += t.lmax * t.k.omega;
+		if( t.slot != kJahImageSlot && jahEmitterConeHolds( t.k, g, Lb ) )
+		{
+			if( t.slot == kJahPortalSlot )
+				sumP += t.lmax;
+			else
+				sumE += t.lmax;
+		}
+	}
+	if( !( o.W > 0.0 ) || !( o.W < 3.0e38 ) )
+		return o;
+	o.pdfB = sumE / o.W;
+	o.pdfBSky = sumP / o.W;
+	// (2) THE PICK, and its draw (the last counting target takes the remainder: a sum's rounding never leaves it empty)
+	const float target = u.x * o.W;
+	float acc = 0.0, chosenLmax = 0.0;
+	bool picked = false, any = false;
+	JahEmitterCone chosen;
+	for( uint i = 0u; i < n && !picked; ++i )
+	{
+		const JahTarget t = jahTargetAt( i, x, g );
+		if( !t.counts )
+			continue;
+		acc += t.lmax * t.k.omega;
+		chosen = t.k;
+		chosenLmax = t.lmax;
+		o.slot = t.slot;
+		o.index = i;
+		any = true;
+		picked = target < acc;
+	}
+	if( !any )
+		return o;
+	{
+		// uniform in the cone around its axis, or in the hemisphere above g (an image is never `inside`: it does not count)
+		const vec3 axis = chosen.inside ? g : chosen.axis;
+		const float cosMax = chosen.inside ? 0.0 : chosen.cosMax;
+		vec3 T, B;
+		jahReflectFrame( axis, T, B );
+		o.L = jahConeDraw( axis, T, B, cosMax, u.y, u.z );
+	}
+	// (3) THE CHOSEN KIND's OWN DENSITY at L: an image's its own cone's, an emitter's or a portal's over every target of
+	// its kind whose set holds L
+	if( o.slot == kJahImageSlot )
+		o.pdfL = jahEmitterConeHolds( chosen, g, o.L ) ? chosenLmax / o.W : 0.0;
+	else
+	{
+		float Wk;
+		o.pdfL = jahNeeWalk( x, g, g, 0.0, o.L, true, o.slot == kJahPortalSlot ? kJahNeeKindPortals : kJahNeeKindEmitters,
+							 Wk ) / o.W;
+	}
+	o.ok = o.pdfL > 0.0;
+	return o;
 }
 
 /// THE NEE's THREE DRAWS (the pick, the direction's two), keyed on the sample's seed pixel and index like the lobe's draw
