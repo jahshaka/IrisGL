@@ -10041,11 +10041,13 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
 
     // ...and the prepass's shadow / roughness pair (PHOTON-7 stage 7, 7-3: the rough specular's roughness), the
     // reflection's own read of it - every prepass chain declares it (OgreChain.cpp, the prepass block)
-    Ogre::TextureGpu *shadowRoughTex = nullptr;
+    // ...and its own roughness (RLH1-S4: the surface's identity byte, before the geometric specular AA widens it)
+    Ogre::TextureGpu *shadowRoughTex = nullptr, *ownRoughTex = nullptr;
     try {
         shadowRoughTex = node->getDefinedTexture(Ogre::IdString("jahSsrShadowRough"));
+        ownRoughTex = node->getDefinedTexture(Ogre::IdString("jahOwnRough"));
     } catch (Ogre::Exception &) { return; }
-    if (!shadowRoughTex) return;
+    if (!shadowRoughTex || !ownRoughTex) return;
 
     GatherInputs in;
     in.scene = scene;
@@ -10053,6 +10055,7 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     in.normals = normalTex;
     in.depth = depthTex;
     in.shadowRough = shadowRoughTex;
+    in.ownRough = ownRoughTex;
     // THE ROUGH SPECULAR'S GATE (7-3): where the view TRACES its reflection, the reflection owns the lobe up to its
     // cutoff less its feather (the composite's full confidence, rq_reflect_filter.comp's gate) and the probes' lobe is
     // the environment term above it; a view with no traced reflection (Low, Medium, the march alone) takes the lobe

@@ -197,7 +197,10 @@ constexpr unsigned kIntegrateStreakCurBinding = kIntegrateStreakPrevBinding + 1u
 /// the lobe's history was made on, flipped with it.
 constexpr unsigned kIntegrateRoughSurfPrevBinding = kIntegrateStreakCurBinding + 1u;
 constexpr unsigned kIntegrateRoughSurfCurBinding = kIntegrateRoughSurfPrevBinding + 1u;
-constexpr unsigned kIntegrateBindings = kIntegrateRoughSurfCurBinding + 1u;
+/// ...and THE PREPASS's OWN ROUGHNESS (59, RLH1-S4): the material's alpha before the geometric specular AA widened it -
+/// the surface word's byte (jahOwnRough, JahOwnRough_piece_ps.any).
+constexpr unsigned kIntegrateOwnRoughBinding = kIntegrateRoughSurfCurBinding + 1u;
+constexpr unsigned kIntegrateBindings = kIntegrateOwnRoughBinding + 1u;
 /// THE HIT SET's PLACE IN THE INTEGRATE SET (rq_probe_integrate.comp's bindings): the TLAS, the volumes by kind, the sky,
 /// the card read's four and its view term's seven, the geometric normal's two, the record's four, the hit's surface two.
 constexpr HitSetSlots kIntegrateHitSlots = {
@@ -211,7 +214,7 @@ constexpr HitSetSlots kIntegrateHitSlots = {
     49u,
     50u,
 };
-static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding == 51u && kIntegrateBindings == 59u,
+static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding == 51u && kIntegrateBindings == 60u,
               "the integrate's hit set: the card read's view term fills 36 - 42, the set ends at 50, the sky "
               "visibility at 51");
 /// THE PACKED HISTORY TEXEL (PHOTON-GA-VR): rg32ui, 8 bytes a pixel for each half
@@ -222,9 +225,9 @@ constexpr unsigned kHistoryTexelBytes = 8u;
 /// specular's output, the lobe's history pair and its rest mean (14 - 17, 7-3); the sky visibility (51, 10-4 R11); and
 /// the rough history's surface pair (57, 58, ROUGH-LOBE-HISTORY-1 2A).
 constexpr unsigned kIntegrateStorageImages = 12u;
-static_assert(kIntegrateBindings == 14u + kIntegrateStorageImages + kHitSetBindings,
+static_assert(kIntegrateBindings == 15u + kIntegrateStorageImages + kHitSetBindings,
               "the integrate set: four inputs, nine storage images, the counter, the field's two atlases, the "
-              "roughness and the prefiltered maps, the hit set, the rest's clock and cells");
+              "roughness and the prefiltered maps, the hit set, the rest's clock and cells, the own roughness");
 /// THE ROUGH SPECULAR'S LEVELS (PHOTON-7 stage 7, 7-3, the lead's ruling B; rq_probe_filter.comp's job 3): the probes'
 /// maps prefiltered at perceptual roughness 0.3, 0.5 and 0.7 (a lobe sharper than 0.3 reads the first level: the 8 x 8
 /// hemisphere resolves no sharper one), and DiffuseLerp's two ends (Lumen's) - from 0.6 the lobe hands over linearly
@@ -562,6 +565,8 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
             t[b] = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             counts[b] = 1u;
         }
+        t[kIntegrateOwnRoughBinding] = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;   // the own roughness (59, RLH1-S4)
+        counts[kIntegrateOwnRoughBinding] = 1u;
         if (!makeLayout(kIntegrateBindings, t, counts, mIntegrateLayout, "integrate")) return false;
     }
     {   // rq_probe_resume.comp (PHOTON-7 stage 8B, B1): one layout for its five jobs
@@ -1667,9 +1672,11 @@ void ScreenProbeGather::notePipelinesFailed(const std::string &err) {
 }
 
 void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
-    if (mFailed || !in.scene || !in.sceneMgr || !in.hits.tlas || !in.normals || !in.depth || !in.shadowRough) return;
+    if (mFailed || !in.scene || !in.sceneMgr || !in.hits.tlas || !in.normals || !in.depth || !in.shadowRough ||
+        !in.ownRough)
+        return;
     if (!in.width || !in.height) return;
-    // THE GUARD (RayInputGuard.h, GATHER-HANG-1 stage 2): the frame's INPUT views - the prepass's three, the photon
+    // THE GUARD (RayInputGuard.h, GATHER-HANG-1 stage 2): the frame's INPUT views - the prepass's four, the photon
     // overlay, the field's two atlases, the hit set - are made BEFORE any state this frame advances (the view's age, its rest, its
     // flip): a texture not resident or with no image refuses the dispatch, said once, counted, and the frame is
     // incomplete (PublishedFrame::Completeness bit 5). The cache answers the later lookups of the same views.
@@ -1678,7 +1685,8 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     const VkImageView normalsView = mHost.gatherView(in.normals, detail::RayViewKind::LayerSampled);
     const VkImageView depthView = mHost.gatherView(in.depth, detail::RayViewKind::LayerSampled);
     const VkImageView shadowRoughView = mHost.gatherView(in.shadowRough, detail::RayViewKind::LayerSampled);
-    if (!mHost.gatherInputsMade("the probe gather", { normalsView, depthView, shadowRoughView })) return;
+    const VkImageView ownRoughView = mHost.gatherView(in.ownRough, detail::RayViewKind::LayerSampled);
+    if (!mHost.gatherInputsMade("the probe gather", { normalsView, depthView, shadowRoughView, ownRoughView })) return;
     const VkImageView photonView =
         in.photonOverlay ? mHost.gatherView(in.photonOverlay, detail::RayViewKind::LayerStorage) : VK_NULL_HANDLE;
     if (in.photonOverlay && !mHost.gatherInputsMade("the probe gather (the photon overlay)", { photonView })) return;
@@ -2221,6 +2229,11 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     shadowRough.sampler = mHost.gatherPointSampler();
     shadowRough.imageView = shadowRoughView;
     shadowRough.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    // ...AND ITS OWN ROUGHNESS (RLH1-S4: the surface word's byte), point-sampled the same way
+    VkDescriptorImageInfo ownRough{};
+    ownRough.sampler = mHost.gatherPointSampler();
+    ownRough.imageView = ownRoughView;
+    ownRough.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     {   // the placement set
         VkWriteDescriptorSet w[kPlaceBindings] = {};
@@ -2451,6 +2464,8 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
             w[kIntegrateRoughSurfPrevBinding + k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             w[kIntegrateRoughSurfPrevBinding + k].pImageInfo = &surfInfo[k];
         }
+        w[kIntegrateOwnRoughBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;   // (RLH1-S4)
+        w[kIntegrateOwnRoughBinding].pImageInfo = &ownRough;
         vkUpdateDescriptorSets(mHost.gatherDevice(), kIntegrateBindings, w, 0, nullptr);
     }
 
@@ -2600,7 +2615,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         if (in.photonOverlay)
             solver.resolveTransition(trans, in.photonOverlay, Ogre::ResourceLayout::Uav,
                                      Ogre::ResourceAccess::Write, computeStage);
-        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough })
+        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.ownRough })
             solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture,
                                      Ogre::ResourceAccess::Read, computeStage);
         // THE HIT SET (the one order: hitSetTransitions), and the rest's brick masks

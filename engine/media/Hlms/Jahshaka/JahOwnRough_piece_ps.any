@@ -1,0 +1,25 @@
+// THE SURFACE's OWN ROUGHNESS (RLH1-S4, the lead's ruling 4 of spikes/rlh1-s4/RULINGS.md): the prepass writes a
+// THIRD colour target, R8_UNORM (OgreChain.cpp, jahOwnRough), holding the material's own GGX alpha in the encoding of
+// the shadow / roughness target's y (alpha - 0.001) x 1.001001 - taken BEFORE the fork's geometric specular
+// anti-aliasing widens it by the shading normal's screen derivatives (800.PixelShader_piece_ps.any, the normal map
+// branch right after this hook). The widened alpha is per pixel and VIEW-DEPENDENT: on a normal-mapped surface in
+// motion its byte changes every frame, so the gather's history keyed on it restarted about 78 % of such pixels every
+// frame (spikes/rlh1-s4/MEASURE.md). This byte is the surface's identity: the screen-probe integrate's surface word
+// (rq_probe_integrate.comp, jah_probe_history.glsl jahRoughOwnSurface) reads it; the lobe, the reflection and the
+// shading pass still read the widened alpha from the shadow / roughness target.
+// The hook is upstream's custom_ps_posSampleNormal: after SampleRoughnessMap and the decals, before the widening, in
+// every prepass pixel shader that writes the G-buffer (PBS and Atom insert the same body). The output is declared
+// after the built-in ones (custom_ps_output_types), so it takes the next location: 2, the RTV's third attachment.
+// NOT IN A CARD CAPTURE (JahCardCapture_piece_ps.any declares its own outputs from location 2 in the same hook; the
+// capture's RTV has no such target), NOT IN THE HIT DECODE (its own property), NOT IN A DEPTH-ONLY prepass (no
+// colour targets). No other file defines these two hooks in a prepass: JahPhotonView's output types are not a
+// prepass's. Spelled out, with no directive mark in any comment: the Hlms parser reads them there.
+@property( hlms_prepass && !hlms_render_depth_only && !hlms_shadowcaster && !jah_card_capture && !atom_hit_mode )
+@piece( custom_ps_output_types )
+	#define outPs_ownRough outOwnRough
+	layout(location = @counter(rtv_target)) out midf outOwnRough;
+@end
+@piece( custom_ps_posSampleNormal )
+	outPs_ownRough = saturate( ( pixelData.roughness - _h( 0.001 ) ) * _h( 1.001001 ) );
+@end
+@end
