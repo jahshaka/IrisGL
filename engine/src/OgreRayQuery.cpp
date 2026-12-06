@@ -2031,6 +2031,9 @@ private:
         unsigned eyes = 1u, eyeWidth = 0u, eyeHeight = 0u;
         /// The view's BUILT chain carries the Photon term view's attachment (OgreView::chainPhotonTerm, PHOTON-7-9A M4).
         bool photonTerm = false;
+        /// recordReflect bound the composed picture on the view's last traced frame (REFLECT-ESTIMATOR-1 0d: what the
+        /// M3 rule's one call DID, published as HitListView::composedRead)
+        bool composedRead = false;
         uint32_t readCapacity = 0u, firstCapacity = 0u;
         /// The largest demand of a retired frame that overflowed its list, not yet taken (takeHitOverflow).
         unsigned long long overflowDemand = 0ull;
@@ -7866,6 +7869,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         auto hit = mHits.find(key);
         if (hit != mHits.end()) restHits = &hit->second;
     }
+    if (restHits) restHits->composedRead = composedTex != nullptr;   // (0d: the binding as the trace takes it, below)
     bool hold = false, restBreak = false;
     {
         // THE NAMED KEY (commit 8, PREFLIGHT_R section 3: E12's whole-struct hash deleted - it took every member a
@@ -13428,6 +13432,7 @@ void RayQueryTier::hitStatsInto(const OgreScene *scene, RayQueryStatus &st) cons
         RayQueryStatus::HitListView v;
         v.eyes = hv.eyes;
         v.photonTerm = hv.photonTerm;
+        v.composedRead = hv.composedRead;
         v.eyeWidth = hv.eyeWidth;
         v.eyeHeight = hv.eyeHeight;
         v.firstCapacity = hv.firstCapacity;

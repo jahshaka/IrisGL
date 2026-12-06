@@ -244,6 +244,7 @@ struct RayQueryStatus {
     struct HitListView {
         unsigned eyes = 1u;
         bool photonTerm = false;
+        bool composedRead = false;   ///< its last trace bound the composed picture (the M3 rule: never letterboxed; RE-1 0d)
         unsigned eyeWidth = 0u, eyeHeight = 0u;
         unsigned long long firstCapacity = 0ull;
         unsigned long long capacity = 0ull;

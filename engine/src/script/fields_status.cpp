@@ -792,6 +792,7 @@ const Table<RayQueryStatus::HitListView> &Record<RayQueryStatus::HitListView>::t
     static const Table<RayQueryStatus::HitListView> t({
         JAH_FIELD(RayQueryStatus::HitListView, eyes),
         JAH_FIELD(RayQueryStatus::HitListView, photonTerm),
+        JAH_FIELD(RayQueryStatus::HitListView, composedRead),
         JAH_FIELD(RayQueryStatus::HitListView, eyeWidth),
         JAH_FIELD(RayQueryStatus::HitListView, eyeHeight),
         JAH_FIELD(RayQueryStatus::HitListView, firstCapacity),
