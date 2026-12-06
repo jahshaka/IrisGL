@@ -5636,8 +5636,6 @@ private:
         std::vector<Ogre::uint32> billboardHandles;   // live handles, dense, in order
         std::string               billboardDatablockName;
         unsigned                  billboardCapacity = 0;
-        /// the last pushed quads' digest (FNV-1a of their bytes): a push that changes none moves no raster serial
-        unsigned long long        billboardDigest = 0;
         // Engine-simulated particle system (PARTICLES_FX2_SPEC): the def is NOT
         // uniquely owned — it outlives the node and returns to mParticleDefPool
         // (there is no destroyParticleSystemDef). The INSTANCE is ours to

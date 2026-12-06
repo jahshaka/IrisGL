@@ -8157,10 +8157,15 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         //  (3) A MOVED INSTANCE (motion.w's own counters: a mover's slot or a pose moved in the last two frames - read
         //      directly, so the measuring arm reflect.motion off does not hide one).
         //  (4) THE RASTER-CHANGE SERIAL (ruling 17'' (b), OgreScene::rasterChangeSerial): what the picture shows but no
-        //      ray reads - an editor helper's item, material, transform or visibility; a billboard set; a decal; a
-        //      particle system live in the scene (every frame its clock runs); the cloud sheet's scroll (every frame it
-        //      moves: its GI follows only at the capture cadence, OgreSky.cpp tickCloudClock); a clocked material (a UV
-        //      scroll or a custom shader piece reads the scene clock: every frame the clock runs).
+        //      ray reads - an editor helper's item, material, transform or visibility; a decal; a DISTORTION particle
+        //      system live in the scene (every frame its clock runs: a warp, no coverage); the cloud sheet's scroll
+        //      (every frame it moves: its GI follows only at the capture cadence, OgreSky.cpp tickCloudClock); a clocked
+        //      material (a UV scroll or a custom shader piece reads the scene clock: every frame the clock runs - THE
+        //      WAIT IT KEEPS, ruling 22': a reflected clocked material is a real change, so while one draws the walk
+        //      never runs and a release waits for it, rtreflect.walk_real_change.clocked).
+        //      NOT ON IT (ruling 22'): a SCENE particle system or billboard set - it MARKS the pixels it covers in the
+        //      composite's alpha (OgreParticles.cpp markCoverage) and the walk shows those live, so the walk and the
+        //      release run under live particles.
         // NOT A REAL CHANGE, and not here: the measured exposure, the tonemap, the looks and the AA profile all run AFTER
         // the walk on its output (a change of them is never lagged); a distortion object holds no clock
         // (JahDistortion_ps.glsl reads none: its edits are material edits, (1)); video textures: the engine has none.

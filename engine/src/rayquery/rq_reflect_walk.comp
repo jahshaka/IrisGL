@@ -64,7 +64,11 @@ void main()
 	if( p.stereo.y < 1.5 && imageLoad( ssrReflection, px ).w > 0.0 )
 	{
 		const vec4 held = imageLoad( heldOutput, px );
-		if( finite3( held.xyz ) && finite3( live.xyz ) )
+		// THE COVERAGE MARK (ruling 22'): a scene particle or billboard covering the pixel THIS frame or the last one
+		// (the held pixel keeps last frame's mark in its w) - live, never walked: never smeared, and a particle that
+		// left the pixel is never walked out of it. Under a translucent cover the release's step shows unwalked by
+		// ( 1 - coverage ) of it (under an additive one, whole).
+		if( live.w >= 1.0 && held.w >= 1.0 && finite3( held.xyz ) && finite3( live.xyz ) )
 		{
 			shown = vec4( jahWalkStep( held.xyz, max( live.xyz, vec3( 0.0 ) ), ( vec2( px.xy ) + 0.5 ) / vec2( fullRes ) ),
 						  live.w );

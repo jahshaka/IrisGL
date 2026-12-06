@@ -201,6 +201,17 @@ void fillInterpStages(const float *srcTimes, const T *srcValues, unsigned count,
     }
 }
 
+/// THE COVERAGE MARK (REDS-C8, the lead's ruling 22'; rq_reflect_walk.comp): a scene particle or billboard draws INTO
+/// the composite (RQ 15, the opaque or the blended pass), so it marks the pixels it covers in the composite's alpha -
+/// dst.a <- dst.a x (1 - src.a), the colour's blend untouched - and the shown pixel's walk never walks a covered pixel
+/// (it shows the live composite there): a particle is never smeared, and needs no raster-change serial - the release
+/// fires under live particles. (No picture carries the mark: OgreView::readPixels and the frame capture are opaque.)
+void markCoverage(Ogre::HlmsBlendblock &blend) {
+    blend.mSeparateBlend = true;
+    blend.mSourceBlendFactorAlpha = Ogre::SBF_ZERO;
+    blend.mDestBlendFactorAlpha = Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
+}
+
 }  // namespace
 
 bool OgreScene::createBillboardSet(NodeId id, TextureId texId, bool additiveBlend,
@@ -242,6 +253,7 @@ bool OgreScene::createBillboardSet(NodeId id, TextureId texId, bool additiveBlen
         } else {
             blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
         }
+        if (!overlay) markCoverage(blend);   // (a scene set draws inside the composite: THE COVERAGE MARK)
         auto *db = static_cast<Ogre::HlmsUnlitDatablock *>(hlmsUnlit->createDatablock(
             Ogre::IdString(dbName), dbName, macro, blend, Ogre::HlmsParamVec()));
         db->setUseColour(true);
@@ -316,19 +328,6 @@ bool OgreScene::setBillboards(NodeId id, const BillboardInstance *data, size_t c
             n.billboards->deallocBillboard(n.billboardHandles.back());
             n.billboardHandles.pop_back();
         }
-        // (REDS-C8 ruling 17'' (b): quads that moved are a raster change; an unchanged re-push is none)
-        {
-            unsigned long long digest = 1469598103934665603ull ^ count;
-            const unsigned char *bytes = reinterpret_cast<const unsigned char *>(data);
-            for (size_t i = 0; i < count * sizeof(BillboardInstance); ++i) {
-                digest ^= bytes[i];
-                digest *= 1099511628211ull;
-            }
-            if (digest != n.billboardDigest) {
-                n.billboardDigest = digest;
-                noteRasterChange();
-            }
-        }
         for (size_t i = 0; i < n.billboardHandles.size(); ++i) {
             const BillboardInstance &src = data[i];
             // The shader spans the quad pos +/- dim: dim is the HALF extent.
@@ -350,7 +349,7 @@ bool OgreScene::destroyBillboardSet(NodeId id) {
     JAH_HOST_CALL("Scene::destroyBillboardSet");
     auto it = mNodes.find(id);
     if (it == mNodes.end() || !it->second.billboards) return false;
-    JAH_TRY { releaseBillboards(it->second); it->second.billboardDigest = 0; noteRasterChange(); return true; } JAH_CATCH(mError, false);
+    JAH_TRY { releaseBillboards(it->second); return true; } JAH_CATCH(mError, false);
 }
 
 // ---- The helper overlay queue (kHelperOverlayRenderQueue) -----------------
@@ -531,6 +530,7 @@ std::string OgreScene::ensureParticleDatablock(Node &n, const ParticleSystemDesc
         blend.mAlphaToCoverage = alphaHash ? Ogre::HlmsBlendblock::A2cEnabledMsaaOnly
                                            : Ogre::HlmsBlendblock::A2cDisabled;
     }
+    if (!d.distortion) markCoverage(blend);   // (the distortion field is not the scene: its own RG/A meaning)
     db->setMacroblock(macro);
     db->setBlendblock(blend);
     db->setAlphaHashing(alphaHash);
@@ -819,7 +819,7 @@ bool OgreScene::setParticleSystem(NodeId id, const ParticleSystemDesc &d) {
         // reaches it.
         n.particleDistortion = d.distortion;
         n.particleDef->setVisibilityFlags(n.shown ? particleVisibilityBits(n) : 0u);
-        noteRasterChange();   // (REDS-C8 ruling 17'' (b))
+        if (d.distortion) noteRasterChange();   // (a distortion system warps the composite: ruling 22' keeps it a real change)
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -829,20 +829,26 @@ bool OgreScene::removeParticleSystem(NodeId id) {
     JAH_HOST_CALL("Scene::removeParticleSystem");
     auto it = mNodes.find(id);
     if (it == mNodes.end() || !it->second.particleDef) return false;
-    JAH_TRY { releaseParticleSystem(it->second); noteRasterChange(); return true; } JAH_CATCH(mError, false);
+    JAH_TRY {
+        if (it->second.particleDistortion) noteRasterChange();   // (ruling 22': a scene system's pixels are marked)
+        releaseParticleSystem(it->second);
+        return true;
+    } JAH_CATCH(mError, false);
 }
 
-// THE RASTER's CLOCKED CHANGE (REDS-C8 ruling 17'' (b)): a particle system with live particles on a shown node moves
-// the picture every frame the scene's clock runs (ParticleSystemManager2 steps by the frame delay OgreEngine sets from
-// the scene's time, applyFrameDelta - the one meaning of scene time) - and no reflection ray reads a particle - so it
-// moves the raster-change serial every such frame. A paused clock moves no particle. ASKED AFTER THE SIMULATION (ruling
+// THE RASTER's CLOCKED CHANGE (REDS-C8 rulings 17'' (b), 22'): a DISTORTION particle system with live particles on a
+// shown node warps the composite every frame the scene's clock runs (ParticleSystemManager2 steps by the frame delay
+// OgreEngine sets from the scene's time, applyFrameDelta - the one meaning of scene time) - no reflection ray reads it,
+// and its warp is no coverage the walk can see - so it moves the raster-change serial every such frame. A SCENE system
+// marks the pixels it covers instead (markCoverage) and never moves the serial. A paused clock moves no particle. ASKED AFTER THE SIMULATION (ruling
 // 20 (d): the reflection's record, inside the frame's passes, reads the count this frame's simulation left - an
 // emission's first frame included).
 void OgreScene::tickRasterClock() {
     if (mParticleNodeIds.empty() || !(mClock.dt > 0.0)) return;
     for (NodeId id : mParticleNodeIds) {
         auto it = mNodes.find(id);
-        if (it == mNodes.end() || !it->second.shown || !it->second.particleDef) continue;
+        if (it == mNodes.end() || !it->second.shown || !it->second.particleDef || !it->second.particleDistortion)
+            continue;
         if (it->second.particleDef->getNumSimdActiveParticles() > 0u) {
             noteRasterChange();
             return;
