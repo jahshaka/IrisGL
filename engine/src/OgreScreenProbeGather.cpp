@@ -756,11 +756,11 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
     if (!mHost.gatherMakeImage(restW, restH, 1u, VK_FORMAT_R16G16B16A16_SFLOAT, v.roughRest, v.roughRestMemory,
                                v.roughRestView, err))
         return false;
-    // ...AND THE SURFACE IT WAS MADE ON (ROUGH-LOBE-HISTORY-1 2A, stage 3): the word beside each half - the G-buffer's
-    // roughness byte and the facing code (jah_probe_history.glsl jahFacingCode), an exact integer (R16_UINT: the rest law
-    // compares the word's bits) - 2 bytes a pixel an eye
+    // ...AND THE SURFACE IT WAS MADE ON (ROUGH-LOBE-HISTORY-1 2A, stage 3; RLH1-S4): the word beside each half - the own
+    // roughness byte, the normal's code and the widened byte (jah_probe_history.glsl), an exact integer (R32_UINT: the rest
+    // law compares the word's bits) - 4 bytes a pixel an eye
     for (unsigned k = 0; k < 2u; ++k)
-        if (!mHost.gatherMakeImage(in.width, in.height, v.layers, VK_FORMAT_R16_UINT, v.roughSurf[k], v.roughSurfMemory[k],
+        if (!mHost.gatherMakeImage(in.width, in.height, v.layers, VK_FORMAT_R32_UINT, v.roughSurf[k], v.roughSurfMemory[k],
                                    v.roughSurfView[k], err))
             return false;
     // THE COUNTER: the demand (one word, read back), the integrate's four (words 1-4), and then each eye's row's count
@@ -854,7 +854,7 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
                   pixels * 8ull + v.historyBytes + (unsigned long long)restW * restH * 8ull +
                   1ull * v.atlasW * v.atlasH * 4ull * v.prefilteredLayers + pixels * 8ull + pixels * 2ull * 4ull +
                   (unsigned long long)restW * restH * 8ull + pixels * 1ull +   // (+ the sky visibility, 1 byte a pixel)
-                  pixels * 2ull + pixels * 4ull +   // (+ the streak pair, 8B, and the rough surface word pair, stage 3)
+                  pixels * 2ull + pixels * 8ull +   // (+ the streak pair, 8B, and the rough surface word pair, stage 3)
                   (unsigned long long)v.uniformProbes * (kCellStateWords + kCellStoreWords) * 4ull +
                   clockWordsOf(v.gridW, v.gridH) * 4ull;   // (+ the cells' rest, 8B B1: 568 B a cell; the pyramids as sized)
     v.targetsReady = true;

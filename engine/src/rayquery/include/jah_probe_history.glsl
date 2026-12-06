@@ -37,34 +37,37 @@ void unpackGeom( uint g, out float dist, out bool foliage, out uint count, out f
 	coverage = float( g >> 26u ) / 63.0;
 }
 
-/// THE ROUGH HISTORY's SURFACE WORD (ROUGH-LOBE-HISTORY-1 stage 3; the R16_UINT pair beside the rough history): bits 0-7
-/// the material's OWN roughness byte (RLH1-S4: the prepass's jahOwnRough, before the geometric specular AA widens it -
-/// the widened alpha is per pixel and per view, so a normal map in motion changed it every frame), bits 8-15 THE
-/// FACING - the pixel's shading normal as a full-sphere octahedral
-/// code (jah_oct_dir.glsl), 4 bits an axis, an exact integer. ONE function makes the code; RoughLobeCarry.h
-/// roughFacingCode mirrors it (source.rough_lobe_transport pins the two).
+/// THE ROUGH HISTORY's SURFACE WORD (ROUGH-LOBE-HISTORY-1 stage 3; RLH1-S4: the R32_UINT pair beside the rough history),
+/// an exact integer: bits 0-7 the material's OWN roughness byte (the prepass's jahOwnRough, before the geometric specular
+/// AA widens it - the widened alpha is per pixel and per view, so a normal map in motion changed it every frame: the
+/// surface's identity), bits 8-23 THE NORMAL - the pixel's shading normal as a full-sphere octahedral code
+/// (jah_oct_dir.glsl), 8 bits an axis - and bits 24-31 THE WIDENED BYTE, the alpha the history was blended at (the shadow /
+/// roughness target's y at 8 bits): the normal and the roughness the lobe's history is TRANSPORTED from
+/// (rq_probe_integrate.comp, roughLobeNow). ONE function makes the code; RoughLobeCarry.h roughFacingCode mirrors it
+/// (source.rough_lobe_transport pins the two).
 uint jahFacingCode( vec3 n )
 {
-	const uvec2 q = uvec2( clamp( jahOctEncode( n ) * 0.5 + 0.5, vec2( 0.0 ), vec2( 1.0 ) ) * 15.0 + 0.5 );
-	return q.x | ( q.y << 4u );
+	const uvec2 q = uvec2( clamp( jahOctEncode( n ) * 0.5 + 0.5, vec2( 0.0 ), vec2( 1.0 ) ) * 255.0 + 0.5 );
+	return q.x | ( q.y << 8u );
 }
 vec3 jahFacingOf( uint code )
 {
-	return jahOctDecodeDir( vec2( float( code & 15u ), float( ( code >> 4u ) & 15u ) ) / 15.0 * 2.0 - 1.0 );
+	return jahOctDecodeDir( vec2( float( code & 255u ), float( ( code >> 8u ) & 255u ) ) / 255.0 * 2.0 - 1.0 );
 }
-/// THE PICK's FACING TEST: within 20 degrees. The code's worst decode error is 15.75 degrees (measured over the sphere by
-/// engine.rough_lobe_transport (i)), under the threshold: an exact same normal always matches, a top against its side face
-/// (90 degrees) never does. THE NAMED LIMIT: two surfaces whose normals differ by under about 36 degrees (the threshold + the
-/// decode error) may be read as one - the pick may then carry the other side's history across that crease. The test also
-/// decides a RESTART: where no texel of the footprint passes it, the history starts again at the pixel (count 0).
+/// THE PICK's FACING TEST: within 20 degrees. The code's worst decode error (measured over the sphere by
+/// engine.rough_lobe_transport (i), printed there: under a degree at 8 bits an axis) is far under the threshold: an exact
+/// same normal always matches, a top against its side face (90 degrees) never does. THE NAMED LIMIT: two surfaces whose
+/// normals differ by under about 20 degrees may be read as one - the pick may then carry the other side's history across
+/// that crease (transported to this pixel's normal, rq_probe_integrate.comp). The test also decides a RESTART: where no
+/// texel of the footprint passes it, the history starts again at the pixel (count 0).
 const float kFacingCos = 0.9396926;
 /// THIS PIXEL's OWN SURFACE: the same own roughness byte and the same facing (the code equal, or its decode within kFacingCos
 /// of this pixel's normal) - RoughLobeCarry.h roughOwnSurface.
 bool jahRoughOwnSurface( uint wordHist, uint wordNow, vec3 nNow )
 {
-	const uint codeHist = ( wordHist >> 8u ) & 0xFFu;
+	const uint codeHist = ( wordHist >> 8u ) & 0xFFFFu;
 	return ( wordHist & 0xFFu ) == ( wordNow & 0xFFu ) &&
-		   ( codeHist == ( ( wordNow >> 8u ) & 0xFFu ) || dot( jahFacingOf( codeHist ), nNow ) >= kFacingCos );
+		   ( codeHist == ( ( wordNow >> 8u ) & 0xFFFFu ) || dot( jahFacingOf( codeHist ), nNow ) >= kFacingCos );
 }
 
 /// THE SAME-SURFACE TEST, LUMEN'S (PHOTON-2 stage 2d; LumenScreenProbeGatherTemporal.usf, the facts
