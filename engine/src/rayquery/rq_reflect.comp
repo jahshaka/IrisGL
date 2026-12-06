@@ -1412,14 +1412,19 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		// NO CLAMP (ruling 11'): the BRDF sample is gainB [ paneLight + T ( A - ( 1 - w_b ) c ) ] with A the answer and c the
 		// component it holds - the material's emission (a card's emitted part swapped above), the images' lamp lobes (the
 		// card lights' lobe holds each lamp's by the same function), the fogged sky - so A - ( 1 - w_b ) c >= w_b c >= 0:
-		// non-negative by construction, a NEGATIVE value only by rounding - at most a few ulps of the largest term, ~1e-6 of
-		// the sample, against the denoiser's -1 / k pole at a luma of -( range / exposure ) (jah_reflect_denoise.glsl), far away
+		// non-negative by construction, a NEGATIVE value only by rounding. THE BOUND: the sum is four float32 terms, so its
+		// rounding is at most 4 x 2^-24 = 2.4e-7 of the largest term S; the denoiser's space D( c ) = c / ( 1 + E L( c ) / T )
+		// (jah_reflect_denoise.glsl, T = 10, E the view's exposure) has its pole at E L = -T, so a rounding negative reaches
+		// it only where E S >= 10 / 2.4e-7 = 4.2e7 - forty million times the display's white, past the fp16 range (65504)
+		// every reflection store holds (the sample image, the histories): unreachable
 		else if( finite3( traced ) )
 			traced = traced + corrB + neePart;
 	}
-	// THE RECORD's TRACED LOBE (C2) at the sample's gain and its ray share (the screen's share is the trace's own)
+	// THE RECORD's TRACED LOBE (C2) at the sample's gain, its ray share (the screen's share is the trace's own) and the
+	// panes' throughput in front of the hit (the composite adds the delta as it is: each of its terms brings its own -
+	// the re-read of a2ed369aa; source.reflect_one_emission (5))
 	if( record && recTraced )
-		recDelta += gainB * ( blend ? 1.0 - blendVouch : 1.0 ) * recLobe;
+		recDelta += gainB * ( blend ? 1.0 - blendVouch : 1.0 ) * neeThroughB * recLobe;
 	// THE REST'S RESUME TEST (G6; PHOTON-7 8B, B2: against the changed-region list), the ray just traced: a GEOMETRY
 	// region across its segment, the lobe's mean segment (the throw), the hit's sun leg, the NEE's segment (11-1b) or
 	// C2's secondary rays (its BRDF draw's, its portals' and its image draw's), or the hit itself on a moving slot; or

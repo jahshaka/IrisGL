@@ -253,7 +253,9 @@ void main()
 		const float gain = finite1( d2g.y ) ? d2g.y : 0.0;
 		// NO CLAMP (REFLECT-ESTIMATOR-1 ruling 11'): the delta's removed share is ( 1 - w_b ) of a component the sample holds
 		// whole - the material's emission the delta itself carries where the decode dropped its own (the record's bit 30),
-		// a fogged sky never a record's - so the sum is non-negative by construction, negative only by rounding
+		// a fogged sky never a record's - so the sum is non-negative by construction, negative only by rounding (at most
+		// 4 x 2^-24 of its largest term: the denoiser's pole at E L = -10 needs E S >= 4.2e7, past every fp16 store -
+		// rq_reflect.comp's combination states the bound)
 		imageStore( reflectSample, at3,
 					jahRoundHalf( share ? vec4( was.xyz + weight * gain * fogged + delta, was.w + weight * max( lengths.x, 1e-3 ) )
 						  : vec4( gain * fogged + delta, max( lengths.x, 1e-3 ) ) ) );
