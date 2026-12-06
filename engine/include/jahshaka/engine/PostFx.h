@@ -297,7 +297,7 @@ struct PostFxDesc {
     /// A uniform, not a graph term: setting it rebuilds no workspace.
     bool  ditherOff = false;
     AaMethod aa = AaMethod::None;   ///< the view's output's AA method (AA-PROFILES-1); SMAA runs AFTER tonemapping
-    int   aaQuality = 0;            ///< its quality, the tier's: SMAA's preset 0 Low .. 3 Ultra (read only for SMAA)
+    int   aaQuality = 1;            ///< its quality, the tier's: SMAA's preset 1 Medium (the floor) .. 3 Ultra
     /// Screen-space reflections: 0 off, 1 half-resolution rays, 2 full.
     ///
     /// The one reflection source that knows about things that MOVE. A depth +

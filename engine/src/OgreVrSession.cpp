@@ -1433,8 +1433,8 @@ bool VrSession::create(std::string &reason) {
     // entry.
     //
     // WHAT IS SET HERE IS THE SESSION'S OWN, AND ONLY THAT:
-    //   * MSAA at 1. Not a PostFxDesc field: HDR + MSAA segfaults this driver
-    //     (OgreChain.cpp's own note), and the mirror never pushes a sample
+    //   * MSAA at 1. Not a PostFxDesc field: the eye pair's anti-aliasing is
+    //     its profile (aaHeadset), and the mirror never pushes a sample
     //     count into an offscreen view, so this is the one statement of it.
     //   * the reflection OVERRIDE, `vr.begin({reflections:n})`'s measurement
     //     arm over the project's row (VrConfig::ssr; -1 = follow the project).

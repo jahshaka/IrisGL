@@ -707,7 +707,8 @@ bool ChainDesc::sameShape(const ChainDesc &a, const ChainDesc &b) {
            a.tonemapFixed == b.tonemapFixed &&
            a.letterbox == b.letterbox &&
            a.ssao == b.ssao && a.ssaoScale == b.ssaoScale &&
-           a.aa == b.aa && a.aaQuality == b.aaQuality && a.samples == b.samples && a.ssr == b.ssr &&
+           a.aa == b.aa && (a.aa == AaMethod::None || a.aaQuality == b.aaQuality) && a.samples == b.samples &&
+           a.ssr == b.ssr &&
            a.rayReflect == b.rayReflect && a.hitDecode == b.hitDecode &&
            // (hitListRows is NOT shape: the view resizes the list in place, OgreView::sizeHitList)
            a.atomDraw == b.atomDraw && a.atomOcclusion == b.atomOcclusion &&

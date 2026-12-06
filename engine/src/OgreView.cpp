@@ -772,8 +772,8 @@ void OgreView::applyPostFx(const PostFxDesc &pushed) {
     const ChainDesc before = chainDesc();
     mPostFx = fx;
     const ChainDesc after = chainDesc();
-    // Only a SHAPE change rebuilds. Exposure, bloom threshold, AO power and the
-    // SMAA preset are uniforms or shader reloads, not graph edits.
+    // Only a SHAPE change rebuilds. Exposure, bloom threshold and AO power are
+    // uniforms, not graph edits (the SMAA quality is shape: its preset's set).
     if (!ChainDesc::sameShape(before, after)) rebuildWorkspaceDef();
     // ...and the one thing that is NOT a shape change but still lives in the
     // graph: the fixed tonemap's exposure clear.

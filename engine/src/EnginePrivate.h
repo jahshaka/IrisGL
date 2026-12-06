@@ -1395,7 +1395,7 @@ struct ChainDesc {
     /// Shape, not a uniform: it adds a target and a quad.
     bool  displayEncode = false;
     AaMethod aa = AaMethod::None;   ///< the view's anti-aliasing method (PostFxDesc::aa)
-    int   aaQuality = 0;            ///< SMAA's preset where aa is Smaa: 0 Low, 1 Medium, 2 High, 3 Ultra
+    int   aaQuality = 1;            ///< SMAA's preset where aa is Smaa: 1 Medium (the floor), 2 High, 3 Ultra
     /// THE SCENE's SAMPLE COUNT in the chain's own targets: 1 under every method today (the passthrough's
     /// kPassScene included: a window's own samples anti-alias only what is drawn into it after the scene).
     unsigned samples = 1;
