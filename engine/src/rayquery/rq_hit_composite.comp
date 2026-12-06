@@ -251,10 +251,12 @@ void main()
 		// THE ESTIMATOR's GAIN (PHOTON-7 11-2 (1), the record's word): the decoded ray share at the draw's gain - the
 		// screen's share the trace wrote and the delta carry theirs already
 		const float gain = finite1( d2g.y ) ? d2g.y : 0.0;
+		// NO CLAMP (REFLECT-ESTIMATOR-1 ruling 11'): the delta's removed share is ( 1 - w_b ) of a component the sample holds
+		// whole - the material's emission the delta itself carries where the decode dropped its own (the record's bit 30),
+		// a fogged sky never a record's - so the sum is non-negative by construction, negative only by rounding
 		imageStore( reflectSample, at3,
-					jahRoundHalf( share ? vec4( max( was.xyz + weight * gain * fogged + delta, vec3( 0.0 ) ),
-								  was.w + weight * max( lengths.x, 1e-3 ) )
-						  : vec4( max( gain * fogged + delta, vec3( 0.0 ) ), max( lengths.x, 1e-3 ) ) ) );
+					jahRoundHalf( share ? vec4( was.xyz + weight * gain * fogged + delta, was.w + weight * max( lengths.x, 1e-3 ) )
+						  : vec4( gain * fogged + delta, max( lengths.x, 1e-3 ) ) ) );
 	}
 	else if( share )
 	{

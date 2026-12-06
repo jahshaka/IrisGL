@@ -474,6 +474,9 @@
 		// A REFLECTION RECORD WHOSE LOBE THE TRACE TRACED (the record's bit 29: C2, PHOTON-7 11-2 (3)): its environment
 		// specular is the traced secondary ray's (the record's delta), the piece custom_ps_preEnvBrdf below.
 		bool atomHitTracedLobe = false;
+		// ...AND ONE WHOSE EMISSION THE TRACE CARRIES (the record's bit 30: the material's, REFLECT-ESTIMATOR-1 ruling 11'):
+		// the decode drops its own (the piece custom_ps_emissive below)
+		bool atomHitMaterialEmission = false;
 		float2 fwdCustomFragCoord = float2( 0.0, 0.0 );
 		bool fwdCustomHasCell = false;
 	@end
@@ -680,6 +683,7 @@
 			atomHitAreaVis = atomHitBuf[atomAuxAt + 10u];
 			atomHitDiffuseOnly = ( atomIds.x & 0x10000000u ) != 0u;
 			atomHitTracedLobe = ( atomIds.x & 0x20000000u ) != 0u;
+			atomHitMaterialEmission = ( atomIds.x & 0x40000000u ) != 0u;
 			if( !atomOk )
 			{
 				b.w = float3( 1.0, 0.0, 0.0 );
@@ -971,6 +975,23 @@
 		@property( needs_view_dir )
 			if( atomHitMetal.w > 0.0 )
 				pixelData.jahOneMinusEsV = atomOneMinusEsV;
+		@end
+	@end
+	// ONE EMISSION ON BOTH STRATEGIES (REFLECT-ESTIMATOR-1 ruling 11'): a reflection record whose pair the trace's NEE
+	// covers carries the MATERIAL's emission in its delta (the record's bit 30: rq_reflect.comp, the function its NEE
+	// reads) - the decode takes its own emissive back out here, the fork's hook right after the material's emissive is
+	// added (DoEmissiveLight: the map's colour, or the constant), so the record's sample holds the one emission the pair
+	// splits. Every other record keeps it.
+	@piece( custom_ps_emissive )
+		@property( emissive_map || emissive_constant )
+			if( atomHitMaterialEmission )
+			{
+				@property( emissive_map )
+					finalColour -= emissiveCol.xyz;
+				@else
+					finalColour -= midf3_c( material.emissive.xyz );
+				@end
+			}
 		@end
 	@end
 	// THE EYE VECTOR IS THE REVERSED RAY. Upstream's LightingHeader computes it from

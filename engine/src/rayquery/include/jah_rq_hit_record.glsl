@@ -125,6 +125,10 @@ const uint kJahHitDiffuseOnlyBit = 1u << 28u;
 /// traced secondary ray's, riding its delta; the decode zeroes its own (HlmsAtom custom_ps_preEnvBrdf) and keeps the
 /// lights' lobe.
 const uint kJahHitTracedLobeBit = 1u << 29u;
+/// A REFLECTION RECORD WHOSE EMISSION THE TRACE CARRIES (REFLECT-ESTIMATOR-1 ruling 11': one emission on both strategies):
+/// its delta holds the MATERIAL's emission (the function the NEE reads); the decode drops its own (HlmsAtom
+/// custom_ps_emissive)
+const uint kJahHitMaterialEmissionBit = 1u << 30u;
 const uint kJahHitDestGather = 0x80000000u;
 /// The first per-record word of `jahHitBuf`, and the words per record.
 const uint kJahHitAuxBase = 12u;
@@ -175,12 +179,12 @@ float jahHitSunVisibility( vec3 hitPos, vec3 liftDir, float t, bool far )
 /// other record); `pane` = a reflection's crossed panes (their own light, their throughput; (0, 1) none).
 void jahHitWrite( uint i, uint slot, bool far, uint prim, vec2 bary, vec3 dir, float sunVis,
 				  float footprint, float weight, uint dest, float originY, float rayLength, float eyeDistance,
-				  vec4 screenShare, vec3 delta, float gain, vec4 pane, bool tracedLobe, uint areaVis )
+				  vec4 screenShare, vec3 delta, float gain, vec4 pane, bool tracedLobe, bool materialEmission, uint areaVis )
 {
 	const ivec2 at = ivec2( int( i % JAH_HIT_LIST_W ), int( i / JAH_HIT_LIST_W ) );
 	const uint slotLevel = ( slot & 0x00FFFFFFu ) | ( far ? kJahHitFarBit : 0u ) |
 						   ( ( dest & kJahHitDestGather ) != 0u ? kJahHitDiffuseOnlyBit : 0u ) |
-						   ( tracedLobe ? kJahHitTracedLobeBit : 0u );
+						   ( tracedLobe ? kJahHitTracedLobeBit : 0u ) | ( materialEmission ? kJahHitMaterialEmissionBit : 0u );
 	imageStore( jahHitIds, at,
 				uvec4( slotLevel, prim, packUnorm2x16( clamp( bary, vec2( 0.0 ), vec2( 1.0 ) ) ),
 					   packSnorm2x16( jahOctEncode( dir ) ) ) );
@@ -204,7 +208,7 @@ void jahHitWrite( uint i, uint slot, bool far, uint prim, vec2 bary, vec3 dir, f
 /// write-back's "unshaded" case.
 bool jahHitAppend( uint slot, bool far, uint prim, vec2 bary, vec3 dir, float sunVis,
 				   float footprint, float weight, uint dest, float originY, float rayLength, float eyeDistance,
-				   vec3 delta, float gain, vec4 pane, bool tracedLobe, uint areaVis )
+				   vec3 delta, float gain, vec4 pane, bool tracedLobe, bool materialEmission, uint areaVis )
 {
 	if( !( JAH_HIT_ON ) || JAH_HIT_CAPACITY == 0u )
 		return false;
@@ -215,7 +219,7 @@ bool jahHitAppend( uint slot, bool far, uint prim, vec2 bary, vec3 dir, float su
 		return false;
 	}
 	jahHitWrite( i, slot, far, prim, bary, dir, sunVis, footprint, weight, dest, originY, rayLength, eyeDistance,
-				 vec4( 0.0 ), delta, gain, pane, tracedLobe, areaVis );
+				 vec4( 0.0 ), delta, gain, pane, tracedLobe, materialEmission, areaVis );
 	return true;
 }
 

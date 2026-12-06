@@ -795,6 +795,7 @@ struct JahReflectSample
 	uint areaVis;   // ...and its area lights' (L9 (b1): jahHitAreaVisWord, the list's word 10)
 	float recGain;  // a RECORD's estimator gain (PHOTON-7 11-2 (1)): the write-back's factor on the decoded ray share
 	bool recTraced; // a RECORD whose lobe the trace traced (C2, 11-2 (3)): its environment specular rides the delta
+	bool recEmission;   // a RECORD whose material emission rides the delta (ruling 11': the decode drops its own)
 	vec4 recPane;   // ...and the panes it was seen through: their own light, their throughput ((0, 1) none; the one read's F6)
 	vec3 c2;        // THE PICK's (the reds' instrument): the hit's traced lobe (C2) inside `traced` / a record's lobe
 	uint c2Slot;    // ...its secondary ray's hit slot (0xFFFFFFFF an exit), distance, BRDF part and portal part
@@ -823,6 +824,7 @@ JahReflectSample jahReflectSampleNone( JahReflectTexel x )
 	o.areaVis = 0u;
 	o.recGain = 1.0;
 	o.recTraced = false;
+	o.recEmission = false;
 	o.recPane = vec4( 0.0, 0.0, 0.0, 1.0 );
 	o.c2 = vec3( 0.0 );
 	o.c2Slot = 0xFFFFFFFFu;
@@ -863,6 +865,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	bool recFar = false;
 	vec3 recLobe = vec3( 0.0 );   // a record's traced environment specular (C2), fogged by transmittance
 	bool recTraced = false;
+	bool recEmission = false;          // the record's delta carries the material's emission (ruling 11')
+	vec3 recEmissionE = vec3( 0.0 );
 	bool slotHit = false;
 	uint recSlot = 0u, recPrim = 0u, recGeom = 0u;
 	vec2 recBary = vec2( 0.0 );
@@ -1164,9 +1168,25 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			if( neeActive && nee.pdfB > 0.0 && !recFar && p.denoiser.w < 0.5 )
 				neeEb = jahNeeEmission( reflectFootprint( lobeAlpha, t ) );
 			neeThroughB = through;   // (the panes in front of this hit: the pair's components carry it, ruling 11)
+			// ...A RECORD's EMISSION (ruling 11'): where the pick is active the decode drops its own emissive and the delta
+			// carries the material's - jahHitMaterial's at this footprint, clamped as jahNeeEmission clamps it: the function
+			// the NEE reads - so the record's sample holds the one emission the pair splits (a hit with no material row
+			// keeps the decode's, and its pair has no emission on either side: jahNeeEmission reads 0 there)
+			if( record && neeActive && !recFar && p.denoiser.w < 0.5 )
+			{
+				vec3 eAlbedo, eEmissive;
+				float eRough;
+				vec4 eMetal;
+				if( jahHitMaterial( reflectFootprint( lobeAlpha, t ), eAlbedo, eEmissive, eRough, eMetal ) && finite3( eEmissive ) )
+				{
+					recEmissionE = clamp( eEmissive, vec3( 0.0 ), vec3( kMaxRadiance ) );
+					recEmission = true;
+				}
+			}
 			// ...AND THE IMAGES' COMPONENTS IT HOLDS (stage 3): each image whose mirror this hit is, its lamp's lobe here
-			// (jahCardLampLobe, the pick's own function) at ( 1 - w_b ), w_b against that image's own density p_k
-			if( neeActive && !recFar && p.denoiser.w < 0.5 )
+			// (jahCardLampLobe, the pick's own function) at ( 1 - w_b ), w_b against that image's own density p_k - never at
+			// a rigged hit, whose decode shades its own lamps (the NEE skips it alike: one component on both sides)
+			if( neeActive && !recFar && !decodeAlways && p.denoiser.w < 0.5 )
 			{
 				JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
 				const uint nE = jahEmitterCount();
@@ -1286,7 +1306,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			jahHitSurf = JahHitSurface( nSlot, nGeom, nPrim, nBary, nToWorld, neeT, false, nKnown );
 			if( neeImage )
 			{
-				if( nSlot == neeMirror )
+				if( nSlot == neeMirror && ( jahHitFlags( nSlot ) & kJahHitGpuSkinned ) == 0u )
 					El = jahCardLampLobe( nSlot, origin + nee.L * neeT, nN, -nee.L, T.u[neeRow + 6u] );
 			}
 			else if( !neeSky )
@@ -1375,9 +1395,20 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		}
 		else if( any( greaterThan( neeSkyB, vec3( 0.0 ) ) ) )
 			corrB = -gainB * ( 1.0 - vb ) * neeThroughB * ( 1.0 - neeWbSky ) * neeSkyB;
-		// (a record's delta: each part with its own throughput - the composite adds it as it is, rq_hit_composite.comp)
+		// (a record's delta: each part with its own throughput - the composite adds it as it is, rq_hit_composite.comp -
+		// and where the decode dropped its emissive, the material's at the BRDF draw's whole share: its gain, its ray share,
+		// the panes in front and the fog's transmittance, as the decoded radiance would have carried it)
 		if( record )
+		{
 			recDelta = corrB + neePart;
+			if( recEmission )
+			{
+				const float lenE = length( origin + L * hitT - world ), eyeE = length( world - thisEye.camPos );
+				recDelta += gainB * ( 1.0 - vb ) * neeThroughB *
+							max( jahFogAlong( recEmissionE, world.y, L, lenE, eyeE ) - jahFogAlong( vec3( 0.0 ), world.y, L, lenE, eyeE ),
+								 vec3( 0.0 ) );
+			}
+		}
 		// NO CLAMP (ruling 11'): the BRDF sample is gainB [ paneLight + T ( A - ( 1 - w_b ) c ) ] with A the answer and c the
 		// component it holds - the material's emission (a card's emitted part swapped above), the images' lamp lobes (the
 		// card lights' lobe holds each lamp's by the same function), the fogged sky - so A - ( 1 - w_b ) c >= w_b c >= 0:
@@ -1432,6 +1463,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// (READ_B finding 1, the gather's rule) and its sun leg lifts by the far copy's hand-over.
 	o.recGain = gainB;
 	o.recTraced = record && recTraced;
+	o.recEmission = record && recEmission;
 	if( record && recTraced )
 		o.c2 = recLobe;
 	o.sunVis = record ? jahHitSunVisibility( origin + L * hitT, recN, hitT, recFar ) : 1.0;
@@ -1613,7 +1645,7 @@ void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf
 		const bool appended = jahHitAppend( recSlot, recFar, recPrim, recBary, L, sunVis, reflectFootprint( lobeAlpha, hitT ),
 											blend ? 1.0 - blendVouch : 1.0, jahHitDestPack( tc, false, gEye ), world.y,
 											length( hitPos - world ), length( world - thisEye.camPos ), s.recDelta, s.recGain,
-											s.recPane, s.recTraced, s.areaVis );
+											s.recPane, s.recTraced, s.recEmission, s.areaVis );
 		if( blend && !appended )   // a full list: the screen's answer whole, never its share alone
 			imageStore( reflectSample, ivec3( tc, gEye ), jahRoundHalf( vec4( screenRadiance, screenT ) ) );
 		// (the NEE part rides the record's delta into the sample; here it is the resolve's - none for a sample short of it)
@@ -2217,7 +2249,7 @@ void main()
 										 jahHitDestPack( ownerTc, false, gEye ), x.world.y, length( hitPos - x.world ),
 										 length( x.world - thisEye.camPos ),
 										 s.blend ? s.blendVouch * vec4( s.screenRadiance, s.screenT ) : vec4( 0.0 ), s.recDelta,
-										 s.recGain, s.recPane, s.recTraced, s.areaVis );
+										 s.recGain, s.recPane, s.recTraced, s.recEmission, s.areaVis );
 							fit = 1u;
 						}
 						else
