@@ -373,6 +373,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, restLog),
         JAH_FIELD(GatherStatus, cameraCuts),
         JAH_FIELD(GatherStatus, foliageRuleAccepts),
+        JAH_FIELD(GatherStatus, ownSurfaceRestarts),
         JAH_FIELD(GatherStatus, starvedDiffuse),
         JAH_FIELD(GatherStatus, starvedRough),
         JAH_FIELD(GatherStatus, shotValid),

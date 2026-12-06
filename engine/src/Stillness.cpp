@@ -259,6 +259,7 @@ struct StillnessRun::Impl {
         }
     }
     unsigned long long lastFoliageRule = 0;           ///< GatherStatus::foliageRuleAccepts after the last frame (L8)
+    unsigned long long lastRestarts = 0;              ///< GatherStatus::ownSurfaceRestarts after the last frame (RLH1-S4)
     unsigned picW = 0, picH = 0;
     std::vector<unsigned char> classAt;               ///< per picture pixel: its class (0 = unclassified)
     /// A window frame's per-pixel change, held until the window's mask is known (the history count arrives a few
@@ -1131,6 +1132,7 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsOpenLag = pub.gi.cards.demandOpenLag;
         f.storeOwed = pub.gi.chainOwed;
         f.foliageRule = g.foliageRuleAccepts >= m.lastFoliageRule ? g.foliageRuleAccepts - m.lastFoliageRule : 0ull;
+        f.restarts = g.ownSurfaceRestarts >= m.lastRestarts ? g.ownSurfaceRestarts - m.lastRestarts : 0ull;
         f.reflRestFrames = pub.rayQuery.reflectRestFrames;
         f.reflRestMovers = pub.rayQuery.reflectRestMoverFrames;
         f.reflHeld = pub.rayQuery.reflectHeld;
@@ -1269,6 +1271,7 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsOpenLag = pub.gi.cards.demandOpenLag;
         f.storeOwed = pub.gi.chainOwed;
         f.foliageRule = g.foliageRuleAccepts >= m.lastFoliageRule ? g.foliageRuleAccepts - m.lastFoliageRule : 0ull;
+        f.restarts = g.ownSurfaceRestarts >= m.lastRestarts ? g.ownSurfaceRestarts - m.lastRestarts : 0ull;
         f.reflRestFrames = pub.rayQuery.reflectRestFrames;
         f.reflRestMovers = pub.rayQuery.reflectRestMoverFrames;
         f.reflHeld = pub.rayQuery.reflectHeld;
@@ -1348,6 +1351,7 @@ bool StillnessRun::frameDone(std::string &err)
         if (p.index + 1u == w.frames.size()) m.snapshotWindow(w, size_t(p.window), m.prev);   // (the window's last frame)
     }
     m.lastFoliageRule = g.foliageRuleAccepts;
+    m.lastRestarts = g.ownSurfaceRestarts;
     // THE FROZEN WALK (StillnessSpec::freezeWalk): the next frame is the walk's first - the freeze is switched on for
     // it (an arm latches at the top of the next frame) only when THIS frame is converged: the gather HELD (its true rest
     // mean) and the reflection HELD (every texel stopped on its rest mean) where one traces.
@@ -1501,7 +1505,7 @@ std::string StillnessReport::tsv() const
       << "\tclass_px\tclass_restart\tstep_px\tslow_stage\thold_key\tfoliage_rule"
       << "\trefl_rest_frames\trefl_held\trefl_rest_active\trefl_rest_movers\tcuts\trefl_cuts\tgpu_rows"
       << "\tperiod_ms\tread_ms\tgpu_span_ms\tgpu_idle_ms\tgpu_unattr_ms\tgpu_passes_ms\tgpu_rows_ms\trefl_rest_capped"
-      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_texels\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_relit\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\n";
+      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_texels\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_relit\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\town_restarts\n";
     for (const StillnessWindow &w : windows)
         for (int part = 0; part < 2; ++part)
         for (const StillnessFrame &f : part == 0 ? w.trail : w.frames) {
@@ -1536,7 +1540,7 @@ std::string StillnessReport::tsv() const
               << "\t" << f.cardsMoveCodes << "\t" << (f.gatherHeld ? 1 : 0) << "\t" << f.cardsReportsDropped
               << "\t" << f.cardsChange << "\t" << f.cardsFirst[0] << "\t" << f.cardsFirst[1] << "\t" << f.cardsNewest[0]
               << "\t" << f.cardsNewest[1] << "\t" << f.cardsOpenLag << "\t" << f.handoverM << "\t" << f.historyFrames
-              << "\t" << f.restLength << "\n";
+              << "\t" << f.restLength << "\t" << f.restarts << "\n";
         }
     return o.str();
 }
