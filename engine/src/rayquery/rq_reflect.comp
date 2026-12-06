@@ -898,8 +898,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// lobe whole (1); a draw that left the surface is a sample of no light (0: G2 is 0 there).
 	const float gainB = vndf ? reflectGainAt( worldN, geomN, V, L, lobeAlpha ) : centre ? 1.0 : 0.0;
 	// ---- NEXT-EVENT ESTIMATION TOWARD THE EMITTERS (PHOTON-7 stage 11, 11-1b; jah_rq_emitters.glsl) ----------------------
-	// On a VNDF draw (never the centre ray nor a mirror fallback: a delta has no density to weigh) of a texel some target
-	// reaches, ONE more direction L_l is drawn in a target's cone, and the two are combined by the BALANCE HEURISTIC:
+	// On EVERY lobe draw (never the centre ray: a delta has no density to weigh) of a texel some target reaches, ONE more
+	// direction L_l is drawn in a target's cone, and the two are combined by the BALANCE HEURISTIC:
 	//   the BRDF's sample:  its answer less ( 1 - w_b ) E( L ),  w_b = q( L ) / ( q( L ) + p_l( L ) )
 	//   the NEE's sample:   E( L_l ) q( L_l ) / ( q( L_l ) + p_l( L_l ) )
 	// q the folded draw's density (the VNDF branch's: the centre ray's chance is the mixture's, unchanged), p_l the table's
@@ -909,19 +909,23 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// direction too (the preflight's gap G1; its one call site is the loop of two below). The analytic lights are not
 	// geometry (no ray meets one): their light stays the hit's and the pixel's, never counted twice; the sky is never E.
 	// Every random input is keyed on the sample index `frame` (jahNeeSample3): the rest stays deterministic.
+	// A DRAW THAT LEFT THE SURFACE OWES ITS PAIR TOO (REFLECT-ESTIMATOR-1 0b): it is the BRDF strategy's sample of no light
+	// (gainB 0; q 0 below the surface), but the NEE's half of the heuristic is an expectation over EVERY lobe draw - drawn
+	// only on a VNDF draw that stayed above, the pair fell short by P_below x E[ NEE ] (engine.reflect_mis_expectation).
+	// There w_b is moot (the BRDF part is 0 by gainB) and q + p_l may be 0 (the guard).
 	const bool neeArm = p.knobs.w > 0.5 && p.denoiser.w < 0.5;
 	JahNeePick nee;
 	nee.ok = false; nee.W = 0.0; nee.pdfB = 0.0; nee.L = geomN; nee.pdfL = 0.0; nee.slot = 0xFFFFFFFFu;
 	float neeQB = 0.0;
-	if( neeArm && vndf )
+	if( neeArm && !centre )
 	{
 		nee = jahNeePick( world, geomN, reflect( -V, worldN ), lobeAlpha, L, true,
 						  jahNeeSample3( seedPix, frame + uint( p.denoiser.z ) ), kJahNeeKindEmitters );
-		if( nee.W > 0.0 )
+		if( nee.W > 0.0 && vndf )
 			neeQB = jahReflectFoldedPdf( worldN, geomN, V, L, lobeAlpha );
 	}
-	const bool neeActive = nee.W > 0.0 && neeQB > 0.0;          // this sample is an NEE + MIS pair
-	const float neeWb = neeActive ? neeQB / ( neeQB + nee.pdfB ) : 1.0;
+	const bool neeActive = nee.W > 0.0;          // this sample is an NEE + MIS pair
+	const float neeWb = neeActive && neeQB + nee.pdfB > 0.0 ? neeQB / ( neeQB + nee.pdfB ) : 1.0;
 	const float neeQL = nee.ok ? jahReflectFoldedPdf( worldN, geomN, V, nee.L, lobeAlpha ) : 0.0;
 	const bool neeTrace = neeActive && nee.ok && neeQL > 0.0;    // (a draw under the surface is a sample of 0: no ray)
 	float neeVouch = 0.0;   // the screen's vouch along L_l (Both)
