@@ -356,6 +356,10 @@ int jahCardLampSlotAt( uint card, uint id )
 /// which cards each texel's rays read (rq_card_gather.comp: the card-to-card re-listing, PHOTON-7 stage 10).
 uint jahCardPicked = 0xFFFFFFFFu;
 vec3 jahCardPickCut = vec3( 0.0 );   // THE PICK (the reds' instrument): the last read's cutLobe (C2's share left out)
+/// ...and the last read's EMITTED part as the card holds it - its flat term less its lobe part, E x the open fraction (the
+/// read's own flatLeft, jah_card_view.glsl), exact where the reader traced the lobe (cutLobe IS the lobe part there): the
+/// reflection's pair swaps it for the material's own emission (REFLECT-ESTIMATOR-1 ruling 11': one emission, both strategies)
+vec3 jahCardPickFlat = vec3( 0.0 );
 
 /// THE NEAR-MIRROR BOUND (PHOTON-7 11-2 (7)): the G-buffer's floor, jah_reflect_draw.glsl's kMirrorPackAlpha - at or
 /// under it the relight stores no specular (JahCardLight_cs.glsl takes the same 0.0011).
@@ -369,6 +373,7 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	ok = pick.ok && pick.lit;
 	jahCardPicked = ok ? pick.card : 0xFFFFFFFFu;
 	jahCardPickCut = vec3( 0.0 );
+	jahCardPickFlat = vec3( 0.0 );
 	if( !ok )
 		return vec3( 0.0 );
 	// THE VIEW TERM (jah_card_view.glsl): the stored normal in the card's own
@@ -418,6 +423,7 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	const vec3 viewed = jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), stored, JAH_CARD_FLAT( pick.texel ),
 										 albedo.xyz, spec, alpha, lobeAB, cut, kJahCardNearMirrorAlpha, cutLobe );
 	jahCardPickCut = cutLobe;
+	jahCardPickFlat = max( JAH_CARD_FLAT( pick.texel ).xyz - cutLobe, vec3( 0.0 ) );
 	return viewed + lobe;
 }
 

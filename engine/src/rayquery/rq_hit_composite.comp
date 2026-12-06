@@ -183,15 +183,16 @@ void main()
 												 uintBitsToFloat( jahHitBuf[auxj + 2u] ), dirj, lengthsj.x, lengthsj.y );
 				// (+ the NEE delta, PHOTON-7 11-1b: the NEE part less the BRDF's share of the emission it found)
 				// (and the ray share at the estimator's gain, PHOTON-7 11-2 (1): the screen share and the delta carry theirs)
-				// (through the panes the ray crossed, words 8-9 - F6: their own light, in front, plus the throughput x what
-				// originates beyond them - the hit's fogged radiance and the NEE delta, which lives at the hit)
+				// (through the panes the ray crossed, words 8-9 - F6: their own light, in front, plus the throughput x the
+				// hit's fogged radiance; the NEE delta carries its own throughputs - the BRDF share's the ray's panes, the NEE
+				// part its own ray's: REFLECT-ESTIMATOR-1 ruling 11, rq_reflect.comp)
 				const vec2 dj01 = unpackHalf2x16( jahHitBuf[auxj + 6u] );
 				const vec2 dj2g = unpackHalf2x16( jahHitBuf[auxj + 7u] );
 				const vec3 deltaJ = vec3( dj01, dj2g.x );
 				const float gainJ = finite1( dj2g.y ) ? dj2g.y : 0.0;
 				const vec4 paneJ = vec4( unpackHalf2x16( jahHitBuf[auxj + 8u] ), unpackHalf2x16( jahHitBuf[auxj + 9u] ) );
 				sampleJ = screenShare.xyz + rayShare * gainJ * ( paneJ.xyz + paneJ.w * fogged ) +
-						  paneJ.w * ( finite3( deltaJ ) ? deltaJ : vec3( 0.0 ) );
+						  ( finite3( deltaJ ) ? deltaJ : vec3( 0.0 ) );
 				tj = max( screenShare.w + rayShare * max( lengthsj.x, 1e-3 ), 1e-3 );
 			}
 			else if( rayShare < 1.0 )
@@ -244,8 +245,9 @@ void main()
 		const vec2 d01 = unpackHalf2x16( jahHitBuf[aux + 6u] );
 		const vec2 d2g = unpackHalf2x16( jahHitBuf[aux + 7u] );
 		vec3 delta = vec3( d01, d2g.x );
-		// (it lives at the hit, beyond the panes the ray crossed: their throughput attenuates it, as the run composite's)
-		delta = pane.w * ( finite3( delta ) ? delta : vec3( 0.0 ) );
+		// (each of its parts carries its own throughput - the BRDF share's the panes this ray crossed, the NEE part its own
+		// ray's: REFLECT-ESTIMATOR-1 ruling 11, rq_reflect.comp - as the run composite's)
+		delta = finite3( delta ) ? delta : vec3( 0.0 );
 		// THE ESTIMATOR's GAIN (PHOTON-7 11-2 (1), the record's word): the decoded ray share at the draw's gain - the
 		// screen's share the trace wrote and the delta carry theirs already
 		const float gain = finite1( d2g.y ) ? d2g.y : 0.0;

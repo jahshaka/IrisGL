@@ -940,6 +940,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	vec3 neeEb = vec3( 0.0 );   // E at the BRDF's hit (only where p_l( L ) > 0)
 	vec3 neeImgB = vec3( 0.0 );   // the images' components at the BRDF's hit, each at its own ( 1 - w_b ) (stage 3)
 	vec3 neeSkyB = vec3( 0.0 );   // the sky at the BRDF's escape, through the fog's transmittance (stage 3)
+	float neeThroughB = 1.0;      // the panes' throughput in front of the BRDF's hit or escape (ruling 11)
 	traced = vec3( 0.0 );
 	ok = false;
 	// How far this ray went: the hit's distance, or — for a ray that
@@ -1113,6 +1114,13 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 				traced = jahHitRadianceStore( recFar ? 0xFFFFFFFFu : recSlot, origin + L * t, hitN, L,
 												reflectFootprint( lobeAlpha, t ), centre, ok, photonSource );
 				o.cut = jahCardPickCut;   // (THE PICK: the store's lobe share C2 replaces, left out of `traced`)
+				// ONE EMISSION ON BOTH STRATEGIES (REFLECT-ESTIMATOR-1 ruling 11'): where the pick covers this direction its
+				// NEE reads the MATERIAL's emission (jahNeeEmission), so a card-answered hit's emitted part - the card's
+				// captured flat term, jahHitStoreCardFlat - is swapped for the material's: the card supplies the reflected
+				// light alone. The cascades' path takes the material's already (jahHitStoreRead). Then the BRDF sample holds
+				// the very E the pair takes ( 1 - w_b ) of, and is non-negative by construction (the clamp is gone, below)
+				if( neeActive && ok && photonSource == 1u && !recFar && p.denoiser.w < 0.5 )
+					traced += jahNeeEmission( reflectFootprint( lobeAlpha, t ) ) - jahHitStoreCardFlat;
 				jahHitTracedLobe = false;
 				vec3 hAlbedo, hEmissive;
 				float hRough;
@@ -1155,6 +1163,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// the hit as the NEE reads its own (jahHitSurf is this hit's).
 			if( neeActive && nee.pdfB > 0.0 && !recFar && p.denoiser.w < 0.5 )
 				neeEb = jahNeeEmission( reflectFootprint( lobeAlpha, t ) );
+			neeThroughB = through;   // (the panes in front of this hit: the pair's components carry it, ruling 11)
 			// ...AND THE IMAGES' COMPONENTS IT HOLDS (stage 3): each image whose mirror this hit is, its lamp's lobe here
 			// (jahCardLampLobe, the pick's own function) at ( 1 - w_b ), w_b against that image's own density p_k
 			if( neeActive && !recFar && p.denoiser.w < 0.5 )
@@ -1212,6 +1221,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// ...the portals' component (stage 3): the sky through the fog's transmittance (the pick's own function)
 			if( neeActive && nee.pdfBSky > 0.0 )
 				neeSkyB = jahFogAlongSky( sky, world.y, L, eyeS ) - jahFogAlongSky( vec3( 0.0 ), world.y, L, eyeS );
+			neeThroughB = through;
 		}
 	}
 	// THE BLEND (1): the screen's share and the ray's, one sample - its distance the shares' mean, so the hit history's
@@ -1239,8 +1249,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// ---- THE NEE's SAMPLE AND THE PAIR COMBINED (11-1b) -------------------------------------------------------------------
 	// ONE CLOSEST-HIT RAY along L_l (the near copies, then the far ones for an escape - the BRDF ray's own route, so E( L )
 	// is one function of the direction), where the screen does not vouch for it whole. It PASSES THE PANES as the BRDF ray
-	// does (stage 3: JAH_RQ_PROCEED_PAST_PANES - a pane confirmed here was a hit the BRDF ray never has, so an emitter, a
-	// mirror or the sky behind glass read 0 on this strategy alone). The kind drawn says which component it reads: the
+	// does and carries their THROUGHPUT (stage 3, ruling 11: JAH_RQ_PROCEED_PAST_PANES - a pane confirmed here was a hit the
+	// BRDF ray never has; its light read whole was T x it on the BRDF's side). The kind drawn says which component it reads: the
 	// emitters the emission at the first hit, a portal the sky at an escape, an image its lamp's lobe at its mirror.
 	vec3 neePart = vec3( 0.0 ), recDelta = vec3( 0.0 );
 	float neeT = 0.0;
@@ -1254,7 +1264,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		JahRq nq;
 		JAH_RQ_INIT( nq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, nee.L, maxT );
 		bool cutNee = false, cutNeeFar = false;
-		JAH_RQ_PROCEED_PAST_PANES( nq, cutNee )
+		float neeThrough = 1.0;   // THE PANES' THROUGHPUT along L_l (ruling 11: the component is T x the light, as the BRDF's)
+		JAH_RQ_PROCEED_PAST_PANES( nq, neeThrough, -1.0, cutNee )
 		vec3 El = vec3( 0.0 );
 		bool neeHit = false, neeFar = false;
 		uint nSlot = 0u, nPrim = 0u, nGeom = 0u;
@@ -1287,7 +1298,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			JahRq nqFar;
 			JAH_RQ_INIT( nqFar, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, p.screen2.z, nee.L,
 								   p.screen2.w );
-			JAH_RQ_PROCEED_PAST_PANES( nqFar, cutNeeFar )
+			JAH_RQ_PROCEED_PAST_PANES( nqFar, neeThrough, maxT, cutNeeFar )   // (the far panes past the near length alone)
 			if( !cutNeeFar && jahRqType( nqFar, true ) == JAH_RQ_HIT_TRIANGLE )
 			{
 				neeHit = true;
@@ -1297,6 +1308,17 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			}
 		}
 		const bool neeEscaped = !cutNee && !cutNeeFar && !neeHit;
+		// ...T IN FRONT OF A HIT: the loop multiplied every pane it met, those past the hit too (a query's candidates come in
+		// no order) - so where a pane was met and the hit holds light, ONE more ray to the hit counts the panes in front
+		// alone (JAH_RQ_PROCEED_TRANSMIT: the crossing ray's own rule; the hit itself left out by a part in 1e4); an escape's
+		// T is exact as it stands (every pane met lies in front of it)
+		if( neeHit && !neeFar && neeThrough < 1.0 && any( greaterThan( El, vec3( 0.0 ) ) ) )
+		{
+			neeThrough = 1.0;
+			JahRq nqT;
+			JAH_RQ_INIT( nqT, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, nee.L, neeT * 0.9999 );
+			JAH_RQ_PROCEED_TRANSMIT( nqT, neeThrough )
+		}
 		const float eyeD = length( world - thisEye.camPos );
 		vec3 ElT = vec3( 0.0 );
 		if( neeSky && neeEscaped )
@@ -1311,7 +1333,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		}
 		// (at the NEE direction's own gain: the target t( L_l ) = q( L_l ) gain( L_l ), 11-2 (1))
 		if( any( greaterThan( ElT, vec3( 0.0 ) ) ) )
-			neePart = ( 1.0 - neeVouch ) * ElT * ( neeQL / ( neeQL + nee.pdfL ) ) *
+			neePart = ( 1.0 - neeVouch ) * neeThrough * ElT * ( neeQL / ( neeQL + nee.pdfL ) ) *
 					  reflectGainAt( worldN, geomN, V, nee.L, lobeAlpha );
 		// THE CONE'S HIT RATE (the lead's condition): the NEE rays, and those that met the target drawn - an emitter's
 		// slot, an image's mirror, a portal's escape
@@ -1337,7 +1359,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	if( neeActive )
 	{
 		// THE BRDF's SHARE OF THE LIGHT IT FOUND taken out where the pick covers it: ( 1 - v ) ( 1 - w_b ) x each component
-		// through the fog's transmittance - the emission at its hit, the images' lamp lobes there (each at its own w_b, in
+		// through the fog's transmittance AND THE PANES' THROUGHPUT IN FRONT (the BRDF answer holds the component as
+		// through x it: ruling 11) - the emission at its hit, the images' lamp lobes there (each at its own w_b, in
 		// neeImgB), or the sky at its escape (stage 3)
 		vec3 corrB = vec3( 0.0 );
 		const float vb = screenHit ? blendVouch : 0.0;
@@ -1346,16 +1369,22 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			const float lenB = length( origin + L * hitT - world );
 			const float eyeD = length( world - thisEye.camPos );
 			const vec3 found = ( 1.0 - neeWb ) * neeEb + neeImgB;
-			corrB = -gainB * ( 1.0 - vb ) *
+			corrB = -gainB * ( 1.0 - vb ) * neeThroughB *
 					max( jahFogAlong( found, world.y, L, lenB, eyeD ) - jahFogAlong( vec3( 0.0 ), world.y, L, lenB, eyeD ),
 						 vec3( 0.0 ) );
 		}
 		else if( any( greaterThan( neeSkyB, vec3( 0.0 ) ) ) )
-			corrB = -gainB * ( 1.0 - vb ) * ( 1.0 - neeWbSky ) * neeSkyB;
+			corrB = -gainB * ( 1.0 - vb ) * neeThroughB * ( 1.0 - neeWbSky ) * neeSkyB;
+		// (a record's delta: each part with its own throughput - the composite adds it as it is, rq_hit_composite.comp)
 		if( record )
 			recDelta = corrB + neePart;
+		// NO CLAMP (ruling 11'): the BRDF sample is gainB [ paneLight + T ( A - ( 1 - w_b ) c ) ] with A the answer and c the
+		// component it holds - the material's emission (a card's emitted part swapped above), the images' lamp lobes (the
+		// card lights' lobe holds each lamp's by the same function), the fogged sky - so A - ( 1 - w_b ) c >= w_b c >= 0:
+		// non-negative by construction, a NEGATIVE value only by rounding - at most a few ulps of the largest term, ~1e-6 of
+		// the sample, against the denoiser's -1 / k pole at a luma of -( range / exposure ) (jah_reflect_denoise.glsl), far away
 		else if( finite3( traced ) )
-			traced = max( traced + corrB + neePart, vec3( 0.0 ) );
+			traced = traced + corrB + neePart;
 	}
 	// THE RECORD's TRACED LOBE (C2) at the sample's gain and its ray share (the screen's share is the trace's own)
 	if( record && recTraced )

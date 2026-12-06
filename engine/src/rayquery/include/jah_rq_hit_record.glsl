@@ -129,7 +129,7 @@ const uint kJahHitDestGather = 0x80000000u;
 /// The first per-record word of `jahHitBuf`, and the words per record.
 const uint kJahHitAuxBase = 12u;
 const uint kJahHitAuxWords = 11u;
-// THE INSTANCE FLAGS (kJahHitGpuSkinned / Planar / TwoSided, jahHitFlags): their one text
+// THE INSTANCE FLAGS (kJahHitGpuSkinned / TwoSided, jahHitFlags): their one text
 #include "jah_rq_hit_flags.glsl"
 
 /// A RIGGED item: the caches hold its bind pose (the ray tier's skin cache is not theirs), the decode always shades it.

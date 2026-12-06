@@ -125,11 +125,14 @@ bool jahEmitterConeHolds( JahEmitterCone k, vec3 g, vec3 L )
 	return k.inside ? dot( L, g ) > 0.0 : dot( L, k.axis ) >= k.cosMax;
 }
 /// THE GATE G_e: the set reaches above the geometric plane (a target wholly below it can send nothing the surface
-/// reflects). NO LOBE GATE, measured: a GGX lobe's tail is heavy - the mass of its normals past a half-angle theta is
-/// alpha^2 / ( alpha^2 + tan^2 theta ), 3.8 % past 2 atan( 5 alpha ) - and a gate there drew a SEAM on photon-firefly's
-/// plate while the rest converged (inside it the NEE's mean, outside the BRDF's alone, whose typical texel sits far
-/// under its mean until a firefly lands): unbiased both sides, a visible circle for hundreds of frames. `R` and `alpha`
-/// are kept for a later gate that is a measured bar, never a guess.
+/// reflects). NO LOBE GATE HERE (C2's portals, the gathers' NEE), measured: a GGX lobe's tail is heavy - the mass of its
+/// normals past a half-angle theta is alpha^2 / ( alpha^2 + tan^2 theta ), 3.8 % past 2 atan( 5 alpha ) - and a gate there
+/// drew a SEAM on photon-firefly's plate while the rest converged (inside it the NEE's mean, outside the BRDF's alone, whose
+/// typical texel sits far under its mean until a firefly lands): unbiased both sides, a visible circle for hundreds of
+/// frames. THE REFLECTION's PICK IS GATED (jahLobeMeets, the lead's ruling 9: the ray only where it can answer) at a
+/// WIDER cone (1 % of the normals outside, 2 atan( 9.95 alpha )): unbiased because the gate zeroes the NEE's density AND
+/// gives the BRDF draw its weight 1 outside the cone - one gate read by both strategies; its seam is the variance step
+/// rtreflect.nee_firefly reads. `R` and `alpha` are unread here.
 bool jahEmitterGate( JahEmitterCone k, vec3 g, vec3 R, float alpha )
 {
 	if( !( k.omega > 0.0 ) )
@@ -380,7 +383,8 @@ float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 /// THE LOBE CONE: about R, holding all but kJahLobeTail of the lobe's normals - GGX's normal mass past a half-vector angle
 /// theta is alpha^2 / ( alpha^2 + tan^2 theta ) (the gate's note above), so tan theta = alpha sqrt( 1 / tail - 1 ), and the
 /// reflected direction turns twice the half-vector's angle; a target's cone meets it where the angle between R and its
-/// axis is at most the two half-angles' sum. (The tail outside is the BRDF draw's alone: a variance step at the cone's
+/// axis is at most the two half-angles' sum. UNBIASED because ONE gate is read by both strategies: outside it the NEE's
+/// density is 0 and the BRDF draw keeps its weight 1. (The tail outside is the BRDF draw's alone: a variance step at the cone's
 /// edge, never a bias.)
 const float kJahLobeTail = 0.01;
 bool jahLobeMeets( JahEmitterCone k, vec3 R, float alpha )

@@ -111,6 +111,10 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 /// exit. `P2` the mirror hit, `n2` its normal facing the ray, `L2` the ray that met it, `footprint` the caller's at P2;
 /// `answered` false where nothing was traced (not a near-mirror, a grazing hit).
 uint jahHitMirrorSlot = 0xFFFFFFFFu;   // (THE PICK: the last continuation's hit slot, 0xFFFFFFFF none or an exit)
+/// THE HIT's OWN CARD's EMITTED PART (jahCardPickFlat of jahHitRadianceStore's first read: 0 where the card did not answer -
+/// the cascades' path takes the material's emission already, jahHitStoreRead): the reflection's pair swaps it for the
+/// material's (REFLECT-ESTIMATOR-1 ruling 11')
+vec3 jahHitStoreCardFlat = vec3( 0.0 );
 vec3 jahHitMirrorPart = vec3( 0.0 );   // (...and its part, weighed)
 vec3 jahHitMirrorContinue( vec3 P2, vec3 n2, vec3 L2, float footprint, out bool answered )
 {
@@ -175,6 +179,7 @@ vec3 jahHitRadianceStore( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, floa
 						  bool mirror, out bool ok, out uint source )
 {
 	vec3 r = jahHitStoreRead( slot, hitPos, hitNormal, dir, footprint, mirror, ok, source );
+	jahHitStoreCardFlat = ok && source == 1u ? jahCardPickFlat : vec3( 0.0 );   // (before the continuation reads its own card)
 	jahHitMirrorSlot = 0xFFFFFFFFu;
 	jahHitMirrorPart = vec3( 0.0 );
 	if( !jahHitTracedLobe )

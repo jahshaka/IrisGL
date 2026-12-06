@@ -493,17 +493,27 @@ void jahPanesPush( inout JahPanes p, JahPane s )
 
 /// THE LOOP of a ray that PASSES the panes as a crossing ray does but lists none (REFLECT-ESTIMATOR-1 stage 3: the
 /// reflection's NEE ray, whose first opaque hit and escape must be its BRDF ray's - JAH_RQ_PROCEED_PANES's - so the two
-/// strategies read one light along a direction): a pane candidate is never confirmed, an alpha-tested one where its mask
-/// is solid. `cut` a bool the caller declares and reads first.
-#define JAH_RQ_PROCEED_PAST_PANES( q, cut )                                                           \
+/// strategies read one light along a direction): a pane candidate is never confirmed; its T is multiplied into the float
+/// `T` where it lies past `tLo` (the far copies' query: the panes the near one did not cross, the BRDF ray's
+/// jahPanesBetween rule) and it is a pane the crossing ray lists (two-sided, or met from its front: JAH_RQ_PANE_CANDIDATE's
+/// rule) - every pane the traversal met, so T is the throughput IN FRONT of an escape and an upper bound of it in front of a
+/// hit (the caller re-traces to the hit where T < 1: the final read's F1, ruling 11). An alpha-tested candidate confirmed
+/// where its mask is solid. `cut` a bool the caller declares and reads first.
+#define JAH_RQ_PROCEED_PAST_PANES( q, T, tLo, cut )                                                   \
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
-		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                        \
-			( uint( jahRqPaneWord( q, false ) ) & kJahPaneOn ) == 0u &&                                  \
-			jahAlphaSolid( uint( jahRqCustomIndex( q, false ) ),                                        \
-						   uint( jahRqInstanceId( q, false ) ),                                         \
-						   uint( jahRqGeometry( q, false ) ),                                           \
-						   uint( jahRqPrimitive( q, false ) ),                                          \
-						   jahRqBary( q, false ) ) )                                                    \
+		if( jahRqType( q, false ) != JAH_RQ_CANDIDATE_TRIANGLE )                                        \
+			continue;                                                                                 \
+		const uint w_ = uint( jahRqPaneWord( q, false ) );                                                    \
+		if( ( w_ & kJahPaneOn ) != 0u )                                                               \
+		{                                                                                             \
+			if( ( ( w_ & kJahPaneTwoSided ) != 0u || jahRqFrontFace( q, false ) ) && jahRqT( q, false ) > ( tLo ) ) \
+				( T ) *= jahPaneT( w_ );                                                              \
+		}                                                                                             \
+		else if( jahAlphaSolid( uint( jahRqCustomIndex( q, false ) ),                                 \
+								uint( jahRqInstanceId( q, false ) ),                                  \
+								uint( jahRqGeometry( q, false ) ),                                    \
+								uint( jahRqPrimitive( q, false ) ),                                   \
+								jahRqBary( q, false ) ) )                                             \
 			jahRqConfirm( q );                                                                        \
 	JAH_RQ_LOOP_END_
 
