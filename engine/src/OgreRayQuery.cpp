@@ -2053,7 +2053,10 @@ private:
         RawBuffer readback;
         /// ...with the records that frame's LIST held (its rows x width, never the overflow arm's cap: the list's own
         /// overflow is what grows it).
-        struct Pending { uint32_t frame = 0; bool live = false; uint32_t restTag = 0u; uint32_t listRecords = 0u; };
+        /// (walkOpen: the walk's window was open on that frame - recordReflect's walk mode; walked: walkShown copied its
+        /// count, word 2 after the walk, into the slot's walk word - REDS-C8 ruling 24')
+        struct Pending { uint32_t frame = 0; bool live = false; uint32_t restTag = 0u; uint32_t listRecords = 0u;
+                         bool walkOpen = false, walked = false; };
         Pending pending[kFramesInFlight];
         unsigned frame = 0;
         OgreScene *scene = nullptr;
@@ -2067,9 +2070,15 @@ private:
         /// its words 8-9 are still owed.
         uint32_t boundCopySlot = 0u;
         bool boundCopyOwed = false;
-        /// ...and the active count (word 2) owed AGAIN once the shown pixel's walk added its walkers (REDS-C8 ruling 17:
-        /// walkShown, after the composite) - set by finishReflect's copy, consumed by the walk.
-        bool walkCopyOwed = false;
+        /// THE WALKERS READ BACK EVERY FRAME THE WALK's WINDOW IS OPEN (REDS-C8 ruling 24'): the frame recordReflect
+        /// opened the window on (walk mode 1 or 2), the slot this frame's counters went to and the frame they did - the
+        /// walk copies word 2 after its dispatch into that slot's WALK WORD (after the slots), whatever else copied.
+        uint32_t walkOpenFrame = 0xFFFFFFFFu, slotFrame = 0xFFFFFFFFu;
+        /// ...read back: the newest retired frame's walkers (its walk word minus its word 2: the pixels still walking) and
+        /// whether that frame's count is KNOWN (the window shut, or the walk's copy made): the hold is declared only on a
+        /// known zero (recordReflect, THE ACTIVE COUNT READ BACK); -1 = no window frame read yet.
+        int walkers = -1;
+        bool walkersKnown = true;
         uint32_t readDraw = 0u;
         bool everRead = false;
         /// ...THE PER-VIEW READOUT (RayQueryStatus::hitViews, PHOTON-7 stage 0's read R4): the view's eyes and one
@@ -7320,6 +7329,7 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         st.reflectRestMoverFrames = rv.restListCrossings;
         st.reflectRestReleases = rv.restReleases;
         st.reflectWalk = rv.walkMode;
+        if (const auto hw = mHits.find(kv.first); hw != mHits.end()) st.reflectWalkers = hw->second.walkers;
         st.reflectCameraCuts = std::max(st.reflectCameraCuts, rv.cameraCuts);
         st.reflectRestActive = -1;
         st.reflectRestCapped = -1;
@@ -8116,10 +8126,13 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             ++rv.restListCrossings;
         }
         // THE ACTIVE COUNT READ BACK (R1): a rest frame of THIS rest, after the last moved instance, that counted no
-        // texel still converging - every texel has stopped and the view holds.
+        // texel still converging - every texel has stopped and the view holds. ...AND NO PIXEL STILL WALKING (REDS-C8
+        // ruling 24'): a frame of the walk's window counts only once the walk's own count reached its slot
+        // (HitView::walkersKnown) - the hold is declared only on a read-back that knows ZERO walkers.
         if (rv.restFrames > 0u && restHits && restHits->restActiveTag != 0u &&
             (restHits->restActiveTag >> 20u) == (rv.restSession & 0xFFFu) &&
-            (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u)
+            (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u &&
+            restHits->walkersKnown)
             rv.restAllStopped = true;
         // THE WALK's WINDOW OPENS (ruling 20 (a)) when every texel of the rest has stopped - the picture the view would hold
         if (rv.restAllStopped) rv.walkAllowed = true;
@@ -8186,6 +8199,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             const bool walkOn = !realChange && rv.walkAllowed && walkCan;
             rv.walkMode = !walkOn ? 0u : rv.walkRan ? 1u : 2u;
             rv.walkRan = false;
+            if (restHits && rv.walkMode != 0u) restHits->walkOpenFrame = frameNow();   // (its walkers read back: 24')
             pp.stereo[1] = float(rv.walkMode);
         }
         // THE REST'S TWO PATHS (kReflectRestRaysCap's note): the TILE pass traces every batching texel at k a frame, the
@@ -10042,7 +10056,6 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 1, &h, 0, nullptr, 0, nullptr);
         hv.boundCopyOwed = false;
-        hv.walkCopyOwed = true;
     }
 }
 
@@ -13287,7 +13300,12 @@ void RayQueryTier::readHitCounters(HitView &hv) {
             hv.appended = w[0];
             hv.dropped = w[1];
             hv.readCapacity = pd.listRecords;
-            hv.restActive = w[2];
+            // (THE WALKERS, ruling 24': the walk word holds word 2 after the walk - the walkers on top of the trace's count)
+            const uint32_t walkWord = *reinterpret_cast<const uint32_t *>(
+                static_cast<const unsigned char *>(hv.readback.mapped) + kFramesInFlight * kHitCounterBytes + i * 4u);
+            hv.walkersKnown = !pd.walkOpen || pd.walked;
+            hv.walkers = pd.walked && walkWord >= w[2] ? int(walkWord - w[2]) : pd.walkOpen ? -1 : 0;
+            hv.restActive = w[2] + (pd.walked && walkWord >= w[2] ? walkWord - w[2] : 0u);
             hv.restCapped = w[3];
             hv.restBatching = w[4];
             hv.restActiveTag = pd.restTag;
@@ -13364,8 +13382,8 @@ bool RayQueryTier::prepareHitList(const ReflectPassListener *key, OgreView *view
     }
     std::string err;
     if (!hv.readback.buffer &&
-        !makeBuffer(VkDeviceSize(kFramesInFlight) * kHitCounterBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false,
-                    hv.readback, err))
+        !makeBuffer(VkDeviceSize(kFramesInFlight) * (kHitCounterBytes + 4u), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false,
+                    hv.readback, err))   // (+ THE WALK WORD a slot, after the slots: ruling 24')
         return false;
     hv.capacity = hv.ids->getWidth() * hv.ids->getHeight();
     // THE OVERFLOW ARM (rq.hitListCap, a test door): the traces and the write-back hold at most that many records, so
@@ -13688,13 +13706,17 @@ void RayQueryTier::walkShown(const ReflectPassListener *key) {
         vkCmdDispatch(cmd, (rv.fullW + 7u) / 8u, (rv.fullH + 7u) / 8u, rv.layers);   // z = the eye
     }
     rv.walkRan = true;
+    // THE WALKERS, READ BACK EVERY WINDOW FRAME (REDS-C8 ruling 24'): word 2 after the walk (the trace's active count
+    // plus the pixels still walking) into this frame's slot's WALK WORD - whatever the trace did this frame (after the
+    // hold it traces nothing, and the walk still runs): the hold is declared only on a read-back that knows them
     auto hit = mHits.find(key);
-    if (hit == mHits.end() || !hit->second.walkCopyOwed || !hit->second.buf || !hit->second.readback.buffer) return;
+    if (hit == mHits.end() || hit->second.slotFrame != frameNow() || !hit->second.buf || !hit->second.readback.buffer)
+        return;
     HitView &hv = hit->second;
-    hv.walkCopyOwed = false;
+    hv.pending[hv.boundCopySlot].walked = true;
     VkMemoryBarrier toCopy{};
     toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    // (and TRANSFER: finishReflect's copy wrote word 2 of the slot this copy writes again - a write-after-write)
+    // (and TRANSFER: the slot's other copies precede it)
     toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -13702,7 +13724,7 @@ void RayQueryTier::walkShown(const ReflectPassListener *key) {
     const VkDescriptorBufferInfo bi = rawBufferInfo(hv.buf);
     VkBufferCopy word2{};
     word2.srcOffset = bi.offset + 2u * 4u;
-    word2.dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 2u * 4u;
+    word2.dstOffset = VkDeviceSize(kFramesInFlight) * kHitCounterBytes + VkDeviceSize(hv.boundCopySlot) * 4u;
     word2.size = 4u;
     vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 1, &word2);
     VkMemoryBarrier h{};
@@ -14031,7 +14053,7 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
         vkCmdCopyBuffer(cmd, bufInfo.buffer, hv.readback.buffer, 2, regions);
         hv.boundCopySlot = hv.frame % kFramesInFlight;
         hv.boundCopyOwed = true;
-        hv.walkCopyOwed = false;
+        hv.slotFrame = frameNow();
         VkMemoryBarrier h{};
         h.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         h.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -14042,6 +14064,8 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
         pd.frame = frameNow();
         pd.live = true;
         pd.restTag = hv.restTag;
+        pd.walkOpen = hv.walkOpenFrame == frameNow();
+        pd.walked = false;
         pd.listRecords = hv.ids->getWidth() * hv.ids->getHeight();
         hv.restTag = 0u;
     }

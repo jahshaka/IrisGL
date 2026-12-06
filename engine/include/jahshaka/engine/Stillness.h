@@ -234,8 +234,8 @@ struct StillnessFrame {
     /// frames so far on which a moved instance crossed it.
     unsigned           reflRestFrames = 0, reflRestMovers = 0;
     /// ...and the releases its rests took so far (RayQueryStatus::reflectRestReleases, REDS-C8): the frame it grows is the
-    /// restart a no-pop law is measured across; and the shown pixel's walk this frame (RayQueryStatus::reflectWalk).
-    unsigned           reflReleases = 0, reflWalk = 0;
+    /// restart a no-pop law is measured across; the shown pixel's walk (reflectWalk) and its walkers read back (24').
+    unsigned           reflReleases = 0, reflWalk = 0; int reflWalkers = -1;
     /// THE CAMERA CUTS so far (PHOTON-2 round 2, N3; GatherStatus::cameraCuts, RayQueryStatus::reflectCameraCuts): the
     /// frames the gather's / the reflection's view detected a cut on (a view axis turned > 75 deg or the eye moved
     /// > 100 m) and restarted its histories.
