@@ -193,33 +193,90 @@ float jahDisplayCodes( float L, float seL )
 	const float perX = x > xMin ? jahDisplayLogSlope( log( x ) ) / x : JAH_DISPLAY_LUT( 0 ) / xMin;
 	return perX * JAH_DENOISE_EXPOSURE * max( seL, 0.0 );
 }
-/// THE CODE-A-FRAME SLEW (B2's refinement; and the held output's walk, REDS-C8 - rq_reflect_filter.comp): the shown
-/// answer D moved toward the answer T by at most ONE display code per channel - the code distance from D to T integrated along the line (the display slope at four midpoints), and
-/// D moved that fraction of the way that is one code of it (all of it under a code). The same curve at every brightness.
-/// THE STEP MEASURED OVER ITSELF (REDS-C8): that fraction is one code of the way's AVERAGE density, and where the curve
-/// is concave (the film's shoulder, the sRGB encode) the density near D is higher than the average - an upward step
-/// moved up to 1.4 codes (1.17 in the mid-tones; spikes/reds-c8/b/ARMS.md): the step is measured again over its own
-/// length (about a code: the four midpoints are exact there) and shrunk to one code; never grown (a step whose start
-/// is flatter than the way's average stays as it is, under a code).
-float jahCodesAlong( float D, float s )
+#endif   // JAH_DISPLAY_LUT
+#ifdef JAH_DISPLAY_NODE
+/// THE DISPLAY's CODE NODES (REDS-C8, the lead's ruling 8): the host's table (ReflectParams::displayCodes,
+/// OgreRayQuery.cpp fillDisplayCodes) of x_j, the smallest pre-exposed luma at which a grey's display code reaches j,
+/// j = 0..255 (x_0 = 0; a code the curve never reaches, kDisplayNever) - the display curve's inverse at every code. In
+/// the walk's linear space a node is x_j / E.
+float jahCodeNode( int j )
 {
-	float codes = 0.0;
-	for( int k = 0; k < 4; ++k )
-		codes += jahDisplayCodes( D + s * ( ( float( k ) + 0.5 ) * 0.25 ), 0.25 * abs( s ) );
-	return codes;
+	return JAH_DISPLAY_NODE( j ) / JAH_DENOISE_EXPOSURE;
+}
+/// The largest j whose node is at or under D (strict: under D) - x_0 = 0 always is.
+int jahCodeNodeUnder( float D, bool strict )
+{
+	int j = 0;
+	for( int s = 128; s >= 1; s >>= 1 )
+	{
+		const float x = jahCodeNode( min( j + s, 255 ) );
+		if( j + s <= 255 && ( strict ? x < D : x <= D ) )
+			j += s;
+	}
+	return j;
+}
+/// THE HALF LATTICE the shown answer is stored on (rgba16f, the refinement's packed halves), for 0 <= v <= 65504: the
+/// largest half at or under v, and a half's neighbours (+-one mantissa unit; 2^-24 among the denormals).
+float jahHalfUnder( float v )
+{
+	return v >= 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( v ) & 0xFFFFE000u ) : floor( v * 16777216.0 ) / 16777216.0;
+}
+float jahHalfNext( float h )
+{
+	return h >= 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( h ) + 0x2000u ) : h + 1.0 / 16777216.0;
+}
+float jahHalfPrev( float h )
+{
+	return h > 6.1035156e-5 ? uintBitsToFloat( floatBitsToUint( h ) - 0x2000u ) : max( h - 1.0 / 16777216.0, 0.0 );
+}
+float jahHalfOver( float v )
+{
+	const float h = jahHalfUnder( v );
+	return h < v ? jahHalfNext( h ) : h;
+}
+/// THE CODE-A-FRAME SLEW (B2's refinement; and the held output's walk, REDS-C8 - rq_reflect_filter.comp): the shown
+/// answer D (a half: what the last frame stored) moved toward the answer T by at most ONE display code per channel, BY
+/// CONSTRUCTION (the lead's ruling 8): the step ends at the next CODE NODE of the display curve - up, the first node
+/// over D's code; down, the last node under it - or at T where T is nearer. As the curve is monotone, D's code lies
+/// between the node at or under D (code k) and the next (k + 1), so the step's end, at most at node k + 1, is at most
+/// one code from D's whatever the curve's shape (no concave stretch leaves a residue; the residue of the measured step
+/// it replaces: 1.50 codes at code 253.5, spikes/reds-c8/FINAL-READ-c3836076a.md B2). The end is a HALF ROUNDED
+/// TOWARD D (never past the node, and what the store keeps is exactly it) - and where that is D itself (D the last half
+/// under the node) the step is the one half past it, a fraction of a code (one 10-bit mantissa unit, 2^-10 relative).
+/// So an arrival is exact (r = T as stored: jahHalfStored) and a node takes at most two frames.
+/// The bound needs a MONOTONE display curve: a grade with the highlights' gain under about -0.64 stops falls over luma
+/// 0.5 .. 1 (PostFx.h ImageGrade; the nodes take the first crossing there) - a named limit.
+float jahSlewChannel( float d, float tIn )
+{
+	const float t = clamp( tIn, 0.0, 65504.0 );
+	const float h = jahHalfStored( t );
+	if( t > d )
+	{
+		const int k = jahCodeNodeUnder( d, false );
+		const float B = k < 255 ? jahCodeNode( k + 1 ) : 65504.0;
+		const float e = t <= B ? ( h <= B ? h : jahHalfUnder( t ) ) : jahHalfUnder( B );
+		return e > d ? e : min( jahHalfNext( d ), h );
+	}
+	if( t < d )
+	{
+		const float B = jahCodeNode( jahCodeNodeUnder( d, true ) );
+		const float e = t >= B ? ( h >= B ? h : jahHalfOver( t ) ) : jahHalfOver( B );
+		return e < d ? e : max( jahHalfPrev( d ), h );
+	}
+	return h;
 }
 vec3 refineSlew( vec3 D, vec3 T )
 {
-	vec3 r;
+	// (one call site, the channel by constant selects: no local vector indexed by a non-constant)
+	vec3 r = D;
 	for( int c = 0; c < 3; ++c )
 	{
-		const float codes = jahCodesAlong( D[c], T[c] - D[c] );
-		const float s = ( T[c] - D[c] ) / max( codes, 1.0 );
-		r[c] = codes <= 1.0 ? T[c] : D[c] + s / max( jahCodesAlong( D[c], s ), 1.0 );
+		const float s = jahSlewChannel( c == 0 ? D.x : ( c == 1 ? D.y : D.z ), c == 0 ? T.x : ( c == 1 ? T.y : T.z ) );
+		r = vec3( c == 0 ? s : r.x, c == 1 ? s : r.y, c == 2 ? s : r.z );
 	}
 	return r;
 }
-#endif   // JAH_DISPLAY_LUT
+#endif   // JAH_DISPLAY_NODE
 #endif   // JAH_REFLECT_DENOISE_GLSL
 
 /// A SEGMENT THROUGH AN AXIS BOX (the slab test): origin o, unit direction d, length t.

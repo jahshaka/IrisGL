@@ -1434,6 +1434,11 @@ private:
         ReflectImage heldOut;
         unsigned heldW = 0u, heldH = 0u;
         bool walking = false;
+        /// THE DISPLAY'S CODE NODES the walks step by (fillDisplayCodes), kept for the grade they were made for: made
+        /// again only when the view's grade or its tonemap changes (255 bisections).
+        float displayCodes[64][4] = {};
+        ImageGrade displayCodesGrade;
+        int displayCodesTonemap = -1;   ///< -1 = none made yet
         /// THE REST'S COMPACT LIST (binding 52, kReflectCompactBinding): [0..1] the halves' counts, then the halves; the
         /// half this frame lists into flips each traced frame.
         RawBuffer compactList;
@@ -6595,6 +6600,10 @@ struct ReflectParams {
     /// PRE-EXPOSED luma x = E L over ln x in [kDisplayLnMin, kDisplayLnMin + 63 kDisplayLnStep] - through the grade, the
     /// film curve and the sRGB encode as the view's tonemap pass runs them (jah_reflect_rest.glsl jahDisplayCodes).
     float display[16][4] = {};
+    /// THE DISPLAY'S CODE NODES (REDS-C8, the lead's ruling 8): 256 entries, x_j = the smallest pre-exposed luma at
+    /// which a grey's display code reaches j (x_0 = 0; kDisplayNever where the curve never does) - the curve's inverse
+    /// the walks step by (jah_reflect_rest.glsl refineSlew: at most one code a frame by construction).
+    float displayCodes[64][4] = {};
     /// THE REST'S COMPACT PATH (rq_reflect.comp; kReflectCompactTexels): [0] the half of the list this frame's tile
     /// pass fills (last frame's count, in the other, decides the path), [1] the tail's rays a frame (the rest's count /
     /// kReflectRestTailDivisor), [2] L, [3] 1 when the compact pass is dispatched this frame.
@@ -6640,6 +6649,31 @@ void fillDisplaySlope(float (&out)[16][4], bool tonemap, const ImageGrade &g) {
         const double l = kDisplayLnMin + kDisplayLnStep * double(i), h = 0.01;
         out[i >> 2][i & 3] = float((displayCodeGrey(std::exp(l + h), tonemap, g) -
                                     displayCodeGrey(std::exp(l - h), tonemap, g)) / (2.0 * h));
+    }
+}
+/// A CODE THE CURVE NEVER REACHES (a grade whose white stays under 255): no node, never a bound (refineSlew).
+constexpr float kDisplayNever = 1.0e30f;
+/// THE CODE NODES (ReflectParams::displayCodes): for each code j the x at which displayCodeGrey reaches j (a monotone
+/// curve's one crossing), by bisection in ln x over [1e-12, 1e6] (48 halvings: 1.5e-13 in ln x) - the UPPER end kept and
+/// rounded up to a float, so a node's code is never under its j. The table changes only with the grade: the caller
+/// keeps it per view (ReflectView::displayCodes).
+void fillDisplayCodes(float (&out)[64][4], bool tonemap, const ImageGrade &g) {
+    out[0][0] = 0.0f;
+    const double top = std::log(1.0e6);
+    for (int j = 1; j < 256; ++j) {
+        double lo = std::log(1.0e-12), hi = top;
+        if (displayCodeGrey(std::exp(hi), tonemap, g) < double(j)) {
+            out[j >> 2][j & 3] = kDisplayNever;
+            continue;
+        }
+        for (int i = 0; i < 48; ++i) {
+            const double mid = 0.5 * (lo + hi);
+            (displayCodeGrey(std::exp(mid), tonemap, g) < double(j) ? lo : hi) = mid;
+        }
+        const double x = std::exp(hi);
+        float f = float(x);
+        if (double(f) < x) f = std::nextafter(f, kDisplayNever);
+        out[j >> 2][j & 3] = f;
     }
 }
 
@@ -7691,6 +7725,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     pp.knobs2[3] = 1.0f / float(reflectWindow);   // the moving memory (the shaders' 1 / knobs2.w)
     // THE DENOISER SPACE'S EXPOSURE (exposureTex, with the guard)
     fillDisplaySlope(pp.display, chainD.hdr, chainD.image);
+    if (rv.displayCodesTonemap != int(chainD.hdr) || rv.displayCodesGrade != chainD.image) {
+        fillDisplayCodes(rv.displayCodes, chainD.hdr, chainD.image);
+        rv.displayCodesTonemap = int(chainD.hdr);
+        rv.displayCodesGrade = chainD.image;
+    }
+    std::memcpy(pp.displayCodes, rv.displayCodes, sizeof(pp.displayCodes));
     pp.denoiser[0] = chainD.hdr && chainD.tonemapFixed
                          ? chain::fixedExposureColour(chainD.exposureScale, chainD.exposure).r : 1.0f;
     pp.denoiser[1] = exposureTex ? 1.0f : 0.0f;

@@ -45,7 +45,7 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// (jah_ray_origin.glsl, at the point's Euclidean distance from its eye),
 	/// z = 1 = THE RELEASE this frame (REDS-C8, OgreRayQuery.cpp recordReflect: a rest that ran while an input was owed
 	/// would hold with none owed): every texel at rest RESUMES at once (rq_reflect.comp), so the held mean is taken on the
-	/// settled inputs alone, never across their path - what is shown walks to it a code a frame (knobs.w, the held
+	/// settled inputs alone, never across their path - what is shown walks to it a code a frame (stereo.y, the held
 	/// output: rq_reflect_filter.comp); 0 every other frame, w = the history's minimum blend
 	/// weight (the floor on 1/n — how long the temporal mean remembers).
 	vec4 knobs2;
@@ -147,6 +147,9 @@ layout( set = 0, binding = 1 ) uniform Params
 	vec4 denoiser;
 	/// (the filter's display table, beside: this pass reads none of it)
 	vec4 display[16];
+	/// (and the display's CODE NODES, REDS-C8: the pre-exposed luma at which a grey's code first reaches 0..255 - the
+	/// walks' steps, jah_reflect_rest.glsl refineSlew; the temporal pass' and the filter's)
+	vec4 displayCodes[64];
 	/// THE REST'S COMPACT PATH (OgreRayQuery.cpp kReflectCompactTexels): x = the half of the list this frame fills (last
 	/// frame's count, in the other half, decides the path), y = the tail's rays a frame (the rest's count / 8), z = L,
 	/// w = 1 when the compact pass runs this frame.

@@ -86,6 +86,8 @@ float gExposure = 1.0;
 #include "jah_reflect_denoise.glsl"
 /// (after the denoiser space: the stop's share is carried through the display's code)
 #define JAH_DISPLAY_LUT( i ) p.display[( i ) >> 2][( i ) & 3]
+/// (and the display's code nodes: the walk's steps, refineSlew)
+#define JAH_DISPLAY_NODE( j ) p.displayCodes[( j ) >> 2][( j ) & 3]
 #include "jah_reflect_rest.glsl"
 #include "jah_reflect_state.glsl"
 
@@ -232,7 +234,8 @@ void jahShow( ivec2 px, vec4 live )
 		if( finite3( held.xyz ) && held.w > 0.0 )
 		{
 			shown = vec4( refineSlew( held.xyz, live.xyz ), live.w );
-			if( JAH_HIT_ON && any( notEqual( jahRoundHalf( shown ), jahRoundHalf( live ) ) ) )
+			// (arrived = the walk shows the live answer as the store keeps it - refineSlew's end is exactly that half)
+			if( JAH_HIT_ON && any( notEqual( shown.xyz, jahHalfStored( live.xyz ) ) ) )
 				atomicAdd( jahHitBuf[2], 1u );
 		}
 	}
