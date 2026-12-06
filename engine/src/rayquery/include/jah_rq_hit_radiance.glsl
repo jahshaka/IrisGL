@@ -230,7 +230,6 @@ float jahC2HitR = 0.0;
 /// reflection sets it from its parameter word (screen.y) before its C2 calls; every other includer (the cards' gather)
 /// leaves it on.
 bool jahC2Picks = true;
-bool jahC2Tint = false;   // (THE TINT ARM, reverted: the reflection sets it)
 
 vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roughness, vec4 metal, vec2 u )
 {
@@ -407,7 +406,6 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	}
 	// ...AND THE IMAGE DRAW (8): its ray's first hit - the chosen pair's component there at p_k / ( q + p_k ), 0 elsewhere
 	jahC2PickImage = vec3( 0.0 );
-	bool tintHit = false, tintLobe = false;   // (THE TINT ARM, below)
 	if( img.ok && dot( img.L, N ) > 0.0 && sa + sb > 1e-4 )
 	{
 		JahRq qi;
@@ -431,8 +429,6 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			{
 				const vec3 nI = knownI ? ( dot( wi, img.L ) > 0.0 ? -wi : wi ) : -img.L;
 				const vec3 gk = jahCardLampLobe( m.mirror, o + img.L * ti, nI, -img.L, m.lamp );
-				tintHit = true;
-				tintLobe = max( gk.x, max( gk.y, gk.z ) ) > 0.0;
 				const float qL = jahReflectFoldedPdf( N, N, V, img.L, alpha );
 				jahC2PickImage = w * gk *
 								 ( jahReflectFoldedTarget( N, N, V, img.L, alpha ) / ( ( sa + sb ) * max( qL + img.pdf, 1e-30 ) ) );
@@ -440,12 +436,6 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			}
 		}
 	}
-	// THE TINT ARM (REFLECT-ESTIMATOR-1 ruling 8 (b): "the picks add 0" in B2's fixture - a MEASURING arm, reverted after its
-	// one run): red where the image pick's gate passed (W > 0), green where its ray met the chosen mirror's front, blue where
-	// that lamp's lobe there is above 0
-	// (the reflection's C2 alone: jahC2Tint, set by rq_reflect.comp - the cards' gather keeps its store clean)
-	if( jahC2Tint )
-		c += vec3( img.W > 0.0 ? 100.0 : 0.0, tintHit ? 100.0 : 0.0, tintLobe ? 100.0 : 0.0 );
 	return finite3( c ) ? clamp( c, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }
 
