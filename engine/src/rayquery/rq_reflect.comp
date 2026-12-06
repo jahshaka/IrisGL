@@ -917,7 +917,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	// sky's portals and the lamps' images in one draw, each kind's component of the light at its own balance weight - the
 	// emission at the first hit (w_b against p_E), the sky at an escape (against p_P), an image's lamp lobe at its mirror's
 	// hit (against that image's own p_k). Stage 1 named the image: a lamp's glint in a mirror found by rare BRDF draws
-	// (worldB's walk noise, photon-glass's highlight at a tenth of its reference). The same one ray.
+	// (worldB's walk noise, photon-glass's highlight at a tenth of its reference). The same one ray, and only where the
+	// pixel's lobe cone meets a target (ruling 9: W 0 elsewhere - no draw, no ray).
 	const bool neeArm = p.knobs.w > 0.5 && p.denoiser.w < 0.5;
 	JahNeePick nee;
 	nee.ok = false; nee.W = 0.0; nee.pdfB = 0.0; nee.L = geomN; nee.pdfL = 0.0; nee.slot = 0xFFFFFFFFu;
@@ -925,7 +926,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	float neeQB = 0.0;
 	if( neeArm && !centre )
 	{
-		nee = jahReflectNeePick( world, geomN, L, jahNeeSample3( seedPix, frame + uint( p.denoiser.z ) ) );
+		nee = jahReflectNeePick( world, geomN, reflect( -V, worldN ), lobeAlpha, L,
+								 jahNeeSample3( seedPix, frame + uint( p.denoiser.z ) ) );
 		if( nee.W > 0.0 && vndf )
 			neeQB = jahReflectFoldedPdf( worldN, geomN, V, L, lobeAlpha );
 	}
@@ -1164,7 +1166,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 					const uint b = T.u[5] + i * kJahEmitterWords;
 					if( T.u[b + 7u] != kJahImageSlot || T.u[b + 5u] != recSlot )
 						continue;
-					const float pk = jahImagePdfAt( i, world, geomN, L, nee.W );
+					const float pk = jahReflectImagePdfAt( i, world, geomN, reflect( -V, worldN ), lobeAlpha, L, nee.W );
 					if( pk > 0.0 )
 						neeImgB += jahCardLampLobe( recSlot, origin + L * t, hitN, -L, T.u[b + 6u] ) *
 								   ( 1.0 - neeQB / max( neeQB + pk, 1e-30 ) );

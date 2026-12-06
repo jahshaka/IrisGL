@@ -9109,10 +9109,13 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
     // d_l ) - there the lamp's angular size sets the lobe, the reflection is a glint only an image draw finds; above it the
     // roughness sets the lobe and the BRDF draw covers it (its worst sample falls as 1 / alpha_m^2). No constant but the
     // geometry's own; the MIS is unbiased for any set, so the gate is efficiency alone. Planar: the instance's bounds
-    // thinner along one axis than a tenth of the other two; its plane the face toward the lamp. The image: the lamp
-    // reflected through it, its sphere the cone of the widened lobe, alpha_w^2 = alpha_m^2 + ( k asin( r_l / d_l ) )^2,
-    // the half-angle 2 atan( 3 alpha_w ) seen from the mirror. Each pair's decision printed once (alpha_m, the widening,
-    // S_max at mu_v 0.1 and W_p 1: S_max = F I / ( 4 pi alpha_w^2 d_l^2 mu_v )).
+    // thinner along one axis than a tenth of the other two; its plane the face toward the lamp. THE IMAGE IS THE LIGHT's OWN
+    // SHAPE (REFLECT-ESTIMATOR-1 ruling 9 (b'): NEE proper, a small bright thing drawn by its solid angle - never a cone
+    // shaped by the lobe): the lamp's sphere reflected through the plane, its radius the lamp's own r_l - a draw in its cone
+    // is a direction the mirror sends onto the lamp; its weight the lamp's radiance as a sphere, I / ( pi r_l^2 ), so its
+    // pick weight lmax x Omega is the irradiance it sends, the emitters' and the portals' own currency. A lamp with no size
+    // (r_l 0) has no solid angle to draw: no entry (its glint stays the BRDF draw's). Each pair's decision printed once
+    // (alpha_m, the widening, S_max at mu_v 0.1 and W_p 1: S_max = F I / ( 4 pi alpha_w^2 d_l^2 mu_v )).
     uint32_t images = 0u;
     {
         const detail::GpuScene &gs = scene->gpuScene();
@@ -9150,7 +9153,7 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
                     const double dl = std::sqrt(dl2);
                     if (!(dl > lp.radius) || (lp.range > 0.0 && dl > lp.range)) continue;
                     const double widen = kSphereLobeK * std::asin(std::min(1.0, lp.radius / dl));
-                    const bool enters = alphaM <= widen;
+                    const bool enters = alphaM <= widen && lp.radius > 0.0;
                     const double alphaW2 = alphaM * alphaM + widen * widen;
                     const double sMax = lp.power / (4.0 * 3.14159265358979 * std::max(alphaW2, 1e-12) * dl2 * 0.1);
                     const unsigned long long key = (unsigned long long)i << 32u | lp.index;
@@ -9163,10 +9166,8 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
                     const double plane = dv[ax] >= 0.0 ? double(mi[i].boundsMax[ax]) : double(mi[i].boundsMin[ax]);
                     double img[3] = { lp.p[0], lp.p[1], lp.p[2] };
                     img[ax] = 2.0 * plane - lp.p[ax];
-                    const double alphaW = std::sqrt(alphaW2);
-                    const double theta = std::min(2.0 * std::atan(3.0 * alphaW), 1.2);
-                    const float r = float(dl * std::tan(theta) + lp.radius);
-                    const float weight = float(lp.power / std::max(dl2, 1e-4));
+                    const float r = float(lp.radius);
+                    const float weight = float(lp.power / (3.14159265358979 * lp.radius * lp.radius));
                     const uint32_t e[kEmitterWords] = { bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r),
                                                         bits(weight), i, lp.index, kImageSlot,
                                                         bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r) };

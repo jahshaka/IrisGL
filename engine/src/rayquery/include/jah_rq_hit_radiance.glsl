@@ -284,7 +284,8 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	// THE LAMPS' IMAGES IN PLANAR NEAR-MIRRORS (PHOTON-7 11-2 (8), the lead's ruling): a lamp's glint in a mirror whose
 	// roughness the lamp's own angular size dominates (the host's gate, RayQueryTier::updateHitTable) is a near-delta
 	// peak only a BRDF draw could find - one sample in hundreds at 0.6 against a texel of 0.05. A SECOND STRATEGY draws
-	// toward the lamp's image (uniform in its widened sphere's cone, jahImagePick); each pair's component - that lamp's
+	// toward the lamp's image (by solid angle, the lamp's own sphere mirrored: jahImagePick, REFLECT-ESTIMATOR-1 ruling 9
+	// (b')); each pair's component - that lamp's
 	// lobe at that mirror, jahCardLampLobe on both sides - is estimated by both at the balance heuristic: the BRDF draw's
 	// hit keeps r2 less ( 1 - q / ( q + p_k ) ) of it, the image draw adds what its ray finds of it at p_k / ( q + p_k ).
 	// Unbiased for ANY image set (a draw that misses its mirror adds 0); none at x: the BRDF draw alone, as before.
