@@ -1301,8 +1301,12 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
     // the smoothing's purpose (the reflection's walk runs through them too). WHOLESALE (the eye's
     // gate shut this frame) where a rect cannot say it: an overflow or a lighting restart (the sun, the sky, a change
     // with no box), a mover's sun shadow (it lies outside its box), a missed close, more than 8 rects, a box across the
-    // near plane, the scene's structure (a slot born or dead, a mesh set changed), and a caster move the list did not
-    // carry (the scene's shadow epoch: a scene with no list, or a move outside it).
+    // near plane, the scene's structure (a slot born or dead, a mesh set changed), and a real change the list did not
+    // carry (a scene with no GI lists no edit and no lamp): a caster move (the scene's shadow epoch), a material edit
+    // (PhotonComponent::materialEditSerial, every edit) and a lamp or environment write (OgreScene::lightWriteSerial)
+    // with no region of their kind in this close. THE PICTURE's RECT: a camera that constrains its aspect draws inside
+    // the letterbox (applyLetterbox, chain::letterboxRect), so its NDC maps through that rect, not the whole target
+    // (the final read's B1).
     OgreScene *scene = ogreScene();
     if (!scene) return;
     bool wholesale = false;
@@ -1311,7 +1315,7 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
     const unsigned long long structure = (unsigned long long)gs.slotCount() * 1099511628211ull ^ gs.meshSetSerial();
     if (structure != mSmaaStructureSeen) wholesale = true;
     mSmaaStructureSeen = structure;
-    bool listedMove = false;
+    bool listedMove = false, listedMaterial = false, listedLamp = false;
     const PhotonComponent &ph = scene->photon();
     const GiChangedRegions &list = ph.changedRegions();
     const unsigned long long close = ph.regionCloseSerial();
@@ -1327,6 +1331,8 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
             case GiRegionKind::LampShadow:
                 boxes.emplace_back(Ogre::Vector3(r.lo.x, r.lo.y, r.lo.z), Ogre::Vector3(r.hi.x, r.hi.y, r.hi.z));
                 listedMove = listedMove || r.kind == GiRegionKind::Mover || r.kind == GiRegionKind::Edit;
+                listedMaterial = listedMaterial || r.kind == GiRegionKind::Material || r.kind == GiRegionKind::Edit;
+                listedLamp = listedLamp || r.kind == GiRegionKind::Lamp || r.kind == GiRegionKind::LampShadow;
                 break;
             case GiRegionKind::MoverShadow: wholesale = true; break;
             default: break;   // (Slab, Card, CardScene: the estimate converging)
@@ -1337,32 +1343,42 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
     const unsigned long long epoch = scene->shadowEpoch();
     if (epoch != mSmaaEpochSeen && !listedMove) wholesale = true;
     mSmaaEpochSeen = epoch;
+    const unsigned long long materials = ph.materialEditSerial(), lamps = scene->lightWriteSerial();
+    if (materials != mSmaaMaterialsSeen && !listedMaterial) wholesale = true;
+    if (lamps != mSmaaLampsSeen && !listedLamp) wholesale = true;
+    mSmaaMaterialsSeen = materials;
+    mSmaaLampsSeen = lamps;
 
     const Ogre::Real reach = Ogre::Real(chain::smaaSearchReach(preset));
     const Ogre::Real w = Ogre::Real(std::max(1u, width())), h = pixels;
+    float inner[4] = { 0.0f, 0.0f, 1.0f, 1.0f };   // the picture's rect in the target (relative)
+    if (mCameraDesc.constrainAspect && mCameraDesc.aspect > 0.0f)
+        chain::letterboxRect(mCameraDesc.aspect, float(w / h), inner);
+    const Ogre::Real ix0 = Ogre::Real(inner[0]) * w, iy0 = Ogre::Real(inner[1]) * h;
+    const Ogre::Real iw = Ogre::Real(inner[2]) * w, ih = Ogre::Real(inner[3]) * h;
     for (unsigned eye = 0; eye < eyes; ++eye) {
         if (!open[eye]) continue;
         if (wholesale || boxes.size() > 8u) { open[eye] = false; continue; }
         const Ogre::Matrix4 vp = cam->getVrProjectionMatrix(eye) * cam->getVrViewMatrix(eye);
         for (size_t b = 0; b < boxes.size(); ++b) {
-            Ogre::Real x0 = w, y0 = h, x1 = 0, y1 = 0;
+            Ogre::Real x0 = ix0 + iw, y0 = iy0 + ih, x1 = ix0, y1 = iy0;
             bool nearPlane = false;
             for (int k = 0; k < 8; ++k) {
                 const Ogre::Vector3 &lo = boxes[b].first, &hi = boxes[b].second;   // k's bits: each axis' min or max
                 const Ogre::Vector3 c((k & 1) ? hi.x : lo.x, (k & 2) ? hi.y : lo.y, (k & 4) ? hi.z : lo.z);
                 const Ogre::Vector4 clip = vp * Ogre::Vector4(c.x, c.y, c.z, Ogre::Real(1));
                 if (!(clip.w > Ogre::Real(1e-4))) { nearPlane = true; break; }
-                // NDC to the quad's gl_FragCoord (y down): x right, y = (1 - ndc.y) / 2 of the height.
-                const Ogre::Real px = (clip.x / clip.w * Ogre::Real(0.5) + Ogre::Real(0.5)) * w;
-                const Ogre::Real py = (Ogre::Real(0.5) - clip.y / clip.w * Ogre::Real(0.5)) * h;
+                // NDC to the quad's gl_FragCoord (y down) through the picture's rect: x right, y = (1 - ndc.y) / 2.
+                const Ogre::Real px = ix0 + (clip.x / clip.w * Ogre::Real(0.5) + Ogre::Real(0.5)) * iw;
+                const Ogre::Real py = iy0 + (Ogre::Real(0.5) - clip.y / clip.w * Ogre::Real(0.5)) * ih;
                 x0 = std::min(x0, px); x1 = std::max(x1, px); y0 = std::min(y0, py); y1 = std::max(y1, py);
             }
             if (nearPlane) { open[eye] = false; break; }
             float *rect = resetRects + 4 * (eye * 8u + b);
-            rect[0] = float(std::max(Ogre::Real(0), x0 - reach));
-            rect[1] = float(std::max(Ogre::Real(0), y0 - reach));
-            rect[2] = float(std::min(w, x1 + reach));
-            rect[3] = float(std::min(h, y1 + reach));
+            rect[0] = float(std::max(ix0, x0 - reach));   // (clamped to the picture: the bars carry no weights)
+            rect[1] = float(std::max(iy0, y0 - reach));
+            rect[2] = float(std::min(ix0 + iw, x1 + reach));
+            rect[3] = float(std::min(iy0 + ih, y1 + reach));
         }
     }
     if (eyes == 1u) open[1] = open[0];

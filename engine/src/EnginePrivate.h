@@ -8604,8 +8604,9 @@ private:
     Ogre::Matrix4              mSmaaAnchorView[2];
     Ogre::Real                 mSmaaAnchorP11[2] = { 0, 0 };
     /// ...and the scene's real changes it has read (smaaSmoothGates): the changed-region list's last close, the
-    /// scene's caster epoch (a move the list did not carry) and its structure (slots, meshes).
+    /// scene's caster epoch (a move the list did not carry), its material edits and lamp writes, and its structure.
     unsigned long long         mSmaaCloseSeen = 0ull, mSmaaEpochSeen = 0ull, mSmaaStructureSeen = 0ull;
+    unsigned long long         mSmaaMaterialsSeen = 0ull, mSmaaLampsSeen = 0ull;   ///< (the edits a list may not carry)
     /// What `ChainDesc::rayReflect` was when the CURRENT workspace definition
     /// was built. The scene arrives AFTER the chain is first built (the
     /// constructor has no scene), and the project's ray row can change under a
