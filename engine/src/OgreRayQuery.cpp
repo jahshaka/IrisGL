@@ -1537,6 +1537,9 @@ private:
         /// still moving), and the releases the view's rests took - each a re-rest once the view held with none owed
         /// (status: RayQueryStatus::reflectRestReleases).
         bool restSawOwed = false;
+        /// ...and the rest RELEASED already (REDS-C8 ruling 1: a rest that ran while inputs were owed re-rests ONCE per
+        /// still pose - an input owed in its re-rest never releases it again; cleared when the rest restarts)
+        bool restReleased = false;
         unsigned restReleases = 0u;
         /// THE REST's N this view last recorded with (reflectRestLength): its hand-over is 2N rest samples
         /// (jahRestHandOverLength), and past 2N rest frames every texel's composite is its rest mean (PHOTON-7 stage
@@ -8118,8 +8121,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         // on photon-sealed); none per eye (a stereo view never rests).
         const bool readersOwed = scene->photon().readersHoldOwed();
         const bool inputsOwed = readersOwed || (mGather && mGather->holds(key) && !mGather->heldFor(key));
-        if (rv.restFrames == 0u) rv.restSawOwed = false;
-        if (rv.restFrames > 0u && inputsOwed && !restReference) rv.restSawOwed = true;
+        if (rv.restFrames == 0u) rv.restSawOwed = rv.restReleased = false;
+        if (rv.restFrames > 0u && inputsOwed && !restReference && !rv.restReleased) rv.restSawOwed = true;
         if (rv.restFrames > 0u && listed) {
             rv.restListFrame = rv.restFrames;   // the texels it reached resume: every count before it is stale
             rv.restAllStopped = false;
@@ -8143,6 +8146,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         if (rv.restSawOwed && !inputsOwed && !listed && rv.restAllStopped && rv.restFrames >= 2u &&
             (rv.walkRan || !walkCan)) {
             rv.restSawOwed = false;
+            rv.restReleased = true;   // (once per still pose: ruling 1)
             listed = true;
             ++rv.restReleases;
             pp.knobs2[2] = 1.0f;
