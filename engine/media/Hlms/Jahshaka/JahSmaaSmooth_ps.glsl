@@ -23,7 +23,16 @@
 //     picture of the edges);
 //   - the PIXEL's: the input's luma moved by more than the dead-band smaaSmoothGate.z since last frame (SMAA's own edge
 //     threshold / 2: a change under half the threshold cannot make or unmake an edge by its own contrast). A real
-//     change takes plain SMAA in the same frame; the walk's one-code steps stay inside it.
+//     change takes plain SMAA in the same frame; the walk's one-code steps stay inside it;
+//   - the SCENE's: a real scene change this frame (a moved or posed instance, an edit, a material edit, a lamp: the
+//     changed-region list's real changes, REDS-C8's split) resets every pixel inside its screen rect, smaaResetRects
+//     (up to 8 an eye: x0 y0 x1 y1 in pixels, dilated by SMAA's search reach; an empty rect, x1 <= x0, resets
+//     nothing). WHY THE PIXEL's TEST IS NOT ENOUGH: a texel's weights are a function of the whole edge RUN through it,
+//     searched up to SMAA_MAX_SEARCH_STEPS away (SMAABlendingWeightCalculationPS): a mover sliding along its own edge
+//     moves the run's ends while the run's middle keeps its luma exactly - the pixel test stays open there and the
+//     weights would trail the stop by ~16 ln(F_w) frames (37 codes, 20 frames measured: gi.fast_update, AA-PROFILES-1
+//     stage 3's queue BACK). A change the rects cannot hold (more than 8, the near plane, an overflow, a structural
+//     change, a missed list) shuts the eye's gate instead (OgreView::smaaSmoothGates).
 // The luma is SMAA's own (SMAA.hlsl's luma edge detection weights), written for the next frame's test (MRT 1).
 
 #version ogre_glsl_ver_330
@@ -41,6 +50,8 @@ vulkan( layout( ogre_P0 ) uniform Params { )
 	// x, y: the eye's gate (1 open, 0 shut), eye 0 and eye 1; z: the dead-band in luma (0..1). Pushed per view, per
 	// frame (chain::pushSmaaSmooth). The safe value is all zero: shut, plain SMAA.
 	uniform vec4 smaaSmoothGate;
+	// THE SCENE's RESET RECTS (the gate's third half, above): eye 0's 8 then eye 1's 8. All zero: none.
+	uniform vec4 smaaResetRects[16];
 vulkan( }; )
 
 vulkan_layout( location = 0 )
@@ -67,8 +78,19 @@ void main()
 #else
 	const float eyeOpen = smaaSmoothGate.x;
 #endif
+	const vec2 pixel = gl_FragCoord.xy;
+	bool reset = false;
+	for( int i = 0; i < 8; ++i )
+	{
+#ifdef JAH_MULTIVIEW
+		const vec4 rect = gl_ViewIndex == 0 ? smaaResetRects[i] : smaaResetRects[i + 8];
+#else
+		const vec4 rect = smaaResetRects[i];
+#endif
+		reset = reset || ( pixel.x >= rect.x && pixel.y >= rect.y && pixel.x < rect.z && pixel.y < rect.w );
+	}
 	const float luma = dot( colour, vec3( 0.2126, 0.7152, 0.0722 ) );
-	const bool open = eyeOpen > 0.5 && abs( luma - lumaBefore ) <= smaaSmoothGate.z;
+	const bool open = eyeOpen > 0.5 && !reset && abs( luma - lumaBefore ) <= smaaSmoothGate.z;
 
 	const ivec4 target = ivec4( round( weights * 255.0 ) ) * 257;
 	ivec4 next = target;

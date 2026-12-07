@@ -1882,8 +1882,12 @@ void createSmaaPresets(Ogre::Root *root);
 std::string smaaMaterial(const char *base, int preset);
 /// THE SMOOTHED SMAA's quads and their multiview twins, made up front beside the presets (AA-PROFILES-1 stage 3).
 void createSmaaSmooth();
-/// The smoothed SMAA's gate for the workspace about to draw: each eye open or shut, SMAA's `preset` (its dead-band).
-void pushSmaaSmooth(const bool eyeOpen[2], int preset);
+/// The smoothed SMAA's gate for the workspace about to draw: each eye open or shut, SMAA's `preset` (its dead-band), and
+/// the scene's reset rects (eye 0's 8 then eye 1's 8, x0 y0 x1 y1 in pixels; all zero: none).
+void pushSmaaSmooth(const bool eyeOpen[2], int preset, const float resetRects[64]);
+/// SMAA's search reach in pixels at `preset` (SMAA.hlsl's SMAA_MAX_SEARCH_STEPS, two pixels a step, + 1): how far a
+/// changed pixel can move another texel's blend weights.
+int smaaSearchReach(int preset);
 // ---- The per-frame push, per VIEW (CAMERA_LENS_SPEC §4) ------------------------
 //
 // Exposure, the bloom threshold, the AO kernel's camera terms: a handful of setNamedConstant
@@ -8066,8 +8070,10 @@ public:
     /// THE SMOOTHED SMAA's EYE GATE, this frame (AA-PROFILES-1 stage 3; OgreView.cpp says the law): per eye, open when
     /// the eye holds within one pixel's angle of turn and one travel quantum of the pose its gate last opened at; shut
     /// (and re-anchored) otherwise, and on the first frame of a new workspace. Called once a frame, by the view's
-    /// ViewGlobalsListener, for a chain that smooths.
-    void smaaSmoothGates(bool open[2]);
+    /// ViewGlobalsListener, for a chain that smooths. `resetRects` (64 floats, eye 0's 8 rects then eye 1's): the
+    /// screen rects of this frame's real scene changes (the changed-region list), dilated by SMAA's search reach at
+    /// `preset`; a change they cannot hold shuts the eye's gate instead.
+    void smaaSmoothGates(bool open[2], float resetRects[64], int preset);
     /// The BUILT chain carries the ray reflection (its recordReflect runs each frame it draws: the build's need).
     bool chainRayReflect() const { return mChainRayReflect; }
     /// ChainDesc::photonTerm as the definition was built: the opaque passes' term attachment exists (OgrePhotonView.cpp).
@@ -8597,6 +8603,9 @@ private:
     unsigned                   mSmaaSeededGeneration = ~0u;
     Ogre::Matrix4              mSmaaAnchorView[2];
     Ogre::Real                 mSmaaAnchorP11[2] = { 0, 0 };
+    /// ...and the scene's real changes it has read (smaaSmoothGates): the changed-region list's last close, the
+    /// scene's caster epoch (a move the list did not carry) and its structure (slots, meshes).
+    unsigned long long         mSmaaCloseSeen = 0ull, mSmaaEpochSeen = 0ull, mSmaaStructureSeen = 0ull;
     /// What `ChainDesc::rayReflect` was when the CURRENT workspace definition
     /// was built. The scene arrives AFTER the chain is first built (the
     /// constructor has no scene), and the project's ray row can change under a
