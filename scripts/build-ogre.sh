@@ -356,19 +356,19 @@ grep -q "OgreNextOverlay" "$SRC/build/build.ninja" || {
     exit 1
 }
 
-# THE BUILD's PLACE AND WIDTH (BUILD-PLACE-1; URGENT #66: two ninjas in one build dir lose its .ninja_deps; the lead's
-# ruling 25): the build runs under the box's build-slot.sh --run - its place held for the build's life only (at most two
-# builds on the box, one ninja a build dir), the box's measured width and ninja's load throttle appended to `cmake --build`.
-# The lead repo's tool, found as Studio's rig.sh finds the box root: JAH_LEAD_ROOT, else the user's own ~/Developer.
+# THE BUILD's WIDTH AND ONE NINJA A BUILD DIR (BUILD-PLACE-1; URGENT #66: two ninjas in one build dir lose its .ninja_deps;
+# RULINGS 20): the build runs under the build server's `build-run` - it waits while another ninja builds this build dir, then
+# runs the build with the box's measured width and ninja's load throttle appended to `cmake --build`. The server is the Studio
+# tree's own buildserver/job.sh (the superproject this irisgl is checked out in: git's answer).
 # Outputs of targets the configure no longer has (a component switched off: GL3Plus,
 # the tools) stay in the build dir for ever otherwise — 63 MB of them per tree when
 # GL3Plus went (D6-FORK-TOOLING). Ninja knows exactly which they are: its cleandead
-# runs under the same place (it rewrites the build dir's .ninja_log).
-SLOT="${JAH_LEAD_ROOT:-$(getent passwd "$(id -u)" | cut -d: -f6)/Developer}/scripts/lead/build-slot.sh"
-[ -f "$SLOT" ] || { echo "no build-slot.sh at $SLOT - the box's lead tools place every build (JAH_LEAD_ROOT)" >&2; exit 2; }
+# runs in the same call (it rewrites the build dir's .ninja_log).
 TREE="$(git -C "$REPO_ROOT" rev-parse --show-superproject-working-tree)"   # (the Studio tree whose lane builds: git's answer)
 TREE="$(one_spelling "${TREE:-$REPO_ROOT}")"
-bash "$SLOT" "$TREE" --build "$SRC/build" --run \
+JOB="$TREE/buildserver/job.sh"
+[ -f "$JOB" ] || { echo "no buildserver/job.sh in $TREE - build-ogre.sh builds the fork of a Studio tree (its build server's build-run)" >&2; exit 2; }
+bash "$JOB" build-run "$TREE" --build "$SRC/build" -- \
     bash -c 'cmake --build "$0" "$@" && ninja -C "$0" -t cleandead > /dev/null' "$SRC/build"
 # `cmake --install` overwrites, it never REMOVES: a component switched off (or
 # a rename upstream) leaves its old .so behind for ever, and an orphan that no
