@@ -1253,8 +1253,9 @@ void OgreView::destroyBlankChain() {
 // (traps engine/rays-and-reflection.md): the weights are not a radiance history - a moved eye sees new edges, and a
 // pixel takes this frame's decision whole. The first frame of a new workspace is shut: its histories are garbage until
 // that frame writes them. An orthographic eye: its turn quantum is the same 1 m pixel (no fov).
-void OgreView::smaaSmoothGates(bool open[2]) {
+void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
     open[0] = open[1] = false;
+    std::fill(resetRects, resetRects + 64, 0.0f);
     const bool reseed = mSmaaSeededGeneration != mWorkspaceGeneration;
     mSmaaSeededGeneration = mWorkspaceGeneration;
     Ogre::Camera *cam = camera();
@@ -1287,6 +1288,84 @@ void OgreView::smaaSmoothGates(bool open[2]) {
         }
     }
     if (eyes == 1u) open[1] = open[0];   // a mono view's one entry (its quad reads .x only)
+
+    // THE SCENE's REAL CHANGES (AA-PROFILES-1 stage 3, the lead's ruling on the queue's BACK: a moved object shows at
+    // once). The pixel test cannot see them all: a texel's weights follow the whole edge run through it, so a mover
+    // sliding along its own edge moves weights where no luma moved (JahSmaaSmooth_ps.glsl says it). THE SOURCE: the
+    // changed-region list as it closed before this render (OgreEngine::runFrame: closeGiRegions, then
+    // _updateAllRenderTargets), each close read once. THE KINDS, by the split REDS-C8's walk draws between a REAL CHANGE
+    // and an ESTIMATE CONVERGING (the lead's ruling, 2026-12-07): a real change resets - a moved or posed slot's swept box
+    // (Mover), an edit (Edit), a material edit (Material: it can move SMAA's edge decision at a run's ends - a user's
+    // change, never smoothed), a lamp and a lamp's shadow range (Lamp, LampShadow) - as the pixels of its screen rect,
+    // dilated by SMAA's search reach; a relight (CardScene, Card) and a scroll's slab (Slab) are the estimate converging,
+    // the smoothing's purpose (the reflection's walk runs through them too). WHOLESALE (the eye's
+    // gate shut this frame) where a rect cannot say it: an overflow or a lighting restart (the sun, the sky, a change
+    // with no box), a mover's sun shadow (it lies outside its box), a missed close, more than 8 rects, a box across the
+    // near plane, the scene's structure (a slot born or dead, a mesh set changed), and a caster move the list did not
+    // carry (the scene's shadow epoch: a scene with no list, or a move outside it).
+    OgreScene *scene = ogreScene();
+    if (!scene) return;
+    bool wholesale = false;
+    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> boxes;   // (lo, hi)
+    const detail::GpuScene &gs = scene->gpuScene();
+    const unsigned long long structure = (unsigned long long)gs.slotCount() * 1099511628211ull ^ gs.meshSetSerial();
+    if (structure != mSmaaStructureSeen) wholesale = true;
+    mSmaaStructureSeen = structure;
+    bool listedMove = false;
+    const PhotonComponent &ph = scene->photon();
+    const GiChangedRegions &list = ph.changedRegions();
+    const unsigned long long close = ph.regionCloseSerial();
+    if (list.available && close != mSmaaCloseSeen) {
+        if (mSmaaCloseSeen != 0ull && close != mSmaaCloseSeen + 1ull) wholesale = true;   // a close this view missed
+        if (list.overflow || list.restart) wholesale = true;
+        for (const GiChangedRegion &r : list.regions) {
+            switch (r.kind) {
+            case GiRegionKind::Mover:
+            case GiRegionKind::Edit:
+            case GiRegionKind::Material:
+            case GiRegionKind::Lamp:
+            case GiRegionKind::LampShadow:
+                boxes.emplace_back(Ogre::Vector3(r.lo.x, r.lo.y, r.lo.z), Ogre::Vector3(r.hi.x, r.hi.y, r.hi.z));
+                listedMove = listedMove || r.kind == GiRegionKind::Mover || r.kind == GiRegionKind::Edit;
+                break;
+            case GiRegionKind::MoverShadow: wholesale = true; break;
+            default: break;   // (Slab, Card, CardScene: the estimate converging)
+            }
+        }
+    }
+    mSmaaCloseSeen = list.available ? close : mSmaaCloseSeen;
+    const unsigned long long epoch = scene->shadowEpoch();
+    if (epoch != mSmaaEpochSeen && !listedMove) wholesale = true;
+    mSmaaEpochSeen = epoch;
+
+    const Ogre::Real reach = Ogre::Real(chain::smaaSearchReach(preset));
+    const Ogre::Real w = Ogre::Real(std::max(1u, width())), h = pixels;
+    for (unsigned eye = 0; eye < eyes; ++eye) {
+        if (!open[eye]) continue;
+        if (wholesale || boxes.size() > 8u) { open[eye] = false; continue; }
+        const Ogre::Matrix4 vp = cam->getVrProjectionMatrix(eye) * cam->getVrViewMatrix(eye);
+        for (size_t b = 0; b < boxes.size(); ++b) {
+            Ogre::Real x0 = w, y0 = h, x1 = 0, y1 = 0;
+            bool nearPlane = false;
+            for (int k = 0; k < 8; ++k) {
+                const Ogre::Vector3 &lo = boxes[b].first, &hi = boxes[b].second;   // k's bits: each axis' min or max
+                const Ogre::Vector3 c((k & 1) ? hi.x : lo.x, (k & 2) ? hi.y : lo.y, (k & 4) ? hi.z : lo.z);
+                const Ogre::Vector4 clip = vp * Ogre::Vector4(c.x, c.y, c.z, Ogre::Real(1));
+                if (!(clip.w > Ogre::Real(1e-4))) { nearPlane = true; break; }
+                // NDC to the quad's gl_FragCoord (y down): x right, y = (1 - ndc.y) / 2 of the height.
+                const Ogre::Real px = (clip.x / clip.w * Ogre::Real(0.5) + Ogre::Real(0.5)) * w;
+                const Ogre::Real py = (Ogre::Real(0.5) - clip.y / clip.w * Ogre::Real(0.5)) * h;
+                x0 = std::min(x0, px); x1 = std::max(x1, px); y0 = std::min(y0, py); y1 = std::max(y1, py);
+            }
+            if (nearPlane) { open[eye] = false; break; }
+            float *rect = resetRects + 4 * (eye * 8u + b);
+            rect[0] = float(std::max(Ogre::Real(0), x0 - reach));
+            rect[1] = float(std::max(Ogre::Real(0), y0 - reach));
+            rect[2] = float(std::min(w, x1 + reach));
+            rect[3] = float(std::min(h, y1 + reach));
+        }
+    }
+    if (eyes == 1u) open[1] = open[0];
 }
 
 void OgreView::syncGlobalsListener() {

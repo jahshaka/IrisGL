@@ -4310,7 +4310,7 @@ void createSmaaSmooth() {
 // quad and its multiview twin (the material is a process-wide singleton). The dead-band: SMAA's own luma threshold of
 // the preset (SMAA.hlsl's SMAA_PRESET_* blocks: 0.15, 0.1, 0.1, 0.05) / 2 - an input change under half the threshold
 // cannot make or unmake an edge by its own contrast (OPEN CALL 4: derived, never tuned).
-void pushSmaaSmooth(const bool eyeOpen[2], int preset) {
+void pushSmaaSmooth(const bool eyeOpen[2], int preset, const float resetRects[64]) {
     static const float kThreshold[4] = { 0.15f, 0.1f, 0.1f, 0.05f };
     const Ogre::Vector4 gate(eyeOpen[0] ? 1.0f : 0.0f, eyeOpen[1] ? 1.0f : 0.0f,
                              0.5f * kThreshold[std::clamp(preset, 0, 3)], 0.0f);
@@ -4318,8 +4318,18 @@ void pushSmaaSmooth(const bool eyeOpen[2], int preset) {
         if (!Ogre::MaterialManager::getSingleton().resourceExists(name)) continue;
         Ogre::Pass *pass = materialPass(name);
         if (!pass || !pass->hasFragmentProgram()) continue;
-        pass->getFragmentProgramParameters()->setNamedConstant("smaaSmoothGate", gate);
+        const Ogre::GpuProgramParametersSharedPtr fp = pass->getFragmentProgramParameters();
+        fp->setNamedConstant("smaaSmoothGate", gate);
+        fp->setNamedConstant("smaaResetRects", resetRects, 16u, 4u);
     }
+}
+
+// SMAA.hlsl's SMAA_MAX_SEARCH_STEPS per preset (Low 4, Medium 8, High 16, Ultra 32): the blending-weight pass searches
+// that many steps of two pixels each way along an edge run, so a pixel that changed moves the weights of texels up to
+// 2 x steps + 1 pixels away along its run (the diagonal search, 8 / 16 steps of one pixel at High / Ultra, reaches less).
+int smaaSearchReach(int preset) {
+    static const int kSteps[4] = { 4, 8, 16, 32 };
+    return 2 * kSteps[std::clamp(preset, 0, 3)] + 1;
 }
 
 // ---- DISTORTION -----------------------------------------------------------
@@ -4455,7 +4465,8 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
         // hold no earlier frame of this one's - a single shot (plain SMAA, the converged picture).
         if (desc.aa == AaMethod::SmaaSmoothed) {
             const bool shut[2] = { false, false };
-            pushSmaaSmooth(shut, desc.aaQuality);
+            const float none[64] = {};
+            pushSmaaSmooth(shut, desc.aaQuality, none);
         }
         return;
     }
@@ -4476,11 +4487,12 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     mView->mMeterSecondsPushed = applyViewGlobals(mRoot, mView->camera(), desc,
                                                   mView->width(), mView->height(), mView->ogreScene(),
                                                   mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
-    // THE SMOOTHED SMAA's GATE (pushSmaaSmooth): this view's eyes, this frame.
+    // THE SMOOTHED SMAA's GATE (pushSmaaSmooth): this view's eyes and its scene's real changes, this frame.
     if (desc.aa == AaMethod::SmaaSmoothed) {
         bool open[2] = { false, false };
-        mView->smaaSmoothGates(open);
-        pushSmaaSmooth(open, desc.aaQuality);
+        float rects[64] = {};
+        mView->smaaSmoothGates(open, rects, desc.aaQuality);
+        pushSmaaSmooth(open, desc.aaQuality, rects);
     }
 }
 
