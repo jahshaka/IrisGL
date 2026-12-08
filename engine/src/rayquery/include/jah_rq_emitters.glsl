@@ -36,7 +36,9 @@ const uint kJahPortalSlot = 0xFFFFFFFFu;
 /// the mirror's plane, its sphere the lamp's own (REFLECT-ESTIMATOR-1 ruling 9 (b')) - C2's image draw takes these alone, the
 /// reflection's pick (jahReflectNeePick) every kind; its words
 /// 5 / 6 hold the mirror's instance slot and the lamp's index in the light table (uint bits), word 4 its weight (the
-/// lamp's radiance as a sphere)
+/// lamp's radiance as a sphere); words 8 / 9 what THE GLINT's LOBE needs (jahImageLobeAt, REFLECT-ESTIMATOR-1 stage 3):
+/// the mirror's GGX alpha at the lobe read's floor and the lamp widening's constant (JahSpecularAlbedo's kJahSphereLobeK,
+/// written by the host from its one copy)
 const uint kJahImageSlot = 0xFFFFFFFEu;
 /// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters, the sky's portals (C2's sky NEE);
 /// kJahNeeKindGather the emitters BY THE GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: words 8-11, the mesh's true
@@ -238,9 +240,11 @@ JahNeePick jahNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, bool haveLb
 
 /// THE IMAGE DRAW (PHOTON-7 11-2 (8), the lead's ruling): C2's second strategy toward a lamp's image in a planar
 /// near-mirror. Its component is ONE pair's - that lamp's lobe at that mirror (jahCardLampLobe) - so its density for a
-/// direction of image k is P( k ) / Omega_k = lmax_k / W, never a sum over the other images (each estimates its own
-/// component). An image counts at x where its cone reaches above g and x lies on the mirror's front (the plane through
-/// the lamp and its image's midpoint, its normal toward the lamp). `u` the pick and the cone's two.
+/// direction L of image k is P( k ) p_k( L ), P( k ) = lmax_k Omega_k / W, p_k THE GLINT's OWN LOBE (jahImageLobePdf),
+/// never a sum over the other images (each estimates its own component). An image counts at x where its cone reaches
+/// above g and x lies on the mirror's front (the plane through the lamp and its image's midpoint, its normal toward the
+/// lamp); its pick weight lmax Omega is the irradiance the image sends, the glint's own integral to first order (below).
+/// `u` the pick and the lobe's two.
 struct JahImage
 {
 	vec3 c;
@@ -248,6 +252,8 @@ struct JahImage
 	float lmax;
 	uint mirror;
 	uint lamp;
+	float alphaM;   // word 8: the mirror's GGX alpha (the lobe read's floor applied)
+	float lobeK;    // word 9: the lamp widening's constant (kJahSphereLobeK)
 };
 JahImage jahImageAt( uint i )
 {
@@ -259,6 +265,8 @@ JahImage jahImageAt( uint i )
 	m.lmax = uintBitsToFloat( T.u[b + 4u] );
 	m.mirror = T.u[b + 5u];
 	m.lamp = T.u[b + 6u];
+	m.alphaM = uintBitsToFloat( T.u[b + 8u] );
+	m.lobeK = uintBitsToFloat( T.u[b + 9u] );
 	return m;
 }
 /// ...the image's lamp's position (the light table's first vec4)
@@ -279,13 +287,126 @@ bool jahImageCounts( JahImage m, JahEmitterCone k, vec3 x, vec3 g )
 	const float sinMax = sqrt( max( 1.0 - k.cosMax * k.cosMax, 0.0 ) );
 	return dot( k.axis, g ) >= -sinMax;
 }
+
+/// THE GLINT's OWN LOBE (REFLECT-ESTIMATOR-1 stage 3, the architect's decision on RE1-TAIL-lamp's verdict (G)): the image's
+/// draw and its density p_k, ONE pair of functions for C2's pick (jahImagePick / jahImagePdfAt) and the reflection's
+/// (jahReflectNeePick / jahReflectImagePdfAt). WHY: the component both strategies evaluate is the lamp's WIDENED GGX glint
+/// (jahCardLampLobe: alpha'^2 = alpha_m^2 + ( k s )^2, s = asin( r / d ), JahSpecularAlbedo's jahSphereLightLobe), whose
+/// half-maximum sits on the lamp disc's edge - about 71 % of it outside the disc; a draw over the disc alone had density 0
+/// there and left it to the BRDF draw at weight 1 (the crease's rest tail: spikes/reflect-estimator-1/tail/LAMP.md).
+/// THE DERIVATION. The pair's plane holds the mirror: its normal n = ( lamp - image ) / | lamp - image |, its point the
+/// midpoint; x stands h_x above it, the lamp h_l. The exact mirror point y0 is where the line from x to the image crosses
+/// the plane: d1 = | y0 - x | = D h_x / ( h_x + h_l ), d2 = | lamp - y0 | = D h_l / ( h_x + h_l ), D = | image - x |, and
+/// cos t = ( h_x + h_l ) / D the incidence's cosine. At a point y = y0 + delta1 T + delta2 B of the plane (T the incidence's
+/// tangent, B = n x T) the half vector of the path x -> y -> lamp tilts from n, to first order in delta, by the slope
+///     m1 = K cos t delta1,   m2 = ( K / cos t ) delta2,   K = ( 1 / d1 + 1 / d2 ) / 2
+/// (each leg turns by its offset across its length: the views' perpendicular parts dv = -delta_perp / d1, dl = -delta_perp
+/// / d2 over the normal's 2 cos t; delta1 foreshortened by cos t across the incidence, delta2 not). THE DRAW: the slope m
+/// from GGX's slope density at alpha' (the glint's own width, s from d2), P22( m ) = 1 / ( pi alpha'^2 ( 1 + | m |^2 /
+/// alpha'^2 )^2 ) - | m |^2 = alpha'^2 u / ( 1 - u ), its angle uniform - mapped LINEARLY to y (the map above inverted)
+/// and L = normalize( y - x ). THE DENSITY of any L that meets the plane (L.n < 0): y the ray's crossing at t = h_x /
+/// ( -L.n ), m from y by the same map, and
+///     p_k( L ) = P22( m ) | dm / dy | t^2 / ( -L.n ),   | dm / dy | = K^2
+/// (the plane's area to the solid angle at x: t^2 / cos) - a PURE FUNCTION of ( x, L, the pair's record): the same value
+/// for a direction either strategy drew, non-zero over every direction that meets the plane (wherever the glint is). At
+/// y0 the glint over p_k is F sNorm I / D^2 exactly (D( n ) = P22( 0 ), the visibility 1 / ( 4 mu_l mu_v ), K^2 d1^2 d2^2 =
+/// D^2 / 4): the lamp's irradiance from its image - the density is the glint's own shape, the linear map its only
+/// approximation (second order in the slope; the far tail falls faster than the glint's, so its weight stays bounded:
+/// engine.reflect_mis_expectation (g)). ok false: x not above the plane, or no width.
+struct JahImageLobe
+{
+	bool ok;
+	vec3 n;        // the plane's normal (toward the lamp)
+	float hx;      // x's height over the plane
+	vec3 y0;       // the exact mirror point
+	vec3 T, B;     // the plane's frame: T the incidence's tangent, B = n x T
+	float kc;      // K cos t: the slope per metre along T
+	float kOverC;  // K / cos t: ... along B
+	float a2;      // alpha'^2
+};
+JahImageLobe jahImageLobeAt( JahImage m, vec3 x )
+{
+	JahImageLobe b;
+	b.ok = false;
+	b.n = vec3( 0.0, 0.0, 1.0 );
+	b.hx = 0.0;
+	b.y0 = x;
+	b.T = vec3( 1.0, 0.0, 0.0 );
+	b.B = vec3( 0.0, 1.0, 0.0 );
+	b.kc = 1.0;
+	b.kOverC = 1.0;
+	b.a2 = 1.0;
+	const vec3 lp = jahImageLampPos( m );
+	const vec3 nl = lp - m.c;
+	const float twoH = sqrt( dot( nl, nl ) );
+	if( !( twoH > 0.0 ) )
+		return b;
+	b.n = nl / twoH;
+	const float hl = 0.5 * twoH;
+	b.hx = dot( x - 0.5 * ( lp + m.c ), b.n );
+	const vec3 toImage = m.c - x;
+	const float D = sqrt( dot( toImage, toImage ) );
+	if( !( b.hx > 0.0 ) || !( D > 0.0 ) )
+		return b;
+	const vec3 w0 = toImage / D;
+	const float cosT = min( ( b.hx + hl ) / D, 1.0 );
+	const float d1 = D * b.hx / ( b.hx + hl ), d2 = D * hl / ( b.hx + hl );
+	b.y0 = x + w0 * d1;
+	const float K = 0.5 * ( 1.0 / d1 + 1.0 / d2 );
+	// the incidence's tangent (at normal incidence any frame: the map is isotropic there, cos t = 1)
+	const vec3 tg = w0 + cosT * b.n;
+	vec3 T0, B0;
+	jahReflectFrame( b.n, T0, B0 );
+	b.T = dot( tg, tg ) > 1e-8 ? tg * inversesqrt( dot( tg, tg ) ) : T0;
+	b.B = cross( b.n, b.T );
+	b.kc = K * cosT;
+	b.kOverC = K / cosT;
+	const float ks = m.lobeK * asin( min( m.r / d2, 1.0 ) );
+	b.a2 = min( m.alphaM * m.alphaM + ks * ks, 1.0 );
+	b.ok = b.a2 > 0.0 && b.kc > 0.0 && b.kOverC < 3.0e38;
+	return b;
+}
+/// ...its draw from x (u the slope's two uniforms, [0, 1))
+vec3 jahImageLobeDraw( JahImageLobe b, vec3 x, vec2 u )
+{
+	const float rho = sqrt( b.a2 * u.x / max( 1.0 - u.x, 1e-7 ) );
+	const float phi = 6.2831853 * u.y;
+	const vec3 y = b.y0 + ( rho * cos( phi ) / b.kc ) * b.T + ( rho * sin( phi ) / b.kOverC ) * b.B;
+	return normalize( y - x );
+}
+/// ...and its density at L (solid angle at x); 0 where L does not meet the plane
+float jahImageLobePdf( JahImageLobe b, vec3 x, vec3 L )
+{
+	const float den = -dot( L, b.n );
+	if( !b.ok || !( den > 0.0 ) )
+		return 0.0;
+	const float t = b.hx / den;
+	if( !( t < 3.0e38 ) )
+		return 0.0;
+	const vec3 dy = x + L * t - b.y0;
+	const float m1 = dot( dy, b.T ) * b.kc, m2 = dot( dy, b.B ) * b.kOverC;
+	const float q = 1.0 + ( m1 * m1 + m2 * m2 ) / b.a2;
+	const float tq = t / q;   // (t / q, never t^2 / q^2: the grazing tail overflows neither)
+	return b.kc * b.kOverC * tq * tq / ( 3.14159265 * b.a2 * den );
+}
+/// IMAGE i's COMPONENT DENSITY at L from x, its pick's share `share` = P( i ) = lmax_i Omega_i / W given: the ONE density
+/// both picks and both BRDF sides read
+float jahImageDensity( uint i, float share, vec3 x, vec3 L )
+{
+	return share * jahImageLobePdf( jahImageLobeAt( jahImageAt( i ), x ), x, L );
+}
+/// ...and image i's draw from x (the both picks' one draw)
+vec3 jahImageDraw( uint i, vec3 x, vec2 u )
+{
+	return jahImageLobeDraw( jahImageLobeAt( jahImageAt( i ), x ), x, u );
+}
 struct JahImagePick
 {
 	bool ok;
 	float W;      // sum over the counting images of lmax Omega
 	uint index;   // the chosen image's table index
 	vec3 L;
-	float pdf;    // its component's density at L: lmax / W
+	float pdf;    // its component's density at L: P( k ) p_k( L ) (jahImageDensity)
 };
 JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 {
@@ -314,8 +435,7 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 	const float target = u.x * o.W;
 	float acc = 0.0;
 	bool picked = false;
-	JahEmitterCone chosen;
-	float lmax = 0.0;
+	float share = 0.0;
 	for( uint i = 0u; i < n && !picked; ++i )
 	{
 		JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
@@ -329,25 +449,20 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 		if( !jahImageCounts( m, k, x, g ) )
 			continue;
 		acc += m.lmax * k.omega;
-		chosen = k;
-		lmax = m.lmax;
+		share = m.lmax * k.omega / o.W;
 		o.index = i;
 		o.ok = true;
 		picked = target < acc;
 	}
 	if( !o.ok )
 		return o;
-	const float ct = 1.0 - u.y * ( 1.0 - chosen.cosMax );
-	const float st = sqrt( max( 1.0 - ct * ct, 0.0 ) );
-	const float phi = 6.2831853 * u.z;
-	vec3 T, B;
-	jahReflectFrame( chosen.axis, T, B );
-	o.L = normalize( ( cos( phi ) * st ) * T + ( sin( phi ) * st ) * B + ct * chosen.axis );
-	o.pdf = lmax / o.W;
+	o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );
+	o.pdf = jahImageDensity( o.index, share, x, o.L );
+	o.ok = o.pdf > 0.0;
 	return o;
 }
-/// ...image i's component density at a BRDF draw's direction Lb from x (its cone's: lmax_i / W where Lb lies in it, else
-/// 0); `W` jahImagePick's at the same x.
+/// ...image i's component density at a BRDF draw's direction Lb from x (P( i ) p_i( Lb ) where it counts, else 0); `W`
+/// jahImagePick's at the same x.
 float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 {
 	if( !( W > 0.0 ) )
@@ -357,13 +472,14 @@ float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 	e.c = m.c;
 	e.r = m.r;
 	const JahEmitterCone k = jahEmitterConeFrom( e, x );
-	return jahImageCounts( m, k, x, g ) && jahEmitterConeHolds( k, g, Lb ) ? m.lmax / W : 0.0;
+	return jahImageCounts( m, k, x, g ) ? jahImageDensity( i, m.lmax * k.omega / W, x, Lb ) : 0.0;
 }
 
 /// THE REFLECTION's PICK OVER EVERY KIND (REFLECT-ESTIMATOR-1 stage 3: stage 1 named a LAMP's IMAGE in a mirror, found by
 /// the reflection's own BRDF draws, as worldB's walk noise and photon-glass's highlight). ONE draw among ALL the table's
 /// targets - the emitters, the sky's portals and the lamps' images - with probability w / W, w = lmax Omega (an image's
-/// lmax its weight word 4: the lamp's radiance, its sphere the lamp's own mirrored - NEE proper, the lead's ruling 9 (b')),
+/// lmax its weight word 4: the lamp's radiance, Omega its sphere's - the lamp's own mirrored, ruling 9 (b') - so w is the
+/// irradiance it sends),
 /// W the sum over every kind; one ray. A target COUNTS at x where its kind's gate says (an image by jahImageCounts - x on
 /// the lamp's side of its mirror - every other by jahEmitterGate) AND ITS CONE MEETS THE PIXEL's LOBE CONE
 /// (jahLobeMeets: ruling 9, the ray only where it can answer - a pixel whose lobe meets no target draws nothing and traces
@@ -372,10 +488,11 @@ float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 ///   the emitters  the first surface's emission (jahNeeEmission),  p_E( L ) = the sum of lmax over the counting emitters
 ///                 whose set holds L, over W;
 ///   the portals   the sky an escaped ray reads,                    p_P( L ) = the same sum over the portals, over W;
-///   image k       its lamp's lobe at its mirror's hit (jahCardLampLobe), p_k( L ) = lmax_k / W where it counts and its
-///                 set holds L - its own component's alone (jahReflectImagePdfAt), as C2's image draw.
-/// Each component's density is P( its kind's targets ) x their cones', so each pair - the BRDF draw and the pick's draws
-/// of that kind - is the balance heuristic of that component alone; the shared W is the pick's only coupling. A target
+///   image k       its lamp's lobe at its mirror's hit (jahCardLampLobe), P( k ) p_k( L ) where it counts - drawn by the
+///                 glint's own lobe (jahImageLobeAt), its own component's alone (jahReflectImagePdfAt), as C2's image draw.
+/// Each component's density is P( its kind's targets ) x their sets' (an image's its lobe's), so each pair - the BRDF
+/// draw and the pick's draws of that kind - is the balance heuristic of that component alone; the shared W is the pick's
+/// only coupling. A target
 /// the gate leaves out has density 0 on BOTH strategies (one gate, read by both): the BRDF draw keeps its light whole.
 /// pdfB / pdfBSky: the BRDF direction Lb's emitter and portal densities (an image's is read at the BRDF draw's hit, which
 /// names the mirror: jahReflectImagePdfAt with this W); pdfL: the chosen target's own component's density at L; slot its
@@ -433,14 +550,14 @@ float jahReflectKindSum( vec3 x, vec3 g, vec3 R, float alpha, vec3 L, uint slot 
 	}
 	return sum;
 }
-/// ...image i's component density at a BRDF draw's direction Lb (lmax_i / W where it counts - the lobe gate included -
-/// and its set holds Lb, else 0); `W` jahReflectNeePick's at the same x
+/// ...image i's component density at a BRDF draw's direction Lb (P( i ) p_i( Lb ), P( i ) = lmax_i Omega_i / W, where it
+/// counts - the lobe gate included - else 0: jahImageDensity, the pick's own); `W` jahReflectNeePick's at the same x
 float jahReflectImagePdfAt( uint i, vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, float W )
 {
 	if( !( W > 0.0 ) )
 		return 0.0;
 	const JahTarget t = jahTargetAt( i, x, g, R, alpha );
-	return t.counts && jahEmitterConeHolds( t.k, g, Lb ) ? t.lmax / W : 0.0;
+	return t.counts ? jahImageDensity( i, t.lmax * t.k.omega / W, x, Lb ) : 0.0;
 }
 JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3 u )
 {
@@ -494,19 +611,21 @@ JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3
 	}
 	if( !any )
 		return o;
+	if( o.slot == kJahImageSlot )
+		o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );   // (the glint's own lobe: jahImageLobeAt)
+	else
 	{
-		// uniform in the cone around its axis (by solid angle: the light's own shape), or in the hemisphere above g (an
-		// image is never `inside`: it does not count)
+		// uniform in the cone around its axis (by solid angle: the light's own shape), or in the hemisphere above g
 		const vec3 axis = chosen.inside ? g : chosen.axis;
 		const float cosMax = chosen.inside ? 0.0 : chosen.cosMax;
 		vec3 T, B;
 		jahReflectFrame( axis, T, B );
 		o.L = jahConeDraw( axis, T, B, cosMax, u.y, u.z );
 	}
-	// (3) THE CHOSEN KIND's OWN DENSITY at L: an image's its own cone's, an emitter's or a portal's over every counting
+	// (3) THE CHOSEN KIND's OWN DENSITY at L: an image's its own lobe's, an emitter's or a portal's over every counting
 	// target of its kind whose set holds L
 	if( o.slot == kJahImageSlot )
-		o.pdfL = jahEmitterConeHolds( chosen, g, o.L ) ? chosenLmax / o.W : 0.0;
+		o.pdfL = jahImageDensity( o.index, chosenLmax * chosen.omega / o.W, x, o.L );
 	else
 		o.pdfL = jahReflectKindSum( x, g, R, alpha, o.L, o.slot ) / o.W;
 	o.ok = o.pdfL > 0.0;

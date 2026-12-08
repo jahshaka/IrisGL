@@ -317,8 +317,9 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 	// THE LAMPS' IMAGES IN PLANAR NEAR-MIRRORS (PHOTON-7 11-2 (8), the lead's ruling): a lamp's glint in a mirror whose
 	// roughness the lamp's own angular size dominates (the host's gate, RayQueryTier::updateHitTable) is a near-delta
 	// peak only a BRDF draw could find - one sample in hundreds at 0.6 against a texel of 0.05. A SECOND STRATEGY draws
-	// toward the lamp's image (by solid angle, the lamp's own sphere mirrored: jahImagePick, REFLECT-ESTIMATOR-1 ruling 9
-	// (b')); each pair's component - that lamp's
+	// toward the lamp's image by THE GLINT's OWN LOBE (the widened GGX about the exact mirror point, jahImagePick /
+	// jahImageLobeAt: REFLECT-ESTIMATOR-1 stage 3 - a draw over the lamp's disc alone left 71 % of the glint to the BRDF
+	// draw at weight 1, the crease's rest tail); each pair's component - that lamp's
 	// lobe at that mirror, jahCardLampLobe on both sides - is estimated by both at the balance heuristic: the BRDF draw's
 	// hit keeps r2 less ( 1 - q / ( q + p_k ) ) of it, the image draw adds what its ray finds of it at p_k / ( q + p_k ).
 	// Unbiased for ANY image set (a draw that misses its mirror adds 0); none at x: the BRDF draw alone, as before.
@@ -390,7 +391,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 				const vec3 r2 = jahHitRadianceStore( slot2, o + L2 * t2, n2, L2, max( 2.0 * t2 * sqrt( alpha ), 1e-4 ),
 													 centre, ok2, src2 );
 				jahC2PickSpec = jahHitDirectPickSpec;   // (THE PICK: the secondary hit's own lamps' specular, inside r2)
-				// (8): each image component this hit holds - its mirror, L2 in its cone - kept at the BRDF draw's weight
+				// (8): each image component this hit holds - its mirror - kept at the BRDF draw's weight
 				vec3 imageCut = vec3( 0.0 );
 				if( img.W > 0.0 )
 				{

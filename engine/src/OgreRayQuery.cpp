@@ -8877,15 +8877,16 @@ constexpr unsigned kHitLightWords = 32u;
 constexpr uint32_t kHitHeaderWords = 7u;
 /// AN EMITTER TARGET (PHOTON-7 stage 11, 11-1a; jah_rq_emitters.glsl reads it): the reflection's world bounding
 /// sphere's centre and radius (vec4), the row's emissive radiance (xyz) and the instance's SLOT (w, its bits), then THE
-/// GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: its centre and radius, vec4; a portal's and an image's repeat their
-/// first vec4). Three vec4: the stride every reader takes (kJahEmitterWords).
+/// GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: its centre and radius, vec4; a portal's repeats its first vec4, an
+/// image's holds its glint lobe's words: kImageSlot). Three vec4: the stride every reader takes (kJahEmitterWords).
 constexpr uint32_t kEmitterWords = 12u;
 /// A PORTAL's slot word (PHOTON-7 11-2 (6); jah_rq_emitters.glsl kJahPortalSlot): a target that is an opening to the sky
 constexpr uint32_t kPortalSlot = 0xFFFFFFFFu;
 /// the most portals a scene's table holds (the largest openings by power first)
 constexpr size_t kMaxPortals = 16u;
 /// A LAMP's IMAGE's slot word (PHOTON-7 11-2 (8); jah_rq_emitters.glsl kJahImageSlot): words 4 its weight, 5 the mirror's
-/// instance slot, 6 the lamp's index in the light table (uint bits)
+/// instance slot, 6 the lamp's index in the light table (uint bits), 8 / 9 its glint lobe's alpha and widening constant
+/// (REFLECT-ESTIMATOR-1 stage 3), 10 / 11 zero
 constexpr uint32_t kImageSlot = 0xFFFFFFFEu;
 /// ...the lamp's widening's constant (JahSpecularAlbedo's kJahSphereLobeK: the same function the read widens the lobe by)
 constexpr double kSphereLobeK = 0.777;
@@ -9379,13 +9380,14 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
     // d_l ) - there the lamp's angular size sets the lobe, the reflection is a glint only an image draw finds; above it the
     // roughness sets the lobe and the BRDF draw covers it (its worst sample falls as 1 / alpha_m^2). No constant but the
     // geometry's own; the MIS is unbiased for any set, so the gate is efficiency alone. Planar: the instance's bounds
-    // thinner along one axis than a tenth of the other two; its plane the face toward the lamp. THE IMAGE IS THE LIGHT's OWN
-    // SHAPE (REFLECT-ESTIMATOR-1 ruling 9 (b'): NEE proper, a small bright thing drawn by its solid angle - never a cone
-    // shaped by the lobe): the lamp's sphere reflected through the plane, its radius the lamp's own r_l - a draw in its cone
-    // is a direction the mirror sends onto the lamp; its weight the lamp's radiance as a sphere, I / ( pi r_l^2 ), so its
-    // pick weight lmax x Omega is the irradiance it sends, the emitters' and the portals' own currency. A lamp with no size
-    // (r_l 0) has no solid angle to draw: no entry (its glint stays the BRDF draw's). Each pair's decision printed once
-    // (alpha_m, the widening, S_max at mu_v 0.1 and W_p 1: S_max = F I / ( 4 pi alpha_w^2 d_l^2 mu_v )).
+    // thinner along one axis than a tenth of the other two; its plane the face toward the lamp. THE IMAGE: the lamp's
+    // sphere reflected through the plane, its radius the lamp's own r_l (REFLECT-ESTIMATOR-1 ruling 9 (b')); its weight the
+    // lamp's radiance as a sphere, I / ( pi r_l^2 ), so its pick weight lmax x Omega is the irradiance it sends, the
+    // emitters' and the portals' own currency. ITS DRAW IS THE GLINT's OWN LOBE (stage 3, the architect's decision on
+    // spikes/reflect-estimator-1/tail/LAMP.md): the widened GGX both strategies evaluate (jahCardLampLobe), drawn about the
+    // exact mirror point, never the lamp's disc alone (71 % of the glint lies outside it, where the BRDF draw kept it at
+    // weight 1). A lamp with no size (r_l 0) has no image: no entry (its glint stays the BRDF draw's). Each pair's decision
+    // printed once (alpha_m, the widening, S_max at mu_v 0.1 and W_p 1: S_max = F I / ( 4 pi alpha_w^2 d_l^2 mu_v )).
     uint32_t images = 0u;
     {
         const detail::GpuScene &gs = scene->gpuScene();
@@ -9436,11 +9438,16 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
                     const double plane = dv[ax] >= 0.0 ? double(mi[i].boundsMax[ax]) : double(mi[i].boundsMin[ax]);
                     double img[3] = { lp.p[0], lp.p[1], lp.p[2] };
                     img[ax] = 2.0 * plane - lp.p[ax];
+                    // THE DRAW IS THE GLINT's OWN LOBE (REFLECT-ESTIMATOR-1 stage 3; jah_rq_emitters.glsl jahImageLobeAt): words
+                    // 8 / 9 the mirror's GGX alpha at the lobe read's floor (JahSpecularAlbedo's jahSphereLightLobe:
+                    // max( alpha, 0.001 )) and the widening's constant, from which the shader widens the lobe by the lamp
+                    // as seen from each point's own mirror point
                     const float r = float(lp.radius);
                     const float weight = float(lp.power / (3.14159265358979 * lp.radius * lp.radius));
+                    const float lobeAlpha = float(std::max(alphaM, 0.001));
                     const uint32_t e[kEmitterWords] = { bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r),
                                                         bits(weight), i, lp.index, kImageSlot,
-                                                        bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r) };
+                                                        bits(lobeAlpha), bits(float(kSphereLobeK)), 0u, 0u };
                     w.insert(w.end(), e, e + kEmitterWords);
                     ++images;
                 }
