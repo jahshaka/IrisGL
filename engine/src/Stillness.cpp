@@ -587,10 +587,11 @@ struct StillnessRun::Impl {
         if (const auto tt = byTracedTrail.find(rq.reflectHistoryFrame); tt != byTracedTrail.end()) {
             if (!spec.dumpDir.empty()) {
                 const std::string tag = trailTag(tt->second);
-                // MEASURE ARM (RE1-S6 bucket, reverted): the count whole, 16 bits a texel (N + v)
+                std::vector<unsigned char> n(rq.reflectHistoryCount.size());
+                for (size_t i = 0; i < n.size(); ++i)
+                    n[i] = (unsigned char)std::min<unsigned>(rq.reflectHistoryCount[i], 255u);
                 std::ofstream h(dumpPath(tag + ".rhc"), std::ios::binary);
-                h.write(reinterpret_cast<const char *>(rq.reflectHistoryCount.data()),
-                        std::streamsize(rq.reflectHistoryCount.size() * sizeof(unsigned short)));
+                h.write(reinterpret_cast<const char *>(n.data()), std::streamsize(n.size()));
                 std::ofstream sz(dumpPath(tag + ".rsize"));
                 sz << rq.reflectHistoryW << " " << rq.reflectHistoryH << "\n";
                 // ...and its moving SE in display codes (the lag law's SE_walk: float32 a texel, the same grid)

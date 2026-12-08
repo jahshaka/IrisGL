@@ -244,7 +244,7 @@ void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool r
 {
 	{
 		const uint i = ( uint( gEye ) * uint( p.resolution.y ) + uint( tc.y ) ) * uint( p.resolution.x ) + uint( tc.x );
-		if( i < uint( movingSe.length() ) && p.knobs2.x < 0.5 )   // MEASURE ARM (RE1-S6 bucket): at rest the resume record's
+		if( i < uint( movingSe.length() ) )
 		{
 			const float lD = jahDenoiseLuma( meanD );
 			const float seD = count >= 1.0 ? sqrt( max( var, 0.0 ) / count ) : 0.0;
@@ -353,11 +353,6 @@ void temporalTexel()
 	bool resumed = false;
 	if( restK >= 0.5 )
 	{
-		{   // MEASURE ARM (RE1-S6 bucket, reverted): the texel's LAST RESUME's rest frame into the instrument (0 = none this rest)
-			const uint ai = ( uint( gEye ) * uint( p.resolution.y ) + uint( tc.y ) ) * uint( p.resolution.x ) + uint( tc.x );
-			if( ai < uint( movingSe.length() ) && ( restK < 1.5 || st.resume ) )
-				movingSe[ai] = st.resume ? restK : 0.0;
-		}
 		if( st.stop != 0u && !st.resume )
 			return;   // a stopped texel: its rest is held as it is
 		const vec4 s = imageLoad( reflectSample, ivec3( tc, gEye ) );
