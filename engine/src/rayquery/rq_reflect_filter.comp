@@ -180,6 +180,20 @@ Answer answerAt( ivec2 t )
 	const float Hn = jahStateUnpack( imageLoad( statePrev, ivec3( t, gEye ) ).xy ).N;
 	const bool hasH = finite3( Hr.xyz ) && Hn > 0.0;
 	const float v = float( sc.v );
+	// THE RELEASE's FRAME (REFLECT-ESTIMATOR-1 stage 6, ruling (A)): the release takes both halves' counts and v to 0
+	// (rq_reflect_temporal.comp), so a released texel holds no answer before its first re-rest sample - and answering
+	// nothing put the probe or the sky into the composite at EVERY reflective pixel for that frame (measured: photon-
+	// sealed's mirror 60 -> 198 codes; the walk holds only answered pixels, rq_reflect_walk.comp, so it walked back from
+	// the sky over ~140 frames; the next frame's rest samples, the screen declining only answered pixels, read the sky:
+	// the sealed room 79 codes apart under two skies). On that frame it SHOWS the rest mean it held - its rest half, which
+	// the release leaves as it stood: the shown pixel still, as ruling (A) states. Its re-rest still folds from nothing
+	// (every fold takes M only past v 0) and the share reads no rest sample of it (rse -1).
+	if( !hasH && !( v > 0.0 ) && p.knobs2.z > 0.5 && sc.resume && finite3( M.xyz ) )
+	{
+		a.ok = true;
+		a.d = jahToDenoise( clamp( M.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) );
+		return a;
+	}
 	if( !hasH && !( v > 0.0 ) )
 		return a;
 	const float N = max( p.stereo.w, 1.0 );
