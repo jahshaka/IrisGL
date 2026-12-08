@@ -574,7 +574,7 @@ void main()
 		{
 			const vec3 shown = lastLive.x >= 0.0 ? lastLive
 								: textureLod( composedScene, vec3( ( vec2( px ) + 0.5 ) / vec2( fullRes ), float( gEye ) ), 0.0 ).xyz;
-			if( finite3( shown ) && p.knobs2.x < 0.5 )   // MEASURE ARM (RE1-S6): the slope at the reflection term alone at rest
+			if( finite3( shown ) )
 				finalLuma = max( finalLuma, dot( max( shown, vec3( 0.0 ) ), vec3( 0.2126, 0.7152, 0.0722 ) ) );
 		}
 		const float perD = jahDisplayCodes( finalLuma, jahDenoiseSlopeAt( jahDenoiseLuma( sumM / wsumM ) ) );
