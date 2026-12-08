@@ -1365,7 +1365,9 @@ GiStatus PhotonComponent::giStatus() const {
 // history counts its frames from the last change. Folded from the same terms as
 // the surface cache's re-injection signature (OgreScene::updateSurfaceCache) plus
 // the write-time light serial: here a write MUST restart the count (the history
-// is about to owe a step), where the card cache must not re-march on one.
+// is about to owe a step), where the card cache must not re-march on one. A light's REMOVAL is such a write: it moves
+// only the removal count, never the write serial (the pair, ENGINE-UPGRADE-U5 decision 14.1), so both are folded
+// (GATHER-TRUTH-1 stage 9a: a removed lamp left the settle counting on its light; gi.removal_restart).
 unsigned long long PhotonComponent::giLightingSerial() const {
     unsigned long long sig = 1469598103934665603ull;
     const auto fold = [&sig](unsigned long long v) {
@@ -1373,6 +1375,7 @@ unsigned long long PhotonComponent::giLightingSerial() const {
         sig *= 1099511628211ull;
     };
     fold(mScene.lightWriteSerial());
+    fold(mScene.lightsRemoved());
     fold(mGiFeedbackRests);   // the feedback came to rest: the chain's radiance finished moving (PHOTON-7 stage 4)
     for (const VctCascade &c : mVctCascades) {
         fold(c.rebuilds);

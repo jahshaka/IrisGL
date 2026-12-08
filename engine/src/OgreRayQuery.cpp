@@ -14910,7 +14910,6 @@ unsigned long long PhotonComponent::reflectionReadsKey() const {
         key *= 1099511628211ull;
     };
     fold(mScene.lightWriteSerial());
-    fold(mScene.lightsRemoved());
     fold(mMaterialEditSerial);
     fold(giLightingSerial());
     fold(mScene.cloudGiSerial());
