@@ -4877,6 +4877,21 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
         tk->unmap();
         tm->destroyAsyncTextureTicket(tk);
     }
+    // ...and THE OPEN FRACTION (jah_card_open.glsl's word: ( 1 - f, the centroid's offset, 1 = written )), read as the
+    // relight reads it: only where the open layer holds this capture's (openValid)
+    if (mOpen && rec.openValid) {
+        Ogre::AsyncTextureTicket *tk = tm->createAsyncTextureTicket(
+            1u, 1u, 1u, Ogre::TextureTypes::Type2D, mOpen->getPixelFormat());
+        Ogre::TextureBox src = mOpen->getEmptyBox(0);
+        src.x = tx; src.y = ty; src.width = 1u; src.height = 1u;
+        tk->download(mOpen, 0, true, &src, true);
+        const Ogre::TextureBox box = tk->map(0);
+        float o[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        decodeTexel(mOpen->getPixelFormat(), box.at(0, 0, 0), o);
+        tk->unmap();
+        tm->destroyAsyncTextureTicket(tk);
+        if (o[3] > 0.5f) out.open = 1.0f - o[0];
+    }
     // THE LAMPS' TRACED BITS (PHOTON-7 stage 5, 5-3; 10-4 R9 (3)): the SunVis texel's 48-bit mask (g, b, a: 16 bits
     // each) and the fractional byte (r's low byte: jah_card_sunvis.glsl), and the card's lamp table they index.
     if (mSunVis) {

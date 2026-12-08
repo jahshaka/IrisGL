@@ -78,10 +78,10 @@ struct CardSample {
     /// voxel store) and the Fresnel-90 weight kS.
     float specularF0[3] = { 0, 0, 0 };
     float specularWeight = 0.0f;
-    /// THE FLAT TERM (the relight's, ENGINE-POLISH-PHOTON-1 stage 3): the emissive
-    /// plus the specular lobe's re-emission - what the texel sends the same way to
-    /// every direction; inside `radiance` too.
+    /// THE FLAT TERM (the relight's, ENGINE-POLISH-PHOTON-1 stage 3): the emissive plus the specular lobe's re-emission -
+    /// what the texel sends the same way to every direction; inside `radiance` too.
     float flat[3] = { 0, 0, 0 };
+    float open = 1.0f;   ///< THE OPEN FRACTION f (jah_card_open.glsl, the still mode's word); 1 where none of this capture's
     /// THE LAMPS' TRACED VISIBILITY AT THE TEXEL (PHOTON-7 stage 5, 5-3; 48 lamps since 10-4 R9): bit j of `lampMask`
     /// = lamp j of the card's table (`lampIds`, world ids: SceneLightList::documentId's 31 bits), `lampOverflowVis` the
     /// lamps past it (and the area lights); bit j of `lampThroughMask` = lamp j reached through panes (the one read's F3),

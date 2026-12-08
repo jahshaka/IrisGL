@@ -12,7 +12,7 @@
 
 namespace jahshaka { namespace engine { namespace script {
 
-JAH_RECORD_COUNT(CardSample, 28);
+JAH_RECORD_COUNT(CardSample, 29);
 JAH_RECORD_COUNT(CardRadiance, 8);
 JAH_RECORD_COUNT(GiVoxelStats, 22);
 JAH_RECORD_COUNT(GiVoxelVolume, 23);
