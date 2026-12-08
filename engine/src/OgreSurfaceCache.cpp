@@ -2886,7 +2886,7 @@ void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool
         mLightJob->_setUavTexture(10u, uav);
         // THE GATHER LAYER (10-2a): the TLAS gather's irradiance, read - and its a, the texels' reported radiance
         // (10-2c), read and written
-        // THE OPEN FRACTION (PHOTON-7 11-2 (5)): read - the texel lit at its open centroid, its light x f
+        // THE OPEN FRACTION (PHOTON-7 11-2 (5)): read - the texel lit at its open sample point, its light stored whole
         uav.texture = mOpen;
         uav.access = Ogre::ResourceAccess::Read;
         uav.pixelFormat = mOpen->getPixelFormat();

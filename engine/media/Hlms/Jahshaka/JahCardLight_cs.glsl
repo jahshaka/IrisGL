@@ -181,8 +181,9 @@ uniform restrict writeonly image2D cardFlat;
 // 5-3) in green, blue and alpha: traced before this job (rq_card_movers.comp's lamps mode), read here, kept.
 layout( vulkan( ogre_u10 ) vk_comma @insertpiece( uav10_pf_type ) )
 uniform restrict uimage2D cardSunVis;
-// THE TEXEL'S OPEN FRACTION (PHOTON-7 11-2 (5), jah_card_open.glsl - the card trace's still mode wrote it at the
-// capture): the texel is lit at its open centroid and sends f x that light - the area mean of a straddling texel.
+// THE TEXEL'S OPEN WORD (PHOTON-7 11-2 (5), jah_card_open.glsl - the card trace's still mode wrote it at the
+// capture): the texel is lit at its open sample point and stores that light whole, L per open area (GATHER-TRUTH-1
+// stage 9f item 2, law 1: jah_card_view.glsl jahCardStoreTerms).
 layout( vulkan( ogre_u11 ) vk_comma @insertpiece( uav11_pf_type ) )
 uniform restrict readonly image2D cardOpen;
 @property( jah_card_gather )
@@ -321,12 +322,12 @@ void main()
 		float alpha = sr.y / 1.001001 + 0.001;
 		float perceptualRoughness = sqrt( max( alpha, 0.0 ) );
 		// Image row 0 is the card's +v side (the capture camera's +Y).
-		// (at its open centroid: the open fraction's offset, in texels)
+		// (at its open sample point: the open word's offset, in texels)
 		{
 			const vec4 o = imageLoad( cardOpen, at );
 			if( o.a > 0.5 && ( mode & 16u ) != 0u )   // (mode bit 16: the open layer holds this capture's)
 			{
-				openF = jahHalfStored( 1.0 - o.r );   // (the value the Flat layer's a holds: the read's factor - jahCardReadView)
+				openF = 1.0 - o.r;
 				openOff = o.gb - 0.5;
 			}
 		}
@@ -474,12 +475,19 @@ void main()
 		const vec3 cachedIn = ( mode & 3u ) == 0u ? imageLoad( cardIndirect, at ).xyz : vec3( 0.0, 0.0, 0.0 );
 		// THE STORED TERMS (jah_card_view.glsl jahCardStoreTerms - gi.card_law drives the same text)
 		jahCardStoreTerms( mode, irradiance, cachedIn, direct, kD, diffuseLobe, specLobe, nearMirror,
-						   texelFetch( cardEmissive, at, 0 ).xyz, openF, cached, flatTerm, radiance );
+						   texelFetch( cardEmissive, at, 0 ).xyz, cached, flatTerm, radiance );
+		// A WHOLLY COVERED TEXEL (f 0: no quarter-point and no edge midpoint open - jah_card_open.glsl) has no open part:
+		// no ray lands on it, and it sends nothing (its point lies inside the contact: no light of it is an estimate)
+		if( !( openF > 0.0 ) )
+		{
+			flatTerm = vec3( 0.0, 0.0, 0.0 );
+			radiance = vec3( 0.0, 0.0, 0.0 );
+		}
 	}
 	if( ( mode & 3u ) != 0u )
 		imageStore( cardIndirect, at, vec4( jahRoundHalf( cached ), 1.0 ) );
-	// (its a: the open fraction its terms carry - exact in the half float, jahHalfStored above - the read's factor)
-	imageStore( cardFlat, at, vec4( jahRoundHalf( flatTerm ), openF ) );
+	// (its a holds nothing: 1, as the Indirect layer's)
+	imageStore( cardFlat, at, vec4( jahRoundHalf( flatTerm ), 1.0 ) );
 	imageStore( cardSunVis, at, jahSunVisPack( sunVis, lampRest, lampThrough, lampMask, lampThroughMask ) );
 	// (RGBA16F, 10-2d: the store TRUNCATES on NVIDIA 595.x - REDS-1, measured - so the value is rounded first: jahRoundHalf)
 	imageStore( cardRadiance, at, vec4( jahRoundHalf( radiance ), 1.0 ) );
