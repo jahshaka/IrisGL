@@ -8,6 +8,7 @@
 #include "jahshaka/engine/GiGather.h"
 #include "jahshaka/engine/GiParams.h"
 #include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/GpuSubstrate.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"
@@ -786,7 +787,7 @@ struct StillnessRun::Impl {
 //   + W          the decision's own work: its captures and card-to-card rounds, from the decision to its last GI row
 //   + N + 1      the re-rest after that work, and the hold's own frame
 //   + C, + H     the re-rest's convergence and the hand-over's steps after it (8B: B1's C, B3's H - both measured)
-//   + 2 S        where the reflection RELEASES after the decision (REDS-C8): the release's wait and its re-rest, below
+//   + F + 1 + S  where the reflection RELEASES after the decision (REDS-C8): the release's wait and its re-rest, below
 // with N the gather's settle (StillnessFrame::settleFrames) and the due the cards' demand due (the record's period + lag +
 // 1); and W'S PACE: W <= ceil(the work's pages / the tier's indirect pages a frame) + due (the rounds pipelined: one due
 // covers the chain), the pages the frames' own indirect texels relit over a page. A window without a decision derives none.
@@ -846,11 +847,16 @@ void stillnessDeriveLiveness(StillnessWindow &w) {
     // THE RELEASE's TERM (REDS-C8, the lead's rulings 1 and 4; OgreRayQuery.cpp THE RELEASE): a reflection rest that ran
     // while an input was owed - the decision's re-rest, the gather unheld - never holds: on the first frame none is owed
     // and every texel's stop is read back it RELEASES, re-rests, and the view holds once that re-rest has stopped. So
-    // where the reflection releases after the decision, two spans follow the gather's hold: the release's wait (the stop
-    // read back after the last owed frame) and the re-rest (rtreflect.release_no_pop's law (2): no longer than the rest
-    // it re-runs) - each the reflection's STOP SPAN S as this window measured it: from its rest's first frame before the
-    // release to the first frame its active count read back zero (the texels' stop plus the count's frames in flight).
-    // No release after the decision: no term (measured, as C and H are; spikes/reds-c8/ws-red-20261208.tsv: S 4).
+    // where the reflection releases after the decision, two spans follow the gather's hold (the bound's term above):
+    //  (a) THE WAIT, F + 1: what holds the release after that hold is the gather's own (measured, the arm in
+    //      spikes/reds-c8/wait-arm/: readersOwed 0 throughout, heldFor 0 for exactly those frames). This record's gather
+    //      hold is its clock's, dated at the GPU frame it ran on (everyHeld); the host knows it when that clock retires,
+    //      the device's F frames in flight later (OgreScreenProbeGather.cpp readPending: now - frame >= F), and heldFor
+    //      reads the gather's LAST frame (ScreenProbeGather.h heldFor) - one more.
+    //  (b) THE RE-REST, S (rtreflect.release_no_pop's law (2): no longer than the rest it re-runs): the reflection's STOP
+    //      SPAN as this window measured it, from its rest's first frame before the release to the first frame its active
+    //      count read back zero.
+    // No release after the decision: no term (spikes/reds-c8/ws-red-20261208.tsv: F 3, S 4).
     for (size_t i = size_t(std::max(w.decisionFrame, 1)); i < n; ++i) {
         if (w.frames[i].reflReleases <= w.frames[i - 1u].reflReleases) continue;
         int start = -1, stop = -1;
@@ -858,7 +864,7 @@ void stillnessDeriveLiveness(StillnessWindow &w) {
             if (w.frames[size_t(k)].reflRestFrames == 1u) start = k;
         for (int k = start; k >= 0 && k <= int(i) && stop < 0; ++k)
             if (w.frames[size_t(k)].reflRestActive == 0) stop = k;
-        if (stop >= 0) w.holdBound += 2 * (stop - start + 1);
+        if (stop >= 0) w.holdBound += int(d.framesInFlight) + 1 + (stop - start + 1);
         break;
     }
     const double page = double(d.cardsPageSize) * double(d.cardsPageSize);
@@ -1127,6 +1133,7 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsFrame = pub.gi.cards.cacheFrame;
         f.cardsDemandEvery = pub.gi.cards.demandReadEvery;
         f.cardsDemandLag = pub.gi.cards.demandReadLag;
+        f.framesInFlight = gpuSubstrateStatus(m.scene).framesInFlight;
         f.cardsBudgetTexels = pub.gi.cards.budgetTexels;
         f.cardsIndirectTexels = pub.gi.cards.indirectBudgetTexels;
         f.cardsPageSize = pub.gi.cards.pageSize;
@@ -1269,6 +1276,7 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsFrame = pub.gi.cards.cacheFrame;
         f.cardsDemandEvery = pub.gi.cards.demandReadEvery;
         f.cardsDemandLag = pub.gi.cards.demandReadLag;
+        f.framesInFlight = gpuSubstrateStatus(m.scene).framesInFlight;
         f.cardsBudgetTexels = pub.gi.cards.budgetTexels;
         f.cardsIndirectTexels = pub.gi.cards.indirectBudgetTexels;
         f.cardsPageSize = pub.gi.cards.pageSize;

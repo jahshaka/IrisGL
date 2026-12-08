@@ -183,10 +183,10 @@ struct StillnessFrame {
     unsigned long long ifdMarkedByMoves = 0;   ///< the field's probes marked by the accumulation so far (cumulative)
     unsigned ifdReadUnheld = 0;                ///< the field's read region's empty probes this frame (GiStatus::ifdReadUnheld)
     /// PHOTON-7 stage 5, 5-5 (what a law after a stop attributes a row to): the field's window moves so far (cumulative,
-    /// GiStatus::ifdFollows), its restart depth and marks' lag; the cards admitted so far, the newest face mark of the
-    /// last update's arrivals, the cache's frame, and the demand read-back's period and lag (CardCacheStatus).
+    /// GiStatus::ifdFollows), its restart depth and marks' lag; the cards admitted, the newest arrivals' face mark, the
+    /// cache's frame, the demand read-back's period and lag (CardCacheStatus); the device's frames in flight (GpuSubstrate).
     unsigned long long ifdFollows = 0, cardsAdmitted = 0, cardsArrivalMark = 0, cardsFrame = 0;
-    unsigned ifdRestartDepth = 0, ifdMarkLag = 0, cardsDemandEvery = 0, cardsDemandLag = 0;
+    unsigned ifdRestartDepth = 0, ifdMarkLag = 0, cardsDemandEvery = 0, cardsDemandLag = 0, framesInFlight = 0;
     /// ...and the cards' budgets a frame from the tier table (GiQualityFacts::cardBudgetTexels, cardIndirectTexels, as
     /// CardCacheStatus publishes them) and the page's side: what a law follows an arrival's cards through - its captures
     /// at the capture budget, their indirect at the indirect budget (the photon-7r merge's judge, owed_rows.py).
@@ -308,7 +308,7 @@ struct StillnessWindow {
     /// of the rest that ran unbroken to the decision - the gather's clock restarts on every input that reaches a cell; the
     /// first rest frame where no decision is taken), the stop's one
     /// rest DECISION's frame (the cache's decisions moving) and its WORK's end (its last GI row), and the first hold's
-    /// bound from the first rest: (N + due) + due + W + N + 1 (+ C + H, + 2 S after a reflection's release: Stillness.cpp)
+    /// bound from the first rest: (N + due) + due + W + N + 1 (+ C + H, + F + 1 + S after a reflection's release)
     /// - the demand span, the read-back's due, W = the decision's work (workEnd - decision), the re-rest, the hold; W's PACE:
     /// ceil(the work's pages / the tier's pages a frame) + due. -1 where the window has no such frame.
     int firstRestFrame = -1, decisionFrame = -1, decisionWorkEnd = -1, holdBound = -1, workPace = -1;
