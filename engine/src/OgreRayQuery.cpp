@@ -310,8 +310,9 @@ unsigned reflectRestLength(unsigned window) { return gatherSettleFramesOf(window
 /// every stop at one pose - the rest mean is a function of the scene and the eye, never of the path (the gather's rest
 /// mean's law, rq_probe_integrate.comp). The reference arm's value 2 offsets it by 0x8000 (+ a 16-bit v: < 2^18, exact).
 constexpr unsigned kReflectRestSequence = 0x10000u;
-/// THE GLASS ESCAPE's REST SEQUENCE (TEST-STREAMLINE-1 3c audit): its area draws at rest index this base plus the rest
-/// frame K (< 2^20: < 2^21 in all, exact in the float lane), past every moving index (16 bits, MovingSample.h).
+/// THE GLASS ESCAPE's REST SEQUENCE (TEST-STREAMLINE-1 3c audit; REFLECT-ESTIMATOR-1 stage 6): its area draws at rest
+/// index this base alone - no frame number (the escape keeps no sample across frames) - past every moving index (16 bits,
+/// MovingSample.h).
 constexpr unsigned kGlassRestSequence = 0x10000u;
 /// THE REST'S TAIL BUDGET, A COUNT PER VIEW (L7; the lead's rulings after the hold's tail): the rest's first batching
 /// frame traces k = GiQualityFacts::reflectRestRays rays a batching texel - its COUNT, k x the texels batching then -
@@ -14517,15 +14518,18 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
     pp.knobs2[2] = float(ev.eyes);
     pp.knobs2[3] = kEscapeFixedScale;
     // THE AREA DRAWS' SEQUENCE - the two every stochastic producer has (TEST-STREAMLINE-1 3c audit; MovingSample.h):
-    // AT REST the rest sequence, keyed on the view's rest frame K (its reflection's: the escape runs only with the ray
-    // reflection on, chainGlassEscape) past every moving index - path-independent, so a settled picture behind glass is a
-    // function of the scene and the eye; MOVING the view's frames since its scene's bind or its size change. It was the
-    // PROCESS frame count (frameNow()), at rest too: a picture behind glass carried the process's history.
+    // AT REST the rest sequence's base ALONE (REFLECT-ESTIMATOR-1 stage 6, the lead's ruling: no frame number in a rest
+    // sample's index - "a fixed draw is a function of the surface"): an escape keeps no sample of its own across frames
+    // (one record a pixel a frame, its sum added into that frame's target and zeroed: rq_glass_escape_add.comp), so its
+    // sample count at rest is 0 on every frame and its draw is the pixel's hash at the base, the same on every rest frame
+    // - the picture behind glass at rest is a function of the scene and the eye, whatever frame the hold lands on (it was
+    // the base plus the view's rest frame K: the held picture was the K-th stratum's). MOVING the view's frames since
+    // its scene's bind or its size change. (Before the rest frame it was the PROCESS frame count, frameNow().)
     {
         const auto rvIt = mReflects.find(key);
         const unsigned restFrames = rvIt != mReflects.end() && rvIt->second.sceneId == scene->historyId()
                                         ? rvIt->second.restFrames : 0u;
-        pp.knobs3[0] = float(restFrames > 0u ? kGlassRestSequence + std::min(restFrames - 1u, (1u << 20) - 1u)
+        pp.knobs3[0] = float(restFrames > 0u ? kGlassRestSequence
                                              : ev.moving.index(ev.frame, scene->historyId(), ev.width, ev.height));
     }
     pp.knobs3[1] = 2.0f * std::tan(0.5f * cam->getFOVy().valueRadians()) / float(std::max(ev.height, 1u));
