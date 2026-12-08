@@ -26,6 +26,7 @@ const Table<CardSample> &Record<CardSample>::table()
         JAH_FIELD(CardSample, specularF0),
         JAH_FIELD(CardSample, specularWeight),
         JAH_FIELD(CardSample, flat),
+        JAH_FIELD(CardSample, open),
         JAH_FIELD(CardSample, lampMask),
         JAH_FIELD(CardSample, lampOverflowVis),
         JAH_FIELD(CardSample, lampThroughMask),
