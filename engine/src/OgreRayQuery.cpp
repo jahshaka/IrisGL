@@ -14909,9 +14909,8 @@ unsigned long long PhotonComponent::reflectionReadsKey() const {
         key ^= v;
         key *= 1099511628211ull;
     };
-    fold(mScene.lightWriteSerial());
     fold(mMaterialEditSerial);
-    fold(giLightingSerial());
+    fold(giLightingSerial());   // (a light's write AND removal: both fold there, PhotonGi.cpp giLightingSerial)
     fold(mScene.cloudGiSerial());
     fold(mIfd ? mIfd->getDispatches() : 0ull);
     fold(mTextureArrivals);

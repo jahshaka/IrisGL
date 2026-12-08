@@ -5101,7 +5101,6 @@ public:
     bool probeGridWanted() const { return mPhoton.probeGridWanted(); }
     unsigned long long probeShadowBytes() const { return mPhoton.probeShadowBytes(); }
     void dropProbeGridByRays() { return mPhoton.dropProbeGridByRays(); }
-    unsigned long long giLightingSerial() const { return mPhoton.giLightingSerial(); }
     unsigned long long gatherRestartKey() const { return mPhoton.gatherRestartKey(); }
     void gatherStatusInto(GatherStatus &out) const;
     /// The cards' view readers have finished their rest sample sequences (RayQueryTier::cardReadersRestComplete; no

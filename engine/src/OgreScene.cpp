@@ -1212,6 +1212,11 @@ void OgreScene::applyShownSubtree(Ogre::SceneNode *sn, Node *rec, bool inherited
                 lampFlipped = true;
                 lampOwner = rec ? rec : registryNode(sn->getParent());
             }
+            // A DECAL moves no lighting serial (GATHER-TRUTH-1 stage 9a2): no gather or reflection hit reads one - the
+            // cards' capture runs without Forward+ (OgreSurfaceCache.cpp: mEnableForwardPlus false), the only way Ogre
+            // draws decals; the voxels never see one (OgreGi.cpp, the decal walk); no ray reads one (the raster-change
+            // serial's list, OgreRayQuery.cpp). Its readers are the probe grid (here) and the raster serial
+            // (setNodeVisibleImpl's noteRasterChange).
             else if (dynamic_cast<Ogre::Decal *>(obj)) staleProbeGrid(GiStaleReason::Moved);
         }
         obj->setVisible(shown);
