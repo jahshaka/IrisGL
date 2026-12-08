@@ -16,8 +16,8 @@
 //                         31.875 - above the moving MaxFrames 12, so the ceiling binds only a composed rest answer
 //                         (W3): its first moving frame takes min( N c + 1, 12 ) = 12 for any confidence c >= 0.345)
 //       [ 8:23] v         the rest samples the texel's rest mean holds - the rest SEQUENCE index (0 .. 65535)
-//       [24:27] stop      consecutive rest frames the rest mean's standard error stayed under a code (0 .. 15; the texel
-//                         has STOPPED at kReflectStopFrames)
+//       [24:27] stop      1 = the texel has STOPPED (its rest's decision at the view's checkpoint, rq_reflect.comp THE
+//                         STOP; or capped), 0 = converging
 //       [28]    resume    this frame the texel RESUMES at rest (a moved instance crossed its ray)
 //       [29]    folded    this frame's VNDF draw was FOLDED above the drawn surface's geometric plane (READ_A W4): its
 //                         density is p( L ) + p( R L ), not the VNDF's - the resolve weighs it so (READ_B Q2)

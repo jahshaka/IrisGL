@@ -19,7 +19,8 @@
 // a texel with no moving history keeps it there from its first sample.
 // THE STOP (the lead's levers (i) + (ii), and the share rule after the SE floor's diagnostic): M goes on accumulating
 // PER TEXEL until ITS OWN rest mean's standard error (the denoiser space's, the space the filter combines its taps in)
-// is within ITS SHARE for kReflectStopFrames frames. A pixel p's displayed SE is sqrt( sum w_i^2 SE_i^2 ) / W_p carried
+// is within ITS SHARE across kReflectStopSamples samples, judged at the view's sample checkpoints (jah_reflect_check.glsl:
+// REFLECT-ESTIMATOR-1 stage 6 - no frame is counted). A pixel p's displayed SE is sqrt( sum w_i^2 SE_i^2 ) / W_p carried
 // to display codes by its slope (the denoiser space's to linear luma, then jahDisplayCodes: the exact slope of the
 // view's exposure, grade, film curve and sRGB encode at its value), over the filter's fixed rest taps (W_p = the
 // centre's 1 + sum w_i; Q_p = sum of the squared weights of those whose answer has a variance - a centre ray's has
@@ -37,10 +38,10 @@
 #ifndef JAH_REFLECT_REST_GLSL
 #define JAH_REFLECT_REST_GLSL
 
-const uint kReflectStopFrames = 8u;
 /// THE STOP's SAMPLES (PHOTON-7 8B, B2's (e) attribution - a LAW CONSTANT): a texel stops only when its standard error
-/// has stayed within its share across a window of at least kReflectStopSamples SAMPLES as well as kReflectStopFrames
-/// frames. A stop's confidence is the samples', not the frames': counted in frames, the same lobe stopped at v = 68 at 4
+/// has stayed within its share at every checkpoint across a window of at least kReflectStopSamples SAMPLES (the frame
+/// count beside it, kReflectStopFrames, deleted by REFLECT-ESTIMATOR-1 stage 6: a frame's sample count is the frame's,
+/// not the stream's). A stop's confidence is the samples', not the frames': counted in frames, the same lobe stopped at v = 68 at 4
 /// samples a frame (32 in its window) and ran on to v = 1,296 at 64 a frame, where one bright sample in ~100 lifted its
 /// mean 34 % - the held pictures 9 codes apart (rtreflect.lamp_step_held (e)). S = ln( 1 / delta ) / p, the samples that
 /// see an event of probability p with confidence 1 - delta: delta 0.05, p 0.01 (the measured tail) -> S = 300.

@@ -462,8 +462,11 @@ constexpr unsigned kReflectCompactTexels = 16384u;
 /// dense mode's needs; y = z = 1), [5] the hit list's record
 /// count after the tile pass (copied by the host: the compact pass's record budget), [6..7] unused, [8..11] THE TAIL's
 /// RAMP - a half's rate R and samples V as float bits, written in that half's frame, read the next (rq_reflect.comp
-/// jahTailRampPrev: PHOTON-7-9A, the hand-over's one-frame rise); the halves after it.
-constexpr unsigned kCompactListHeaderWords = 12u;
+/// jahTailRampPrev: PHOTON-7-9A, the hand-over's one-frame rise), [12..17] THE REST'S CHECKPOINT CLOCK - a half's T, LAG
+/// and LIVE (jah_reflect_check.glsl: T written by the temporal pass in that half's frame, LAG and LIVE counted there,
+/// zeroed below before the trace); the halves after it.
+constexpr unsigned kCompactListHeaderWords = 18u;
+constexpr unsigned kCompactListCheckWord = 12u;
 constexpr unsigned kCompactListDispatchWord = 2u;
 constexpr unsigned kCompactListRecordsWord = 5u;
 /// THE HIT LIST'S BUFFER LAYOUT (jah_rq_hit_record.glsl kJahHitAuxBase / kJahHitAuxWords, 800.Atom_piece_ps.any's read):
@@ -1515,8 +1518,8 @@ private:
         /// read and the traced set - never a move) and the pass's own parameters unchanged (the NAMED key, commit 8). At
         /// rest each texel's frozen moving history and its own rest mean live in the two halves, composed at every read
         /// (jah_reflect_rest.glsl: the hand-over over 2N samples, then the mean); a texel traces the tier's rest count of
-        /// rays a frame and STOPS once its rest mean's standard error has stayed under a code for kReflectStopFrames
-        /// frames, and the view HOLDS - the trace and the temporal pass dispatch nothing, the filter composites - once a
+        /// rays a frame and STOPS once its rest mean's standard error has stayed within its share across
+        /// kReflectStopSamples samples, judged at the view's sample checkpoints (jah_reflect_check.glsl), and the view HOLDS - the trace and the temporal pass dispatch nothing, the filter composites - once a
         /// rest frame's count of active texels read back zero (no frame count holds it: K_max deleted, commit 8). A
         /// MOVED INSTANCE, an edit, a relit card, a lamp, a changed brick break the rest per texel (the changed-region
         /// list: the texels whose segments or hits they reach resume - B2); a BREAK of the key composes every texel's
@@ -8635,6 +8638,9 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
                 vkCmdFillBuffer(cmd, rv.compactList.buffer, VkDeviceSize(rv.compactHalf) * 4u, 4u, 0u);
                 vkCmdFillBuffer(cmd, rv.compactList.buffer, kCompactListDispatchWord * 4u, 4u, 0u);
             }
+            // (THE CHECKPOINT CLOCK's counts of this frame's half, LAG and LIVE: the temporal pass counts them)
+            vkCmdFillBuffer(cmd, rv.compactList.buffer, VkDeviceSize(kCompactListCheckWord + 3u * rv.compactHalf + 1u) * 4u, 8u,
+                            0u);
             VkMemoryBarrier fb{};
             fb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
             fb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;

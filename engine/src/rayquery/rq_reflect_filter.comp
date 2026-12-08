@@ -82,6 +82,10 @@ float gExposure = 1.0;
 #define JAH_DISPLAY_LUT( i ) p.display[( i ) >> 2][( i ) & 3]
 #include "jah_reflect_rest.glsl"
 #include "jah_reflect_state.glsl"
+/// THE CHECKPOINT CLOCK (binding 52's header, jah_reflect_check.glsl): the share is measured only on a frame that left
+/// every texel still converging AT the view's checkpoint (the temporal pass's counts, this frame's half).
+layout( std430, set = 0, binding = 52 ) readonly buffer JahCompactList { uint compactWords[]; };
+#include "jah_reflect_check.glsl"
 
 /// Lumen's spatial constants (r.Lumen.Reflections.BilateralFilter.*): the kernel radius in pixels, the samples, the depth
 /// weight's scale, the disocclusion frames.
@@ -429,7 +433,14 @@ void main()
 	// squared normalised weight of every centre texel and every tap whose rest answer has a variance (the rest's
 	// displayed mean is ( centre + sum w_i x_i ) / W). A texel past its rest's first two samples holds no disocclusion
 	// widening (kMaxDisocclusionFrames), so the share's kernel takes none.
-	const bool shareAtRest = p.knobs2.x >= 0.5 && !referenceShown && sumWM > 0.0;
+	// ...AND ONLY AT THE VIEW'S CHECKPOINT (REFLECT-ESTIMATOR-1 stage 6, P1 with L1's global checkpoint): on the frame the
+	// temporal pass left every texel still converging AT T and one did (LAG 0, LIVE > 0) - then every value this kernel
+	// reads is the state at T (a stopped texel's mean is final), whatever frame it is; the next frame's trace decides on
+	// it. On every other frame nothing is written (the temporal pass reset the share to all ones).
+	const uint checkHalf = uint( p.compact.x ) & 1u;
+	const bool checkMeasure = jahCheckOn() && compactWords[jahCheckWord( checkHalf, 1u )] == 0u &&
+							  compactWords[jahCheckWord( checkHalf, 2u )] > 0u;
+	const bool shareAtRest = p.knobs2.x >= 1.5 && checkMeasure && !referenceShown && sumWM > 0.0;
 	float shareQ = 0.0;
 	uint shareTaps = 0u;   // the disk's taps that carry a variance (bit i: tap i)
 	vec3 sumM = vec3( 0.0 );

@@ -167,9 +167,9 @@ struct RayQueryStatus {
     /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): at rest frame 2N (the hand-over
     /// done) a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its standard
     /// error e over v samples, the stop's bar its share); `reflectRestNeedMax` the largest v_need (over 65,535 PREDICTS a
-    /// capped texel). Its stop window opens at the crossing and closes after 300 samples AND 8 frames, at most 64 a frame,
-    /// so it stops at v <= v_need + max( 300 + 64, 8 x 64 ) = v_need + 512; `reflectRestStopVMax` the largest v at which a
-    /// texel stopped past 2N - the law: reflectRestStopVMax <= reflectRestNeedMax + 512 (the residual: v_need is the 2N
+    /// capped texel). Its window opens at the first 64-sample checkpoint (jah_reflect_check.glsl) at or past the crossing,
+    /// it stops 320 past it (300 rounded to checkpoints): v <= ceil64( v_need ) + 320; `reflectRestStopVMax` the largest v
+    /// at a stop past 2N - the law: reflectRestStopVMax <= ceil64( reflectRestNeedMax ) + 320 (the residual: v_need is the 2N
     /// estimate of e - a heavy-tailed texel whose e rises after it owes more, the stop law's own delta). The FRAMES a hold
     /// takes are the tail's ray budget's (the shared rate, the ramp, a batch ended at a record), never bounded here.
     /// 0 until this rest's 2N has been read back.
