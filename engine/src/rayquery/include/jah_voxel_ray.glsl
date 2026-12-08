@@ -735,7 +735,7 @@ JahVoxelRayResult jahVoxelRay( vec3 posLS0, vec3 dirLS, vec3 surfLS0, vec3 nLS, 
 					// F2: THE FINER CASCADE HOLDING THE POINT WINS (the header) - the finest whose box holds both ends of
 					// this cell's segment, inside its reach, marches it on its own cells (each texture array indexed by a
 					// loop's own counter)
-					if( false && st == 1 && j > 0 )   // REDS-C9 MEASURING ARM (its card jobs, then reverted): F2 off in every voxel ray
+					if( st == 1 && j > 0 )
 					{
 						vec3 q = posLS0, qs = surfLS0;
 						float s = 1.0;
