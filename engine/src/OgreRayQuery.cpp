@@ -14936,9 +14936,11 @@ unsigned long long PhotonComponent::gatherRestartKey() const {
     fold(giLightingSerial());
     fold(mMaterialEditSerial);
     fold(mScene.cloudGiSerial());
+    fold(mScene.completionSerial());   // (COLD-BOOT-1 item 3: a frame become complete is a new picture - the rest anew)
     if (mSurfaceCache) {
         CardCacheStatus cs;
         mSurfaceCache->fillStatus(cs);
+        fold(cs.invalidMaterial);
         fold(cs.invalidSun);
     }
     return key;
