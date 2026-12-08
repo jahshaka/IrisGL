@@ -360,6 +360,10 @@ vec3 jahCardPickCut = vec3( 0.0 );   // THE PICK (the reds' instrument): the las
 /// read's own flatLeft, jah_card_view.glsl), exact where the reader traced the lobe (cutLobe IS the lobe part there): the
 /// reflection's pair swaps it for the material's own emission (REFLECT-ESTIMATOR-1 ruling 11': one emission, both strategies)
 vec3 jahCardPickFlat = vec3( 0.0 );
+/// ...and the last read's TEXEL in metres (0 where no card answered): the read is texel-exact, so this is the store's
+/// resolution at the hit - the card's coarser axis, its extent over the atlas size (a card's u and v run 0..1 over it:
+/// |rowU.xyz| is 1 / its extent). The decode's share reads it (jah_decode_share.glsl jahHitDecodeShare, FLAT-MIRROR-1 stage 5).
+float jahCardPickTexel = 0.0;
 
 /// THE NEAR-MIRROR BOUND (PHOTON-7 11-2 (7)): the G-buffer's floor, jah_reflect_draw.glsl's kMirrorPackAlpha - at or
 /// under it the relight stores no specular (JahCardLight_cs.glsl takes the same 0.0011).
@@ -374,8 +378,11 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	jahCardPicked = ok ? pick.card : 0xFFFFFFFFu;
 	jahCardPickCut = vec3( 0.0 );
 	jahCardPickFlat = vec3( 0.0 );
+	jahCardPickTexel = 0.0;
 	if( !ok )
 		return vec3( 0.0 );
+	jahCardPickTexel = 1.0 / ( max( min( length( jahCards[pick.card].rowU.xyz ), length( jahCards[pick.card].rowV.xyz ) ), 1e-6 ) *
+							   float( max( jahCards[pick.card].atlas.z, 1u ) ) );
 	// THE VIEW TERM (jah_card_view.glsl): the stored normal in the card's own
 	// frame (u, v, the outward axis — the relight's decode), the roughness
 	// through fork 16d8e29d4 (was 0043)'s range (the relight's).

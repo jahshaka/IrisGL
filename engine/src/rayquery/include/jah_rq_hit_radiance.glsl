@@ -55,6 +55,12 @@
 // the store's non-direct share because the store was built without them. Since A1 the store holds every mover at its
 // pose - its occlusion and its bounce are in the voxels and the cards - so the gate counted them twice, and its 4 m
 // reach could not see a bus 10 m away. The hit reads the store whole.)
+/// THE STORE's TEXEL AT THE LAST READ, metres (FLAT-MIRROR-1 stage 5): the answering card's texel, else the answering
+/// cascade's cell (the finest that contributed), 0 where nothing answered - what the decode chance holds the ray's footprint
+/// against (jah_decode_share.glsl jahHitDecodeShare). jahHitStoreTexel keeps the HIT's own read (jahHitRadianceStore's
+/// first): the near-mirror continuation reads the store once more past it.
+float jahHitReadTexel = 0.0;
+float jahHitStoreTexel = 0.0;
 vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float footprint,
 					  bool mirror, out bool ok, out uint source )
 {
@@ -65,11 +71,13 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 		if( ok )
 		{
 			source = 1u;
+			jahHitReadTexel = jahCardPickTexel;
 			return card;
 		}
 	}
 	const vec3 voxel = jahVoxelRadiance( hitPos, dir, hitNormal, mirror, ok );
 	source = ok ? 2u : 0u;
+	jahHitReadTexel = ok && jahVoxelAnswerCascade >= 0 ? JAH_VOX_INVSIZE( jahVoxelAnswerCascade ).w : 0.0;
 	// THE ONE RULE (FAR-SUN-2): the direct light at the hit, the store's bounce part beside it, both toward
 	// the ray's viewer (PHOTON-4 stage 2; GATHER-TRUTH-1 stage 3: the bounce by the whole lobe's directional albedo at
 	// N.V over the store's a', jahHitBounceToward).
@@ -198,6 +206,7 @@ vec3 jahHitRadianceStore( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, floa
 {
 	vec3 r = jahHitStoreRead( slot, hitPos, hitNormal, dir, footprint, mirror, ok, source );
 	jahHitStoreCardFlat = ok && source == 1u ? jahCardPickFlat : vec3( 0.0 );   // (before the continuation reads its own card)
+	jahHitStoreTexel = ok ? jahHitReadTexel : 0.0;   // (...and the hit's own store texel)
 	jahHitMirrorSlot = 0xFFFFFFFFu;
 	jahHitMirrorPart = vec3( 0.0 );
 	if( !jahHitTracedLobe )

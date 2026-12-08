@@ -146,6 +146,10 @@ bool jahHitAlwaysDecodes( uint slot )
 	return ( jahHitFlags( slot ) & kJahHitGpuSkinned ) != 0u;
 }
 
+/// ...AND, BY ITS SHARE, A HIT WHOSE FOOTPRINT IS UNDER THE STORE's TEXEL (FLAT-MIRROR-1 stage 5: jahHitDecodeShare, the
+/// one rule both callers take after their store read - the decode's weight in the hit's answer)
+#include "jah_decode_share.glsl"
+
 
 #include "jah_oct_dir.glsl"
 
