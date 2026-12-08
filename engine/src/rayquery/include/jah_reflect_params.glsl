@@ -77,7 +77,9 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// y = THE SHOWN PIXEL's WALK's MODE (REDS-C8, rq_reflect_walk.comp; OgreRayQuery.cpp's real-change list): 2 = its
 	/// first frame (the composite held), 1 = the walk (a code a frame toward the live composite), 0 = no walk this frame
 	/// (moving, a real change, a stereo view, the measuring arm reflect.heldOutputOff: nothing dispatched) - never in the
-	/// rest's parameter key.
+	/// rest's parameter key. 2 also on every other frame of a view that can rest: THE CAPTURE (stage 6 ruling (i): a walk
+	/// starts from the frame before it). Plus a QUARTER where the walk ran last frame (ruling (3): the held image then
+	/// holds that frame's live composite, the filter's slope).
 	/// z = 1 writes THE PHOTON VIEW'S Hits overlay (binding 37, PHOTON-VIEW-1).
 	/// w = THE REST'S LENGTH N (PHOTON-2 fix F1): the frames the rest mean is handed over in, the gather's own
 	/// settleFramesOf(the reflection's 32-frame history) — after which the view holds.

@@ -1448,6 +1448,14 @@ private:
         /// recordReflect's real-change list; `walkRan` = the walk pass dispatched last frame (a walk resumes from a held
         /// pixel only then); `walkTex` = this frame's composite to walk (null: none), `walkRing` its set's ring slot.
         unsigned walkMode = 0u;
+        /// ...and the shader's mode this frame (stereo.y): walkMode, else 2 - THE CAPTURE (REFLECT-ESTIMATOR-1 stage 6,
+        /// the lead's ruling (i)): on every frame of a view that can rest the pass keeps the shown composite as the held
+        /// pixel (nothing shown changes), so a walk can start from the frame before it - the camera's stop walks from the
+        /// last moving picture.
+        unsigned walkShader = 0u;
+        /// The last break of the view's rest was the EYE's (the eye moved, the scene's rest key held): a camera that
+        /// came to rest, never a scene change - THE HAND-OVER BY THE WALK opens there (ruling (i)).
+        bool restEyeBreak = false;
         bool walkRan = false;
         /// THE WALK's WINDOW (ruling 20 (a)): false from a real change until the view's rest has every texel stopped (the
         /// frame before its first hold or its release) - a converging estimate toward a CHANGED truth shows at its own pace.
@@ -1522,6 +1530,9 @@ private:
         /// THE REST'S RAY COUNT (kReflectRestRaysCap's note): k x the texels batching at the rest's first batching
         /// frame, from its read-back (0 until it arrives: the first frames run k a texel).
         unsigned long long restRayCount = 0ull;
+        /// ...taken from a read-back of a rest frame past this one (0: the rest's own; the release's frame at a release -
+        /// REFLECT-ESTIMATOR-1 stage 6 (A): the re-rest's rays a frame are its own, never the first rest's tail count)
+        unsigned restRayFrom = 0u;
         bool restAllStopped = false;
         /// The view CAN rest (not stereo: its still predicate's standing half; the Hits overlay rests too), at its last
         /// record - the cards' rest decision waits only on a view that can (cardReadersRestComplete).
@@ -8093,6 +8104,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         rv.recordedFrame = frameNow();
         rv.recordedDraw = rv.scene ? rv.scene->drawSerial() : 0u;
         const bool wasResting = rv.restFrames > 0u;
+        // (the eye moved and the scene's rest key held: a parameter folds the eye's own axes, so it is not compared)
+        if (!still) rv.restEyeBreak = rv.restKnown && !sameEye && restKey == rv.restKey;
         rv.restFrames = still ? std::min(rv.restFrames + 1u, (1u << 20) - 1u) : 0u;
         rv.restKey = restKey;
         rv.restParams = paramsKey;
@@ -8139,6 +8152,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             rv.restAllStopped = true;
         // THE WALK's WINDOW OPENS (ruling 20 (a)) when every texel of the rest has stopped - the picture the view would hold
         if (rv.restAllStopped) rv.walkAllowed = true;
+        // THE HAND-OVER BY THE WALK (REFLECT-ESTIMATOR-1 stage 6, the lead's ruling (i)): a camera come to rest opens the
+        // walk at the rest's first frame - the shown pixel moves from the last moving picture to the rest's own at most
+        // one display code a frame, never by the rest's eased hand-over (jah_reflect_rest.glsl: a moving history and a
+        // few rest samples, tens of codes in a few frames). A rest begun by a scene change keeps the walk off (ruling
+        // 20 (a): what moves, moves).
+        if (rv.restFrames == 1u && rv.restEyeBreak) rv.walkAllowed = true;
         // (the walk's place, the first frame of a walk holding the composite before anything moves: a release waits one
         // frame for it - the re-rest moves the picture from its own first frame, 87 codes measured with the walk off)
         const bool walkCan = walkTex && mWalkPipeline && !restReference && !arm(ArmId::ReflectHeldOutputOff, false);
@@ -8202,9 +8221,13 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             // the rest's reference - the rest's own mean shown unwalked)
             const bool walkOn = !realChange && rv.walkAllowed && walkCan;
             rv.walkMode = !walkOn ? 0u : rv.walkRan ? 1u : 2u;
+            rv.walkShader = rv.walkMode ? rv.walkMode : walkCan && rv.restableLast ? 2u : 0u;   // (2: THE CAPTURE)
+            const bool walkRanLast = rv.walkRan;
             rv.walkRan = false;
             if (restHits && rv.walkMode != 0u) restHits->walkOpenFrame = frameNow();   // (its walkers read back: 24')
-            pp.stereo[1] = float(rv.walkMode);
+            // (+ a quarter: the walk ran last frame - its held image holds that frame's live composite, the filter's
+            // slope reads it: stage 6 ruling (3))
+            pp.stereo[1] = float(rv.walkShader) + (walkRanLast ? 0.25f : 0.0f);
         }
         // THE REST'S TWO PATHS (kReflectRestRaysCap's note): the TILE pass traces every batching texel at k a frame, the
         // rest's first frame's work on fewer texels; the COMPACT pass (kReflectCompactTexels) takes the tail, its rays a
@@ -8212,11 +8235,14 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         // counted batching texels.
         {
             const unsigned kBase = std::max(1u, giQualityFacts(scene->giParams().quality).reflectRestRays);
-            if (rv.restFrames <= 1u) rv.restRayCount = 0ull;
+            if (rv.restFrames <= 1u || pp.knobs2[2] > 0.5f) {
+                rv.restRayCount = 0ull;
+                rv.restRayFrom = rv.restFrames <= 1u ? 0u : rv.restFrames;
+            }
             const unsigned share = kBase;
             if (rv.restFrames > 0u && restHits && restHits->restActiveTag != 0u &&
                 (restHits->restActiveTag >> 20u) == (rv.restSession & 0xFFFu) && restHits->restBatching > 0u &&
-                rv.restRayCount == 0ull)
+                (restHits->restActiveTag & 0xFFFFFu) > rv.restRayFrom && rv.restRayCount == 0ull)
                 rv.restRayCount = (unsigned long long)kBase * restHits->restBatching;
             pp.rest[2] = float(share);
             // THE RECORD ALLOWANCE (the record runs, rq_reflect.comp): the list's capacity shared by the texels batching
@@ -8663,7 +8689,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // completes their texels' means before finishReflect filters.
     rv.finishPending = true;
     rv.finishRing = ring;
-    rv.walkTex = rv.walkMode ? walkTex : nullptr;   // (THE WALK: walkShown records it after the composite)
+    rv.walkTex = rv.walkShader ? walkTex : nullptr;   // (THE WALK: walkShown records it after the composite)
     rv.walkRing = ring;
     rv.walkSsr = ssrTex;
     rv.walkFrame = frameNow();
@@ -13687,7 +13713,7 @@ void RayQueryTier::walkShown(const ReflectPassListener *key) {
     ReflectView &rv = it->second;
     Ogre::TextureGpu *const shown = rv.walkTex;
     rv.walkTex = nullptr;
-    if (!shown || rv.walkFrame != frameNow() || rv.finishPending || rv.walkMode == 0u || !mWalkPipeline) return;
+    if (!shown || rv.walkFrame != frameNow() || rv.finishPending || rv.walkShader == 0u || !mWalkPipeline) return;
     {
         const Ogre::uint8 computeStage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
         Ogre::BarrierSolver &solver = mRs->getBarrierSolver();

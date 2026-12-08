@@ -81,5 +81,7 @@ void main()
 			}
 		}
 	}
-	imageStore( heldOutput, px, jahRoundHalf( shown ) );
+	// (the held image keeps this frame's LIVE composite: the filter reads it for the share's slope next frame and hands
+	// it back the shown pixel - the composed scene - before this pass runs again: REFLECT-ESTIMATOR-1 stage 6, ruling (3))
+	imageStore( heldOutput, px, jahRoundHalf( live ) );
 }
