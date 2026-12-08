@@ -308,8 +308,8 @@ struct StillnessWindow {
     /// of the rest that ran unbroken to the decision - the gather's clock restarts on every input that reaches a cell; the
     /// first rest frame where no decision is taken), the stop's one
     /// rest DECISION's frame (the cache's decisions moving) and its WORK's end (its last GI row), and the first hold's
-    /// bound from the first rest: (N + due) + due + W + N + 1 - the readers' demand span (N + the due), the read-back's
-    /// due after it, W = the decision's work (workEnd - decision), the re-rest after it, the hold's own frame; W's PACE:
+    /// bound from the first rest: (N + due) + due + W + N + 1 (+ C + H, + 2 S after a reflection's release: Stillness.cpp)
+    /// - the demand span, the read-back's due, W = the decision's work (workEnd - decision), the re-rest, the hold; W's PACE:
     /// ceil(the work's pages / the tier's pages a frame) + due. -1 where the window has no such frame.
     int firstRestFrame = -1, decisionFrame = -1, decisionWorkEnd = -1, holdBound = -1, workPace = -1;
     /// ...C, the frames the gather's cells took to converge after the work's last row before their rest began again (8B,
