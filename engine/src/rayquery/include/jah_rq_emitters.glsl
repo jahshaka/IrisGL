@@ -389,24 +389,18 @@ float jahImageLobePdf( JahImageLobe b, vec3 x, vec3 L )
 	const float tq = t / q;   // (t / q, never t^2 / q^2: the grazing tail overflows neither)
 	return b.kc * b.kOverC * tq * tq / ( 3.14159265 * b.a2 * den );
 }
-/// IMAGE i's COMPONENT DENSITY at L from x, its pick's share `share` = P( i ) = lmax_i Omega_i / W given: the ONE density
-/// both picks and both BRDF sides read
-float jahImageDensity( uint i, float share, vec3 x, vec3 L )
-{
-	return share * jahImageLobePdf( jahImageLobeAt( jahImageAt( i ), x ), x, L );
-}
-/// ...and image i's draw from x (the both picks' one draw)
-vec3 jahImageDraw( uint i, vec3 x, vec2 u )
-{
-	return jahImageLobeDraw( jahImageLobeAt( jahImageAt( i ), x ), x, u );
-}
+/// (Image k's component density at L is P( k ) p_k( L ), P( k ) = lmax_k Omega_k / W its pick's share: every pick and
+/// every BRDF side reads it as share x jahImageLobePdf, the lobe built ONCE where it can be - at a pick, for its draw, its
+/// density and C2's BRDF side of the same image: the reflection pass runs on every moving frame and both eyes.)
 struct JahImagePick
 {
 	bool ok;
 	float W;      // sum over the counting images of lmax Omega
 	uint index;   // the chosen image's table index
 	vec3 L;
-	float pdf;    // its component's density at L: P( k ) p_k( L ) (jahImageDensity)
+	float pdf;    // its component's density at L: P( k ) p_k( L )
+	float share;  // P( k ), > 0 once an image is chosen (with `lobe`: what jahImagePdfAt reuses for it)
+	JahImageLobe lobe;   // the chosen image's lobe at x
 };
 JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 {
@@ -416,6 +410,8 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 	o.index = 0u;
 	o.L = g;
 	o.pdf = 0.0;
+	o.share = 0.0;
+	o.lobe.ok = false;
 	const uint n = jahEmitterCount();
 	for( uint i = 0u; i < n; ++i )
 	{
@@ -434,8 +430,7 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 		return o;
 	const float target = u.x * o.W;
 	float acc = 0.0;
-	bool picked = false;
-	float share = 0.0;
+	bool picked = false, any = false;
 	for( uint i = 0u; i < n && !picked; ++i )
 	{
 		JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
@@ -449,30 +444,34 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 		if( !jahImageCounts( m, k, x, g ) )
 			continue;
 		acc += m.lmax * k.omega;
-		share = m.lmax * k.omega / o.W;
+		o.share = m.lmax * k.omega / o.W;
 		o.index = i;
-		o.ok = true;
+		any = true;
 		picked = target < acc;
 	}
-	if( !o.ok )
+	if( !any )
 		return o;
-	o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );
-	o.pdf = jahImageDensity( o.index, share, x, o.L );
+	o.lobe = jahImageLobeAt( jahImageAt( o.index ), x );
+	o.L = jahImageLobeDraw( o.lobe, x, vec2( u.y, u.z ) );
+	o.pdf = o.share * jahImageLobePdf( o.lobe, x, o.L );
 	o.ok = o.pdf > 0.0;
 	return o;
 }
-/// ...image i's component density at a BRDF draw's direction Lb from x (P( i ) p_i( Lb ) where it counts, else 0); `W`
-/// jahImagePick's at the same x.
-float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
+/// ...image i's component density at a BRDF draw's direction Lb from x (P( i ) p_i( Lb ) where it counts, else 0); `img`
+/// jahImagePick's at the SAME x - its own image read from the lobe and share it built (the same values as the read below).
+float jahImagePdfAt( uint i, JahImagePick img, vec3 x, vec3 g, vec3 Lb )
 {
-	if( !( W > 0.0 ) )
+	if( !( img.W > 0.0 ) )
 		return 0.0;
+	if( img.share > 0.0 && i == img.index )
+		return img.share * jahImageLobePdf( img.lobe, x, Lb );
 	const JahImage m = jahImageAt( i );
 	JahEmitter e;
 	e.c = m.c;
 	e.r = m.r;
 	const JahEmitterCone k = jahEmitterConeFrom( e, x );
-	return jahImageCounts( m, k, x, g ) ? jahImageDensity( i, m.lmax * k.omega / W, x, Lb ) : 0.0;
+	return jahImageCounts( m, k, x, g ) ? ( m.lmax * k.omega / img.W ) * jahImageLobePdf( jahImageLobeAt( m, x ), x, Lb )
+										: 0.0;
 }
 
 /// THE REFLECTION's PICK OVER EVERY KIND (REFLECT-ESTIMATOR-1 stage 3: stage 1 named a LAMP's IMAGE in a mirror, found by
@@ -551,13 +550,13 @@ float jahReflectKindSum( vec3 x, vec3 g, vec3 R, float alpha, vec3 L, uint slot 
 	return sum;
 }
 /// ...image i's component density at a BRDF draw's direction Lb (P( i ) p_i( Lb ), P( i ) = lmax_i Omega_i / W, where it
-/// counts - the lobe gate included - else 0: jahImageDensity, the pick's own); `W` jahReflectNeePick's at the same x
+/// counts - the lobe gate included - else 0: the pick's own density); `W` jahReflectNeePick's at the same x
 float jahReflectImagePdfAt( uint i, vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, float W )
 {
 	if( !( W > 0.0 ) )
 		return 0.0;
 	const JahTarget t = jahTargetAt( i, x, g, R, alpha );
-	return t.counts ? jahImageDensity( i, t.lmax * t.k.omega / W, x, Lb ) : 0.0;
+	return t.counts ? ( t.lmax * t.k.omega / W ) * jahImageLobePdf( jahImageLobeAt( jahImageAt( i ), x ), x, Lb ) : 0.0;
 }
 JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3 u )
 {
@@ -611,23 +610,24 @@ JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3
 	}
 	if( !any )
 		return o;
+	// (3) THE DRAW AND THE CHOSEN KIND's OWN DENSITY at L: an image's by the glint's own lobe (built once for both), an
+	// emitter's or a portal's uniform in its cone around its axis (by solid angle: the light's own shape) or in the
+	// hemisphere above g, its density over every counting target of its kind whose set holds L
 	if( o.slot == kJahImageSlot )
-		o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );   // (the glint's own lobe: jahImageLobeAt)
+	{
+		const JahImageLobe b = jahImageLobeAt( jahImageAt( o.index ), x );
+		o.L = jahImageLobeDraw( b, x, vec2( u.y, u.z ) );
+		o.pdfL = ( chosenLmax * chosen.omega / o.W ) * jahImageLobePdf( b, x, o.L );
+	}
 	else
 	{
-		// uniform in the cone around its axis (by solid angle: the light's own shape), or in the hemisphere above g
 		const vec3 axis = chosen.inside ? g : chosen.axis;
 		const float cosMax = chosen.inside ? 0.0 : chosen.cosMax;
 		vec3 T, B;
 		jahReflectFrame( axis, T, B );
 		o.L = jahConeDraw( axis, T, B, cosMax, u.y, u.z );
-	}
-	// (3) THE CHOSEN KIND's OWN DENSITY at L: an image's its own lobe's, an emitter's or a portal's over every counting
-	// target of its kind whose set holds L
-	if( o.slot == kJahImageSlot )
-		o.pdfL = jahImageDensity( o.index, chosenLmax * chosen.omega / o.W, x, o.L );
-	else
 		o.pdfL = jahReflectKindSum( x, g, R, alpha, o.L, o.slot ) / o.W;
+	}
 	o.ok = o.pdfL > 0.0;
 	return o;
 }
