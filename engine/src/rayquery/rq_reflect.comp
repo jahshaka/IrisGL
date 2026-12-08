@@ -2144,11 +2144,17 @@ void main()
 	const uint compactLeft = compactWarp ? JAH_HIT_CAPACITY - min( compactWords[kCompactRecordsWord], JAH_HIT_CAPACITY )
 										 : 0u;
 	const uint compactShare = compactLeft / max( compactN, 1u );
-	// A CENTRE TEXEL hands NO run: its frozen half holds its plain mean while it hands over (the temporal pass writes M
-	// there - a centre texel composes M, never lerp( H, M ) - and so does its batch's store, reflectFinish), which the
-	// write-back's run fold (rq_hit_composite.comp) cannot keep (it knows no texel's chance); its record ends its batch
-	// and is the frame's sample, folded by the temporal pass, which keeps the frozen half its mean.
-	const uint allowance = centreOnly ? 0u
+	// A CENTRE TEXEL hands NO run WHILE ITS FROZEN HALF HOLDS ITS PLAIN MEAN - before jahRestHasResidual (the hand-over:
+	// the temporal pass writes M there - a centre texel composes M, never lerp( H, M ) - and so does its batch's store,
+	// reflectFinish), which the write-back's run fold (rq_hit_composite.comp) cannot keep: it knows no texel's chance (the
+	// state's centre bit is the frame's draw, a lobe texel's centre draw's too); its record then ends its batch and is the
+	// frame's sample, folded by the temporal pass, which keeps the frozen half its mean. PAST IT the frozen half holds the
+	// residual for EVERY texel by its count alone - the fold's one rule - and v only rises, so a run from there folds as any
+	// texel's: a centre texel hands its records like any (FLAT-MIRROR-1 stage 5, the architect's addendum 2 of
+	// DECISION-decode-chance.md: a decoded record is one sample of the same radiance; at one record a frame a roughness-0
+	// mirror's decoded texels did not hold in 20,000 frames).
+	const bool centreHandOver = centreOnly && !jahRestHasResidual( float( vStart ), restHasH, restN );
+	const uint allowance = centreHandOver ? 0u
 						 : compactWarp ? min( batchRays, compactShare > 0u ? compactShare - 1u : 0u )
 									   : min( uint( p.rest.w ), batchRays );
 	uint runUsed = 0u;                               // this texel's records in its run this frame
