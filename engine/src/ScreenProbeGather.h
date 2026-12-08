@@ -209,6 +209,9 @@ struct HitListBinding {
     /// farLift: a FAR copy's hit's sun-leg surface term (farOverlap, the drift law's gap); a near hit has
     /// none (it is ON level 0) - the one origin law, jah_ray_origin.glsl.
     float sunRange = 0.0f, farLift = 0.0f;
+    /// THE DECODE's SHARE's SCALE (the arm reflect.decodeShare: 1 shipped, 0 the store alone) - jah_decode_share.glsl's
+    /// share at both callers (rq_reflect.comp, rq_probe_gather.comp) is multiplied by it.
+    float decodeShare = 1.0f;
 };
 
 /// THE HIT SET (PHOTON-7 stage 10, 10-2a; the lead's ruling: ONE function writes it, never a copy a job): every input

@@ -13464,6 +13464,8 @@ bool RayQueryTier::prepareHitList(const ReflectPassListener *key, OgreView *view
         const SceneAs *sa = asOf(scene);
         out.farLift = sa ? sa->farOverlap : 0.0f;
     }
+    // THE DECODE's SHARE's SCALE (the arm reflect.decodeShare, 1 shipped): the view's reflection and its gather alike
+    out.decodeShare = mArms ? float(std::clamp(mArms->value(ArmId::ReflectDecodeShare), 0.0, 1.0)) : 1.0f;
     hv.live = true;
     return true;
 }

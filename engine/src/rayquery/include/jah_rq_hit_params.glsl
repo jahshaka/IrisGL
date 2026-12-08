@@ -28,7 +28,9 @@ struct JahHitParams
 	                        // (0 past its demand span: PHOTON-7 stage 10, the per-reader snapshot)
 	vec4 hitList;           // x the list's capacity, y its width, z the instance table's entries, w the list on
 	vec4 hitSun;            // xyz toward the sun, w a sun
-	vec4 hitSun2;           // x the hit's sun ray's mask, z its length, w a far copy's sun-leg lift
+	vec4 hitSun2;           // x the hit's sun ray's mask, y THE DECODE's SHARE's SCALE (the arm reflect.decodeShare, 1
+	                        // shipped, 0 the store alone: jah_decode_share.glsl's callers), z its length, w a far copy's
+	                        // sun-leg lift
 	vec4 tables;            // xy the alpha table's device address, zw the hit table's (float bits)
 	vec4 surface;           // x the voxeliser's texture pool bound, y the cloud field bound, zw the tier's counters' device
 	                        // address (float bits; jah_rq_alpha.glsl's JahTierCounters, 0 = none)
@@ -58,6 +60,7 @@ struct JahHitParams
 #define JAH_HIT_SUN_MASK     uint( JAH_HIT_PARAMS.hitSun2.x )
 #define JAH_HIT_SUN_RANGE    JAH_HIT_PARAMS.hitSun2.z
 #define JAH_HIT_FAR_LIFT     JAH_HIT_PARAMS.hitSun2.w
+#define JAH_HIT_DECODE_SCALE JAH_HIT_PARAMS.hitSun2.y
 #define JAH_ALPHA_TABLE      floatBitsToUint( JAH_HIT_PARAMS.tables.xy )
 #define JAH_HIT_TABLE        floatBitsToUint( JAH_HIT_PARAMS.tables.zw )
 #define JAH_HIT_POOL_ON      ( JAH_HIT_PARAMS.surface.x > 0.5 )

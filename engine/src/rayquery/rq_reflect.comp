@@ -1131,7 +1131,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 					const float pixelAngle = length( thisEye.rayDown ) / float( fullRes.y );
 					const float coneW = thisEye.perspective > 0.5 ? pixelAngle * ( length( world - thisEye.camPos ) + t )
 																   : pixelAngle;
-					decodeW = jahHitDecodeShare( coneW + reflectFootprint( lobeAlpha, t ), jahHitStoreTexel );
+					// (x the arm reflect.decodeShare's scale, 1 shipped: 0 = the store alone)
+				decodeW = JAH_HIT_DECODE_SCALE * jahHitDecodeShare( coneW + reflectFootprint( lobeAlpha, t ), jahHitStoreTexel );
 				}
 				// ONE EMISSION ON BOTH STRATEGIES (REFLECT-ESTIMATOR-1 ruling 11'): where the pick covers this direction its
 				// NEE reads the MATERIAL's emission (jahNeeEmission), so a card-answered hit's emitted part - the card's

@@ -531,7 +531,8 @@ void main()
 			// OWN footprint - its cone, wide, so it mostly reads the store): the DECODE's SHARE (jah_decode_share.glsl), a
 			// weight - the record at that share, the store's answer kept at the rest of it (the composite adds the two)
 			const float decodeW = !decodeAlways && ok && finite3( radiance )
-								  ? jahHitDecodeShare( max( tHit * spread, 1e-4 ), jahHitStoreTexel ) : 0.0;
+								  ? JAH_HIT_DECODE_SCALE * jahHitDecodeShare( max( tHit * spread, 1e-4 ), jahHitStoreTexel )
+								  : 0.0;   // (x the arm reflect.decodeShare's scale, 1 shipped)
 			if( decodeAlways || decodeW > 0.0 || !ok || !finite3( radiance ) )
 			{
 				const vec3 hitPos = origin + dir * tHit;

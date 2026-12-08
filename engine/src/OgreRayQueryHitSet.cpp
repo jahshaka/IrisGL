@@ -259,7 +259,7 @@ void hitSetParams(const HitSetSources &src, unsigned geomSlots, HitSetParams &ou
     for (int i = 0; i < 3; ++i) out.hitSun[i] = src.hit.toSun[i];
     out.hitSun[3] = src.hit.sun ? 1.0f : 0.0f;
     out.hitSun2[0] = float(src.hit.sunMask);
-    out.hitSun2[1] = 0.0f;   // unused: a near hit's surface term is 0 (the one origin law)
+    out.hitSun2[1] = src.hit.decodeShare;   // THE DECODE's SHARE's SCALE (the arm reflect.decodeShare, 1 shipped)
     out.hitSun2[2] = src.hit.sunRange;
     out.hitSun2[3] = src.hit.farLift;
     // the two tables' device addresses, bit-copied
