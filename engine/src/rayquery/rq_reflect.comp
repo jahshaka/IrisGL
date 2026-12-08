@@ -663,6 +663,14 @@ bool screenAnswer( EyeImage e, EyeImage before, vec3 world, vec3 L, vec3 V, ivec
 		const float wasRaw = texelFetch( ssrPrevDepth, tc, 0 ).x;
 		if( !( wasRaw > 0.0 && wasRaw < 1.0 ) || abs( viewDistance( wasRaw ) - pz ) > tol )
 			continue;
+		// AT REST THE SCREEN DECLINES A PIXEL THE REFLECTION ANSWERS (REFLECT-ESTIMATOR-1 stage 6, the lead's ruling
+		// (C')): that pixel shows the reflection's own estimate as it stood - the moving history, the rest's hand-over,
+		// another rest's path - so a rest sample read there would hold that path, never a function of the scene; the ray
+		// answers it (the same quantity). The declined set is the feather's support exactly (the filter's last write,
+		// ssrReflection.w > 0: its weight in the picture), so the picture stays continuous where the reflection fades out.
+		if( p.knobs2.x >= 0.5 &&
+			imageLoad( ssrReflection, ivec3( min( tc * fullRes / prevRes, fullRes - 1 ), gEye ) ).w > 0.0 )
+			return false;
 		const vec3 c = texelFetch( ssrPrevColour, tc, 0 ).xyz;
 		if( !finite3( c ) )
 			continue;
