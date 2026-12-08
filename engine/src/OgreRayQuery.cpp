@@ -14529,7 +14529,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
         const auto rvIt = mReflects.find(key);
         const unsigned restFrames = rvIt != mReflects.end() && rvIt->second.sceneId == scene->historyId()
                                         ? rvIt->second.restFrames : 0u;
-        pp.knobs3[0] = float(restFrames > 0u ? kGlassRestSequence
+        pp.knobs3[0] = float(restFrames > 0u ? kGlassRestSequence + std::min(restFrames - 1u, (1u << 20) - 1u)   // MEASURE ARM (RE1-S6 red-once, reverted): the K-keyed rest draw
                                              : ev.moving.index(ev.frame, scene->historyId(), ev.width, ev.height));
     }
     pp.knobs3[1] = 2.0f * std::tan(0.5f * cam->getFOVy().valueRadians()) / float(std::max(ev.height, 1u));
