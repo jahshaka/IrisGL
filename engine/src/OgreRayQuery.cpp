@@ -746,6 +746,7 @@ private:
         unsigned long long portalBuiltWrites = ~0ull, portalSerial = 0ull, emitterPortalSerial = ~0ull;
         std::future<PortalScanOut> portalJob;   ///< the scan in flight (its own thread)
         uint32_t portalAdoptFrame = 0u;         ///< ...taken on this frame, never earlier (launch + K: updatePortals)
+        std::shared_ptr<std::atomic<bool>> portalDoneArm;   // ARM (red-once): the scan's thread is done
         /// THE HIT TABLE's AREA LIGHTS (PHOTON-7 11-2 (2)): how many it holds - a rest texel's stop then waits for one
         /// full cycle of the hit's time-stratified area draw (kHitAreaStrataPerHit samples).
         uint32_t hitAreaLights = 0u;
@@ -9105,7 +9106,7 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
     // (1) A SCAN's ADOPTION FRAME (launch + K, kPortalScanCellsPerFrame): its answer becomes the table's portals on that
     // frame - one that finished sooner has waited for it, one not done yet is waited for here, the wait counted. The
     // table's frame is the frames' alone, never the scan thread's pace (OgreSurfaceCache's reports: a fixed lag).
-    if (sa.portalJob.valid() && int32_t(frameNow() - sa.portalAdoptFrame) >= 0) {
+    if (sa.portalJob.valid() && sa.portalDoneArm && sa.portalDoneArm->load(std::memory_order_acquire)) {   // ARM (red-once): the fixed lag removed
         const auto waitStart = std::chrono::steady_clock::now();
         PortalScanOut r = sa.portalJob.get();
         const bool blocked = r.end > waitStart;   // its work ended after this thread began to wait
@@ -9147,9 +9148,12 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
     sa.portalAdoptFrame = frameNow() + uint32_t(std::max<uint64_t>(2u, (cells + kPortalScanCellsPerFrame - 1u) /
                                                                            kPortalScanCellsPerFrame));
     const auto delay = std::chrono::milliseconds(int64_t(armValue(ArmId::ReflectPortalScanDelay)));   // (a test door)
-    sa.portalJob = std::async(std::launch::async, [in, delay]() {
+    sa.portalDoneArm = std::make_shared<std::atomic<bool>>(false);   // ARM (red-once)
+    sa.portalJob = std::async(std::launch::async, [in, delay, done = sa.portalDoneArm]() {
         if (delay.count() > 0) std::this_thread::sleep_for(delay);
-        return scanPortals(*in);
+        PortalScanOut out = scanPortals(*in);
+        done->store(true, std::memory_order_release);   // ARM (red-once)
+        return out;
     });
 }
 
