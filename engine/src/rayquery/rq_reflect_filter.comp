@@ -15,8 +15,9 @@
 //   := the REST MEAN'S STANDARD ERROR (the luminance stop tightens as it converges; jahRestReach is deleted).
 //   THE KERNEL: LUMEN'S SUPPORT AND WEIGHTS, ENOUGH TAPS FOR A PIPELINE WITHOUT TSR (the lead's ruling on commit 7):
 //   the support is the lobe's projected footprint, Lumen's 8 saturate( 8 r ) full-resolution pixels (r the perceptual
-//   roughness) - filtering inside the lobe's own footprint leaves the expected image as it is - times the lobe's chance
-//   of a stochastic draw ( 1 - p: a centre-ray texel is its lobe's integral and is never blurred, the mirror ramp). The
+//   roughness) - filtering inside the lobe's own footprint leaves the expected image as it is - times the COMPOSED lobe's
+//   chance of a stochastic sample ( 1 - p: a centre-ray texel whose hit draws nothing is its lobe's integral and is never
+//   blurred - the mirror ramp times the hit's, FLAT-MIRROR-1 stage 4). The
 //   weights are Lumen's: depth (the plane distance relative to the depth, scale 10000), normal (against the lobe's half
 //   angle atan( 3 r^2 ) + 0.01) and luminance (exp2( -|dL| / sigma )); D = 1 - saturate( N / 2 ), the disocclusion
 //   factor, widens the normal lobe x4, turns the luminance stop off and adds a Reinhard of strength D. THE TAPS: 32 on a
@@ -51,6 +52,9 @@ layout( rgba16f, set = 0, binding = 6 ) uniform readonly image2DArray historyPre
 layout( rgba16f, set = 0, binding = 7 ) uniform readonly image2DArray historyCur;
 layout( rg32ui, set = 0, binding = 8 ) uniform readonly uimage2DArray statePrev;
 layout( rg32ui, set = 0, binding = 9 ) uniform readonly uimage2DArray stateCur;
+/// THE SAMPLE's NEE PART's image: w ONLY here - the HIT's DRAW SHARE q the trace wrote (rq_reflect.comp; 0 = the cleared
+/// image, no hit draw), the support's composed lobe (jah_reflect_draw.glsl).
+layout( rgba16f, set = 0, binding = 55 ) uniform readonly image2DArray reflectNee;
 /// THE REST'S REFERENCE (PHOTON-2 round 2, R1 (f)'s arm, rest.y): composited UNFILTERED at rest under the arm.
 layout( rgba32f, set = 0, binding = 46 ) uniform readonly image2DArray restReference;
 /// THE EXPOSURE HISTORY (the chain's measured 1 x 1; a stand-in where p.denoiser.y = 0).
@@ -336,8 +340,13 @@ void main()
 		return;
 	}
 	const JahReflectState os = jahStateUnpack( imageLoad( stateCur, ivec3( own, gEye ) ).xy );
-	const float centreChance = jahReflectCentreChance( alpha, os.hitT, length( c.world - e.camPos ),
-													   length( e.rayDown ) / float( traceRes.y ), e.perspective > 0.5 );
+	// THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's message,
+	// reflectNee.w) - the temporal pass's memory and this support follow the same one
+	const float hitDraw = imageLoad( reflectNee, ivec3( own, gEye ) ).w;
+	const float centreChance = jahReflectComposedChance(
+		jahReflectCentreChance( alpha, os.hitT, length( c.world - e.camPos ), length( e.rayDown ) / float( traceRes.y ),
+								e.perspective > 0.5 ),
+		finite1( hitDraw ) ? hitDraw : 0.0 );
 	// ---- THE KERNEL ----
 	const float maxFrames = jahReflectMaxFrames( centreChance, 1.0 / max( p.knobs2.w, 1e-3 ) );
 	const float D = maxFrames > 1.0 ? 1.0 - clamp( n / kMaxDisocclusionFrames, 0.0, 1.0 ) : 0.0;

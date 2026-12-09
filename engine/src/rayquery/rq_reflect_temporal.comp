@@ -24,9 +24,10 @@
 //   THE PICK AND THE CONFIDENCE (Lumen's exactly): the surface history takes 0.8 only where the hit history is farther
 //   from the box's centre by more than 0.01; confidence = saturate( 1 - |clamp shift| / max( extent, 0.1 ) ), floored at
 //   0.25 ( 0.75 c + 0.25 ); N = min( N_hist c + 1, MaxFrames ); the blend is 1 / N.
-//   THE MEMORY: MaxFrames = 1 + ( 12 - 1 ) ( 1 - p ), p the centre ray's chance (the mirror ramp, jah_reflect_draw.glsl):
-//   12 frames for a stochastic lobe (Lumen's; PHOTON-2's 32 deleted with its six readers re-derived), ONE for a lobe
-//   under a texel - its centre ray is the integral, and the reflected direction changes with the view.
+//   THE MEMORY: MaxFrames = 1 + ( 12 - 1 ) ( 1 - p ), p the COMPOSED lobe's chance (the mirror ramp times the hit's,
+//   jah_reflect_draw.glsl; FLAT-MIRROR-1 stage 4): 12 frames for a stochastic sample (Lumen's; PHOTON-2's 32 deleted with
+//   its six readers re-derived), ONE for a lobe under a texel whose hit draws nothing - a mirror of a sharp metal: its
+//   centre ray is the integral, and the reflected direction changes with the view.
 //   A TEXEL WITH NO HISTORY (a disocclusion, a new surface) shows its current answer, N = 0 - no fade, no warm seed: the
 //   spatial filter widens over it (DRAG-1, PAN-SMEAR-1 (a) and (b) deleted: Lumen's N = 0 covers them). A texel with no
 //   answer this frame (a dropped or unshaded record) keeps its history as it is.
@@ -71,6 +72,9 @@ layout( rg32ui, set = 0, binding = 8 ) uniform uimage2DArray statePrev;
 layout( rg32ui, set = 0, binding = 9 ) uniform uimage2DArray stateCur;
 /// THIS FRAME'S RAW SAMPLE (the rest takes it raw): rgb = the radiance, w = the hit distance (> 0), 0 = none.
 layout( rgba16f, set = 0, binding = 45 ) uniform readonly image2DArray reflectSample;
+/// ...its NEE part's image: w ONLY here - the HIT's DRAW SHARE q the trace wrote with the sample (rq_reflect.comp; 0 = the
+/// cleared image, no hit draw: the primary's chance kept), the memory's composed lobe (jah_reflect_draw.glsl).
+layout( rgba16f, set = 0, binding = 55 ) uniform readonly image2DArray reflectNee;
 /// THE REST'S REFERENCE (PHOTON-2 round 2, R1 (f)'s arm "reflect.restReference", rest.y): the texel's raw rest samples'
 /// running mean in 32 bits (rgb) and their count (w) - 1 x 1 and never touched unless the arm is on.
 layout( rgba32f, set = 0, binding = 46 ) uniform image2DArray restReference;
@@ -337,7 +341,11 @@ void main()
 	const JahReflectState ownPrev = jahStateUnpack( imageLoad( statePrev, ivec3( tc, gEye ) ).xy );
 	const float throwT = ownPrev.surfDist > 0.0 ? ownPrev.hitT : 0.0;
 	const float centreChance = jahReflectCentreChance( alpha, throwT, length( world - now.camPos ), texelAngle, persp );
-	const float maxFrames = jahReflectMaxFrames( centreChance, maxFramesLobe );
+	// THE MEMORY FOLLOWS THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's
+	// message, reflectNee.w); the rest's centreOnly below keeps the primary's (it is the trace's draw)
+	const float hitDraw = imageLoad( reflectNee, ivec3( tc, gEye ) ).w;
+	const float maxFrames = jahReflectMaxFrames( jahReflectComposedChance( centreChance, finite1( hitDraw ) ? hitDraw : 0.0 ),
+												 maxFramesLobe );
 	const vec3 curD = hasCurrent ? jahToDenoise( clamp( resolved.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) : vec3( 0.0 );
 
 	// ---- AT REST: THE REST CONVERGES PER TEXEL, THEN HOLDS (PHOTON-2 round 2: R1, G1-G3, G6; commit 8; jah_reflect_rest.glsl)
