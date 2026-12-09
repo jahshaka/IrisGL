@@ -293,7 +293,7 @@ struct CardCacheStatus {
     /// n - 1 move).
     struct WorkRoot { char kind = 0; unsigned long long frame = 0ull; };
     std::vector<WorkRoot> workRoots;
-    unsigned workRound = 0u;
+    unsigned workRound = 0u; std::string trace;   // ARM (RE1-S6 round 9's trace, reverted next): fillStatus's text
     unsigned long long demandHits[4] = { 0ull, 0ull, 0ull, 0ull };
     /// The queue: cards waiting for a capture, and the texel budget a frame
     /// spends on them.

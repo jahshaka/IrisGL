@@ -9129,6 +9129,7 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
         sa.st.reflectPortals = int(r.table.size());
         sa.st.reflectPortalTable = r.table;
         ++sa.portalScans;
+        sa.st.reflectPortalScans = unsigned(sa.portalScans);   // ARM (round 9's trace)
         sa.portalScanMs = r.ms;
         Ogre::LogManager::getSingleton().logMessage("Jahshaka portals: scan " + std::to_string(sa.portalScans) + ", " +
                                                     std::to_string(r.table.size()) + " portal(s), " +
@@ -9155,6 +9156,7 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
     for (int k = 0; k < 3; ++k) { in->origin[k] = v.sharesOrigin[k]; in->cell[k] = v.sharesCell[k]; }
     in->haveSh = scene->skyAmbientSh(in->sh);
     sa.portalJob = std::async(std::launch::async, [in]() { return scanPortals(*in); });
+    ++sa.st.reflectPortalLaunches;   // ARM (round 9's trace)
 }
 
 void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
