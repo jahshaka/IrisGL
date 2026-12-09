@@ -476,7 +476,7 @@ void main()
 		// THE STORED TERMS (jah_card_view.glsl jahCardStoreTerms - gi.card_law drives the same text)
 		jahCardStoreTerms( mode, irradiance, cachedIn, direct, kD, diffuseLobe, specLobe, nearMirror,
 						   texelFetch( cardEmissive, at, 0 ).xyz, cached, flatTerm, radiance );
-		// A WHOLLY COVERED TEXEL (f 0: no quarter-point and no edge midpoint open - jah_card_open.glsl) has no open part:
+		// A WHOLLY COVERED TEXEL (f 0: no quarter-point open, no edge candidate taken - jah_card_open.glsl) has no open part:
 		// no ray lands on it, and it sends nothing (its point lies inside the contact: no light of it is an estimate)
 		if( !( openF > 0.0 ) )
 		{
