@@ -401,7 +401,7 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 						JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
 						if( T.u[T.u[5] + i * kJahEmitterWords + 7u] != kJahImageSlot || T.u[T.u[5] + i * kJahEmitterWords + 5u] != slot2 )
 							continue;
-						const float pk = jahImagePdfAt( i, img, P, N, L2 );
+						const float pk = jahImagePdfAt( i, P, N, L2, img.W );
 						if( !( pk > 0.0 ) )
 							continue;
 						const vec3 gk = jahCardLampLobe( slot2, o + L2 * t2, n2, -L2, T.u[T.u[5] + i * kJahEmitterWords + 6u] );
