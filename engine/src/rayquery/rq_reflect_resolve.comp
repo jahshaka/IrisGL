@@ -58,7 +58,8 @@ layout( rg32ui, set = 0, binding = 9 ) uniform readonly uimage2DArray stateCur;
 layout( rg32ui, set = 0, binding = 8 ) uniform readonly uimage2DArray statePrev;
 /// THIS FRAME'S SAMPLES (the trace's, the write-back's): rgb = the radiance, w = the hit distance (> 0), 0 = no sample.
 layout( rgba16f, set = 0, binding = 45 ) uniform readonly image2DArray reflectSample;
-/// ...and their NEE parts (rgb; 0 where none - PHOTON-7 11-1b).
+/// ...and their NEE parts (rgb; 0 where none - PHOTON-7 11-1b). Read as .xyz ONLY: w carries the hit's draw share for
+/// the temporal pass and the filter (FLAT-MIRROR-1 stage 4, rq_reflect.comp's binding 55).
 layout( rgba16f, set = 0, binding = 55 ) uniform readonly image2DArray reflectNee;
 /// THE EXPOSURE HISTORY (the chain's measured 1 x 1; a stand-in where p.denoiser.y = 0).
 layout( set = 0, binding = 50 ) uniform sampler2D jahExposure;
