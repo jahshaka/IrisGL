@@ -287,10 +287,11 @@ ScenePtr decodeScene(const Value &member, DecodeReport &report, std::string &why
 
     applyStored(scene, decodeWorld(s["world"]));
 
-    if (const Value *tree = s.find("tree")) {
-        decodeTree(*tree, why, scene->getRootNode());
-        if (!why.empty()) return ScenePtr();
-    }
+    // THE TREE IS STRUCTURE: a scene without one is REFUSED, never opened empty (the encoder always writes it)
+    const Value *tree = s.find("tree");
+    if (!tree) { why = "the scene member holds no tree"; return ScenePtr(); }
+    decodeTree(*tree, why, scene->getRootNode());
+    if (!why.empty()) return ScenePtr();
     scene->setActiveCamera(stringOr(s, "activeCamera"));
     ScenePlayMode mode = scene->getPlayMode();
     if (playModeFromName(stringOr(s, "playMode"), mode)) scene->setPlayMode(mode);
