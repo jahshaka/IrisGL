@@ -135,7 +135,7 @@ layout( rgba32ui, set = 0, binding = 8 ) uniform uimage2D sunVis;   // jah_card_
 // the still mode writes it once per capture - four sub-points of the texel by the one origin law's buried test and rule
 // W's inside test (jah_ray_origin.glsl: a covered sub-point is buried OR inside a solid) - as
 // ( 1 - f, the open sub-points' centroid offset u, v + 0.5, 1 = written ); every positional reader takes the texel at
-// that centroid (jah_card_open.glsl; a wholly covered texel at its first open edge midpoint, f 1/8 - 9f item 2's
+// that centroid (jah_card_open.glsl; a wholly covered texel at its one-sided edge candidate, f 1/8 - 9f item 2's
 // law 2) and the relight stores the open part's light whole, L per open area (9f item 2's law 1).
 layout( rgba8, set = 0, binding = 11 ) uniform image2D cardOpen;
 // THE SPECULAR LAYER (the lamps' diffuse shape: the relight's coupled lobe reads the texel's F0 kS and kS -
@@ -375,15 +375,15 @@ void main()
 			const vec3 Pc = cardPoint( r, ivec2( t ), depth );
 			gnCard = r;
 			const vec3 Ngc = jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, Pc, N, r.axisD.xyz );
-			// ...and A WHOLLY COVERED TEXEL's EDGE MIDPOINTS (GATHER-TRUTH-1 9f item 2, law 2; jah_card_open.glsl): steps 4-7,
-			// taken only while no quarter-point is open, until the first open one - the texel's own sample point at f 1/8
+			// ...and A WHOLLY COVERED TEXEL's EDGE CANDIDATES (GATHER-TRUTH-1 9f item 2, law 2; jah_card_open.glsl): steps 4-7,
+			// taken only while no quarter-point is open, ALL FOUR tested - bit k - 4 of edgeBits (+u, -u, +v, -v; no array)
 			// (ONE call site of the two tests: the same loop)
 			float nOpen = 0.0;
-			vec2 sumOff = vec2( 0.0 ), edgeOff = vec2( 0.0 );
-			bool edgeOpen = false;
+			vec2 sumOff = vec2( 0.0 );
+			uint edgeBits = 0u;
 			for( int k = 0; k < 8; ++k )
 			{
-				if( k >= 4 && ( nOpen > 0.0 || edgeOpen ) )
+				if( k >= 4 && nOpen > 0.0 )
 					break;
 				const vec2 o = k < 4 ? jahCardOpenSub( k ) : jahCardOpenEdge( k - 4 );
 				const vec3 q = cardPointF( r, vec2( t ) + 0.5 + o, depth );
@@ -398,13 +398,17 @@ void main()
 						sumOff += o;
 					}
 					else
-					{
-						edgeOpen = true;
-						edgeOff = o;
-					}
+						edgeBits |= 1u << uint( k - 4 );
 				}
 			}
-			open = nOpen > 0.0 ? vec3( nOpen * 0.25, sumOff / nOpen ) : edgeOpen ? vec3( 0.125, edgeOff ) : vec3( 0.0 );
+			// THE COVERED TEXEL's SAMPLE POINT (the card-edge decision's addendum 2 (ii)): an axis gives its candidate only
+			// when its OPPOSITE is not open - both open is a wall thinner than a texel with open surface on both sides, and
+			// one sample cannot serve two sides (choosing one lights the other through the wall); then the other axis, u
+			// before v; none: f 0, the texel dark
+			const uint uBits = edgeBits & 3u, vBits = ( edgeBits >> 2u ) & 3u;
+			const int edgeK = uBits == 1u ? 0 : uBits == 2u ? 1 : vBits == 1u ? 2 : vBits == 2u ? 3 : -1;
+			open = nOpen > 0.0 ? vec3( nOpen * 0.25, sumOff / nOpen )
+							   : edgeK >= 0 ? vec3( 0.125, jahCardOpenEdge( edgeK ) ) : vec3( 0.0 );
 			imageStore( cardOpen, at, jahCardOpenPack( open.x, open.yz ) );
 		}
 		else if( r.camPos.w > 0.5 )   // (the open layer holds this capture's: SurfaceCache openValid)
