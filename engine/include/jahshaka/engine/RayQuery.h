@@ -150,6 +150,11 @@ struct RayQueryStatus {
     /// THE SKY's PORTALS (PHOTON-7 11-2 (6)): the openings the voxel sides' escape shares show, as C2's sky NEE targets
     /// (the emitter form: the quad's bounding sphere, the sky's weight; slot 0xFFFFFFFF) - their count and the table
     int reflectPortals = 0;
+    /// THE PORTAL SCAN's LANDINGS (PORTAL-LAG-1): the scans adopted, ever; those the render thread WAITED for on their
+    /// adoption frame (launch + K: a scan is taken on that frame and never earlier) and the last such wait's ms; the last
+    /// scan's own ms on its thread. blocks is the never-case K is sized for (a row reads 0 with scans > 0).
+    unsigned long long reflectPortalScans = 0ull, reflectPortalBlocks = 0ull;
+    double reflectPortalBlockMs = 0.0, reflectPortalScanMs = 0.0;
     /// THE PICK's RING (PHOTON-7 11-2, the arm reflect.pick): 64 slots of 64 words, slot = the frame % 64 - words 0-31 the
     /// trace's sample (rq_reflect.comp jahPickSample), 32-47 the temporal pass's rest terms (rq_reflect_temporal.comp)
     std::vector<uint32_t> reflectPick;

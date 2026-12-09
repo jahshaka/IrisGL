@@ -2200,7 +2200,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(ShaderAsyncFail, "shaders.asyncFail") /* every object's own graphics permutation fails at its request (the fork's _jahFailRequests; a test door, gi.card_build_late) */ \
     X(TextureResidencyHold, "textures.residencyHold") /* every texture bind awaits its pixels while on (a test door, gi.card_build_late) */ \
     X(FrameIncompleteHold, "frames.incompleteHold") /* every scene's drawn frame is noted INCOMPLETE while on, term bit 4 (a test door, gi.card_build_late.window) */ \
-    X(AheadPassOff, "shaders.aheadPassOff") /* no ahead pass and no request-only hit decode while a ray route is pending: the measuring arm of P3 (a test door, gi.route_landing) */
+    X(AheadPassOff, "shaders.aheadPassOff") /* no ahead pass and no request-only hit decode while a ray route is pending: the measuring arm of P3 (a test door, gi.route_landing) */ \
+    X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,

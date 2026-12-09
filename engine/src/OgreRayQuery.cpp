@@ -206,8 +206,8 @@ struct RawBuffer {
 };
 
 /// THE PORTAL SCAN's INPUT AND ANSWER (updatePortals): a copy of the shares and their grid, the SH in force; the table's
-/// words and the published entries - a pure function of its input, run on its own thread (no render-thread stall: the
-/// scan is ~0.3 s at 128^3 in a Debug build).
+/// words and the published entries - a pure function of its input, run on its own thread and adopted K frames after
+/// its launch (kPortalScanCellsPerFrame: ~5-8 ms at 128^3 in a Debug build).
 struct PortalScanIn {
     std::vector<uint32_t> words;
     int W = 0, H = 0, D = 0;
@@ -219,6 +219,7 @@ struct PortalScanOut {
     std::vector<uint32_t> words;
     std::vector<RayQueryStatus::ReflectEmitter> table;
     double ms = 0.0;
+    std::chrono::steady_clock::time_point end;   ///< when its work ended (the adoption's wait is counted against it)
 };
 
 /// Every device entry point this tier uses; all are extension functions, so
@@ -743,9 +744,8 @@ private:
         /// from and their serial (the emitter table re-derives when it moves)
         std::vector<uint32_t> portalWords;
         unsigned long long portalBuiltWrites = ~0ull, portalSerial = 0ull, emitterPortalSerial = ~0ull;
-        unsigned long long portalScans = 0ull;
-        double portalScanMs = 0.0;
         std::future<PortalScanOut> portalJob;   ///< the scan in flight (its own thread)
+        uint32_t portalAdoptFrame = 0u;         ///< ...taken on this frame, never earlier (launch + K: updatePortals)
         /// THE HIT TABLE's AREA LIGHTS (PHOTON-7 11-2 (2)): how many it holds - a rest texel's stop then waits for one
         /// full cycle of the hit's time-stratified area draw (kHitAreaStrataPerHit samples).
         uint32_t hitAreaLights = 0u;
@@ -8884,6 +8884,17 @@ constexpr uint32_t kEmitterWords = 12u;
 constexpr uint32_t kPortalSlot = 0xFFFFFFFFu;
 /// the most portals a scene's table holds (the largest openings by power first)
 constexpr size_t kMaxPortals = 16u;
+/// THE PORTAL SCAN's LAG (PORTAL-LAG-1): a scan launched on frame f is ADOPTED on frame f + K, never earlier (one that
+/// finished sooner waits) and never later (one not done then is waited for, counted: reflectPortalBlocks). K is a WORK
+/// law, a function of the scan's input alone, so two runs of one scene take its table on one frame:
+///     K = max( 2, ceil( cells / kPortalScanCellsPerFrame ) ),   cells = W x H x D of the shares' copy it was handed.
+/// The divisor is the cells the scan reads in A QUARTER OF A FRAME AT THE HEADSET's 90 Hz (2.78 ms), so a scan takes
+/// about a quarter of its K frames and the wait is the never-case. MEASURED (Debug, this box, 2026-12-09): the scan of
+/// cascade 0's 128^3 = 2,097,152 cells took 4.6 - 7.6 ms (REFLECT-ESTIMATOR-1 S6 round 9's kept logs, photon-area, one
+/// and two portals; the worst 7.63 ms = 275,000 cells / ms). 270,000 cells / ms x 2.78 ms = 750,000: K = ceil( 2.80 ) =
+/// 3 at 128^3, the worst scan 7.63 ms against 3 x 11.1 = 33.3 ms (23 %). K = 1 is refused (the race again, with a wait
+/// on the losing side). Nothing per eye: one scan, one table, both eyes read it.
+constexpr uint64_t kPortalScanCellsPerFrame = 750000u;
 /// A LAMP's IMAGE's slot word (PHOTON-7 11-2 (8); jah_rq_emitters.glsl kJahImageSlot): words 4 its weight, 5 the mirror's
 /// instance slot, 6 the lamp's index in the light table (uint bits), 8 / 9 its glint lobe's alpha and widening constant
 /// (REFLECT-ESTIMATOR-1 stage 3), 10 the lobe's cut K r, 11 zero
@@ -9083,23 +9094,34 @@ PortalScanOut scanPortals(const PortalScanIn &in) {
         pub.gatherRadius = pt.r;
         out.table.push_back(pub);
     }
-    out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scanStart).count();
+    out.end = std::chrono::steady_clock::now();
+    out.ms = std::chrono::duration<double, std::milli>(out.end - scanStart).count();
     return out;
 }
 }   // namespace
 
 void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
-    // (1) A SCAN THAT FINISHED: its answer becomes the table's portals
-    if (sa.portalJob.valid() && sa.portalJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    // (1) A SCAN's ADOPTION FRAME (launch + K, kPortalScanCellsPerFrame): its answer becomes the table's portals on that
+    // frame - one that finished sooner has waited for it, one not done yet is waited for here, the wait counted. The
+    // table's frame is the frames' alone, never the scan thread's pace (OgreSurfaceCache's reports: a fixed lag).
+    if (sa.portalJob.valid() && int32_t(frameNow() - sa.portalAdoptFrame) >= 0) {
+        const auto waitStart = std::chrono::steady_clock::now();
         PortalScanOut r = sa.portalJob.get();
+        const bool blocked = r.end > waitStart;   // its work ended after this thread began to wait
+        if (blocked) {
+            ++sa.st.reflectPortalBlocks;
+            sa.st.reflectPortalBlockMs =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
+        }
         sa.st.reflectPortals = int(r.table.size());
         sa.st.reflectPortalTable = r.table;
-        ++sa.portalScans;
-        sa.portalScanMs = r.ms;
-        Ogre::LogManager::getSingleton().logMessage("Jahshaka portals: scan " + std::to_string(sa.portalScans) + ", " +
-                                                    std::to_string(r.table.size()) + " portal(s), " +
-                                                    std::to_string(r.ms) + " ms off the render thread (frame " +
-                                                    std::to_string(frameNow()) + ")");
+        ++sa.st.reflectPortalScans;
+        sa.st.reflectPortalScanMs = r.ms;
+        Ogre::LogManager::getSingleton().logMessage("Jahshaka portals: scan " + std::to_string(sa.st.reflectPortalScans) +
+                                                    ", " + std::to_string(r.table.size()) + " portal(s), " +
+                                                    std::to_string(r.ms) + " ms off the render thread, adopted at frame " +
+                                                    std::to_string(frameNow()) +
+                                                    (blocked ? " AFTER A WAIT of " + std::to_string(sa.st.reflectPortalBlockMs) + " ms" : ""));
         if (r.words != sa.portalWords) {
             sa.portalWords.swap(r.words);
             ++sa.portalSerial;
@@ -9120,7 +9142,14 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
     std::memcpy(in->words.data(), v.shares.mapped, in->words.size() * sizeof(uint32_t));
     for (int k = 0; k < 3; ++k) { in->origin[k] = v.sharesOrigin[k]; in->cell[k] = v.sharesCell[k]; }
     in->haveSh = scene->skyAmbientSh(in->sh);
-    sa.portalJob = std::async(std::launch::async, [in]() { return scanPortals(*in); });
+    const uint64_t cells = in->words.size();
+    sa.portalAdoptFrame = frameNow() + uint32_t(std::max<uint64_t>(2u, (cells + kPortalScanCellsPerFrame - 1u) /
+                                                                           kPortalScanCellsPerFrame));
+    const auto delay = std::chrono::milliseconds(int64_t(armValue(ArmId::ReflectPortalScanDelay)));   // (a test door)
+    sa.portalJob = std::async(std::launch::async, [in, delay]() {
+        if (delay.count() > 0) std::this_thread::sleep_for(delay);
+        return scanPortals(*in);
+    });
 }
 
 void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
