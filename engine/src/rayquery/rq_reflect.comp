@@ -1936,8 +1936,8 @@ void main()
 			stopped.stop = 1u;
 			imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( stopped ), 0u, 0u ) );
 			// THE REST'S SAMPLE LAW's word (the final read's M1): the samples at which a texel STOPS, past rest frame 2N
-			// (the population word 9's need was taken over), their largest in word 8 - atomicMax, held across the rest's
-			// frames (zeroed below up to 2N)
+			// (the population word 9's need is taken over), their largest in word 8 - atomicMax, held across the pass's
+			// frames (zeroed below up to 2N and at a release)
 			if( JAH_HIT_ON && uint( restK + 0.5 ) > 2u * uint( restN + 0.5 ) )
 				atomicMax( jahHitBuf[8], inPlace.v );
 		}
@@ -2133,9 +2133,10 @@ void main()
 		jahHitBuf[5] = floatBitsToUint( gExposure );
 		jahHitBuf[6] = floatBitsToUint( restN );
 		// THE REST'S SAMPLE LAW's two words (PHOTON-7 11-1c; the final read's M1): zeroed on every frame up to the rest's
-		// 2N, where the temporal pass fills word 9 (the largest need) and from where it raises word 8 (the largest v at a
-		// stop); they hold across the rest (the host's copy of every later frame reads them)
-		if( restK <= 2.0 * restN + 0.5 )
+		// 2N and at a RELEASE (each pass its own: the release's frame decides nothing and stops nothing, jahCheckRestart),
+		// from where the temporal pass raises word 9 (the pass's largest need, at its checkpoints) and the trace word 8
+		// (the largest v at a stop); they hold across the pass (the host's copy of every later frame reads them)
+		if( restK <= 2.0 * restN + 0.5 || p.knobs2.z > 0.5 )
 		{
 			jahHitBuf[8] = 0u;
 			jahHitBuf[9] = 0u;

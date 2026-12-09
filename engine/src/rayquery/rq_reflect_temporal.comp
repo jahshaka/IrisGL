@@ -90,8 +90,8 @@ float gExposure = 1.0;
 /// this texel of each one's share, a denoiser-space standard error (a float's bits; all ones = no pixel measured it).
 /// Read here, then reset to all ones for this frame's filter.
 layout( r32ui, set = 0, binding = 51 ) uniform uimage2DArray restShare;
-/// THE HIT LIST'S BUFFER (binding 28, the hit set's): its words 8-9 take THE REST's BOUND at rest frame 2N (PHOTON-7
-/// stage 11, 11-1c) - the samples the converging texels still need and the most one needs.
+/// THE HIT LIST'S BUFFER (binding 28, the hit set's): its word 9 takes THE REST's BOUND (PHOTON-7 stage 11, 11-1c) -
+/// the most samples a converging texel needs, the pass's running maximum from rest frame 2N on.
 layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 uint gShareRaw = 0xFFFFFFFFu;
 /// THE REST'S COMPACT LIST's header (binding 52, rq_reflect.comp): THE CHECKPOINT CLOCK's record - this pass writes this
@@ -453,16 +453,22 @@ void temporalTexel()
 			if( capped )
 				st.stop = 1u;
 			imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( st ), 0u, 0u ) );
-			// THE REST'S NEED (PHOTON-7 stage 11, 11-1c; the final read's M1), at rest frame 2N - every texel's hand-over is
-			// done: a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its
-			// standard error over v is e: sigma^2 = e^2 v, and sigma^2 / v_need = share^2) - the share the filter last
-			// measured, else the whole code at the rest mean's own value. Word 9 = the largest v_need (over
-			// kReflectRestVCap PREDICTS a capped texel); word 8 = the largest v at which one of them STOPS (the trace's).
-			// THE LAW they make (RayQueryStatus::reflectRestStopVMax): every such texel stops at v <= the first checkpoint
-			// at or past v_need, plus the window's kReflectStopSamples rounded up to whole checkpoints (300 -> 320) - its
-			// window opens at the first checkpoint within its share and it stops at the first checkpoint 300 samples past
-			// that. (The frames the hold takes are the tail's ray budget's and the clock's, not a stop law.)
-			if( JAH_HIT_ON && uint( p.knobs2.x + 0.5 ) == 2u * uint( N + 0.5 ) && !capped && st.stop == 0u && !reference )
+			// THE REST'S NEED (PHOTON-7 stage 11, 11-1c; the final read's M1; REFLECT-ESTIMATOR-1 stage 6: the architect's
+			// DECISION-release item 4, ADDENDUM 2 - THE PASS's RUNNING MAXIMUM), first at rest frame 2N (every texel's
+			// hand-over done), then on EVERY frame of the pass that decides at the view's checkpoint (jahCheckDecides: the
+			// share the trace decided on is the one read here): a texel still converging needs v_need = v ( e / share )^2
+			// samples to come within its share (its standard error over v is e: sigma^2 = e^2 v, and sigma^2 / v_need =
+			// share^2) - the share the filter last measured, else the whole code at the rest mean's own value. Word 9 = the
+			// pass's largest v_need (over kReflectRestVCap PREDICTS a capped texel; zeroed with word 8 at a release,
+			// rq_reflect.comp); word 8 = the largest v at which one of them STOPS (the trace's). THE LAW they make
+			// (RayQueryStatus::reflectRestStopVMax): at the checkpoint before its window opens a texel is out of its share
+			// (e > share), so its need there is over that checkpoint's v; its window opens at the next checkpoint (64
+			// samples on) and it stops at the first checkpoint kReflectStopSamples past that (300 -> 320 at the
+			// checkpoints): v <= ceil64( need ) + 384. (The frames the hold takes are the tail's ray budget's and the
+			// clock's, not a stop law.)
+			const uint restFrame = uint( p.knobs2.x + 0.5 ), handOverFrame = 2u * uint( N + 0.5 );
+			const bool needFrame = restFrame == handOverFrame || ( restFrame > handOverFrame && jahCheckDecides() );
+			if( JAH_HIT_ON && needFrame && !capped && st.stop == 0u && !reference )
 			{
 				const float LD = jahDenoiseLuma( jahToDenoise( clamp( rs.M, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) );
 				const float share = gShareRaw != 0xFFFFFFFFu

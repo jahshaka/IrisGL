@@ -2124,7 +2124,8 @@ private:
         /// whose first hit was the target drawn, summed over every retired frame read.
         unsigned long long neeRays = 0ull, neeHits = 0ull;
         /// THE REST'S SAMPLE LAW's words (PHOTON-7 11-1c, the final read's M1; counter words 8-9, filled from rest frame 2N
-        /// and held across the rest): word 8 the largest v at a stop past 2N, word 9 the largest need at 2N - as the newest
+        /// and held across the pass, zeroed at a release): word 8 the largest v at a stop past 2N, word 9 the pass's largest
+        /// need (at 2N and every checkpoint the view decides at) - as the newest
         /// retired frame that carried them read them, with that frame's rest tag.
         uint32_t stopVMax = 0u, boundNeedMax = 0u, boundTag = 0u;
         /// Armed for the decode pass: the SceneManager whose draws are shown, and
@@ -7361,8 +7362,8 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         if (const auto h = mHits.find(kv.first); h != mHits.end()) {
             st.reflectNeeRays += h->second.neeRays;
             st.reflectNeeHits += h->second.neeHits;
-            // THE REST'S SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): the largest need at rest frame 2N and
-            // the largest v at a stop after it, this rest's (RayQueryStatus::reflectRestStopVMax has the law)
+            // THE REST'S SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): the largest need of the rest's last
+            // pass and the largest v at a stop in it (RayQueryStatus::reflectRestStopVMax has the law)
             const uint32_t tag = h->second.boundTag;
             if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu)) {
                 st.reflectRestNeedMax = h->second.boundNeedMax;

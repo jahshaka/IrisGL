@@ -164,15 +164,15 @@ struct RayQueryStatus {
     /// late). Their ratio is the cone's efficiency (a thin or edge-on emitter's falls; under ~25 % its cone is owed the
     /// instance's oriented box).
     unsigned long long reflectNeeRays = 0ull, reflectNeeHits = 0ull;
-    /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): at rest frame 2N (the hand-over
-    /// done) a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its standard
-    /// error e over v samples, the stop's bar its share); `reflectRestNeedMax` the largest v_need (over 65,535 PREDICTS a
-    /// capped texel). Its window opens at the first 64-sample checkpoint (jah_reflect_check.glsl) at or past the crossing,
-    /// it stops 320 past it (300 rounded to checkpoints): v <= ceil64( v_need ) + 320; `reflectRestStopVMax` the largest v
-    /// at a stop past 2N - the law: reflectRestStopVMax <= ceil64( reflectRestNeedMax ) + 320 (the residual: v_need is the 2N
-    /// estimate of e - a heavy-tailed texel whose e rises after it owes more, the stop law's own delta). The FRAMES a hold
-    /// takes are the tail's ray budget's (the shared rate, the ramp, a batch ended at a record), never bounded here.
-    /// 0 until this rest's 2N has been read back.
+    /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1; REFLECT-ESTIMATOR-1 stage 6: the
+    /// pass's running maximum): a texel still converging needs v_need = v ( e / share )^2 samples to come within its share
+    /// (its standard error e over v samples, the stop's bar its share); `reflectRestNeedMax` the largest v_need of the
+    /// rest's last pass (from its 2N or its last release), taken at 2N and every 64-sample checkpoint the view decides at
+    /// (jah_reflect_check.glsl; over 65,535 PREDICTS a capped texel). At the checkpoint before its window opens a texel is
+    /// out of its share, so its need there is over that v; the window opens one checkpoint on, it stops 320 past that -
+    /// `reflectRestStopVMax` the largest v at a stop of the pass, the law: reflectRestStopVMax <= ceil64(
+    /// reflectRestNeedMax ) + 384 (an excess is a stop defect). The FRAMES a hold takes are the tail's ray budget's (the
+    /// shared rate, the ramp, a batch ended at a record), never bounded here. 0 until this rest's 2N has been read back.
     unsigned reflectRestNeedMax = 0u, reflectRestStopVMax = 0u;
     /// True when the last top-level update was a REFIT rather than a full
     /// rebuild. The default is a rebuild (NVIDIA's own guidance for a TLAS;
