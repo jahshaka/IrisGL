@@ -777,7 +777,6 @@ EyeImage gNormalEye;
 struct JahReflectTexel
 {
 	vec3 world, worldN, V, geomN, origin;
-	vec2 seg;   // the arm rays.originSegment's start segment: x its bound (< 0: the arm off, today's lift), y the slab
 	float alpha, centreChance, meanT;   // meanT: the lobe's mean segment the resume test reads (the rest's, else the throw)
 	ivec2 seedPix, px;
 };
@@ -1016,23 +1015,11 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		// (2) THE TLAS NEAR RAY from the origin above (lifted along the geometric normal by the float error and the
 		// drawn cut's error; tMin 0) - NEAR COPIES ONLY (0x0F, Types.h kRayMaskNearField): the meshes' level 0.
 		JahRq rq;
+		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, L, maxT );
 		JahPanes panes = jahPanesNone();
 		JahPanes panesFar = jahPanesNone();
 		bool cutNear = false, cutFar = false;
-		// (the arm rays.originSegment: the start segment first - front faces only - then today's query from its end)
-		const float segL = x.seg.x < 0.0 ? 0.0 : jahViewStartSegment( x.seg.x, geomN, L, maxT );
-		bool segHit = false;
-		if( segL > 0.0 )
-		{
-			JAH_RQ_VIEW_START( rq, 0x0Fu, origin, L, dot( geomN, L ), x.seg.y, segL, JAH_RQ_PANE_CANDIDATE( rq, panes, w_ ),
-							   cutNear )
-			segHit = !cutNear && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE;
-		}
-		if( !cutNear && !segHit && segL < maxT )
-		{
-			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, segL, L, maxT );
-			JAH_RQ_PROCEED_PANES( rq, panes, cutNear )
-		}
+		JAH_RQ_PROCEED_PANES( rq, panes, cutNear )
 		float t = 0.0;
 		vec3 hitN = -L;
 		bool hitNormalKnown = false;
@@ -1291,23 +1278,10 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		const uint neeRow = T.u[5] + nee.index * kJahEmitterWords;   // (an image's: word 5 its mirror, 6 its lamp)
 		const uint neeMirror = neeImage ? T.u[neeRow + 5u] : 0xFFFFFFFFu;
 		JahRq nq;
+		JAH_RQ_INIT( nq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, nee.L, maxT );
 		bool cutNee = false, cutNeeFar = false;
 		float neeThrough = 1.0;   // THE PANES' THROUGHPUT along L_l (ruling 11: the component is T x the light, as the BRDF's)
-		// (the arm rays.originSegment: the NEE ray's start segment as the BRDF ray's)
-		const float segN = x.seg.x < 0.0 ? 0.0 : jahViewStartSegment( x.seg.x, geomN, nee.L, maxT );
-		bool segNHit = false;
-		if( segN > 0.0 )
-		{
-			JAH_RQ_VIEW_START( nq, 0x0Fu, origin, nee.L, dot( geomN, nee.L ), x.seg.y, segN,
-							   if( ( w_ & kJahPaneTwoSided ) != 0u || jahRqFrontFace( nq, false ) ) neeThrough *= jahPaneT( w_ ),
-							   cutNee )
-			segNHit = !cutNee && jahRqType( nq, true ) == JAH_RQ_HIT_TRIANGLE;
-		}
-		if( !cutNee && !segNHit && segN < maxT )
-		{
-			JAH_RQ_INIT( nq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, segN, nee.L, maxT );
-			JAH_RQ_PROCEED_PAST_PANES( nq, neeThrough, -1.0, cutNee )
-		}
+		JAH_RQ_PROCEED_PAST_PANES( nq, neeThrough, -1.0, cutNee )
 		vec3 El = vec3( 0.0 );
 		bool neeHit = false, neeFar = false;
 		uint nSlot = 0u, nPrim = 0u, nGeom = 0u;
@@ -1358,20 +1332,8 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 		{
 			neeThrough = 1.0;
 			JahRq nqT;
-			// (the arm rays.originSegment: its panes on the start segment counted, the point's own surface passed)
-			const float segT = min( segN, neeT * 0.9999 );
-			bool cutT = false;
-			if( segT > 0.0 )
-				JAH_RQ_VIEW_START( nqT, 0x0Fu, origin, nee.L, dot( geomN, nee.L ), x.seg.y, segT,
-								   if( ( w_ & kJahPaneTwoSided ) != 0u || jahRqFrontFace( nqT, false ) ) neeThrough *= jahPaneT( w_ ),
-								   cutT )
-			if( cutT )
-				neeThrough = 0.0;   // (a cut ray's T is 0: JAH_RQ_PROCEED_TRANSMIT's rule)
-			else if( segT < neeT * 0.9999 )
-			{
-				JAH_RQ_INIT( nqT, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, segT, nee.L, neeT * 0.9999 );
-				JAH_RQ_PROCEED_TRANSMIT( nqT, neeThrough )
-			}
+			JAH_RQ_INIT( nqT, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, nee.L, neeT * 0.9999 );
+			JAH_RQ_PROCEED_TRANSMIT( nqT, neeThrough )
 		}
 		const float eyeD = length( world - thisEye.camPos );
 		vec3 ElT = vec3( 0.0 );
@@ -1883,13 +1845,7 @@ void main()
 	const float pointError = jahDepthPointError( rawDepth, dist, p.projParams.y, perspective,
 												 perspective ? ( world - thisEye.camPos ) / dist : thisEye.fwd,
 												 thisEye.fwd, geomN, pixelSize, p.alpha.z );
-	// THE ARM rays.originSegment (alpha.x = 1; FLAT-MIRROR-1 stage 5b's MEASURE FIRST): the ray starts on its true line
-	// (the float bound alone) and its start segment - the point's error and the drawn bound over L . n - sees front faces
-	// only (jah_ray_origin.glsl jahViewStartSegment); off, today's lift along the normal
-	const bool segOn = p.alpha.x > 0.5;
-	const float drawnBound = jahViewDrawnBound( p.knobs2.y, world, thisEye.camPos, thisEye.rayDown, float( fullRes.y ),
-												perspective );
-	const vec3 origin = segOn ? jahRayOrigin( world, geomN, dist, 0.0 ) : jahViewRayOrigin( world, geomN, dist, pointError,
+	const vec3 origin = jahViewRayOrigin( world, geomN, dist, pointError,
 										  JahViewDrawn( p.knobs2.y, thisEye.camPos, thisEye.rayDown, float( fullRes.y ),
 														perspective ) );
 
@@ -2117,7 +2073,6 @@ void main()
 	self.V = V;
 	self.geomN = geomN;
 	self.origin = origin;
-	self.seg = segOn ? vec2( pointError + drawnBound, drawnBound ) : vec2( -1.0 );
 	self.alpha = alpha;
 	self.centreChance = centreChance;
 	self.meanT = restInPlace ? inPlace.hitT : throwT;
@@ -2201,7 +2156,6 @@ void main()
 			x.V = subgroupShuffle( self.V, owner );
 			x.geomN = subgroupShuffle( self.geomN, owner );
 			x.origin = subgroupShuffle( self.origin, owner );
-			x.seg = subgroupShuffle( self.seg, owner );
 			x.alpha = subgroupShuffle( self.alpha, owner );
 			x.centreChance = subgroupShuffle( self.centreChance, owner );
 			x.meanT = subgroupShuffle( self.meanT, owner );

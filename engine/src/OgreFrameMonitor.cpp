@@ -1301,11 +1301,6 @@ constexpr ArmDef kArms[] = {
       "quantum through the inverse projection and the rasteriser's sub-pixel snap, both along the surface's normal, "
       "besides the float bound. 0 = the float bound alone: with rays.originCut 0 the float-only control on a flat "
       "level-0 floor (rtreflect.contact), which must read red there and green with this on." },
-    { ArmId::RaysOriginSegment, 1.0, 0.0, 1.0,
-      "THE VIEW RAY's START SEGMENT (FLAT-MIRROR-1 stage 5b's MEASURE FIRST, the reflection only; a measuring arm, "
-      "reverted after its one measurement): 1 = the reflection's rays start on their true line (the point's float bound "
-      "alone) and over a start segment of (the point's error + the drawn bound) / (L . n) only front faces are hits "
-      "(jah_ray_origin.glsl jahViewStartSegment); 0 = today's lift along the normal." },
     { ArmId::ReflectSeedOffset, 0.0, 0.0, 65535.0,
       "THE LOBE DRAW'S SEED OFFSET (PHOTON-7 stage 6, the walk's noise/signal split): added to the frame index the "
       "reflection's lobe draw and its resolve's re-derivation take - two walks identical but for it carry independent "

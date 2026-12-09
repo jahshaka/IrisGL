@@ -109,17 +109,6 @@ vec3 jahViewRayOrigin( vec3 world, vec3 geomN, float carried, float pointError, 
 						 pointError + jahViewDrawnBound( d.footprints, world, d.eyePos, d.rayDown, d.height, d.perspective ) );
 }
 
-/// THE START SEGMENT OF A VIEW's DIRECTION RAY (FLAT-MIRROR-1 stage 5b's form, MEASURED FIRST under the arm
-/// rays.originSegment): the ray starts on its TRUE line - the point lifted by its float bound alone (jahRayOrigin with no
-/// surface term) - and over its first (`bound` = the point's own error + the drawn surface's bound) / ( d . geomN ) only
-/// FRONT faces are hits (jah_rq_alpha.glsl JAH_RQ_VIEW_START), ended by the ray's own length `tMax` (a ray along or under
-/// the geometric plane: the whole ray). 0 = no segment.
-float jahViewStartSegment( float bound, vec3 geomN, vec3 d, float tMax )
-{
-	const float c = dot( geomN, d );
-	return bound < c * tMax ? bound / c : tMax;
-}
-
 #endif   // JAH_RAY_ORIGIN_GLSL
 
 // THE BURIED ORIGIN (PHOTON-7 stage 10-3, the lead's ruling; L9: a surface with solid on its normal side receives no

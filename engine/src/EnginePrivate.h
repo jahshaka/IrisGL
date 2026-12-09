@@ -2089,7 +2089,6 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(ReflectMotion, "reflect.motion") /* the march's object motion + the trace's mover branches */ \
     X(RaysOriginCut, "rays.originCut") /* the scale on every view ray job's drawn-surface lift (1 shipped; 0 the float bound alone, 0.5 half: the origin rows' controls) */ \
     X(RaysOriginPoint, "rays.originPoint") /* every view ray job's lift carries the depth-rebuilt point's own error - its depth quantum and the rasteriser's sub-pixel snap (0: the float bound alone - the float-only control) */ \
-    X(RaysOriginSegment, "rays.originSegment") /* FLAT-MIRROR-1 stage 5b's MEASURE FIRST: the reflection's rays start on their true line, a start segment of front faces only (0: today's lift) */ \
     X(ReflectSeedOffset, "reflect.seedOffset") /* the lobe draw's frame index offset (a second, independent noise) */ \
     X(ReflectScreenOff, "reflect.screenOff") /* the hybrid's screen half gives no answer: the ray's own picture (rtreflect.mirror_blend's reference) */ \
     X(ReflectShapeMismatch, "reflect.shapeMismatch") /* a STEREO view's recording reads its chain as the other shape: the shape refusal's negative control (vr.hit_list_stereo) */ \
