@@ -239,9 +239,6 @@ struct CardRec {
     /// re-injected), present at all in the cached layer, and when last marched.
     bool relightIndirect = false;
     bool indirectValid = false;
-    /// ARM (REFLECT-ESTIMATOR-1 stage 6 round 9, the trace; reverted next): WHO listed its indirect since its last march,
-    /// one bit a setter (OgreSurfaceCache.cpp traceWhy's bits), cleared when it is marched
-    unsigned traceWhy = 0u;
     /// THE RELIGHT's CAUSE (PHOTON-7 stage 8B, (A), the lead's ruling): its next relight is a SCENE change's first round -
     /// a lamp's or the sun's write reached its direct half (the stale set's LAMP / LampShadow region or the sun's
     /// overflow; an Edit that a lamp reaches), or a material edit queued its recapture. That relight lists its instance as
@@ -1089,9 +1086,6 @@ private:
     void harvestIndirectReports(unsigned long long frame);
     unsigned mLightBudget = 0u;
     unsigned mRelitLastFrame = 0u, mRelitTexelsLastFrame = 0u;
-    /// ARM (REFLECT-ESTIMATOR-1 stage 6 round 9, the trace; reverted next): this cache frame's plan (the indirect list's
-    /// taken cards in order, its cut and the spent at the break), the harvest's listings, the async readiness
-    std::string mTracePlan, mTraceListed, mTraceAsync;
     unsigned long long mRelights = 0ull;
     unsigned long long mInvalidRadiance = 0ull;
     float mLightMs = 0.0f;

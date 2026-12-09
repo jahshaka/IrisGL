@@ -490,7 +490,6 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, windowDrains),
         JAH_FIELD(CardCacheStatus, workRoots),
         JAH_FIELD(CardCacheStatus, workRound),
-        JAH_FIELD(CardCacheStatus, trace),   // ARM (round 9)
         JAH_FIELD(CardCacheStatus, demandHits),
         JAH_FIELD(CardCacheStatus, queueLength),
         JAH_FIELD(CardCacheStatus, budgetTexels),
@@ -770,8 +769,6 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, reflectShotRests),
         JAH_FIELD(RayQueryStatus, reflectRestMoverFrames),
         JAH_FIELD(RayQueryStatus, reflectRestReleases),
-        JAH_FIELD(RayQueryStatus, reflectPortalLaunches),   // ARM (round 9)
-        JAH_FIELD(RayQueryStatus, reflectPortalScans),   // ARM (round 9)
         JAH_FIELD(RayQueryStatus, reflectWalk),
         JAH_FIELD(RayQueryStatus, reflectWalkers),
         JAH_FIELD(RayQueryStatus, reflectCameraCuts),

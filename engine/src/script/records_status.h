@@ -44,7 +44,7 @@ JAH_RECORD_COUNT(GiStatus::CascadeStatus, 87);
 JAH_RECORD_COUNT(GatherStatus, 62);
 JAH_RECORD_COUNT(GatherRestRecord, 10);
 JAH_RECORD_COUNT(GatherRay, 11);
-JAH_RECORD_COUNT(CardCacheStatus, 104);   // ARM (round 9): 103
+JAH_RECORD_COUNT(CardCacheStatus, 103);
 JAH_RECORD_COUNT(CardCacheStatus::GatherCounts, 11);
 JAH_RECORD_COUNT(CardCacheStatus::Refused, 4);
 JAH_RECORD_COUNT(CardCacheStatus::WorkRoot, 2);
@@ -54,7 +54,7 @@ JAH_RECORD_COUNT(HeightFogStatus, 3);
 JAH_RECORD_COUNT(PublishedFrame::Completeness, 4);
 JAH_RECORD_COUNT(CloudStatus, 8);
 JAH_RECORD_COUNT(AtmosphereStatus, 11);
-JAH_RECORD_COUNT(RayQueryStatus, 102);   // ARM (round 9): 100
+JAH_RECORD_COUNT(RayQueryStatus, 100);
 JAH_RECORD_COUNT(RayQueryStatus::ReflectEmitter, 6);
 JAH_RECORD_COUNT(RayQueryStatus::HitListView, 9);
 JAH_RECORD_COUNT(SunContactStatus, 13);

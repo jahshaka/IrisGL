@@ -51,7 +51,6 @@
 #include <chrono>
 #include <memory>
 #include <cmath>
-#include <cstdio>   // ARM (round 9's trace)
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -1037,7 +1036,6 @@ bool SurfaceCache::compactOnePage(std::vector<std::vector<CardRec>> &cards, unsi
             c.indirectValid = false;
             c.relight = true;
             c.relightIndirect = true;
-            c.traceWhy |= 1u;   // ARM: a compaction move
             c.roots |= roots;   // (moved for the arrival that needed the room: its root's work)
             c.moverTraced = false;
             ++mCompactionMoves;
@@ -1839,7 +1837,6 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         for (CardRec &c : mCards)
             if (c.size && c.indirectValid) {
                 c.relightIndirect = true;
-                c.traceWhy |= 2u;   // ARM: a departure / decision / window drain
                 c.roots |= root;
             }
     }
@@ -2197,7 +2194,7 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
             }
             if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
             if (d) { c.relight = true; direct = true; c.roots |= regionRoot; c.sceneCause = true; }
-            if (n) { c.relightIndirect = true; c.traceWhy |= 4u; indirect = true; ++mIndirectByRegion; c.roots |= regionRoot; }
+            if (n) { c.relightIndirect = true; indirect = true; ++mIndirectByRegion; c.roots |= regionRoot; }
         }
         if (direct && !mRadianceMovingLastFrame) ++mInvalidRadiance;   // one per gesture
         mRadianceMovingLastFrame = direct;
@@ -2215,7 +2212,6 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         CardRec &c = mCards[idx];
         c.relight = true;
         c.relightIndirect = true;
-        c.traceWhy |= 8u;   // ARM: this frame's capture
         if (c.indirectValid) mTableDirty = true;   // the ray read falls back to the voxels
         c.indirectValid = false;
     }
@@ -2254,37 +2250,15 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         oldestFirst(rest, true);
         want.insert(want.end(), rest.begin(), rest.end());
         unsigned spent = 0u;
-        // ARM (round 9's trace): each card in the list's order - node.index, its size, who listed it (traceWhy), its last
-        // march, its squared distance to the viewer and its slot in mCards - the taken ones, then the cut at the break
-        const auto traceCard = [this](unsigned idx) {
-            const CardRec &c = mCards[idx];
-            char d2[32];
-            std::snprintf(d2, sizeof d2, "%.9g", double((c.centre - mViewerPos).squaredLength()));
-            return std::to_string(c.instance < mInstances.size() ? mInstances[c.instance].node : 0ull) + "." +
-                   std::to_string(c.index) + ":s" + std::to_string(c.size) + ":w" + std::to_string(c.traceWhy) + ":L" +
-                   std::to_string(c.lastIndirect) + ":d" + d2 + ":i" + std::to_string(idx);
-        };
-        mTracePlan += "want" + std::to_string(want.size()) + " batch" + std::to_string(want.size() - rest.size()) +
-                      " budget" + std::to_string(mIndirectBudget) + " [";
-        size_t traced = 0u;
         for (unsigned idx : want) {
             const unsigned cost = mCards[idx].size * mCards[idx].size;
-            if (spent && spent + cost > mIndirectBudget) {
-                mTracePlan += "] CUT " + traceCard(idx) + " spent" + std::to_string(spent);
-                // ...and the next two after it (a tie at the cut shows here)
-                for (size_t k = traced + 1u; k < want.size() && k < traced + 3u; ++k) mTracePlan += " next " + traceCard(want[k]);
-                break;
-            }
+            if (spent && spent + cost > mIndirectBudget) break;
             if (mRelight.size() >= kMaxRelights) break;
             mRelight.push_back(idx);
             mRelightMode.push_back(1u);
             taken[idx] = 1;
             spent += cost;
-            mTracePlan += traceCard(idx) + " ";
-            ++traced;
         }
-        if (traced == want.size()) mTracePlan += "] ALL spent" + std::to_string(spent);
-        mTracePlan += " ";
     }
     // 2. THE DIRECT LIST: every other card whose direct half is stale, under
     //    the DIRECT budget — its indirect read back from the cached layer, or
@@ -2771,8 +2745,6 @@ void SurfaceCache::relightCards() {
     const bool sensReady =
         sensBound && (!mAsyncShaders || hc->requestAsync(mSensJob) != Ogre::HlmsCompute::AsyncPending);
     const bool shaderReady = lightReady && sensReady;
-    mTraceAsync += std::string(lightReady ? "light " : "light-PENDING ") + (sensReady ? "sens " : "sens-PENDING ") +
-                   (lampsUntraced ? "lampsUntraced " : "");   // ARM (round 9's trace)
     if (shaderReady) {
         // THE RELIGHT'S MONITOR ROW (lane TEST-1, the perf audit's F1): it runs in
         // this workspace's own end callback, after its passes closed, so no pass
@@ -2813,7 +2785,6 @@ void SurfaceCache::relightCards() {
         mRelitTexelsLastFrame += c.size * c.size;
         if (mRelightMode[i] == 1u) {
             c.relightIndirect = false;
-            c.traceWhy = 0u;   // ARM (round 9's trace)
             if (!c.indirectValid) mTableDirty = true;  // the ray read takes the card from here
             c.indirectValid = true;
             c.lastIndirect = mFrame;
@@ -3113,10 +3084,9 @@ void SurfaceCache::cardToCardMoves(bool shaderReadyRelight) {
         // work no owed move's, 'r')
         const unsigned long long root = 1ull << rootBit('r', mFrame);
         for (CardRec &c : mCards)
-            if (c.indirectValid) { c.relightIndirect = true; c.traceWhy |= 16u; c.roots |= root; }
+            if (c.indirectValid) { c.relightIndirect = true; c.roots |= root; }
         ++mIndirectOverflows;
     }
-    mTraceAsync += ready ? "c2c " : "c2c-PENDING ";   // ARM: the card-to-card job's readiness
     releaseAccumJob();
     // (mode 4 carried the relight's words into the report: its ticket brings them back, or they count visible)
     if (shaderReadyRelight) {
@@ -3255,10 +3225,9 @@ void SurfaceCache::accumulateIndirect(Ogre::UavBufferPacked *brickState, const u
     if (!shaderReady || clustersOver) {
         const unsigned long long root = 1ull << rootBit('r', mFrame);   // (R3 (c): no owed move's)
         for (CardRec &c : mCards)
-            if (c.indirectValid) { c.relightIndirect = true; c.traceWhy |= 32u; c.roots |= root; }
+            if (c.indirectValid) { c.relightIndirect = true; c.roots |= root; }
         ++mIndirectOverflows;
     }
-    mTraceAsync += !shaderReady ? "acc-PENDING " : clustersOver ? "acc-OVER " : "acc ";   // ARM: the accumulation's
     releaseAccumJob();
 }
 
@@ -3282,7 +3251,7 @@ void SurfaceCache::flushReport() {
         ++mReportsDropped;
         const unsigned long long root = 1ull << rootBit('r', mFrame);
         for (CardRec &c : mCards)
-            if (c.indirectValid) { c.relightIndirect = true; c.traceWhy |= 64u; c.roots |= root; }
+            if (c.indirectValid) { c.relightIndirect = true; c.roots |= root; }
         ++mIndirectOverflows;
         if (mMovesOwed) { ++mVisibleRelights; ++mUnmeasuredRelights; }
         mMovesOwed = false;
@@ -3319,15 +3288,8 @@ void SurfaceCache::harvestIndirectReports(unsigned long long frame) {
             // ANSWERED ALREADY (PHOTON-7 stage 10, R3): a listing of moves older than the card's own last march - the
             // march, a frame or more after them, read what they moved - is no work (re-marching it made a round for
             // nothing, and that round's moves the next)
-            // ARM (round 9's trace): each listing - the card (node.index), the report's cache frame, its bits, answered
-            mTraceListed += std::to_string(listed.instance < mInstances.size() ? mInstances[listed.instance].node : 0ull) +
-                            "." + std::to_string(listed.index) + "@" + std::to_string(r.cacheFrame) +
-                            ((word & 0x40000000u) ? "c" : "v") + ((word & 0x80000000u) ? "b" : "") +
-                            ((listed.lastIndirect && r.cacheFrame < listed.lastIndirect) ? "A " : " ");
             if (listed.lastIndirect && r.cacheFrame < listed.lastIndirect) { ++mIndirectAnswered; continue; }
             listed.relightIndirect = true;
-            listed.traceWhy |= (word & 0x40000000u) ? 256u : 128u;
-            if (word & 0x80000000u) listed.traceWhy |= 512u;
             // ITS PARENTS (R3 (c)): listed by the VOXELS (no card-to-card bit: the bricks it reads moved) - the voxel
             // store's own move, 'v' at the report's frame; listed CARD TO CARD - the moves its accumulation summed since
             // its last march: every frame's relights in [its march, the report's frame], their roots and the deepest
@@ -4390,7 +4352,6 @@ void SurfaceCache::update(const CardSceneView &view) {
     mFrozen = false;
     flushReport();   // (the last frame's report, if no accumulation of this frame has read it yet)
     ++mFrame;
-    mTracePlan.clear(); mTraceListed.clear(); mTraceAsync.clear();   // ARM (round 9's trace)
     mCapturesLastFrame = 0u;
     mTexelsLastFrame = 0u;
     mCaptureMs = 0.0f;
@@ -4726,9 +4687,6 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     for (unsigned k = 0; k < 64u; ++k)
         if (mPlanRoots & (1ull << k)) out.workRoots.push_back(CardCacheStatus::WorkRoot{ mRoots[k].kind, mRoots[k].frame });
     out.workRound = mPlanRound;
-    out.trace = "F" + std::to_string(mFrame) + " PLAN " + mTracePlan + "| LISTED " + mTraceListed + "| ASYNC " + mTraceAsync +
-                " dropped" + std::to_string(mReportsDropped) + " overflows" + std::to_string(mIndirectOverflows) + " answered" +
-                std::to_string(mIndirectAnswered);   // ARM (round 9's trace)
     out.indirectByBound = mIndirectByBound;
     out.areaStrata = mAreaStrata;
     for (unsigned k = 0; k < 4u; ++k) out.demandHits[k] = mDemandHits[k];
