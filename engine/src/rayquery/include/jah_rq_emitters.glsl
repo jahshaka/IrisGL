@@ -38,7 +38,8 @@ const uint kJahPortalSlot = 0xFFFFFFFFu;
 /// 5 / 6 hold the mirror's instance slot and the lamp's index in the light table (uint bits), word 4 its weight (the
 /// lamp's radiance as a sphere); words 8 / 9 what THE GLINT's LOBE needs (jahImageLobeAt, REFLECT-ESTIMATOR-1 stage 3):
 /// the mirror's GGX alpha at the lobe read's floor and the lamp widening's constant (JahSpecularAlbedo's kJahSphereLobeK,
-/// written by the host from its one copy)
+/// written by the host from its one copy); word 10 THE LOBE's CUT, the radius K r of the sphere about the image the lobe
+/// is truncated to (jahImageLobeAt: K derived there; the host's kImageCutK); word 11 zero
 const uint kJahImageSlot = 0xFFFFFFFEu;
 /// THE KINDS a strategy draws (jahNeePick's `kind`): the emitters, the sky's portals (C2's sky NEE);
 /// kJahNeeKindGather the emitters BY THE GATHER's TIGHT SPHERE (GATHER-TRUTH-1 stage 4: words 8-11, the mesh's true
@@ -254,6 +255,7 @@ struct JahImage
 	uint lamp;
 	float alphaM;   // word 8: the mirror's GGX alpha (the lobe read's floor applied)
 	float lobeK;    // word 9: the lamp widening's constant (kJahSphereLobeK)
+	float cut;      // word 10: the lobe's cut, K r (jahImageLobeAt)
 };
 JahImage jahImageAt( uint i )
 {
@@ -267,6 +269,7 @@ JahImage jahImageAt( uint i )
 	m.lamp = T.u[b + 6u];
 	m.alphaM = uintBitsToFloat( T.u[b + 8u] );
 	m.lobeK = uintBitsToFloat( T.u[b + 9u] );
+	m.cut = uintBitsToFloat( T.u[b + 10u] );
 	return m;
 }
 /// ...the image's lamp's position (the light table's first vec4)
@@ -312,7 +315,28 @@ bool jahImageCounts( JahImage m, JahEmitterCone k, vec3 x, vec3 g )
 /// y0 the glint over p_k is F sNorm I / D^2 exactly (D( n ) = P22( 0 ), the visibility 1 / ( 4 mu_l mu_v ), K^2 d1^2 d2^2 =
 /// D^2 / 4): the lamp's irradiance from its image - the density is the glint's own shape, the linear map its only
 /// approximation (second order in the slope; the far tail falls faster than the glint's, so its weight stays bounded:
-/// engine.reflect_mis_expectation (g)). ok false: x not above the plane, or no width.
+/// engine.reflect_mis_expectation (g)). ok false: x not above the plane, or no width or no cut.
+/// THE CUT (the engine architect's DECISION-stage3-cost.md: the lobe's density gated the card read at EVERY lobe hit on
+/// the mirror, +0.59 ms of the reflection's trace): the lobe is TRUNCATED to the slope disc | m | <= m_c, m_c = R_c /
+/// ( 2 d2 ), R_c = K r the record's word 10 - the disc inscribed, to first order, in the cone of the sphere of radius K r
+/// about the image (a direction theta off the image's axis tilts the slope by theta D / ( 2 d2 ) across T and by that over
+/// cos t along B: the disc meets the cone's edge along T and lies inside it along B) - and to that cone itself
+/// (jahImageCutHolds: THE FIRST TEST on every BRDF side, so a hit outside it costs what it cost at the base - density 0,
+/// the card read skipped). The draw is the truncated inverse (u scaled by the mass kept, keep = m_c^2 / ( alpha'^2 +
+/// m_c^2 )), the density p_k / keep inside both and 0 elsewhere; a draw inside the disc but outside the cone (second
+/// order, at its rim) is dropped, so the density is the kept draws' own (a sub-density) - the same value for a direction
+/// either strategy drew. THE MEAN DOES NOT MOVE: the balance heuristic needs only that one strategy covers each
+/// direction, and outside the cut the BRDF draw keeps the glint at weight 1, as the base did outside the disc.
+/// K IS DERIVED: in slope units t = | m | / alpha' the glint is GGX's ( 1 + t^2 )^-2 and the BRDF draw's density about
+/// constant across it, so the BRDF draw's second moment of the glint past t is ( 1 + t^2 )^-3 of its whole. A cut at K r
+/// sits at t = K t_d, t_d = r / ( 2 d2 alpha' ) = 1 / ( 2 x 0.777 ) = 0.6435 at a mirror (alpha_m at the read's floor:
+/// both of the crease's pairs). The base's cut at the disc (K = 1, 0.354 of it left) raised the crease's NeedMax from
+/// 1,154 to 8,278 (+7,124; the stop's v_need is linear in the variance): 20,100 samples per unit of the share left. THE
+/// LAW: the share left adds to the need no more than the crease's own spread between its two tail-free arms (the lamp off
+/// 1,185, the uncut lobe 1,154: 31 samples) - ( 1 + t^2 )^-3 <= 1.54e-3, t >= 2.77, K >= 4.31; K = 5, the first whole K
+/// past it (the host's kImageCutK): t 3.22, 6.9e-4 left (+14 samples), the gated solid angle 25 x the disc's. (At a
+/// rough mirror on the pair's entry edge, alpha_m = the widening, t_d is 0.455 and 4.3e-3 is left.)
+/// (spikes/reflect-estimator-1/S3-IMAGE-REPORT.md: the crease's arms; s3/image-lobe/cut/: the share left in case (g).)
 struct JahImageLobe
 {
 	bool ok;
@@ -323,6 +347,8 @@ struct JahImageLobe
 	float kc;      // K cos t: the slope per metre along T
 	float kOverC;  // K / cos t: ... along B
 	float a2;      // alpha'^2
+	float c2;      // the cut's slope radius m_c, squared
+	float keep;    // the lobe's mass inside it: c2 / ( a2 + c2 )
 };
 JahImageLobe jahImageLobeAt( JahImage m, vec3 x )
 {
@@ -336,6 +362,8 @@ JahImageLobe jahImageLobeAt( JahImage m, vec3 x )
 	b.kc = 1.0;
 	b.kOverC = 1.0;
 	b.a2 = 1.0;
+	b.c2 = 0.0;
+	b.keep = 1.0;
 	const vec3 lp = jahImageLampPos( m );
 	const vec3 nl = lp - m.c;
 	const float twoH = sqrt( dot( nl, nl ) );
@@ -363,18 +391,33 @@ JahImageLobe jahImageLobeAt( JahImage m, vec3 x )
 	b.kOverC = K / cosT;
 	const float ks = m.lobeK * asin( min( m.r / d2, 1.0 ) );
 	b.a2 = min( m.alphaM * m.alphaM + ks * ks, 1.0 );
-	b.ok = b.a2 > 0.0 && b.kc > 0.0 && b.kOverC < 3.0e38;
+	const float mc = 0.5 * m.cut / d2;
+	b.c2 = mc * mc;
+	b.keep = b.c2 / ( b.a2 + b.c2 );
+	b.ok = b.a2 > 0.0 && b.c2 > 0.0 && b.keep > 0.0 && b.kc > 0.0 && b.kOverC < 3.0e38;
 	return b;
 }
-/// ...its draw from x (u the slope's two uniforms, [0, 1))
+/// ...the cut's cone: L from x within the sphere of radius K r about image i (its centre words 0-2, K r word 10)
+bool jahImageCutHolds( uint i, vec3 x, vec3 L )
+{
+	JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
+	const uint b = T.u[5] + i * kJahEmitterWords;
+	const vec3 toC = uintBitsToFloat( uvec3( T.u[b], T.u[b + 1u], T.u[b + 2u] ) ) - x;
+	const float rc = uintBitsToFloat( T.u[b + 10u] );
+	const float d = dot( L, toC );
+	return d > 0.0 && d * d >= dot( toC, toC ) - rc * rc;
+}
+/// ...its draw from x (u the slope's two uniforms, [0, 1)): the truncated inverse, u.x over the mass kept
 vec3 jahImageLobeDraw( JahImageLobe b, vec3 x, vec2 u )
 {
-	const float rho = sqrt( b.a2 * u.x / max( 1.0 - u.x, 1e-7 ) );
+	const float ux = u.x * b.keep;
+	const float rho = sqrt( b.a2 * ux / max( 1.0 - ux, 1e-7 ) );
 	const float phi = 6.2831853 * u.y;
 	const vec3 y = b.y0 + ( rho * cos( phi ) / b.kc ) * b.T + ( rho * sin( phi ) / b.kOverC ) * b.B;
 	return normalize( y - x );
 }
-/// ...and its density at L (solid angle at x); 0 where L does not meet the plane
+/// ...and its density at L (solid angle at x) inside the cut's disc, renormalised by the mass kept; 0 where L does not
+/// meet the plane or leaves the disc (the cut's cone is jahImageCutHolds', read beside it at every call)
 float jahImageLobePdf( JahImageLobe b, vec3 x, vec3 L )
 {
 	const float den = -dot( L, b.n );
@@ -385,28 +428,25 @@ float jahImageLobePdf( JahImageLobe b, vec3 x, vec3 L )
 		return 0.0;
 	const vec3 dy = x + L * t - b.y0;
 	const float m1 = dot( dy, b.T ) * b.kc, m2 = dot( dy, b.B ) * b.kOverC;
-	const float q = 1.0 + ( m1 * m1 + m2 * m2 ) / b.a2;
+	const float s2 = m1 * m1 + m2 * m2;
+	if( !( s2 <= b.c2 ) )
+		return 0.0;
+	const float q = 1.0 + s2 / b.a2;
 	const float tq = t / q;   // (t / q, never t^2 / q^2: the grazing tail overflows neither)
-	return b.kc * b.kOverC * tq * tq / ( 3.14159265 * b.a2 * den );
+	return b.kc * b.kOverC * tq * tq / ( 3.14159265 * b.a2 * b.keep * den );
 }
-/// IMAGE i's COMPONENT DENSITY at L from x, its pick's share `share` = P( i ) = lmax_i Omega_i / W given: the ONE density
-/// both picks and both BRDF sides read
-float jahImageDensity( uint i, float share, vec3 x, vec3 L )
-{
-	return share * jahImageLobePdf( jahImageLobeAt( jahImageAt( i ), x ), x, L );
-}
-/// ...and image i's draw from x (the both picks' one draw)
-vec3 jahImageDraw( uint i, vec3 x, vec2 u )
-{
-	return jahImageLobeDraw( jahImageLobeAt( jahImageAt( i ), x ), x, u );
-}
+/// (Image k's component density at L is P( k ) p_k( L ), P( k ) = lmax_k Omega_k / W its pick's share: every pick and
+/// every BRDF side reads it as share x jahImageLobePdf where jahImageCutHolds (the cut: the cone first), the lobe built
+/// once per pick for its draw and its density and LOCAL to it - a lobe kept in the pick across C2's trace measured
+/// +2.09 ms of the reflection's trace against +0.59 (live state, not arithmetic: spikes/reflect-estimator-1/
+/// S3-IMAGE-REPORT.md).)
 struct JahImagePick
 {
 	bool ok;
 	float W;      // sum over the counting images of lmax Omega
 	uint index;   // the chosen image's table index
 	vec3 L;
-	float pdf;    // its component's density at L: P( k ) p_k( L ) (jahImageDensity)
+	float pdf;    // its component's density at L: P( k ) p_k( L )
 };
 JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 {
@@ -434,7 +474,7 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 		return o;
 	const float target = u.x * o.W;
 	float acc = 0.0;
-	bool picked = false;
+	bool picked = false, any = false;
 	float share = 0.0;
 	for( uint i = 0u; i < n && !picked; ++i )
 	{
@@ -451,28 +491,30 @@ JahImagePick jahImagePick( vec3 x, vec3 g, vec3 u )
 		acc += m.lmax * k.omega;
 		share = m.lmax * k.omega / o.W;
 		o.index = i;
-		o.ok = true;
+		any = true;
 		picked = target < acc;
 	}
-	if( !o.ok )
+	if( !any )
 		return o;
-	o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );
-	o.pdf = jahImageDensity( o.index, share, x, o.L );
+	const JahImageLobe b = jahImageLobeAt( jahImageAt( o.index ), x );
+	o.L = jahImageLobeDraw( b, x, vec2( u.y, u.z ) );
+	o.pdf = jahImageCutHolds( o.index, x, o.L ) ? share * jahImageLobePdf( b, x, o.L ) : 0.0;
 	o.ok = o.pdf > 0.0;
 	return o;
 }
-/// ...image i's component density at a BRDF draw's direction Lb from x (P( i ) p_i( Lb ) where it counts, else 0); `W`
+/// ...image i's component density at a BRDF draw's direction Lb from x (P( i ) p_i( Lb ) where it counts and the cut
+/// holds - the cut's cone tested FIRST - else 0); `W`
 /// jahImagePick's at the same x.
 float jahImagePdfAt( uint i, vec3 x, vec3 g, vec3 Lb, float W )
 {
-	if( !( W > 0.0 ) )
+	if( !( W > 0.0 ) || !jahImageCutHolds( i, x, Lb ) )
 		return 0.0;
 	const JahImage m = jahImageAt( i );
 	JahEmitter e;
 	e.c = m.c;
 	e.r = m.r;
 	const JahEmitterCone k = jahEmitterConeFrom( e, x );
-	return jahImageCounts( m, k, x, g ) ? jahImageDensity( i, m.lmax * k.omega / W, x, Lb ) : 0.0;
+	return jahImageCounts( m, k, x, g ) ? ( m.lmax * k.omega / W ) * jahImageLobePdf( jahImageLobeAt( m, x ), x, Lb ) : 0.0;
 }
 
 /// THE REFLECTION's PICK OVER EVERY KIND (REFLECT-ESTIMATOR-1 stage 3: stage 1 named a LAMP's IMAGE in a mirror, found by
@@ -551,13 +593,13 @@ float jahReflectKindSum( vec3 x, vec3 g, vec3 R, float alpha, vec3 L, uint slot 
 	return sum;
 }
 /// ...image i's component density at a BRDF draw's direction Lb (P( i ) p_i( Lb ), P( i ) = lmax_i Omega_i / W, where it
-/// counts - the lobe gate included - else 0: jahImageDensity, the pick's own); `W` jahReflectNeePick's at the same x
+/// counts - the lobe gate and the cut included - else 0: the pick's own density); `W` jahReflectNeePick's at the same x
 float jahReflectImagePdfAt( uint i, vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, float W )
 {
-	if( !( W > 0.0 ) )
+	if( !( W > 0.0 ) || !jahImageCutHolds( i, x, Lb ) )
 		return 0.0;
 	const JahTarget t = jahTargetAt( i, x, g, R, alpha );
-	return t.counts ? jahImageDensity( i, t.lmax * t.k.omega / W, x, Lb ) : 0.0;
+	return t.counts ? ( t.lmax * t.k.omega / W ) * jahImageLobePdf( jahImageLobeAt( jahImageAt( i ), x ), x, Lb ) : 0.0;
 }
 JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3 u )
 {
@@ -611,23 +653,25 @@ JahNeePick jahReflectNeePick( vec3 x, vec3 g, vec3 R, float alpha, vec3 Lb, vec3
 	}
 	if( !any )
 		return o;
+	// (3) THE DRAW AND THE CHOSEN KIND's OWN DENSITY at L: an image's by the glint's own lobe (built once for both), an
+	// emitter's or a portal's uniform in its cone around its axis (by solid angle: the light's own shape) or in the
+	// hemisphere above g, its density over every counting target of its kind whose set holds L
 	if( o.slot == kJahImageSlot )
-		o.L = jahImageDraw( o.index, x, vec2( u.y, u.z ) );   // (the glint's own lobe: jahImageLobeAt)
+	{
+		const JahImageLobe b = jahImageLobeAt( jahImageAt( o.index ), x );
+		o.L = jahImageLobeDraw( b, x, vec2( u.y, u.z ) );
+		o.pdfL = jahImageCutHolds( o.index, x, o.L ) ? ( chosenLmax * chosen.omega / o.W ) * jahImageLobePdf( b, x, o.L )
+													 : 0.0;
+	}
 	else
 	{
-		// uniform in the cone around its axis (by solid angle: the light's own shape), or in the hemisphere above g
 		const vec3 axis = chosen.inside ? g : chosen.axis;
 		const float cosMax = chosen.inside ? 0.0 : chosen.cosMax;
 		vec3 T, B;
 		jahReflectFrame( axis, T, B );
 		o.L = jahConeDraw( axis, T, B, cosMax, u.y, u.z );
-	}
-	// (3) THE CHOSEN KIND's OWN DENSITY at L: an image's its own lobe's, an emitter's or a portal's over every counting
-	// target of its kind whose set holds L
-	if( o.slot == kJahImageSlot )
-		o.pdfL = jahImageDensity( o.index, chosenLmax * chosen.omega / o.W, x, o.L );
-	else
 		o.pdfL = jahReflectKindSum( x, g, R, alpha, o.L, o.slot ) / o.W;
+	}
 	o.ok = o.pdfL > 0.0;
 	return o;
 }

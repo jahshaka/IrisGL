@@ -8886,10 +8886,13 @@ constexpr uint32_t kPortalSlot = 0xFFFFFFFFu;
 constexpr size_t kMaxPortals = 16u;
 /// A LAMP's IMAGE's slot word (PHOTON-7 11-2 (8); jah_rq_emitters.glsl kJahImageSlot): words 4 its weight, 5 the mirror's
 /// instance slot, 6 the lamp's index in the light table (uint bits), 8 / 9 its glint lobe's alpha and widening constant
-/// (REFLECT-ESTIMATOR-1 stage 3), 10 / 11 zero
+/// (REFLECT-ESTIMATOR-1 stage 3), 10 the lobe's cut K r, 11 zero
 constexpr uint32_t kImageSlot = 0xFFFFFFFEu;
 /// ...the lamp's widening's constant (JahSpecularAlbedo's kJahSphereLobeK: the same function the read widens the lobe by)
 constexpr double kSphereLobeK = 0.777;
+/// ...THE LOBE's CUT: the image's lobe is truncated at the sphere of radius kImageCutK x the lamp's radius about the image
+/// (the engine architect's DECISION-stage3-cost.md); K is DERIVED in jah_rq_emitters.glsl jahImageLobeAt's comment
+constexpr double kImageCutK = 5.0;
 }   // namespace
 
 /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a): the instances the reflection's next-event estimation aims at. An
@@ -9441,13 +9444,14 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
                     // THE DRAW IS THE GLINT's OWN LOBE (REFLECT-ESTIMATOR-1 stage 3; jah_rq_emitters.glsl jahImageLobeAt): words
                     // 8 / 9 the mirror's GGX alpha at the lobe read's floor (JahSpecularAlbedo's jahSphereLightLobe:
                     // max( alpha, 0.001 )) and the widening's constant, from which the shader widens the lobe by the lamp
-                    // as seen from each point's own mirror point
+                    // as seen from each point's own mirror point; word 10 the lobe's cut, the sphere of K r about the image
                     const float r = float(lp.radius);
                     const float weight = float(lp.power / (3.14159265358979 * lp.radius * lp.radius));
                     const float lobeAlpha = float(std::max(alphaM, 0.001));
                     const uint32_t e[kEmitterWords] = { bits(float(img[0])), bits(float(img[1])), bits(float(img[2])), bits(r),
                                                         bits(weight), i, lp.index, kImageSlot,
-                                                        bits(lobeAlpha), bits(float(kSphereLobeK)), 0u, 0u };
+                                                        bits(lobeAlpha), bits(float(kSphereLobeK)),
+                                                        bits(float(kImageCutK * lp.radius)), 0u };
                     w.insert(w.end(), e, e + kEmitterWords);
                     ++images;
                 }
