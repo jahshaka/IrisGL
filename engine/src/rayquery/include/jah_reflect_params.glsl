@@ -105,7 +105,7 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// cost arm); 0 = the arm "reflect.motion" off: the camera-only
 	/// history of before.
 	vec4 motion;
-	/// xy unused (the alpha table is the hit set's: JahHitParams), z = THE RAY ORIGIN'S POINT TERM: the rasteriser's
+	/// x = 1 THE START SEGMENT's ARM (rays.originSegment, stage 5b's MEASURE FIRST), y THE PICK, z = THE RAY ORIGIN'S POINT TERM: the rasteriser's
 	/// sub-pixel snap in pixels (jah_ray_origin.glsl jahDepthPointError; 0 = the term off, rays.originPoint 0), w = THE
 	/// HITS' AREA CYCLE (PHOTON-7 11-2 (2)): the rest samples one full cycle of the hit's time-stratified area draw takes
 	/// (kHitAreaStrata^2) where the hit table holds an area light, 0 without - a rest texel's stop waits for it.

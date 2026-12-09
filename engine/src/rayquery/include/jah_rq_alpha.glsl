@@ -303,6 +303,68 @@ const uint kJahRqNoSlot = 0xFFFFFFFFu;
 	JAH_RQ_LOOP_END_                                                                              \
 	}
 
+/// THE START SEGMENT's LOOP (FLAT-MIRROR-1 stage 5b's form, MEASURED FIRST under the arm rays.originSegment;
+/// jah_ray_origin.glsl jahViewStartSegment) - a query started with JAH_RQ_FLAGS_NO_OPAQUE over a view ray's start
+/// segment along the unit `d` hands back every triangle on it, each once: a pane runs the caller's statement `paneStmt`
+/// (its word in `w_`); a solid one-sided triangle is CONFIRMED - a hit - when it is a FRONT face (its wound normal against
+/// `d`, or no wound known) and passed when it is a back face (the point's own surface met from behind); a solid TWO-SIDED
+/// triangle within `slab` of the start along the normal (t x `c` <= slab, `c` = d . n; slab < 0: none) is never
+/// confirmed here - the floats `twoA` <= `twoB` take the nearest two such distances (the nearest is the point's own: the
+/// proposed rule of the spec's hole (i)); every other two-sided one is a hit. `cut` as every loop's.
+#define JAH_RQ_PROCEED_START( q, d, c, slab, twoA, twoB, paneStmt, cut )                         \
+	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                  \
+		if( jahRqType( q, false ) != JAH_RQ_CANDIDATE_TRIANGLE )                                    \
+			continue;                                                                             \
+		const uint w_ = uint( jahRqPaneWord( q, false ) );                                        \
+		const uint jahSSlot_ = uint( jahRqCustomIndex( q, false ) );                              \
+		if( ( w_ & kJahPaneOn ) != 0u )                                                           \
+		{                                                                                         \
+			paneStmt;                                                                             \
+		}                                                                                         \
+		else if( jahAlphaSolid( jahSSlot_, uint( jahRqInstanceId( q, false ) ), uint( jahRqGeometry( q, false ) ), \
+								uint( jahRqPrimitive( q, false ) ), jahRqBary( q, false ) ) )             \
+		{                                                                                         \
+			const float jahST_ = jahRqT( q, false );                                              \
+			if( ( jahHitFlags( jahSSlot_ ) & kJahHitGpuTwoSided ) != 0u )                         \
+			{                                                                                     \
+				if( ( slab ) < 0.0 || jahST_ * ( c ) > ( slab ) )                                 \
+					jahRqConfirm( q );                                                            \
+				else if( jahST_ < ( twoA ) )                                                      \
+				{                                                                                 \
+					( twoB ) = ( twoA );                                                          \
+					( twoA ) = jahST_;                                                            \
+				}                                                                                 \
+				else if( jahST_ < ( twoB ) )                                                      \
+					( twoB ) = jahST_;                                                            \
+			}                                                                                     \
+			else                                                                                  \
+			{                                                                                     \
+				vec3 jahSWound_;                                                                  \
+				if( !jahHitWoundNormal( jahSSlot_, uint( jahRqGeometry( q, false ) ),             \
+										uint( jahRqPrimitive( q, false ) ), jahRqObjectToWorld( q, false ), jahSWound_ ) || \
+					dot( jahSWound_, ( d ) ) < 0.0 )                                              \
+					jahRqConfirm( q );                                                            \
+			}                                                                                     \
+		}                                                                                         \
+	JAH_RQ_LOOP_END_
+
+/// A VIEW RAY's START SEGMENT, WHOLE (the arm's form): the query `q` over [0, `seg`] from `origin` along `d` (mask
+/// `mask`) by JAH_RQ_PROCEED_START with the slab rule, then - where a second two-sided triangle within the slab lies
+/// before the segment's hit (or its end) - once more from it, every two-sided triangle a hit and no pane listed twice.
+/// After it `q`'s committed hit is the segment's (none: the caller traces on from `seg`).
+#define JAH_RQ_VIEW_START( q, mask, origin, d, c, slab, seg, paneStmt, cut )                       \
+	{                                                                                             \
+		float jahVA_ = 3.0e38, jahVB_ = 3.0e38;                                                   \
+		JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, mask, origin, 0.0, d, seg );                \
+		JAH_RQ_PROCEED_START( q, d, c, slab, jahVA_, jahVB_, paneStmt, cut )                      \
+		const float jahVEnd_ = jahRqType( q, true ) == JAH_RQ_HIT_TRIANGLE ? jahRqT( q, true ) : ( seg ); \
+		if( !( cut ) && jahVB_ < jahVEnd_ )                                                       \
+		{                                                                                         \
+			JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NO_OPAQUE, mask, origin, jahVB_, d, jahVEnd_ );    \
+			JAH_RQ_PROCEED_START( q, d, c, -1.0, jahVA_, jahVB_, , cut )                          \
+		}                                                                                         \
+	}
+
 /// THE LOOP every ray query runs in place of `while( jahRqProceed( q ) ) {}`:
 /// a triangle candidate (only an alpha-tested instance makes one) is confirmed
 /// where its mask is solid. `cut` a bool the caller declares and reads first (a cut ray answers as occluded).

@@ -7944,6 +7944,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
                    : rv.framesSinceMoverMoved <= 2u ? 2.0f
                                                     : 1.0f;
     pp.alpha[2] = pointSnapKnob();   // the ray origin's depth-rebuilt point term (READ_B F5 (b))
+    pp.alpha[0] = arm(ArmId::RaysOriginSegment, true) ? 1.0f : 0.0f;   // the start segment's arm (stage 5b's MEASURE FIRST)
     // THE HIT's AREA DRAW's CYCLE (PHOTON-7 11-2 (2)): with an area light in the hit table a rest texel's stop waits for one
     // full cycle of its time-stratified strata (jah_rq_hit_direct.glsl kHitAreaStrata^2); none, no wait
     pp.alpha[3] = sa.hitAreaLights > 0u ? float(kHitAreaStrataPerHit) : 0.0f;
