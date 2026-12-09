@@ -8890,11 +8890,12 @@ constexpr size_t kMaxPortals = 16u;
 ///     K = max( 2, ceil( cells / kPortalScanCellsPerFrame ) ),   cells = W x H x D of the shares' copy it was handed.
 /// The divisor is the cells the scan reads in A QUARTER OF A FRAME AT THE HEADSET's 90 Hz (2.78 ms), so a scan takes
 /// about a quarter of its K frames and the wait is the never-case. MEASURED (Debug, this box, 2026-12-09): the scan of
-/// cascade 0's 128^3 = 2,097,152 cells took 4.6 - 7.6 ms (REFLECT-ESTIMATOR-1 S6 round 9's kept logs, photon-area, one
-/// and two portals; the worst 7.63 ms = 275,000 cells / ms). 270,000 cells / ms x 2.78 ms = 750,000: K = ceil( 2.80 ) =
-/// 3 at 128^3, the worst scan 7.63 ms against 3 x 11.1 = 33.3 ms (23 %). K = 1 is refused (the race again, with a wait
+/// cascade 0's 128^3 = 2,097,152 cells took 4.6 - 8.0 ms - REFLECT-ESTIMATOR-1 S6 round 9's kept logs (photon-area, one
+/// and two portals: 4.60 - 7.63 ms) and rtreflect.portal_lag's first run (4.67 ms; 7.96 ms on the held arm's thread) -
+/// the worst 7.96 ms = 263,000 cells / ms. Below it, 252,000 cells / ms x 2.78 ms = 700,000: K = ceil( 2.996 ) = 3 at
+/// 128^3, a scan of up to 8.3 ms inside a quarter of 3 x 11.1 = 33.3 ms. K = 1 is refused (the race again, with a wait
 /// on the losing side). Nothing per eye: one scan, one table, both eyes read it.
-constexpr uint64_t kPortalScanCellsPerFrame = 750000u;
+constexpr uint64_t kPortalScanCellsPerFrame = 700000u;
 /// A LAMP's IMAGE's slot word (PHOTON-7 11-2 (8); jah_rq_emitters.glsl kJahImageSlot): words 4 its weight, 5 the mirror's
 /// instance slot, 6 the lamp's index in the light table (uint bits), 8 / 9 its glint lobe's alpha and widening constant
 /// (REFLECT-ESTIMATOR-1 stage 3), 10 the lobe's cut K r, 11 zero
