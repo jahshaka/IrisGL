@@ -9921,6 +9921,7 @@ private:
     mutable LevelTotals mTextureLevel, mGiLevel;
     unsigned long long mStreamingFrames = 0;      ///< the frames rendered on Streaming (PublishedEngineFrame::streamingFrames)
     unsigned long long mCapturesTakenIncomplete = 0;   ///< AsyncShaderStats::capturesTakenIncomplete (7.1)
+    unsigned long long mComputeInFramePrinted = 0;   ///< this engine's compute parses the `inframe-compiles` lines carried (runFrame)
 
     /// XID-2: latched the first frame the render system reports a lost device.
     bool mDeviceLost = false;

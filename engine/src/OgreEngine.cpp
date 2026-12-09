@@ -1805,6 +1805,23 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // ...and a capture it took is judged by the frame it captured (SHADER-SYSTEM-1 7.1; OgreView::closeFrameCapture)
         for (auto &v : mViews)
             if (v->closeFrameCapture()) ++mCapturesTakenIncomplete;
+        // THE IN-FRAME COMPILES AS A RESULT LINE (TEST-COST-1 stage A, the lead's call 12: a tool reads a result, never a log
+        // line - CODING_RULES § 4): when frames built shaders IN the frame - the fork's graphics compiles (process-wide:
+        // Hlms::getJahCompiledInFrame) and this engine's compute templates parsed (its HlmsCompute's) - stdout gets ONE line
+        // `inframe-compiles <n>`, n the new ones since the last line (a DELTA: a row of several engines or child processes sums
+        // its lines; scripts/gate_runlog.py's `inframe` is that sum).
+        {
+            static std::atomic<unsigned long long> sGraphicsPrinted{0};
+            const unsigned long long g = Ogre::Hlms::getJahCompiledInFrame();
+            const unsigned long long gWas = sGraphicsPrinted.exchange(g);
+            unsigned long long n = g > gWas ? g - gWas : 0;
+            if (const Ogre::HlmsCompute *hc = mRoot->getHlmsManager()->getComputeHlms()) {
+                const unsigned long long c = hc->getJahParsedInFrame();
+                if (c > mComputeInFramePrinted) n += c - mComputeInFramePrinted;
+                mComputeInFramePrinted = c;
+            }
+            if (n) { std::printf("inframe-compiles %llu\n", n); std::fflush(stdout); }
+        }
         // THE FRAME IS CLOSED HERE, after everything the loop does — the pose
         // followers included — so `totalMs` is what one renderOneFrame cost the
         // caller, not what the render cost.
