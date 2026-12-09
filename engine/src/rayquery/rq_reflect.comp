@@ -1921,12 +1921,7 @@ void main()
 		const bool settled = v >= max( handOver ? jahRestHandOverLength( restN ) : 1.0, p.alpha.w );
 		uint window = imageLoad( restWindow, ivec3( tc, gEye ) ).x;
 		if( !( e <= share && settled ) )
-		{
-			// MEASURE ARM A (RE1-S6 round 5, reverted by a later commit): the trunk's rule - the window's start stands
-			// across a checkpoint out of the share; only an unsettled texel closes it
-			if( !settled )
-				window = 0u;
-		}
+			window = 0u;
 		else
 		{
 			if( window == 0u )
