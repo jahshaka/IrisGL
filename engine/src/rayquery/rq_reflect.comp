@@ -1683,12 +1683,18 @@ float jahTailRate( bool dense, uint n, vec2 prev, float rampK )
 	const float grow = 1.0 + prev.x / max( prev.y, prev.x );
 	return clamp( min( share, prev.x * grow * grow ), 1.0, 64.0 );
 }
-/// A texel's whole rate from the real R: floor( R ) or one more, by a hash of its texel and its sample index.
-uint jahTailK( float R, ivec2 tc, uint v )
+/// A texel's whole rate from the real R: floor( R ) or one more, DIFFUSED over the view's samples V (the ramp's: every
+/// listed texel reads the same V a frame) from a phase of its texel - its samples over any run of frames are floor or
+/// ceil of the run's sum of R, so every texel of the view stays within ONE sample of every other. Under the checkpoint
+/// clock (jah_reflect_check.glsl) T moves only once the last texel stands at it: an independent coin a texel a frame
+/// (the earlier rule) made every checkpoint wait for the unluckiest texel's draws (REFLECT-ESTIMATOR-1 stage 6, the
+/// clock's cost on flat-mirror: ~600 frames a rest over the trunk's). The rays a frame stay ~R a texel (the phases
+/// spread), and the samples are the same draws (indexed by v): only the frame a sample comes on moves.
+uint jahTailK( float R, float V, ivec2 tc )
 {
-	const float h = float( jahReflectPcg( uint( tc.x ) * 7919u + uint( tc.y ) * 104729u + v * 2654435761u ) & 0xFFFFFFu ) *
+	const float h = float( jahReflectPcg( uint( tc.x ) * 7919u + uint( tc.y ) * 104729u ) & 0xFFFFFFu ) *
 					( 1.0 / 16777216.0 );
-	return clamp( uint( floor( R ) ) + ( fract( R ) > h ? 1u : 0u ), 1u, 64u );
+	return clamp( uint( floor( V + R + h ) - floor( V + h ) ), 1u, 64u );
 }
 
 void main()
@@ -2120,7 +2126,7 @@ void main()
 	// ...ENDED AT THE VIEW'S CHECKPOINT (jah_reflect_check.glsl): a batch folds at most the samples up to T, and a batch
 	// that ends early leaves its own sample within them (the frame's samples are never more than the batch's count).
 	const bool compactWarp = kCompactPass && !compactDense;
-	const uint compactK = compactWarp ? jahTailK( jahTailRate( false, compactN, rampPrev, rampK ), tc, inPlace.v ) : 0u;
+	const uint compactK = compactWarp ? jahTailK( jahTailRate( false, compactN, rampPrev, rampK ), rampPrev.y, tc ) : 0u;
 	const uint batchRays = restBatch ? min( compactWarp ? compactK : uint( p.rest.z ), checkRoom ) : 1u;
 	uint vNow = restInPlace ? inPlace.v : 0u;   // the samples the rest mean holds
 	float restT = restInPlace ? inPlace.hitT : throwT;   // the rest's mean length
