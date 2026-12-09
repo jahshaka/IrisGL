@@ -1821,6 +1821,12 @@ constexpr ArmDef kArms[] = {
       "as it was before P3 (the gather's cut to black: gi.route_landing.gather's red). That its pictures equal the off "
       "frames' is OWED (no still picture to compare yet). 0 = shipped.",
       true },
+    { ArmId::ReflectPortalScanDelay, 0.0, 0.0, 10000.0,
+      "A TEST DOOR (PORTAL-LAG-1, rtreflect.portal_lag): N > 0 = the sky portal scan's thread is held N ms before its work - "
+      "a LATE scan (a loaded box, a slow core), made on demand, so the table's landing frame can be shown to depend on "
+      "the frames alone (it lands at launch + K, the render thread waiting for a scan not done by then). Read at each "
+      "scan's launch. 0 = shipped.",
+      true },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");
