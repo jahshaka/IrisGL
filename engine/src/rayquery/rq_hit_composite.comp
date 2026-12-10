@@ -103,6 +103,13 @@ void main()
 	const uint i = ( gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x ) * 64u + gl_LocalInvocationID.x;
 	if( i >= min( jahHitBuf[0], capacity ) )
 		return;
+	// AN OVERFLOWED FRAME SHADES NO RECORD (FIRST-FRAMES-FIX): the list held the first `capacity` records in the order the
+	// GPU ran the appends (jahHitAppend's atomic), so WHICH records a full list kept is the GPU's schedule, not the input -
+	// two processes drew two pictures (the gather's probe rows down to where the list filled, the row it filled in split
+	// tile by tile). When the frame's demand (word 0, counting past the capacity) passed the capacity, every record takes
+	// the unshaded answer, the dropped record's: no sample (the gather's kAtlasNoSample, the reflection's empty sample).
+	// The list grows to the demand a few frames later (OgreView::sizeHitList).
+	const bool overflowed = jahHitBuf[0] > capacity;
 	const uint w = max( uint( p.list.y ), 1u );
 	const ivec2 at = ivec2( int( i % w ), int( i / w ) );
 	const uint dest = texelFetch( jahHitDest, at, 0 ).x;
@@ -110,7 +117,7 @@ void main()
 	const uint aux = kAuxBase + kAuxWords * i;
 	const float weight = uintBitsToFloat( jahHitBuf[aux + 1u] );
 	const vec4 rad = texelFetch( jahHitRadiance, at, 0 );
-	const bool shaded = rad.w > 0.5 && finite3( rad.xyz );
+	const bool shaded = !overflowed && rad.w > 0.5 && finite3( rad.xyz );
 	const vec3 radiance = shaded ? clamp( rad.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
 	const ivec2 xy = ivec2( int( dest & 0x7FFFu ), int( ( dest >> 15u ) & 0x7FFFu ) );
 	if( ( dest & kDestGather ) != 0u )
@@ -174,7 +181,7 @@ void main()
 			const vec4 radj = texelFetch( jahHitRadiance, atj, 0 );
 			vec3 sampleJ;
 			float tj;
-			if( radj.w > 0.5 && finite3( radj.xyz ) )
+			if( !overflowed && radj.w > 0.5 && finite3( radj.xyz ) )
 			{
 				// (the media along the ray, as the frame sample's write-back below)
 				const vec3 dirj = jahOctDecodeDir( unpackSnorm2x16( imageLoad( jahHitIds, atj ).w ) );

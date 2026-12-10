@@ -731,6 +731,8 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, lastWasRefit),
         JAH_FIELD(RayQueryStatus, hitRecords),
         JAH_FIELD(RayQueryStatus, hitDropped),
+        JAH_FIELD(RayQueryStatus, hitOverflowFrames),
+        JAH_FIELD(RayQueryStatus, hitLastOverflowFrame),
         JAH_FIELD(RayQueryStatus, hitCapacity),
         JAH_FIELD(RayQueryStatus, escapeRecords),
         JAH_FIELD(RayQueryStatus, escapeDropped),

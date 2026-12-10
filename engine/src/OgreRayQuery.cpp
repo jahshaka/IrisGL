@@ -2058,8 +2058,11 @@ private:
         /// overflow is what grows it).
         /// (walkOpen: the walk's window was open on that frame - recordReflect's walk mode; walked: walkShown copied its
         /// count, word 2 after the walk, into the slot's walk word - REDS-C8 ruling 24')
+        /// (capacity: the records the write-back held that frame - the list, or the overflow arm's cap - and draw: the
+        /// scene's draw it was recorded at: an OVERFLOWED frame, word 0 past it, is one whose records were all no sample,
+        /// rq_hit_composite.comp)
         struct Pending { uint32_t frame = 0; bool live = false; uint32_t restTag = 0u; uint32_t listRecords = 0u;
-                         bool walkOpen = false, walked = false; };
+                         uint32_t capacity = 0u, draw = 0u; bool walkOpen = false, walked = false; };
         Pending pending[kFramesInFlight];
         unsigned frame = 0;
         OgreScene *scene = nullptr;
@@ -2096,6 +2099,10 @@ private:
         uint32_t readCapacity = 0u, firstCapacity = 0u;
         /// The largest demand of a retired frame that overflowed its list, not yet taken (takeHitOverflow).
         unsigned long long overflowDemand = 0ull;
+        /// THE OVERFLOWED FRAMES (FIRST-FRAMES-FIX): the retired frames whose demand passed the write-back's capacity (every
+        /// record of such a frame is no sample) over the view's life, and the scene's draw of the last one.
+        unsigned long long overflowFrames = 0ull;
+        uint32_t lastOverflowDraw = 0u;
         /// THE REFLECTION'S REST COUNT (PHOTON-2 round 2, R1): the trace's tag for this frame (the rest's serial in
         /// the top 12 bits, its rest frame below; 0 = the trace counted nothing) and, read back, the newest retired
         /// frame's count of active resting texels (counter word 2) with its tag.
@@ -13343,6 +13350,10 @@ void RayQueryTier::readHitCounters(HitView &hv) {
         hv.neeHits += w[11];
         // EVERY retired frame's overflow, the newest or not (kHitListWidth's law: the list grows to hold it)
         if (w[0] > pd.listRecords) hv.overflowDemand = std::max<unsigned long long>(hv.overflowDemand, w[0]);
+        if (w[0] > pd.capacity) {
+            ++hv.overflowFrames;
+            if (hv.overflowFrames == 1ull || int32_t(pd.draw - hv.lastOverflowDraw) > 0) hv.lastOverflowDraw = pd.draw;
+        }
         if (!any || int32_t(pd.frame - newest) > 0) {
             hv.appended = w[0];
             hv.dropped = w[1];
@@ -13830,6 +13841,8 @@ void RayQueryTier::hitStatsInto(const OgreScene *scene, RayQueryStatus &st) cons
         if (hv.sceneId != scene->historyId() || !hv.everRead || uint32_t(now - hv.readDraw) > stale) continue;
         st.hitRecords += hv.appended;
         st.hitDropped += hv.dropped;
+        st.hitOverflowFrames += hv.overflowFrames;
+        if (hv.overflowFrames) st.hitLastOverflowFrame = std::max<unsigned long long>(st.hitLastOverflowFrame, hv.lastOverflowDraw);
         st.hitCapacity = std::max<unsigned long long>(st.hitCapacity, hv.capacity);
         RayQueryStatus::HitListView v;
         v.eyes = hv.eyes;
@@ -14114,6 +14127,8 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
         pd.walkOpen = hv.walkOpenFrame == frameNow();
         pd.walked = false;
         pd.listRecords = hv.ids->getWidth() * hv.ids->getHeight();
+        pd.capacity = hv.capacity;
+        pd.draw = hv.scene ? hv.scene->drawSerial() : 0u;
         hv.restTag = 0u;
     }
     ++hv.frame;

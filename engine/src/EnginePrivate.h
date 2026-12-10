@@ -1294,7 +1294,8 @@ inline bool chainGlassEscape(bool rayReflect, bool probeGather, bool floatScene)
 /// list holds that frame's demand. It is never shrunk and its size is in no key (a ray finds the same thing in a list of
 /// any size; the reflection rest's per-texel allowance reads the TARGET's creation capacity, never the grown list's -
 /// URGENT #157). A record a full list cannot hold is NO SAMPLE for its ray (the reflection's rule; the gather's
-/// kAtlasNoSample), never black. The growth re-makes the three list textures in place (Ogre's own window-resize path:
+/// kAtlasNoSample), never black - and in a frame whose list overflowed EVERY record is (rq_hit_composite.comp: which
+/// ones a full list kept is the GPU's append order, FIRST-FRAMES-FIX). The growth re-makes the three list textures in place (Ogre's own window-resize path:
 /// re-create, then CompositorNode::notifyRecreated), never the graph: no other history moves.
 constexpr unsigned kHitListWidth = 1024u;
 constexpr float kHitListCreateShare = 0.5625f;
