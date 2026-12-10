@@ -468,9 +468,10 @@ constexpr unsigned kCompactListHeaderWords = 12u;
 constexpr unsigned kCompactListDispatchWord = 2u;
 constexpr unsigned kCompactListRecordsWord = 5u;
 /// THE HIT LIST'S BUFFER LAYOUT (jah_rq_hit_record.glsl kJahHitAuxBase / kJahHitAuxWords, 800.Atom_piece_ps.any's read):
-/// twelve counter words (PHOTON-7 11-1b/c added four: the rest bound's two, the NEE's two), then ten words a record
+/// thirteen counter words (PHOTON-7 11-1b/c added four: the rest bound's two, the NEE's two; MIRROR-REST the filter's
+/// displayed SE, word 12 - the Atom piece's read follows kJahHitAuxBase), then the words a record
 /// (the NEE delta + the estimator's gain 6-7, PHOTON-7 11-1b / 11-2; a reflection's crossed panes 8-9, 10-4 F6).
-constexpr uint32_t kHitCounterWords = 12u;
+constexpr uint32_t kHitCounterWords = 13u;   // (word 12: the reflection filter's displayed SE, MIRROR-REST piece 2)
 constexpr uint32_t kHitCounterBytes = kHitCounterWords * 4u;
 constexpr uint32_t kHitAuxWords = 11u;   // (L9 (b1): word 10 the decoded hit's area lights' visibility)
 /// THE HIT's AREA STRATA (jah_rq_hit_direct.glsl kHitAreaStrata = 4 a side): one full cycle of the rest's time-stratified
@@ -2119,6 +2120,9 @@ private:
         /// and held across the rest): word 8 the largest v at a stop past 2N, word 9 the largest need at 2N - as the newest
         /// retired frame that carried them read them, with that frame's rest tag.
         uint32_t stopVMax = 0u, boundNeedMax = 0u, boundTag = 0u;
+        /// THE DISPLAYED SE (MIRROR-REST piece 2; counter word 12, the filter's): the view's largest displayed reflection SE
+        /// in codes on the newest retired frame the filter measured one at rest (0 = none yet)
+        float restShownSe = 0.0f;
         /// Armed for the decode pass: the SceneManager whose draws are shown, and
         /// the camera whose auto aspect is held off for the pass (the decode's
         /// target is the list, not a picture — F7).
@@ -7338,6 +7342,7 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         st.reflectRests = rv.restSession;
         st.reflectRestMoverFrames = rv.restListCrossings;
         st.reflectRestReleases = rv.restReleases;
+        st.reflectRestSawOwed = rv.restSawOwed && !rv.restReleased;
         st.reflectWalk = rv.walkMode;
         if (const auto hw = mHits.find(kv.first); hw != mHits.end()) st.reflectWalkers = hw->second.walkers;
         st.reflectCameraCuts = std::max(st.reflectCameraCuts, rv.cameraCuts);
@@ -7359,6 +7364,7 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
             if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu)) {
                 st.reflectRestNeedMax = h->second.boundNeedMax;
                 st.reflectRestStopVMax = h->second.stopVMax;
+                st.reflectRestShownSeMax = h->second.restShownSe;
             }
         }
     }
@@ -10099,15 +10105,19 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
     if (boundOwed) {
         HitView &hv = hit->second;
         const VkDescriptorBufferInfo bi = rawBufferInfo(hv.buf);
-        // (the rest bound's words 8-9, and the active count, word 2 - copied again after the shown pixel's walk: walkShown)
-        VkBufferCopy regions[2]{};
+        // (the rest bound's words 8-9, and the active count, word 2 - copied again after the shown pixel's walk: walkShown;
+        // and the filter's DISPLAYED SE, word 12 - MIRROR-REST piece 2)
+        VkBufferCopy regions[3]{};
         regions[0].srcOffset = bi.offset + 8u * 4u;
         regions[0].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 8u * 4u;
         regions[0].size = 2u * 4u;
         regions[1].srcOffset = bi.offset + 2u * 4u;
         regions[1].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 2u * 4u;
         regions[1].size = 4u;
-        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 2, regions);
+        regions[2].srcOffset = bi.offset + 12u * 4u;
+        regions[2].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 12u * 4u;
+        regions[2].size = 4u;
+        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 3, regions);
         VkMemoryBarrier h{};
         h.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         h.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
@@ -13378,6 +13388,7 @@ void RayQueryTier::readHitCounters(HitView &hv) {
                 hv.boundNeedMax = w[9];
                 hv.boundTag = pd.restTag;
             }
+            if (w[12] != 0u) std::memcpy(&hv.restShownSe, &w[12], sizeof(float));
             newest = pd.frame;
             any = true;
         }

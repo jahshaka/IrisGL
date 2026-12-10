@@ -37,7 +37,7 @@
 //                        11-1c), [10] the reflection's NEE rays and [11] those
 //                        whose first hit was the target drawn (11-1b: the cone's
 //                        hit rate); then kJahHitAuxWords (TEN) WORDS PER RECORD
-//                        from word kJahHitAuxBase (12):
+//                        from word kJahHitAuxBase (13; [12] the reflection filter's displayed SE at rest, MIRROR-REST):
 //                        [0] packHalf2x16( the SUN'S VISIBILITY at the hit (a
 //                        shadow ray, jah_rq_sun_ray.glsl — replacing the shadow
 //                        map, which covers the camera's frustum only), the ray's
@@ -131,7 +131,7 @@ const uint kJahHitTracedLobeBit = 1u << 29u;
 const uint kJahHitMaterialEmissionBit = 1u << 30u;
 const uint kJahHitDestGather = 0x80000000u;
 /// The first per-record word of `jahHitBuf`, and the words per record.
-const uint kJahHitAuxBase = 12u;
+const uint kJahHitAuxBase = 13u;
 const uint kJahHitAuxWords = 11u;
 // THE INSTANCE FLAGS (kJahHitGpuSkinned / TwoSided, jahHitFlags): their one text
 #include "jah_rq_hit_flags.glsl"

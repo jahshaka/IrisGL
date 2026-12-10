@@ -68,6 +68,10 @@ layout( set = 0, binding = 50 ) uniform sampler2D jahExposure;
 /// floats order as their bits); the temporal pass read and reset it (all ones: no pixel measured the texel) before
 /// this pass. A statistic, never colour fed back.
 layout( r32ui, set = 0, binding = 51 ) uniform uimage2DArray restShare;
+/// THE HIT LIST's COUNTERS (binding 28, the trace's; jah_rq_hit_record.glsl): this pass raises word 12 at rest - the
+/// largest DISPLAYED SE of the reflection over the view's pixels, in display codes (the float's bits: positive floats
+/// order as their bits; RayQueryStatus::reflectRestShownSeMax, the stop share's law read as a result).
+layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 /// THE COMPOSED SCENE (binding 63, PHOTON-7-9A stage 2; ChainDesc::composedTexture): frame t-1's linear composite, every
 /// eye's layer - at rest the colour the user sees at this pixel, within a code by the stillness laws. The flat stand-in
 /// (0) where the chain has none of the view's shape, or is LETTERBOXED (its prologue fills the target before this pass:
@@ -282,6 +286,7 @@ void main()
 	ivec2 shareT[4];
 	float shareW[4];
 	int shareN = 0;
+	float seCentre = 0.0;   // (the centre's texels' sum of ( w SE )^2, unnormalised: the displayed SE's instrument)
 	{
 		const vec2 at = ( vec2( px ) + 0.5 ) / vec2( scale ) - 0.5;   // this pixel in trace-texel coordinates
 		const ivec2 base = scale.x > 1 ? ivec2( floor( at ) ) : own;
@@ -317,6 +322,7 @@ void main()
 				shareT[shareN] = li + tile0;
 				shareW[shareN] = w;
 				++shareN;
+				seCentre += ( w * a23.y ) * ( w * a23.y );
 			}
 		}
 		if( sumW > 0.0 )
@@ -361,6 +367,7 @@ void main()
 		shareQ += ( shareW[k] / sumW ) * ( shareW[k] / sumW );
 	const bool shareAtRest = p.knobs2.x >= 0.5 && !referenceShown;
 	uint shareTaps = 0u;   // the disk's taps that carry a variance (bit i: tap i)
+	float seTaps = 0.0;    // (their sum of ( w SE )^2: the displayed SE's instrument)
 	float turn = 0.0;
 	if( !referenceShown && radius > 1.0 )
 	{
@@ -398,6 +405,7 @@ void main()
 			{
 				shareQ += w * w;
 				shareTaps |= 1u << uint( i );
+				seTaps += ( w * a23.y ) * ( w * a23.y );
 			}
 		}
 	}
@@ -439,6 +447,13 @@ void main()
 					imageAtomicMin( restShare, ivec3( min( q / scale, traceRes - 1 ), gEye ), bits );
 				}
 		}
+		// THE DISPLAYED SE (the instrument of the law above; RayQueryStatus::reflectRestShownSeMax, MIRROR-REST): this
+		// pixel's reflection SE in codes, perD sqrt( sum_j ( a_j SE_j )^2 ) / W over the same terms (a centre texel's a_j
+		// its shareW / sumW, a tap's its w; SE_j the tile's half, the stop's own jahRestErrorD) - the view's largest,
+		// raised in the hit list's word 12
+		const float shownSe = perD * sqrt( seCentre / ( sumW * sumW ) + seTaps ) / wsum;
+		if( JAH_HIT_ON && finite1( shownSe ) && shownSe > 0.0 )
+			atomicMax( jahHitBuf[12], floatBitsToUint( shownSe ) );
 	}
 	// ---- THE WRITE: the feather (owner, ledger section 426) - the ray reflection's own answer from the view's first frame ----
 	const float gate = 1.0 - smoothstep( roughGate - feather, roughGate + feather, r );

@@ -169,16 +169,16 @@ struct RayQueryStatus {
     /// late). Their ratio is the cone's efficiency (a thin or edge-on emitter's falls; under ~25 % its cone is owed the
     /// instance's oriented box).
     unsigned long long reflectNeeRays = 0ull, reflectNeeHits = 0ull;
-    /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): at rest frame 2N (the hand-over
-    /// done) a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its standard
-    /// error e over v samples, the stop's bar its share); `reflectRestNeedMax` the largest v_need (over 65,535 PREDICTS a
-    /// capped texel). Its stop window opens at the crossing and closes after 300 samples AND 8 frames, at most 64 a frame,
-    /// so it stops at v <= v_need + max( 300 + 64, 8 x 64 ) = v_need + 512; `reflectRestStopVMax` the largest v at which a
-    /// texel stopped past 2N - the law: reflectRestStopVMax <= reflectRestNeedMax + 512 (the residual: v_need is the 2N
-    /// estimate of e - a heavy-tailed texel whose e rises after it owes more, the stop law's own delta). The FRAMES a hold
-    /// takes are the tail's ray budget's (the shared rate, the ramp, a batch ended at a record), never bounded here.
-    /// 0 until this rest's 2N has been read back.
+    /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 11-1c; the final read's M1): at rest frame 2N a texel still converging
+    /// needs v_need = v ( e / share )^2 samples to come within its share (its SE e over v samples); `reflectRestNeedMax`
+    /// the largest v_need (over 65,535 PREDICTS a capped texel). Its stop window closes after 300 samples AND 8 frames, at
+    /// most 64 a frame, so it stops at v <= v_need + 512; `reflectRestStopVMax` the largest v at a stop by the law past 2N
+    /// (an owed rest's 2N + 300 stop is not one) - the law: reflectRestStopVMax <= reflectRestNeedMax + 512 (the residual:
+    /// a heavy-tailed texel whose e rises after 2N owes more). The FRAMES a hold takes are never bounded here. 0 until
+    /// this rest's 2N has been read back. `reflectRestShownSeMax` (MIRROR-REST): the largest reflection SE a pixel DISPLAYS
+    /// at rest, in codes (rq_reflect_filter.comp) - under one at a hold whose texels all stopped by the law.
     unsigned reflectRestNeedMax = 0u, reflectRestStopVMax = 0u;
+    float reflectRestShownSeMax = 0.0f;
     /// True when the last top-level update was a REFIT rather than a full
     /// rebuild. The default is a rebuild (NVIDIA's own guidance for a TLAS;
     /// 0.5 ms at 8k instances buys the better tree); the refit is the
@@ -317,7 +317,7 @@ struct RayQueryStatus {
     unsigned reflectShotRests = 0u;
     unsigned reflectRestMoverFrames = 0u;
     /// ...and THE RELEASES its rests took (REDS-C8): a rest that ran while an input was owed re-rested once on settled inputs.
-    unsigned reflectRestReleases = 0u;
+    unsigned reflectRestReleases = 0u; bool reflectRestSawOwed = false;   ///< (MIRROR-REST) this rest saw an input owed
     unsigned reflectWalk = 0u; int reflectWalkers = -1;   ///< THE WALK (REDS-C8): mode 0/2/1; its walkers read back (-1: unknown)
     /// THE CAMERA CUTS a reflection view detected (N3, the gather's rule) - each one its histories cleared.
     unsigned reflectCameraCuts = 0u;
