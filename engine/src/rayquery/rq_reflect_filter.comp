@@ -17,7 +17,9 @@
 //   the support is the lobe's projected footprint, Lumen's 8 saturate( 8 r ) full-resolution pixels (r the perceptual
 //   roughness) - filtering inside the lobe's own footprint leaves the expected image as it is - times the COMPOSED lobe's
 //   chance of a stochastic sample ( 1 - p: a centre-ray texel whose hit draws nothing is its lobe's integral and is never
-//   blurred - the mirror ramp times the hit's, FLAT-MIRROR-1 stage 4). The
+//   blurred - the mirror ramp times the hit's, FLAT-MIRROR-1 stage 4) WHILE MOVING; AT REST the primary's p alone (the
+//   view's rest, knobs2.x - one state for both eye layers: the rest's own mean averages the hit's draw, and a wider rest
+//   support spread a late rest change over its neighbours: rtreflect.still_after_stop.hold's rise law). The
 //   weights are Lumen's: depth (the plane distance relative to the depth, scale 10000), normal (against the lobe's half
 //   angle atan( 3 r^2 ) + 0.01) and luminance (exp2( -|dL| / sigma )); D = 1 - saturate( N / 2 ), the disocclusion
 //   factor, widens the normal lobe x4, turns the luminance stop off and adds a Reinhard of strength D. THE TAPS: 32 on a
@@ -341,12 +343,13 @@ void main()
 	}
 	const JahReflectState os = jahStateUnpack( imageLoad( stateCur, ivec3( own, gEye ) ).xy );
 	// THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's message,
-	// reflectNee.w) - the temporal pass's memory and this support follow the same one
+	// reflectNee.w) - the temporal pass's memory and this support follow the same one WHILE MOVING (knobs2.x < 0.5: the
+	// view's rest, one push for both eye layers; the break's -1 is moving); at rest the primary's p (a hit draw of 0)
 	const float hitDraw = imageLoad( reflectNee, ivec3( own, gEye ) ).w;
 	const float centreChance = jahReflectComposedChance(
 		jahReflectCentreChance( alpha, os.hitT, length( c.world - e.camPos ), length( e.rayDown ) / float( traceRes.y ),
 								e.perspective > 0.5 ),
-		finite1( hitDraw ) ? hitDraw : 0.0 );
+		finite1( hitDraw ) && p.knobs2.x < 0.5 ? hitDraw : 0.0 );
 	// ---- THE KERNEL ----
 	const float maxFrames = jahReflectMaxFrames( centreChance, 1.0 / max( p.knobs2.w, 1e-3 ) );
 	const float D = maxFrames > 1.0 ? 1.0 - clamp( n / kMaxDisocclusionFrames, 0.0, 1.0 ) : 0.0;

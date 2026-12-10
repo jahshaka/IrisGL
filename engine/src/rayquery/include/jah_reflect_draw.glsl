@@ -195,7 +195,8 @@ float jahReflectHitDraw( float hitAlpha, float hitThrow, float eyeToHit, float t
 	return 1.0 - jahReflectCentreChance( hitAlpha, hitThrow, eyeToHit, texelAngle, perspective );
 }
 /// THE COMPOSED LOBE's CHANCE: the sample is fixed only where both draws are - the primary's centre ray (p) and the
-/// hit's (1 - q). The memory and the filter's support take it; q = 0 (no hit draw: the trace's cleared message) keeps p.
+/// hit's (1 - q). The memory takes it, the filter's support while moving (at rest the primary's p); q = 0 (no hit draw:
+/// the trace's cleared message) keeps p.
 float jahReflectComposedChance( float centreChance, float hitDraw )
 {
 	return clamp( centreChance, 0.0, 1.0 ) * ( 1.0 - clamp( hitDraw, 0.0, 1.0 ) );
