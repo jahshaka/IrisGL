@@ -5,7 +5,7 @@
 // (`historyCur`) holds the REST MEAN M of the texel's own rest samples (rgb = M, w = its second moment); the counts are
 // the state texel's (jah_reflect_state.glsl): H's moving count N, carried into the rest half, and v = the rest samples
 // M holds - a frame that gave the texel no sample adds none (G1). The answer is COMPOSED AT THE READ (G2):
-//   O = lerp( H, M, w( v ) ),  w( v ) = 1 - ( 1 - v / 2N )^2 for v < 2N, then 1
+//   O = lerp( H, M, w( v ) ) in the denoiser space (jahRestAnswer),  w( v ) = 1 - ( 1 - v / 2N )^2 for v < 2N, then 1
 // (N = the gather's settle of the moving history's MaxFrames 12, 19) - the hand-over drains the motion lag at fix F1's
 // starting rate (w'( 0 ) = 1 / N) and EASES OUT over 2N samples; the held answer is M alone. A texel with no moving
 // history takes M from its first rest sample; every texel that has one hands over, a mirror's centre ray included
@@ -73,18 +73,21 @@ float jahRestHandOverWeight( float v, float N )
 /// that lists no scene change) re-rests like any resume, and the SHOWN PIXEL follows its re-convergence at most one display
 /// code a frame (rq_reflect_walk.comp: the composite's walk, REDS-C8 ruling 17' - the texel-space walk of the shown answer
 /// it replaces was bounded in the reflection's own codes, not the pixel's).
+#ifdef JAH_REFLECT_DENOISE_GLSL
 /// THE COMPOSED ANSWER (G2): the hand-over from the frozen history H (`hasH`: the texel carried one) to the rest mean
-/// M of v samples, the rest mean after it.
+/// M of v samples, the rest mean after it. THE EASE IS TAKEN IN THE DENOISER SPACE, as every average the reflection's
+/// passes take (jah_reflect_denoise.glsl: one firefly weighs at most T / E against the rest) - H and M are both means
+/// there; a linear lerp let rest frame 1's ONE sample through at w( 1 ) = 1 / 19 unbounded (MIRROR-HANDOVER: a mirror's
+/// pixels 14-22 codes at rest frame 1 against the moving frames' 3, where the moving blend takes 1 / 12 of the same
+/// sample in this space). w = 1 is M exactly either way: the held answer is unchanged.
 vec3 jahRestAnswer( vec3 H, bool hasH, vec3 M, float v, float N )
 {
 	if( v <= 0.0 )
 		return H;
 	if( hasH && v < jahRestHandOverLength( N ) )
-		return mix( H, M, jahRestHandOverWeight( v, N ) );
+		return jahFromDenoise( mix( jahToDenoise( H ), jahToDenoise( M ), jahRestHandOverWeight( v, N ) ) );
 	return M;
 }
-
-#ifdef JAH_REFLECT_DENOISE_GLSL
 /// THE REST'S RUNNING STATISTICS (commit 8; the includer has jah_reflect_denoise.glsl and its exposure first): the
 /// stored mean `M` (linear, the image's) and the moment `m2` (the denoiser-space luma's, the image's), and `res` - what
 /// their stores lost (the denoiser-space mean's rgb, the moment's w), carried into the next fold.
