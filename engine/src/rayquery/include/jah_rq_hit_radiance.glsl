@@ -67,7 +67,7 @@ bool jahHitIsBack( uint slot, uint geom, uint prim, mat4x3 objectToWorld, vec3 d
 /// ...of the hit jahHitSurf describes (a far copy's hit or one described by no geometry: never a back)
 bool jahHitSurfIsBack( vec3 dir )
 {
-	return false && jahHitSurf.valid && !jahHitSurf.far &&   // ARM (GT1-9B red-once): the shared test removed
+	return jahHitSurf.valid && !jahHitSurf.far &&
 		   jahHitIsBack( jahHitSurf.slot, jahHitSurf.geom, jahHitSurf.prim, jahHitSurf.objectToWorld, dir );
 }
 // (THE MOVER HIT GATE IS DELETED, PHOTON-7 8A A3: four rays a hit against the movers alone, subtracting their occlusion from
