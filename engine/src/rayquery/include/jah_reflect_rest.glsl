@@ -8,8 +8,7 @@
 //   O = lerp( H, M, w( v ) ),  w( v ) = 1 - ( 1 - v / 2N )^2 for v < 2N, then 1
 // (N = the gather's settle of the moving history's MaxFrames 12, 19) - the hand-over drains the motion lag at fix F1's
 // starting rate (w'( 0 ) = 1 / N) and EASES OUT over 2N samples; the held answer is M alone. A texel with no moving
-// history takes M from its first rest sample; every texel that has one hands over, a mirror's centre ray included
-// (MIRROR-HANDOVER: its moving history holds the composed lobe's frames, FLAT-MIRROR-1 stage 4).
+// history, or a fixed estimator, takes M from its first rest sample.
 // M IS A MEAN IN THE DENOISER SPACE (commit 8: the moving mean is one - Lumen's D( c ) = c / ( 1 + E L / 10 ) - so a
 // linear rest mean stepped by the Jensen gap when the hand-over ended), stored as its linear image D^-1( M ) like the
 // moving history; its w the second moment of the samples' denoiser-space luma (the moving history's alpha, the same
@@ -106,7 +105,8 @@ float jahHalf1( float x )
 vec3 jahHalf3( vec3 x ) { return vec3( jahHalf1( x.x ), jahHalf1( x.y ), jahHalf1( x.z ) ); }
 /// Whether the frozen half holds the residual: once no reader composes H - past the hand-over, or with no H - for EVERY
 /// texel, by its count alone (a texel's draw can turn from the fixed estimator to the lobe at rest, its throw settling:
-/// the residual's validity may never depend on which it is). Before it, the frozen half keeps H itself.
+/// the residual's validity may never depend on which it is). Before it, a fixed estimator keeps its plain mean in H
+/// (every reader then composes M) and a lobe keeps H itself.
 bool jahRestHasResidual( float v, bool hasH, float N )
 {
 	return v >= 1.0 && ( !hasH || v >= jahRestHandOverLength( N ) );
