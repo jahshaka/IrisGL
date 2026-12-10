@@ -233,45 +233,41 @@ void main()
 				bool known = false;
 				if( !far )
 					known = jahHitGeometricNormal( slot, geomIdx, prim, toWorld, dir, n );
-				// A BACK FACE of a surface drawn one-sided: the inside of a closed shell holds none of its outside's light
-				vec3 wound;
-				const bool woundKnown = !far && jahHitWoundNormal( slot, geomIdx, prim, toWorld, wound );
-				if( woundKnown && dot( wound, dir ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
-				{
-					answer = paneLight;
+				const vec3 P = origin + dir * t;
+				// the sample's footprint at the hit: the lobe's spread, never finer than the eye's pixel there
+				const float footprint = max( t * a, ( eyeDist + t ) * p.knobs3.y );
+				jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, t, far, far || known );
+				jahHitAreaSeq = ( uint( px.x ) * 73856093u ^ uint( px.y ) * 19349663u ) ^ ( uint( p.knobs3.x ) * 2654435761u );
+				bool ok = false;
+				uint source = 0u;
+				vec3 radiance = jahHitRadianceStore( far ? 0xFFFFFFFFu : slot, P, n, dir, footprint, rough < 0.08,
+													 ok, source );
+				// A BACK FACE of a surface drawn one-sided (the shared hit read's BACK-FACE LAW): the inside of a closed
+				// shell holds none of its outside's light - the answer the panes' own alone
+				const bool back = source == kJahHitSourceBack;
+				if( back )
 					++c[kCountBack];
-				}
+				else if( ok && finite3( radiance ) )
+					++c[source == 1u ? kCountCard : kCountVoxel];
 				else
 				{
-					const vec3 P = origin + dir * t;
-					// the sample's footprint at the hit: the lobe's spread, never finer than the eye's pixel there
-					const float footprint = max( t * a, ( eyeDist + t ) * p.knobs3.y );
-					jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, t, far, far || known );
-					jahHitAreaSeq = ( uint( px.x ) * 73856093u ^ uint( px.y ) * 19349663u ) ^ ( uint( p.knobs3.x ) * 2654435761u );
-					bool ok = false;
-					uint source = 0u;
-					vec3 radiance = jahHitRadianceStore( far ? 0xFFFFFFFFu : slot, P, n, dir, footprint, rough < 0.08,
-														 ok, source );
-					if( ok && finite3( radiance ) )
-						++c[source == 1u ? kCountCard : kCountVoxel];
-					else
-					{
-						// PAST EVERY CACHE: the hit's direct light from its own material (the indirect is the caches')
-						vec3 albedo, emissive;
-						float hitRough;
-						vec4 metal;
-						ok = jahHitMaterial( footprint, albedo, emissive, hitRough, metal );
-						if( ok )
-						{
-							radiance = jahHitDirect( P, normalize( n ), -dir, albedo, hitRough, metal ) + emissive;
-							ok = finite3( radiance );
-							radiance = ok ? clamp( radiance, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
-						}
-						++c[ok ? ( far ? kCountFar : kCountDirect ) : kCountNoSample];
-					}
+					// PAST EVERY CACHE: the hit's direct light from its own material (the indirect is the caches')
+					vec3 albedo, emissive;
+					float hitRough;
+					vec4 metal;
+					ok = jahHitMaterial( footprint, albedo, emissive, hitRough, metal );
 					if( ok )
-						answer = paneLight + through * jahFogAlong( radiance, origin.y, dir, t, eyeDist );
+					{
+						radiance = jahHitDirect( P, normalize( n ), -dir, albedo, hitRough, metal ) + emissive;
+						ok = finite3( radiance );
+						radiance = ok ? clamp( radiance, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
+					}
+					++c[ok ? ( far ? kCountFar : kCountDirect ) : kCountNoSample];
 				}
+				if( back )
+					answer = paneLight;
+				else if( ok )
+					answer = paneLight + through * jahFogAlong( radiance, origin.y, dir, t, eyeDist );
 			}
 		}
 	}

@@ -50,7 +50,26 @@
 /// decode shades it with the scene's own lighting text. A hit on a MOVER or a
 /// RIGGED item never asks this function at all: the caches cannot hold it.
 /// ...and WHICH of the two answered (`source`: 1 the card, 2 the cascades, 0
-/// neither) — the photon view's Hits picture (PHOTON-VIEW-1) reads it.
+/// neither, kJahHitSourceBack the back-face law below) — the photon view's Hits picture (PHOTON-VIEW-1) reads it.
+/// THE BACK-FACE LAW (GATHER-TRUTH-1 stage 9b; the architect, 2026-12-08): the back of a one-sided surface is the inside
+/// of a solid - a ray that meets it is BLOCKED and the hit answers NO LIGHT: no direct, no emission, no bounce, no
+/// reflection - in EVERY reader (the store's own law, jah_voxel_ray.glsl's head; rule W). ONE test, every reader's: the
+/// triangle's WOUND normal along the ray, on an instance its material draws one-sided (GpuScene.h kGpuTwoSided: a
+/// CULL_NONE macroblock draws both faces, and both are its surface). A hit whose triangle names no near row (a far
+/// copy's, a slot with no geometry row) has no wound normal: never a back.
+const uint kJahHitSourceBack = 5u;   // (apart from every reader's own codes: the reflection's 3 sky, 4 screen)
+bool jahHitIsBack( uint slot, uint geom, uint prim, mat4x3 objectToWorld, vec3 dir )
+{
+	vec3 wound;
+	return ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u &&
+		   jahHitWoundNormal( slot, geom, prim, objectToWorld, wound ) && dot( wound, dir ) > 0.0;
+}
+/// ...of the hit jahHitSurf describes (a far copy's hit or one described by no geometry: never a back)
+bool jahHitSurfIsBack( vec3 dir )
+{
+	return jahHitSurf.valid && !jahHitSurf.far &&
+		   jahHitIsBack( jahHitSurf.slot, jahHitSurf.geom, jahHitSurf.prim, jahHitSurf.objectToWorld, dir );
+}
 // (THE MOVER HIT GATE IS DELETED, PHOTON-7 8A A3: four rays a hit against the movers alone, subtracting their occlusion from
 // the store's non-direct share because the store was built without them. Since A1 the store holds every mover at its
 // pose - its occlusion and its bounce are in the voxels and the cards - so the gate counted them twice, and its 4 m
@@ -58,6 +77,13 @@
 vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float footprint,
 					  bool mirror, out bool ok, out uint source )
 {
+	// THE BACK-FACE LAW (above): a sample of no light, ahead of every cache - the caller's hit as jahHitSurf describes it
+	if( jahHitSurfIsBack( dir ) )
+	{
+		ok = true;
+		source = kJahHitSourceBack;
+		return vec3( 0.0 );
+	}
 	{
 		// The card read restores the diffuse lobe's view term for THIS ray
 		// (PHOTON-CARDS-5): the viewer is where the ray came from.
@@ -172,13 +198,11 @@ vec3 jahHitMirrorContinue( vec3 P2, vec3 n2, vec3 L2, float footprint, out bool 
 	const uint geom3 = uint( jahRqGeometry( q3, true ) );
 	const vec2 bary3 = jahRqBary( q3, true );
 	const mat4x3 toWorld3 = jahRqObjectToWorld( q3, true );
-	vec3 wound3;
-	const bool known3 = jahHitWoundNormal( slot3, geom3, prim3, toWorld3, wound3 );
-	const bool back3 = known3 && dot( wound3, L3 ) > 0.0 && ( jahHitFlags( slot3 ) & kJahHitGpuTwoSided ) == 0u;
-	if( back3 || ( jahHitFlags( slot3 ) & kJahHitGpuSkinned ) != 0u )
-		return vec3( 0.0 );   // (the secondary's own rules: a back face, a rigged item answer none; a planar mirror is a
-							  // mirror's hit like any - its store, no further continuation: REFLECT-ESTIMATOR-1 3b)
-	const vec3 n3 = known3 ? ( dot( wound3, L3 ) > 0.0 ? -wound3 : wound3 ) : -L3;
+	vec3 n3;
+	const bool known3 = jahHitGeometricNormal( slot3, geom3, prim3, toWorld3, L3, n3 );
+	if( ( jahHitFlags( slot3 ) & kJahHitGpuSkinned ) != 0u )
+		return vec3( 0.0 );   // (the secondary's own rule: a rigged item answers none - a back face, the store read's law; a
+							  // planar mirror is a mirror's hit like any - its store, no further continuation: REFLECT-ESTIMATOR-1 3b)
 	const JahHitSurface mirrorHit = jahHitSurf;
 	jahHitSurf = JahHitSurface( slot3, geom3, prim3, bary3, toWorld3, carried + t3, false, known3 );
 	bool ok3 = false;
@@ -200,7 +224,7 @@ vec3 jahHitRadianceStore( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, floa
 	jahHitStoreCardFlat = ok && source == 1u ? jahCardPickFlat : vec3( 0.0 );   // (before the continuation reads its own card)
 	jahHitMirrorSlot = 0xFFFFFFFFu;
 	jahHitMirrorPart = vec3( 0.0 );
-	if( !jahHitTracedLobe )
+	if( !jahHitTracedLobe && source != kJahHitSourceBack )   // (a back reflects nothing: the law answers the hit whole)
 	{
 		bool answered;
 		const vec3 m = jahHitMirrorContinue( hitPos, normalize( hitNormal ), normalize( dir ), footprint, answered );
@@ -370,16 +394,15 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			const uint geom2 = uint( jahRqGeometry( q, true ) );
 			const vec2 bary2 = jahRqBary( q, true );
 			const mat4x3 toWorld2 = jahRqObjectToWorld( q, true );
-			vec3 wound;
-			const bool known = jahHitWoundNormal( slot2, geom2, prim2, toWorld2, wound );
-			const bool backFace = known && dot( wound, L2 ) > 0.0 && ( jahHitFlags( slot2 ) & kJahHitGpuTwoSided ) == 0u;
+			vec3 n2;
+			const bool known = jahHitGeometricNormal( slot2, geom2, prim2, toWorld2, L2, n2 );
 			// (a MOVER answers from the store like any hit since A1 - PHOTON-7 8A, A3/A4: the store holds it at its pose; a
 			// rigged item, whose bind pose is what the store holds without the ray tier's skin cache, answers none; a PLANAR
 			// MIRROR reflects - its store and one mirror ray, the read below, as unarmed: REFLECT-ESTIMATOR-1 3b, B2's
-			// armed mirror read 28.9 % under the store's own lobe integral when it answered none)
-			if( !backFace && ( jahHitFlags( slot2 ) & kJahHitGpuSkinned ) == 0u )
+			// armed mirror read 28.9 % under the store's own lobe integral when it answered none; a BACK FACE answers none
+			// by the store read's own law)
+			if( ( jahHitFlags( slot2 ) & kJahHitGpuSkinned ) == 0u )
 			{
-				const vec3 n2 = known ? ( dot( wound, L2 ) > 0.0 ? -wound : wound ) : -L2;
 				// (the second hit's read: its own store answer whole - its lobe's integral is the environment lobe)
 				const JahHitSurface first = jahHitSurf;
 				const bool tracedWas = jahHitTracedLobe;
@@ -391,9 +414,9 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 				const vec3 r2 = jahHitRadianceStore( slot2, o + L2 * t2, n2, L2, max( 2.0 * t2 * sqrt( alpha ), 1e-4 ),
 													 centre, ok2, src2 );
 				jahC2PickSpec = jahHitDirectPickSpec;   // (THE PICK: the secondary hit's own lamps' specular, inside r2)
-				// (8): each image component this hit holds - its mirror - kept at the BRDF draw's weight
+				// (8): each image component this hit holds - its mirror - kept at the BRDF draw's weight (a back holds none)
 				vec3 imageCut = vec3( 0.0 );
-				if( img.W > 0.0 )
+				if( img.W > 0.0 && src2 != kJahHitSourceBack )
 				{
 					const uint nE = jahEmitterCount();
 					for( uint i = 0u; i < nE; ++i )
@@ -457,14 +480,12 @@ vec3 jahHitSpecularLobeTraced( vec3 P, vec3 N, vec3 V, float carried, float roug
 			uint( jahRqCustomIndex( qi, true ) ) == m.mirror )
 		{
 			const float ti = jahRqT( qi, true );
-			vec3 wi;
-			const bool knownI = jahHitWoundNormal( m.mirror, uint( jahRqGeometry( qi, true ) ),
-												   uint( jahRqPrimitive( qi, true ) ),
-												   jahRqObjectToWorld( qi, true ), wi );
-			const bool backI = knownI && dot( wi, img.L ) > 0.0 && ( jahHitFlags( m.mirror ) & kJahHitGpuTwoSided ) == 0u;
-			if( !backI )
+			const uint geomI = uint( jahRqGeometry( qi, true ) ), primI = uint( jahRqPrimitive( qi, true ) );
+			const mat4x3 toWorldI = jahRqObjectToWorld( qi, true );
+			if( !jahHitIsBack( m.mirror, geomI, primI, toWorldI, img.L ) )   // (THE BACK-FACE LAW: a back shows no image)
 			{
-				const vec3 nI = knownI ? ( dot( wi, img.L ) > 0.0 ? -wi : wi ) : -img.L;
+				vec3 nI;
+				jahHitGeometricNormal( m.mirror, geomI, primI, toWorldI, img.L, nI );
 				const vec3 gk = jahCardLampLobe( m.mirror, o + img.L * ti, nI, -img.L, m.lamp );
 				const float qL = jahReflectFoldedPdf( S, N, V, img.L, alpha );
 				jahC2PickImage = w * gk *

@@ -590,14 +590,8 @@ vec3 fallbackRays( vec3 worldPos, vec3 worldNormal )
 		const uint geomIdx = uint( jahRqGeometry( rq, true ) );
 		const vec2 bary = jahRqBary( rq, true );
 		const mat4x3 toWorld = jahRqObjectToWorld( rq, true );
-		vec3 wound;
-		const bool known = jahHitWoundNormal( slot, geomIdx, prim, toWorld, wound );
-		if( known && dot( wound, d ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
-		{
-			taken += 1.0;   // a one-sided surface seen from behind: the inside of a closed shell holds no light
-			continue;
-		}
-		const vec3 hitN = known ? ( dot( wound, d ) > 0.0 ? -wound : wound ) : -d;
+		vec3 hitN;
+		const bool known = jahHitGeometricNormal( slot, geomIdx, prim, toWorld, d, hitN );
 		jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, tHit, false, known );
 		jahHitAreaSeq = uint( i ) * 83492791u;
 		bool ok = false;

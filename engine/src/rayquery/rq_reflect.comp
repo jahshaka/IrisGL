@@ -964,7 +964,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 	recSlot = 0u; recPrim = 0u; recGeom = 0u;
 	recBary = vec2( 0.0 );
 	recN = -L;
-	photonSource = 0u;   // 1 card, 2 voxels (jahHitRadianceStore); 3 the sky; 4 the screen
+	photonSource = 0u;   // 1 card, 2 voxels, kJahHitSourceBack a back (jahHitRadianceStore); 3 the sky; 4 the screen
 	// (1) THE SCREEN TRACE, where the chain runs one, and THE COIN'S EXPECTATION for EVERY sample (READ_B F2; the lead's
 	// round-3 ruling (i), built after the rest's tail diagnostic): a random choice between the screen's answer and the
 	// ray's, on the screen's vouch, is replaced by its MEAN - where the screen vouches fully (vouch 1) its answer alone,
@@ -1133,7 +1133,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 				vec3 hAlbedo, hEmissive;
 				float hRough;
 				vec4 hMetal;
-				if( c2 && ok && finite3( traced ) &&
+				if( c2 && ok && photonSource != kJahHitSourceBack && finite3( traced ) &&   // (a back reflects nothing)
 					jahHitMaterial( reflectFootprint( lobeAlpha, t ), hAlbedo, hEmissive, hRough, hMetal ) )
 				{
 					const vec3 c2part = jahHitSpecularLobeTraced( origin + L * t, normalize( hitN ), -L, t, hRough, hMetal, c2u );
@@ -1170,8 +1170,9 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 				}
 			}
 			// THE EMISSION THE BRDF's HIT FOUND (11-1b), where the NEE covers its direction (p_l( L ) > 0): read from
-			// the hit as the NEE reads its own (jahHitSurf is this hit's).
-			if( neeActive && nee.pdfB > 0.0 && !recFar && p.denoiser.w < 0.5 )
+			// the hit as the NEE reads its own (jahHitSurf is this hit's) - none at a BACK (the shared hit read's back-face
+			// law: the NEE's ray answers a back alike, below)
+			if( neeActive && nee.pdfB > 0.0 && !recFar && photonSource != kJahHitSourceBack && p.denoiser.w < 0.5 )
 				neeEb = jahNeeEmission( reflectFootprint( lobeAlpha, t ) );
 			neeThroughB = through;   // (the panes in front of this hit: the pair's components carry it, ruling 11)
 			// ...A RECORD's EMISSION (ruling 11'): where the pick is active the decode drops its own emissive and the delta
@@ -1192,7 +1193,7 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// ...AND THE IMAGES' COMPONENTS IT HOLDS (stage 3): each image whose mirror this hit is, its lamp's lobe here
 			// (jahCardLampLobe, the pick's own function) at ( 1 - w_b ), w_b against that image's own density p_k - never at
 			// a rigged hit, whose decode shades its own lamps (the NEE skips it alike: one component on both sides)
-			if( neeActive && !recFar && !decodeAlways && p.denoiser.w < 0.5 )
+			if( neeActive && !recFar && !decodeAlways && photonSource != kJahHitSourceBack && p.denoiser.w < 0.5 )
 			{
 				JahHitTableRef T = JahHitTableRef( JAH_HIT_TABLE );
 				const uint nE = jahEmitterCount();
@@ -1310,7 +1311,10 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			vec3 nN = -nee.L;
 			const bool nKnown = jahHitGeometricNormal( nSlot, nGeom, nPrim, nToWorld, nee.L, nN );
 			jahHitSurf = JahHitSurface( nSlot, nGeom, nPrim, nBary, nToWorld, neeT, false, nKnown );
-			if( neeImage )
+			if( jahHitSurfIsBack( nee.L ) && !jahHitAlwaysDecodes( nSlot ) )
+				;   // THE BACK-FACE LAW (jah_rq_hit_radiance.glsl): a back holds no emission and shows no image - as the
+					// BRDF's hit reads it (a rigged item's the decode shades on both sides: its record, the named residue)
+			else if( neeImage )
 			{
 				if( nSlot == neeMirror && ( jahHitFlags( nSlot ) & kJahHitGpuSkinned ) == 0u )
 					El = jahCardLampLobe( nSlot, origin + nee.L * neeT, nN, -nee.L, T.u[neeRow + 6u] );
@@ -1613,7 +1617,7 @@ void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf
 		imageStore( reflectSample, ivec3( tc, gEye ), jahRoundHalf( vec4( 0.0 ) ) );
 		imageStore( reflectNee, ivec3( tc, gEye ), jahRoundHalf( vec4( vec3( 0.0 ), s.hitDraw ) ) );
 		imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( st ), 0u, 0u ) );
-		photonHit( tc, photonSource == 1u ? kPhotonCard : photonSource == 2u ? kPhotonVoxel :
+		photonHit( tc, photonSource == 1u ? kPhotonCard : photonSource == 2u || photonSource == kJahHitSourceBack ? kPhotonVoxel :
 					   photonSource == 4u ? kPhotonScreen : kPhotonSky );
 		return;
 	}
@@ -1659,7 +1663,7 @@ void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf
 	imageStore( reflectSample, ivec3( tc, gEye ), jahRoundHalf( vec4( clamp( traced, vec3( 0.0 ), vec3( kMaxRadiance ) ), sampleT ) ) );
 	imageStore( reflectNee, ivec3( tc, gEye ), jahRoundHalf( vec4( clamp( s.nee, vec3( 0.0 ), vec3( kMaxRadiance ) ), s.hitDraw ) ) );
 	imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( st ), 0u, 0u ) );
-	photonHit( tc, photonSource == 1u ? kPhotonCard : photonSource == 2u ? kPhotonVoxel :
+	photonHit( tc, photonSource == 1u ? kPhotonCard : photonSource == 2u || photonSource == kJahHitSourceBack ? kPhotonVoxel :
 				   photonSource == 4u ? kPhotonScreen : kPhotonSky );
 }
 

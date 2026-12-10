@@ -25,7 +25,8 @@
 // cell's centre across - put some inside faces' gathers outside the room at a coarse cell's corner: VOXEL-R13 stage 0.)
 // A RAY'S ANSWER, the world caches' law (rq_card_gather.comp's head): a front face reads jahHitRadianceStore - THE
 // CASCADES ALONE: the cache is bound as its stand-ins with zero slots (the lead's R1 - the cards read the voxels, so a voxel
-// that read a card closed a loop; RayQueryTier::gatherVoxelSides), never Sourced -, a back face of a one-sided surface 0,
+// that read a card closed a loop; RayQueryTier::gatherVoxelSides), never Sourced -, a back face of a one-sided surface 0
+// (the shared hit read's back-face law),
 // a hit nothing shades no sample, a miss - an EXIT from the world's box (10-3 R4: it stopped at the reach) - the sky
 // over the ray's bin. THE WORLD, movers in it (kRayMaskStill | kRayMaskMover, PHOTON-7 8A A4: a mover is GI geometry,
 // in the store - a ray that hits it reads its voxels; the hit's own sun rays every caster).
@@ -269,15 +270,8 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 		const uint geomIdx = uint( jahRqGeometry( rq, true ) );
 		const vec2 bary = jahRqBary( rq, true );
 		const mat4x3 toWorld = jahRqObjectToWorld( rq, true );
-		vec3 wound;
-		const bool known = jahHitWoundNormal( slot, geomIdx, prim, toWorld, wound );
-		if( known && dot( wound, dir ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
-		{
-			jahGatherTake( sum, taken, paneLight, w, M );
-			++c[kCountBack];
-			continue;
-		}
-		const vec3 hitN = known ? ( dot( wound, dir ) > 0.0 ? -wound : wound ) : -dir;
+		vec3 hitN;
+		const bool known = jahHitGeometricNormal( slot, geomIdx, prim, toWorld, dir, hitN );
 		jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, tHit, false, known );
 		jahHitAreaSeq = floatBitsToUint( P.x ) * 73856093u ^ floatBitsToUint( P.z ) * 19349663u ^ uint( i ) * 83492791u;
 		bool ok = false;
@@ -290,7 +284,7 @@ vec3 jahSideGatherTlas( vec3 P, vec3 origin, vec3 n, inout uint c[9], out float 
 			continue;
 		}
 		jahGatherTake( sum, taken, paneLight + through * radiance, w, M );
-		++c[source == 1u ? kCountCard : kCountVoxel];
+		++c[source == 1u ? kCountCard : source == kJahHitSourceBack ? kCountBack : kCountVoxel];
 	}
 	++c[kCountTexels];
 	if( !( taken > 0.0 ) )

@@ -525,7 +525,7 @@ void main()
 			if( !decodeAlways )
 				radiance = paneLight + through * jahHitRadianceStore( far ? 0xFFFFFFFFu : hitSlot, origin + dir * tHit, hitN, dir,
 													  max( tHit * spread, 1e-4 ), false, ok, cacheSource );
-			source = cacheSource == 1u ? kGatherSrcCard : kGatherSrcVoxel;
+			source = cacheSource == 1u ? kGatherSrcCard : kGatherSrcVoxel;   // (a back - the read's law, no light - the store's)
 			if( decodeAlways || !ok || !finite3( radiance ) )
 			{
 				const vec3 hitPos = origin + dir * tHit;

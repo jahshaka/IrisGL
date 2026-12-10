@@ -25,7 +25,8 @@
 //     (jah_rq_hit_radiance.glsl): the hit instance's card first, the cascades where no card answers (the hit's own
 //     direct light computed at the hit, the store's bounce beside it);
 //   * a hit on a BACK face - a one-sided surface seen from behind (the TLAS disables facing culls: the ray stops on
-//     it) - is 0: the inside of a closed shell holds no light of its outside;
+//     it) - is 0: the inside of a closed shell holds no light of its outside (the shared hit read's BACK-FACE LAW,
+//     jah_rq_hit_radiance.glsl: one test for every reader; counted kCountBack);
 //   * a hit neither the card nor a cascade can shade is NO SAMPLE (the mean is over the rays that are);
 //   * a MISS is an EXIT: the ray runs to where it leaves the world's box (jah_world_exit.glsl: the traced instances'
 //     union; PHOTON-7 10-3 R4 - it stopped at "the reach", the outermost cascade's radius, and a sealed hall longer
@@ -249,17 +250,8 @@ void main()
 			const uint geomIdx = uint( jahRqGeometry( rq, true ) );
 			const vec2 bary = jahRqBary( rq, true );
 			const mat4x3 toWorld = jahRqObjectToWorld( rq, true );
-			vec3 wound;
-			const bool known = jahHitWoundNormal( slot, geomIdx, prim, toWorld, wound );
-			// A BACK FACE: the wound normal along the ray, on a surface its material draws one-sided (GpuScene.h
-			// kGpuTwoSided: a CULL_NONE macroblock draws both faces, and both are its surface)
-			if( known && dot( wound, dir ) > 0.0 && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
-			{
-				jahGatherTake( sum, taken, paneLight, w, M );
-				++c[kCountBack];
-				continue;
-			}
-			const vec3 hitN = known ? ( dot( wound, dir ) > 0.0 ? -wound : wound ) : -dir;
+			vec3 hitN;
+			const bool known = jahHitGeometricNormal( slot, geomIdx, prim, toWorld, dir, hitN );
 			jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, tHit, false, known );
 			jahHitAreaSeq = ( keyT.x * 73856093u ) ^ ( keyT.y * 19349663u ) ^ ( uint( i ) * 83492791u );
 			bool ok = false;
@@ -275,7 +267,7 @@ void main()
 				vec3 hAlbedo, hEmissive;
 				float hRough;
 				vec4 hMetal;
-				if( ok && finite3( radiance ) &&
+				if( ok && source != kJahHitSourceBack && finite3( radiance ) &&
 					jahHitMaterial( max( tHit * spread, 1e-4 ), hAlbedo, hEmissive, hRough, hMetal ) )
 				{
 					const uint h0 = jahAreaPcg( ( keyT.x * 2246822519u ) ^ ( keyT.y * 3266489917u ) ^
@@ -291,7 +283,7 @@ void main()
 				continue;
 			}
 			jahGatherTake( sum, taken, paneLight + through * radiance, w, M );
-			++c[source == 1u ? kCountCard : kCountVoxel];
+			++c[source == 1u ? kCountCard : source == kJahHitSourceBack ? kCountBack : kCountVoxel];
 			if( source == 1u && jahCardPicked < JAH_CARD_RECORDS )
 			{
 				const uvec4 atlas = jahCards[jahCardPicked].atlas;
