@@ -260,8 +260,7 @@ float jahSsrEnvelope( JahSsrMarch m, vec3 rayDir, vec3 toSurface, float maxDista
 }
 
 // THE ONE ESTIMATOR'S TRUST in a screen answer (PHOTON-7 stage 6; the lead's ruling after the rest's tail): inside the
-// ray trace a screen answer is the hit surface's own displayed radiance - toward the CAMERA, so the caller multiplies in
-// the share of it the reflecting point sees alike (jahSsrLobeOverlap, below) - and its VALIDITY is the on-surface test's (a
+// ray trace a screen answer is the hit surface's own displayed radiance and its VALIDITY is the on-surface test's (a
 // wrong surface is refused at any distance), so the screen's vouch keeps ONLY the terms with a measured reason - where
 // the screen's information ENDS, so the blend with the ray avoids a hard line: THE FRAME'S EDGE (12 % of it), THE END
 // OF THE MARCH'S RANGE (its last kEdgeSteps steps) and THE CAMERA REVERSAL (a ray turning back toward the eye meets,
@@ -289,52 +288,6 @@ float jahSsrVouchRays( JahSsrMarch m, vec3 rayDir, vec3 toSurface, float rangeGr
 float jahSsrFaceFade( float arrival )
 {
 	return smoothstep( 0.0, 0.2, arrival );
-}
-
-// THE SHARE OF A SCREEN HIT THE REFLECTING POINT SEES AS THE CAMERA DID (the lead's ruling, 2026-12-10). The previous
-// picture holds the hit's radiance toward the CAMERA; the reflection needs it toward the REFLECTING POINT. The two agree
-// for a view-independent (diffuse) hit and part by the specular lobe's view dependence (measured: a metal pane of
-// roughness 0.1 showed the camera pillar-1's reflection, 41 codes against 57 from the mirror point). The G-buffer holds
-// the hit's roughness but not its F0 or albedo, so EVERY hit is taken as specular - what the screen gives up the ray
-// answers, unbiased - and the screen keeps the share of the lobe the two viewers have in common: the normalised overlap
-// (the cosine similarity over incident directions) of the hit's lobe reflected toward each.
-// THE LOBE: the prepass's GGX (the fork's 200.BRDFs_piece_ps.any: alpha = the stored roughness, decoded as Ogre's and
-// this pass's alpha are: y x 0.999 + 0.001) as a spherical Gaussian in the half vector, exp( lh ( h.n - 1 ) ), its
-// sharpness from the NDF's own curvature at its peak: D( t ) / D( 0 ) = 1 - ( 2 / alpha^2 - 2 ) t^2 + ... against
-// 1 - lh t^2 / 2 gives lh = 4 / alpha^2 - 4 (0 at alpha 1, where GGX is uniform in h). Toward a viewer w ( c = w.n ) the
-// lobe over the incident direction is the half-vector lobe through the reflection's Jacobian 4 h.w: about
-// r = 2 c n - w with sharpness l = lh / ( 4 c ) = a / c, a = lh / 4 = ( 1 - alpha )( 1 + alpha ) / alpha^2.
-// THE OVERLAP of G_i = exp( l_i ( v.r_i - 1 ) ): with the sphere's int exp( v.q ) = 4 pi sinh |q| / |q|,
-// int G1 G2 = 4 pi e^( lm - l1 - l2 ) f( lm ) and int G_i^2 = 4 pi f( 2 l_i ), lm = | l1 r1 + l2 r2 |,
-// f( x ) = ( 1 - e^-2x ) / 2x, so rho = e^( -( l1 + l2 - lm ) ) f( lm ) / sqrt( f( 2 l1 ) f( 2 l2 ) ) <= 1
-// (Cauchy-Schwarz), = 1 exactly when the viewers coincide, at any roughness. Written without the large l's
-// cancellation: l1 + l2 - lm = a | w1 - w2 |^2 / ( c1 + c2 + s ), s = | c2 r1 + c1 r2 | (a reflection keeps distances:
-// | r1 - r2 | = | w1 - w2 |), lm = a s / ( c1 c2 ); the f's through their logs, the l's from a and the c's, so a
-// grazing c ( l -> inf ) gives 0, never a NaN. Checked against the GGX lobes' own overlap (D / 4 h.w, Monte Carlo,
-// 400 k directions, viewers 3-54 degrees apart): UNDER it up to alpha 0.5 - the Gaussian drops GGX's tails, the
-// conservative side, where the gloss is (0.06 vs 0.26 at alpha 0.3 and 54 degrees) - and over it by at most 0.06 from
-// alpha 0.7, where both are near 1 (0.99 vs 0.93 at alpha 0.9). A viewer behind the hit's normal sees no lobe: 0.
-// Cost: the hit's roughness (one texelFetch of a target the pass binds) and a few transcendentals a screen answer.
-float jahSsrLogSelf( float x, float logX )   // log f( x ); its series below 1e-2 (f( 0 ) = 1: alpha 1's uniform lobe)
-{
-	return x < 1e-2 ? log( 1.0 - x + x * x * ( 2.0 / 3.0 ) )
-					: log( 1.0 - exp( -2.0 * x ) ) - logX - log( 2.0 );
-}
-float jahSsrLobeOverlap( vec3 n, vec3 toEye, vec3 toOrigin, float storedRoughness )
-{
-	const float c1 = dot( toEye, n ), c2 = dot( toOrigin, n );
-	if( !( c1 > 0.0 && c2 > 0.0 ) )
-		return 0.0;
-	const float alpha = storedRoughness * 0.999 + 0.001;
-	const float a = 0.999 * ( 1.0 - storedRoughness ) * ( 1.0 + alpha ) / ( alpha * alpha );
-	const vec3 dw = toEye - toOrigin;
-	const float s = length( c2 * ( 2.0 * c1 * n - toEye ) + c1 * ( 2.0 * c2 * n - toOrigin ) );
-	const float d = a * dot( dw, dw ) / ( c1 + c2 + s );
-	const float logA = log( a ), logC1 = log( c1 ), logC2 = log( c2 );
-	const float l1 = a / c1, l2 = a / c2, lm = a * s / ( c1 * c2 );
-	return exp( -d + jahSsrLogSelf( lm, logA + log( s ) - logC1 - logC2 )
-				- 0.5 * jahSsrLogSelf( 2.0 * l1, log( 2.0 ) + logA - logC1 )
-				- 0.5 * jahSsrLogSelf( 2.0 * l2, log( 2.0 ) + logA - logC2 ) );
 }
 
 #endif   // JAH_SSR_SCENE_DEPTH

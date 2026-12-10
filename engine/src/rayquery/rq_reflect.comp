@@ -607,25 +607,18 @@ bool screenAnswer( EyeImage e, EyeImage before, vec3 world, vec3 L, vec3 V, ivec
 		   min( 2.0 * slope + kSsrSameSurfaceRel * hitDist, kSsrSameSurfaceCeil * hitDist ) ) )
 		return false;
 	float arrival = 0.0;
-	float seenAlike = 0.0;
 	{
 		vec3 hn = texelFetch( gBufNormals, ivec3( hitPx, gEye ), 0 ).xyz * 2.0 - 1.0;
 		if( dot( hn, hn ) > 1e-6 )
 		{
 			hn = normalize( hn );
-			const vec3 hnW = normalize( p.viewAxisX.xyz * hn.x + p.viewAxisY.xyz * hn.y + p.viewAxisZ.xyz * hn.z );
-			arrival = -dot( L, hnW );
-			// THE SHARE THE REFLECTING POINT SEES AS THE CAMERA DID (jahSsrLobeOverlap): the hit's lobe toward the eye
-			// (an orthographic eye's direction is its axis) against its lobe back along the ray, at the hit's roughness.
-			const vec3 toEye = e.perspective > 0.5 ? normalize( e.camPos - hitPos ) : -e.fwd;
-			seenAlike = jahSsrLobeOverlap( hnW, toEye, -L, texelFetch( gBufShadowRoughness, ivec3( hitPx, gEye ), 0 ).y );
+			arrival = -dot( L, normalize( p.viewAxisX.xyz * hn.x + p.viewAxisY.xyz * hn.y + p.viewAxisZ.xyz * hn.z ) );
 		}
 	}
 	// THE VOUCH (jah_ssr_march.glsl jahSsrVouchRays): the frame's edge, the march's range end, the camera reversal and
 	// the arrival - the terms with a measured reason; the raster envelope's distance and thickness fades are not the one
-	// estimator's (the on-surface test above is its validity) - times the share of the hit's displayed radiance the
-	// reflecting point sees alike (a glossy hit seen from elsewhere is the ray's to answer).
-	float vouch = jahSsrVouchRays( m, d, toSurface, 0.0 ) * jahSsrFaceFade( arrival ) * seenAlike;
+	// estimator's (the on-surface test above is its validity).
+	float vouch = jahSsrVouchRays( m, d, toSurface, 0.0 ) * jahSsrFaceFade( arrival );
 	if( !( vouch > coin ) )
 		return false;
 	// THE HIT LAST FRAME: a moving slot's previous pose (the object motion at the hit's texel, in this image), else
