@@ -46,7 +46,9 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// z = 1 = THE RELEASE this frame (REDS-C8, OgreRayQuery.cpp recordReflect: a rest that ran while an input was owed
 	/// would hold with none owed): every texel at rest RESUMES at once (rq_reflect.comp), so the held mean is taken on the
 	/// settled inputs alone, never across their path - what is shown walks to it a code a frame (stereo.y, the held
-	/// output: rq_reflect_filter.comp); 0 every other frame, w = the history's minimum blend
+	/// output: rq_reflect_filter.comp); -1 = THE OWED REST (MIRROR-REST piece 1): a rest that saw an input owed and has
+	/// not released - its texels also stop at 2N + kReflectStopSamples samples (rq_reflect_temporal.comp owedStop); 0
+	/// every other frame, w = the history's minimum blend
 	/// weight (the floor on 1/n — how long the temporal mean remembers).
 	vec4 knobs2;
 	/// The VIEW space's three axes in world space (the camera's orientation as

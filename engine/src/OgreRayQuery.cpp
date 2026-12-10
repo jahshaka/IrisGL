@@ -8159,6 +8159,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             pp.knobs2[2] = 1.0f;
             rv.restListFrame = rv.restFrames;
             rv.restAllStopped = false;
+        } else if (rv.restFrames > 0u && rv.restSawOwed && !rv.restReleased) {
+            // THE OWED REST (MIRROR-REST piece 1): its means are discarded at the release, so its texels also stop at
+            // 2N + kReflectStopSamples whatever their SE (rq_reflect_temporal.comp's owedStop): the first hold, and with
+            // it the release, comes at a counted sample, and ONE tail runs - the re-rest's. Set after the key is folded
+            // (the release's own word, never a reason to break the rest).
+            pp.knobs2[2] = -1.0f;
         }
         // THE WALK (REDS-C8 rulings 17, 17', 17'', 20; rq_reflect_walk.comp, recorded by walkShown after the composite):
         // from the frame the rest has every texel stopped (the picture the view would hold) the shown pixel is held and

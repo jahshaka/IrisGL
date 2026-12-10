@@ -459,12 +459,20 @@ void main()
 			const bool settled = v >= max( handOver ? jahRestHandOverLength( N ) : float( kReflectStopFrames ), p.alpha.w );
 			// A CAPPED TEXEL (its count at the field's ceiling) stops as it stands - the defect the trace counts.
 			const bool capped = st.v >= kReflectRestVCap;
+			// THE OWED REST's STOP (MIRROR-REST piece 1; SPECS/team/architect/DECISION-mirror-room-hold.md): a rest that
+			// SAW an input owed and has not released (knobs2.z -1, OgreRayQuery.cpp's release) releases at its first hold and
+			// re-rests every texel, its means discarded - its one job the settled neighbours the re-rest reads. So there a
+			// texel also stops once its hand-over and the stop's own confidence window are in (2N + kReflectStopSamples
+			// samples), whatever its SE: the first hold comes at a counted v, and ONE tail runs - the re-rest's, under the
+			// whole law. (Measured on jahlab's mirror-hold: the first tail ran 78 texels to the count's ceiling, 1,938 rest
+			// frames, all discarded at the release - spikes/mirror-rest/step1/STEP1.md.)
+			const bool owedStop = p.knobs2.z < -0.5 && v >= jahRestHandOverLength( N ) + kReflectStopSamples;
 			// THE STOP (B2's (e)): within the share for its last kReflectStopFrames frames AND across a window of
 			// kReflectStopSamples samples since it first came within it (jah_reflect_rest.glsl) - the window's samples stand
 			// across a frame out of the share (its frame count restarts); it closes only while not settled
 			const uint windowWas = window;
 			const uint stopWas = st.stop;
-			if( capped )
+			if( capped || owedStop )
 				st.stop = kReflectStopFrames;
 			else if( !( e <= share && settled && !reference ) )
 			{
@@ -481,8 +489,9 @@ void main()
 			}
 			// THE REST'S SAMPLE LAW's word (the final read's M1): the samples at which a texel STOPS, past rest frame 2N (the
 			// population word 9's need was taken over), their largest in word 10 of the rest - atomicMax, held across the
-			// rest's frames (the trace zeroes it up to 2N). A capped texel is not a stop by the law (it is counted apart).
-			if( JAH_HIT_ON && !capped && !reference && stopWas < kReflectStopFrames && st.stop >= kReflectStopFrames &&
+			// rest's frames (the trace zeroes it up to 2N). A capped texel is not a stop by the law (it is counted apart), nor
+			// an owed rest's.
+			if( JAH_HIT_ON && !capped && !owedStop && !reference && stopWas < kReflectStopFrames && st.stop >= kReflectStopFrames &&
 				uint( p.knobs2.x + 0.5 ) > 2u * uint( N + 0.5 ) )
 				atomicMax( jahHitBuf[8], uint( v ) );
 			if( window != windowWas )
