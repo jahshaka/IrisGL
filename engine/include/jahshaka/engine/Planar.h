@@ -15,29 +15,19 @@ namespace jahshaka { namespace engine {
 /// private shadow atlas render when `shadows` is on. A scene may hold any number of
 /// reflectors; only `budget` of them (the ones on screen, nearest first) render.
 /// budget == 0 disables the feature completely and costs nothing at all.
-/// THE REFLECTION CUTOFF'S FEATHER, and the only copy of it (DRAG-1 round 2,
-/// F13; moved here from EnginePrivate.h).
-///
-/// A scene carries a reflection ROUGHNESS CUTOFF — where a traced or marched
-/// reflection stops being worth its cost — and both arms ramp their confidence
-/// to zero across a band of this half-width around it: the traced half from full
-/// at `cutoff - kRayReflectFeather` to zero at `cutoff + kRayReflectFeather`,
-/// the marched half from full at `cutoff - kRayReflectFeather` to zero AT the
-/// cutoff. What one gives up the other's fallback takes through the same
-/// composite, so a floor whose roughness varies across it crossfades instead of
-/// stepping.
-///
-/// A CONSTANT and deliberately not a second dial: the cutoff says WHERE the
-/// technique stops being worth it (content), the feather only says that it stops
-/// smoothly (renderer). 0.1 is about two and a half times the +-0.04 that a
-/// roughness map's 8-bit quantisation can move a neighbouring pixel by, so the
-/// ramp is always wider than the noise it hides.
-///
-/// IT IS IN THE PUBLIC HEADER so that anything reasoning about the band reads
-/// the shipped number instead of copying it. It was private while only the
-/// renderer used it, and document.material_defaults — which asserts that the
-/// unauthored material's roughness CLEARS the band — had to carry a second 0.1
-/// that nothing would have updated.
+/// THE REFLECTION's HAND-OVER and its FEATHER, the only copies of them. The specular lobe has TWO estimators of ONE
+/// quantity: the traced reflection and the gather's rough-specular lobe. `kRayReflectHandover` is the PERCEPTUAL
+/// roughness where the first hands the lobe to the second: the trace's confidence runs from full at `handover -
+/// kRayReflectFeather` to zero at `handover + kRayReflectFeather` (no ray above that: a COST bound), the gather's lobe
+/// owns it whole from `handover - kRayReflectFeather` up. No on/off and no quality trade: a surface above it still
+/// reflects, through the lobe. THE ENGINE's NUMBER, never the document's (a World row until SSR-CUTOFF-REMOVE: a dial
+/// moving where the picture changes estimator is a switch on a material continuum); a tier column when the headset's
+/// ray budget asks. A measurement moves it through the arm `reflect.handover` (kArms: its default is this constant).
+/// ITS BITS ARE THE ONES EVERY SCENE WAS DRAWN WITH: 0.4 as the row's per cent reached the engine (40 x 0.01f, one ulp
+/// under the literal 0.4f), so moving it into the engine moved no picture. The FEATHER says only that the hand-over is
+/// SMOOTH: 0.1 is about two and a half times the +-0.04 a roughness map's 8-bit quantisation moves a neighbour by.
+/// IN THE PUBLIC HEADER so that what reasons about the band reads the shipped numbers (document.material_defaults).
+constexpr float kRayReflectHandover = 40 * 0.01f;
 constexpr float kRayReflectFeather = 0.1f;
 
 struct PlanarReflectionParams {

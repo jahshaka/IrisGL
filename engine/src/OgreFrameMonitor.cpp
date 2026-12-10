@@ -1827,6 +1827,12 @@ constexpr ArmDef kArms[] = {
       "the frames alone (it lands at launch + K, the render thread waiting for a scan not done by then). Read at each "
       "scan's launch. 0 = shipped.",
       true },
+    { ArmId::ReflectHandover, double(kRayReflectHandover), 0.0, 1.0,
+      "THE REFLECTION's HAND-OVER (SSR-CUTOFF-REMOVE; Planar.h kRayReflectHandover): the perceptual roughness where the "
+      "traced reflection hands the specular lobe to the gather's rough specular, each side feathered by "
+      "kRayReflectFeather - the trace's gate and the gather's lobe gate read it. 0 = the gather's lobe alone wherever a "
+      "surface is rougher than the feather; 1 = the trace on every surface (the rays' own reference). Was the World row "
+      "reflectionRoughnessCutoff (rough_spec, rough_lag, nee_pair, c2_pair). Shipped = the constant." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");

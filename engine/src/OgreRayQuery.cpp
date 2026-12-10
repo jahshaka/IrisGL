@@ -265,21 +265,7 @@ struct ScratchArena {
 
 // ---- R5: ray-traced reflections (PHOTON_SPEC §7 R5) ------------------------
 
-// THE GATE'S VALUE IS NOT HERE. It used to be, as `kRayReflectRoughness = 0.4f`,
-// documented as sitting "just above `ssrRoughnessCutoff`'s 0.35 default on
-// purpose" — and by the time lane SSR-3 read it, every part of that was wrong:
-// the constant was DEAD (RAYROW-1 made the cutoff the project's, read at the one
-// call site below), and the 0.35 it claimed to sit above was never a perceptual
-// number at all (the march compared it to an un-square-rooted GGX alpha, so it
-// was a band at perceptual 0.581, ABOVE this constant rather than below it).
-// Deleted with the second cutoff it described; there is one cutoff now and the
-// project owns it.
-
-// THE GATE'S FEATHER IS NOT HERE EITHER, and for a reason worth the line: since
-// lane SSR-3 the screen-space march fades over the SAME 0.1, so a copy of it in
-// this file would be two numbers one edit apart. `kRayReflectFeather` lives in
-// EnginePrivate.h, which both this TU and OgreChain.cpp already include, and its
-// note there says what each half does with it.
+// THE GATE's HAND-OVER AND FEATHER ARE NOT HERE: kRayReflectHandover and kRayReflectFeather (Planar.h), one copy each.
 /// THE MOVING MEMORY: Lumen's MaxFrames (r.Lumen.Reflections.Temporal.MaxFramesAccumulated, 12; PHOTON-7 stage 6 commit 6,
 /// LUMEN_VR_FACTS C7.2) - the temporal pass' window N = min( N c + 1, MaxFrames ), shortened by the clamp's confidence
 /// where the light or the reflected thing changed; one frame for a mirror whose hit draws nothing (the
@@ -1155,6 +1141,11 @@ private:
     const ArmRegistry *mArms = nullptr;
     bool arm(ArmId a, bool otherwise) const { return mArms ? mArms->on(a) : otherwise; }
     double armValue(ArmId a) const { return mArms ? mArms->value(a) : 0.0; }
+    /// THE REFLECTION's HAND-OVER (Planar.h kRayReflectHandover, the engine's one number): where the traced reflection
+    /// hands the lobe to the gather's - the trace's gate and the gather's lobe gate - moved only by the arm reflect.handover.
+    float reflectHandover() const {
+        return mArms ? float(mArms->value(ArmId::ReflectHandover)) : kRayReflectHandover;
+    }
     /// THE RAY ORIGIN'S DRAWN TERM for a view's ray jobs (READ_B F3; Mesh.h rayOriginDrawnFootprints, the one law): the
     /// pixel tolerance x the LOD bias over the view's switch band, x the bake's drift ratio, in sample footprints -
     /// SCALED by the measuring arm rays.originCut (1 shipped; the origin rows' controls: 0 = the float bound alone,
@@ -7781,10 +7772,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     pp.projParams[3] = kRayReflectFeather;
     pp.resolution[0] = float(traceW); pp.resolution[1] = float(traceH);
     pp.resolution[2] = float(fullW);  pp.resolution[3] = float(fullH);
-    // THE CUTOFF IS THE PROJECT'S (PostFxDesc::reflectionRoughnessCutoff) and the same
-    // one the screen-space march gates on since lane SSR-3; the engine only
-    // clamps it into the range a reflection means anything in.
-    pp.knobs[0] = std::min(std::max(view->chainDesc().reflectionRoughnessCutoff, 0.0f), 1.0f);
+    // THE HAND-OVER IS THE ENGINE's (kRayReflectHandover, Planar.h): the traced half is gated by it and its feather.
+    pp.knobs[0] = reflectHandover();
     // THE RAY'S LENGTH: THE ONE REACH RULE (detail::photonRayReach — the gather
     // reads the same function).
     pp.knobs[1] = detail::photonRayReach(
@@ -10380,15 +10369,13 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     in.depth = depthTex;
     in.shadowRough = shadowRoughTex;
     in.ownRough = ownRoughTex;
-    // THE ROUGH SPECULAR'S GATE (7-3): where the view TRACES its reflection, the reflection owns the lobe up to its
-    // cutoff less its feather (the composite's full confidence, rq_reflect_filter.comp's gate) and the probes' lobe is
+    // THE ROUGH SPECULAR'S GATE (7-3): where the view TRACES its reflection, the reflection owns the lobe up to the
+    // hand-over less its feather (the composite's full confidence, rq_reflect_filter.comp's gate) and the probes' lobe is
     // the environment term above it; a view with no traced reflection (Low, Medium, the march alone) takes the lobe
     // everywhere
     {
         const ChainDesc &cd = view->chainDesc();
-        in.roughGateFull = cd.rayReflect && cd.ssr > 0
-                               ? std::min(std::max(cd.reflectionRoughnessCutoff, 0.0f), 1.0f) - kRayReflectFeather
-                               : -1.0f;
+        in.roughGateFull = cd.rayReflect && cd.ssr > 0 ? reflectHandover() - kRayReflectFeather : -1.0f;
         in.roughGateRamp = kRayReflectFeather;
     }
     in.width = depthTex->getWidth();

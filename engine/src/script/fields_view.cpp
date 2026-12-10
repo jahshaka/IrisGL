@@ -81,7 +81,6 @@ const Table<PostFxDesc> &Record<PostFxDesc>::table()
         JAH_FIELD(PostFxDesc, ssrThickness).above(0).in("m"),
         JAH_FIELD(PostFxDesc, ssrIntensity).atLeast(0),
         JAH_FIELD(PostFxDesc, ssrMarchPhase).range(0, 2),
-        JAH_FIELD(PostFxDesc, reflectionRoughnessCutoff).range(0, 1),
         JAH_FIELD(PostFxDesc, refractions),
         JAH_FIELD(PostFxDesc, distortion),
         JAH_FIELD(PostFxDesc, distortionStrength).atLeast(0),

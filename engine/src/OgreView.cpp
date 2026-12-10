@@ -290,7 +290,6 @@ ChainDesc OgreView::chainDesc() const {
     d.ssrMarchPhase = mPostFx.ssrMarchPhase;
     d.ssrThickness   = mPostFx.ssrThickness;
     d.ssrIntensity   = mPostFx.ssrIntensity;
-    d.reflectionRoughnessCutoff = mPostFx.reflectionRoughnessCutoff;
     // RAY-TRACED REFLECTIONS (PHOTON_SPEC §7 R5).
     //
     // The RESOLUTION comes free with the same row: `ssr == 2` traces every

@@ -1213,21 +1213,6 @@ constexpr Ogre::uint8 kQueueDepthAnchorRenderQueue = kDistortionParticleRenderQu
 /// stays because MaterialRec and every loop over the slots use it.
 constexpr size_t kPbrTextureSlotCount = size_t(PbrTextureSlot::Count);
 
-/// HOW WIDE THE REFLECTION CUTOFF'S FEATHER IS, and it is ONE number for BOTH
-/// halves of a per-pixel reflection (owner, ledger §426; lane SSR-3 moved it
-/// here and gave the march its share). The cutoff itself is the project's
-/// (`ChainDesc::reflectionRoughnessCutoff`, the World panel's "Roughness Cutoff" row,
-/// in PERCEPTUAL roughness); this says only that the technique stops SMOOTHLY:
-///
-///   * the TRACED half runs from full confidence at `cutoff - kRayReflectFeather`
-///     to zero at `cutoff + kRayReflectFeather` (OgreRayQuery.cpp pushes it as
-///     `projParams.w`), because a ray may be spent above the cutoff and its
-///     answer crossfaded;
-///
-/// THE CONSTANT ITSELF LIVES IN THE PUBLIC HEADER (Types.h) since DRAG-1's
-/// second round: a suite that reasons about the band has to read the shipped
-/// number rather than copy it. This block is the renderer-side reading of it.
-
 // ---------------------------------------------------------------------------
 // What shape of compositor chain a view wants. Phase 1 carries only what every
 // view has always had; the effect switches (HDR + tonemap, bloom, SSAO, SMAA,
@@ -1409,10 +1394,6 @@ struct ChainDesc {
     /// A UNIFORM, never a shape term: the rule lives inside one shader and
     /// changing it must not rebuild a workspace.
     int   ssrMarchPhase = 0;
-    /// THE reflection roughness cutoff, in PERCEPTUAL roughness: the project's
-    /// one number for both the screen-space march and the traced ray
-    /// (PostFxDesc's note). A uniform, never a shape term.
-    float reflectionRoughnessCutoff = 0.4f;
     /// RAY-TRACED REFLECTIONS (PHOTON_SPEC §7 R5). SCREEN FIRST, RAYS FOR THE
     /// REST: the march keeps every pixel it is confident about and a ray fills
     /// only the rest — off screen, behind an occluder, past the edge fade, or
@@ -2202,7 +2183,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(TextureResidencyHold, "textures.residencyHold") /* every texture bind awaits its pixels while on (a test door, gi.card_build_late) */ \
     X(FrameIncompleteHold, "frames.incompleteHold") /* every scene's drawn frame is noted INCOMPLETE while on, term bit 4 (a test door, gi.card_build_late.window) */ \
     X(AheadPassOff, "shaders.aheadPassOff") /* no ahead pass and no request-only hit decode while a ray route is pending: the measuring arm of P3 (a test door, gi.route_landing) */ \
-    X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */
+    X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */ \
+    X(ReflectHandover, "reflect.handover") /* the perceptual roughness where the traced reflection hands the lobe to the gather's (kRayReflectHandover shipped) */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,

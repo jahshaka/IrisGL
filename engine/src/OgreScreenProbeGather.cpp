@@ -1914,7 +1914,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         // THE SETTLE: a restart zeroes it (the view's birth or an estimator change
         // is age 0; the scene's restart key moving is the rest), any other frame
         // — moving camera, moving geometry, held — counts one.
-        // ...and the VIEW'S chain parameters moving (GatherInputs::chainKey: the reflection's cutoff the rough gate
+        // ...and the VIEW'S chain parameters moving (GatherInputs::chainKey: the reflection's hand-over the rough gate
         // reads) are a restart too - a settings change restarts what it changes.
         const bool restart = v.age == 0u || in.restartKey != v.restartKey || in.chainKey != v.chainKey;
         v.restartKey = in.restartKey;

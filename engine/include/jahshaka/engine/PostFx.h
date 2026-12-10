@@ -378,38 +378,6 @@ struct PostFxDesc {
     ///
     /// It is a UNIFORM and not a graph change (ChainDesc::sameShape).
     int   ssrMarchPhase = 0;
-    /// THE REFLECTION ROUGHNESS CUTOFF, in PERCEPTUAL roughness (PHOTON_SPEC
-    /// §7 R5; owner, ledger §426). ONE number for BOTH sources of a per-pixel
-    /// reflection (lane SSR-3): below it the reflection is MARCHED in screen
-    /// space and, on a ray-capable machine, TRACED for whatever the screen
-    /// cannot see; above it the reflection probes' own prefiltered photograph
-    /// answers. A PER-PROJECT dial and not a renderer constant: above the cutoff
-    /// a reflection is a wide lobe and the probe's photograph is a good enough
-    /// integral of it, so a ray or a march per pixel buys a blurrier answer for
-    /// the same cost — but WHERE that point falls is a property of the content,
-    /// not of the renderer.
-    ///
-    /// THERE USED TO BE A SECOND ONE. `ssrRoughnessCutoff` (0.35) gated the
-    /// march, nothing in the document ever wrote it, and it was compared
-    /// against a G-buffer channel the march decoded with the pre-fork 16d8e29d4 (was 0043)
-    /// range and never square-rooted — so the band the frame applied was
-    /// perceptual 0.581, not 0.35 and not anything a user could read. It is
-    /// deleted; the march reads this field (OgreChain::updateSsr).
-    ///
-    /// THE TRANSITION IS FEATHERED, not a step, and BOTH SOURCES FADE OVER THE
-    /// SAME 0.1 (`kRayReflectFeather`, one constant in this header since
-    /// lane SSR-3 so the two cannot drift). The ray's confidence runs from full
-    /// at `cutoff - feather` to zero at `cutoff + feather`; the march's
-    /// roughness ramp runs from full at `cutoff - feather` to zero AT `cutoff`,
-    /// because the march is skipped above the cutoff and has nothing there to
-    /// fade. So a surface more than a feather below the cutoff keeps its screen
-    /// reflection whole, and one whose roughness varies across the cutoff — a
-    /// scratched floor — hands the pixel over through the existing confidence
-    /// composite with no seam. A constant, deliberately not a second dial.
-    ///
-    /// It is a UNIFORM, not a graph change: moving it must not rebuild a
-    /// workspace (see ChainDesc::sameShape).
-    float reflectionRoughnessCutoff = 0.4f;
     /// Re-render refractive materials (alphaMode Refractive) in a second pass
     /// that samples the opaque result. Costs nothing when no material is.
     bool  refractions = false;
@@ -562,7 +530,6 @@ struct PostFxDesc {
                ssrMaxDistance == o.ssrMaxDistance && ssrSteps == o.ssrSteps &&
                ssrMarchPhase == o.ssrMarchPhase &&
                ssrThickness == o.ssrThickness &&
-               reflectionRoughnessCutoff == o.reflectionRoughnessCutoff &&
                ssrIntensity == o.ssrIntensity &&
                refractions == o.refractions &&
                distortion == o.distortion &&

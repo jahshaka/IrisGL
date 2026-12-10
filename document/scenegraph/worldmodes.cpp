@@ -454,46 +454,6 @@ std::vector<Row> buildRows()
         out.push_back(r);
     }
     {
-        // THE ROUGHNESS CUTOFF (PHOTON_SPEC §7 R5; owner, ledger §426). It
-        // belongs beside the reflection rows because it is the one number that
-        // says where reflections stop being worth computing per pixel at all —
-        // the same lobe the row above marches and the ray tier traces.
-        //
-        // WHY IT IS A PROJECT'S NUMBER AND NOT THE RENDERER'S: above the cutoff
-        // a reflection is a wide lobe and a reflection probe's prefiltered
-        // photograph IS a good integral of it, so a ray or a march per pixel
-        // buys a blurrier answer for the same cost. Where that crossover falls
-        // depends on the CONTENT — a polished gallery and a weathered street
-        // stop being worth tracing at different roughnesses — and no constant
-        // can be right for both.
-        //
-        // The same value in EVERY tier column: it is not a quality trade (the
-        // cost of a tier is the resolution and whether rays run at all, both
-        // rows of their own), it is a description of the scene's surfaces. A
-        // tier change must not silently re-author it.
-        Row r;
-        r.id = "reflectionRoughnessCutoff";
-        r.label = "Roughness Cutoff";
-        r.group = "Reflections";
-        r.type = RowType::Int;
-        r.minValue = 5;
-        r.maxValue = 100;
-        r.tier[0] = 40; r.tier[1] = 40; r.tier[2] = 40; r.tier[3] = 40;
-        // WHAT THIS ROW DRIVES, and it is now BOTH sources (lane SSR-3). The
-        // screen-space march used to keep a cutoff of its own
-        // (`PostFxDesc::ssrRoughnessCutoff`, 0.35) that nothing in the document
-        // could write — and that the marcher compared against the G-buffer's GGX
-        // ALPHA without ever square-rooting it, so the band the frame applied
-        // was perceptual 0.581, a number nobody chose and nobody could read.
-        // That second cutoff is DELETED and the march takes this dial, so the
-        // tooltip may say the whole sentence again.
-        r.cost = "How rough a surface may be and still have its reflections computed per pixel — MARCHED in screen space and TRACED — in per cent. Below it the screen answers what it can see and a traced ray answers the rest; above it the voxel cone's blurred reflection (the sky where it escapes) answers, which for a rough surface is both cheaper and closer to the truth. The change is feathered: both the screen's march and the ray fade out over the same 10 points of this scale below the value, so a surface whose roughness varies across it has no seam in it. Raising it spends rays and marches on surfaces that will look much the same either way; lowering it hands more of the picture to the voxel cone.";
-        r.available = true;
-        r.get = [](const iris::ScenePtr &s) { return s->reflectionRoughnessCutoff; };
-        r.set = [](const iris::ScenePtr &s, int v) { s->reflectionRoughnessCutoff = v; };
-        out.push_back(r);
-    }
-    {
         Row r;
         r.id = "refractions";
         r.label = "Refractive Glass";

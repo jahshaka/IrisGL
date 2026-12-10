@@ -25,6 +25,6 @@ JAH_ENUM_NAMES(FrameCaptureState, {JAH_ENUMERATOR(FrameCaptureState, Idle), JAH_
 JAH_RECORD_COUNT(CameraDesc, 12);
 JAH_RECORD_COUNT(LookDesc, 2);
 JAH_RECORD_COUNT(ImageGrade, 12);
-JAH_RECORD_COUNT(PostFxDesc, 36);
+JAH_RECORD_COUNT(PostFxDesc, 35);
 
 }}}  // namespace jahshaka::engine::script

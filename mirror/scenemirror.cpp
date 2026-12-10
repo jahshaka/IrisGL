@@ -7679,9 +7679,6 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
             fx.ssr = !traced ? mSource->ssrMode : resolution == 1 ? 2 : resolution == 2 ? 1 : facts.reflectTrace;
         }
         fx.ssrMarchPhase  = qBound(0, mSource->ssrMarch, 2);
-        // Percent in the document, a fraction in the renderer — one conversion,
-        // here, so nothing downstream has to know which unit it is holding.
-        fx.reflectionRoughnessCutoff = float(mSource->reflectionRoughnessCutoff) * 0.01f;
         // Refraction "Auto" (the recommended default): the second scene pass and
         // its full-res copy only enter the graph while the scene actually holds a
         // refractive material, so the cost when unused is exactly zero. The flag

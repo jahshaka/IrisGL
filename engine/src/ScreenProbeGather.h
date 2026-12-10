@@ -464,8 +464,8 @@ struct GatherInputs {
     Ogre::TextureGpu *depth = nullptr;
     Ogre::TextureGpu *shadowRough = nullptr;
     Ogre::TextureGpu *ownRough = nullptr;
-    /// THE ROUGH SPECULAR'S GATE (PHOTON-7 stage 7, 7-3), in perceptual roughness: the view's TRACED REFLECTION's
-    /// cutoff less its feather - where the probes' lobe is the environment term whole (below it the reflection owns
+    /// THE ROUGH SPECULAR'S GATE (PHOTON-7 stage 7, 7-3), in perceptual roughness: the TRACED REFLECTION's hand-over
+    /// (kRayReflectHandover) less its feather - where the probes' lobe is the environment term whole (below it the reflection owns
     /// the lobe and its warm-up hands over to the material's cube) - and the gate's ramp below it; a view with no
     /// traced reflection: -1, the lobe everywhere.
     float roughGateFull = -1.0f;
@@ -536,9 +536,9 @@ struct GatherInputs {
     /// hold, which keeps `restKey`.
     unsigned long long restartKey = 0ull;
     /// THE VIEW'S CHAIN PARAMETERS THE ESTIMATE DEPENDS ON (PHOTON-7 stage 7, L2: a settings change is a change): the
-    /// rough specular's gate against the view's traced reflection (roughGateFull / roughGateRamp, from its chain's
-    /// reflection cutoff) and the quadrature door. A move RESTARTS the view's settle and breaks its rest and hold (the
-    /// held texel was gated by the old cutoff) - folded beside the scene's keys, never into them (it is the view's).
+    /// rough specular's gate against the view's traced reflection (roughGateFull / roughGateRamp, from the engine's
+    /// hand-over) and the quadrature door. A move RESTARTS the view's settle and breaks its rest and hold (the
+    /// held texel was gated by the old hand-over) - folded beside the scene's keys, never into them (it is the view's).
     unsigned long long chainKey = 0ull;
 
     /// THE PHOTON VIEW'S ScreenProbes OVERLAY (PHOTON-VIEW-1): the view's overlay
