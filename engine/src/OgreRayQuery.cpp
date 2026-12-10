@@ -1524,17 +1524,11 @@ private:
         uint32_t recordedDraw = 0u;
         unsigned long long restSerialSeen = 0ull;   ///< the changed-region list's last close read (B2: once each)
         unsigned restListCrossings = 0u;   ///< rest frames the changed-region list or a live brick mask was handed to the trace (status; B2)
-        /// THE RELEASE (REDS-C8): this rest ran while an input was owed (the cards' readers' work or the gather's picture
-        /// still moving), and the releases the view's rests took - each a re-rest once the view held with none owed
-        /// (status: RayQueryStatus::reflectRestReleases).
-        bool restSawOwed = false;
-        /// ...and the rest RELEASED already (REDS-C8 ruling 1: a rest that ran while inputs were owed re-rests ONCE per
-        /// still pose - an input owed in its re-rest never releases it again; cleared when the rest restarts)
-        bool restReleased = false;
+        /// (status: RayQueryStatus::reflectRestReleases - 0 since the settle rebuild's sub-step A deleted the release;
+        /// the field leaves with sub-step B)
         unsigned restReleases = 0u;
-        /// THE REST's N this view last recorded with (reflectRestLength): its hand-over is 2N rest samples
-        /// (jahRestHandOverLength), and past 2N rest frames every texel's composite is its rest mean (PHOTON-7 stage
-        /// 10-3, carrier 2: GiStatus::giAtRest waits for it)
+        /// THE REST's N this view last recorded with (reflectRestLength): GiStatus::giAtRest waits for 2N rest frames
+        /// (reflectRestPastHandOver; the settle rebuild's sub-step C makes giAtRest the arbiter's settled)
         unsigned restN = 0u;
         unsigned cameraCuts = 0u;           ///< camera cuts detected (N3: each one the histories cleared)
         /// This frame is a held one (finishReflect skips the temporal pass).
@@ -8100,108 +8094,25 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             rv.restListFrame = 0u;
             rv.restAllStopped = false;
         }
-        // THE RELEASE (REDS-C8, the lead's rulings: spikes/reds-c8/RULINGS.md 1-2; the cause: spikes/reds-c7/hold/DESIGN.md):
-        // the rest mean holds every sample since its last restart, and the per-texel restarts never see a SUB-QUANTUM card
-        // relight (OgreSurfaceCache.cpp's visible vs sub-quantum) nor the store's tail under the brick mark - so a rest
-        // that ran while its inputs still moved held a time-average over their PATH (two skies, two paths: 6 codes apart
-        // in a sealed room). Its inputs are the cards' readers' work (PhotonComponent::readersHoldOwed), the gather's
-        // picture and the OTHER REFLECTIONS (the screen half reads the lit picture: the panes and the mirror see each
-        // other) - settled only when the VIEW holds (measured: a release when the readers' owed fell left max 6; with the
-        // gather's hold, max 4; at the view's hold, max 3 = the bar - spikes/reds-c8/hold/D1-MEASURED.md). So a rest
-        // that SAW an input owed never holds: on the first frame it WOULD hold with none owed (every texel stopped, the
-        // gather held) it RELEASES instead - every texel at rest re-rests at once (knobs2.z: rq_reflect.comp) and its held
-        // mean is then a function of the scene and the eye. A release is a listed frame: every active count read before it
-        // stale. NO POP: the shown pixel walks a code a frame to the new picture (THE WALK below, rq_reflect_walk.comp);
-        // the walking pixels count as active, so the view holds once both the re-rest and the walk are done. The cost:
-        // one re-rest per still pose whose rest saw an input owed (+~205 frames
-        // on photon-sealed); none per eye (a stereo view never rests).
+        // THE VIEW's STOP WINDOWS (the settle rebuild, sub-step A: the arbiter's rule before its struct): a texel may count
+        // toward its stop only while no reader's work is owed (the cards' readers, PhotonComponent::readersHoldOwed) and
+        // the gather holds - knobs2.z, one uniform bit; closed, the accumulators go on (rq_reflect_temporal.comp). A store
+        // converging restarts nothing: the accumulator's window forgets it (jah_reflect_rest.glsl).
         const bool readersOwed = scene->photon().readersHoldOwed();
         const bool inputsOwed = readersOwed || (mGather && mGather->holds(key) && !mGather->heldFor(key));
-        if (rv.restFrames == 0u) rv.restSawOwed = rv.restReleased = false;
-        if (rv.restFrames > 0u && inputsOwed && !restReference && !rv.restReleased) rv.restSawOwed = true;
+        pp.knobs2[2] = inputsOwed ? 0.0f : 1.0f;
         if (rv.restFrames > 0u && listed) {
             rv.restListFrame = rv.restFrames;   // the texels it reached resume: every count before it is stale
             rv.restAllStopped = false;
             ++rv.restListCrossings;
         }
         // THE ACTIVE COUNT READ BACK (R1): a rest frame of THIS rest, after the last moved instance, that counted no
-        // texel still converging - every texel has stopped and the view holds. ...AND NO PIXEL STILL WALKING (REDS-C8
-        // ruling 24'): a frame of the walk's window counts only once the walk's own count reached its slot
-        // (HitView::walkersKnown) - the hold is declared only on a read-back that knows ZERO walkers.
+        // texel still converging - every texel has stopped and the view holds.
         if (rv.restFrames > 0u && restHits && restHits->restActiveTag != 0u &&
             (restHits->restActiveTag >> 20u) == (rv.restSession & 0xFFFu) &&
-            (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u &&
-            restHits->walkersKnown)
+            (restHits->restActiveTag & 0xFFFFFu) > rv.restListFrame && restHits->restActive == 0u)
             rv.restAllStopped = true;
-        // THE WALK's WINDOW OPENS (ruling 20 (a)) when every texel of the rest has stopped - the picture the view would hold
-        if (rv.restAllStopped) rv.walkAllowed = true;
-        // (the walk's place, the first frame of a walk holding the composite before anything moves: a release waits one
-        // frame for it - the re-rest moves the picture from its own first frame, 87 codes measured with the walk off)
-        const bool walkCan = walkTex && mWalkPipeline && !restReference && !arm(ArmId::ReflectHeldOutputOff, false);
-        // THE RELEASE (above): the rest that saw an input owed, every texel stopped, none owed now
-        if (rv.restSawOwed && !inputsOwed && !listed && rv.restAllStopped && rv.restFrames >= 2u &&
-            (rv.walkRan || !walkCan)) {
-            rv.restSawOwed = false;
-            rv.restReleased = true;   // (once per still pose: ruling 1)
-            listed = true;
-            ++rv.restReleases;
-            pp.knobs2[2] = 1.0f;
-            rv.restListFrame = rv.restFrames;
-            rv.restAllStopped = false;
-        }
-        // THE WALK (REDS-C8 rulings 17, 17', 17'', 20; rq_reflect_walk.comp, recorded by walkShown after the composite):
-        // from the frame the rest has every texel stopped (the picture the view would hold) the shown pixel is held and
-        // walked at most one display code a frame toward the live composite, so what changes a HELD picture - the
-        // release's re-rest, a relight's or a capture's re-rest after the hold (B2) - reaches the screen without a pop; a
-        // REAL CHANGE ends it AT ONCE, the live picture shows in its first frame (what moves, moves), and the walk stays
-        // off until the rest has stopped again (the convergence toward a changed truth at the estimator's own pace). Set AFTER the parameters' key is folded: the walk is the shown picture's, never a reason to
-        // break the rest. stereo.y = 0 none (nothing dispatched), 2 its first frame (the composite held), 1 the walk.
-        // THE REAL-CHANGE LIST (ruling 17': complete by code; THE SOURCE CLAUSE - this list and the rest's key are ONE SET:
-        // an input added to reflectRestKey / PhotonComponent::reflectionReadsKey, to the parameters' key above or to the
-        // changed-region close is a real change here through the same term; a change the reflection's rays never read but
-        // the RASTER shows joins OgreScene::rasterChangeSerial, never a term of its own here):
-        //  (1) THE VIEW's REST BROKEN (rv.restFrames 0): the eye bit for bit; the reflection rest key - a light write or
-        //      removal, every material edit (an emissive's included), giLightingSerial (a light or SKY write through
-        //      refreshGiLighting: the sky, the environment, the time of day), the cloud layer's GI, the field's
-        //      dispatches, a texture's arrival, a frame become complete, the material rows, the traced set; and every
-        //      parameter of the pass (the denoiser block: the fixed exposure, the screen trace's and the gate's knobs).
-        //  (2) A CLOSE CARRYING A SCENE CHANGE (pp.restLists.w: a mover's, an edit's, a lamp's or a card scene write's
-        //      region, an overflow - the sun's and the sky's bits included - a restart, a missed close).
-        //  (3) A MOVED INSTANCE (motion.w's own counters: a mover's slot or a pose moved in the last two frames - read
-        //      directly, so the measuring arm reflect.motion off does not hide one).
-        //  (4) THE RASTER-CHANGE SERIAL (ruling 17'' (b), OgreScene::rasterChangeSerial): what the picture shows but no
-        //      ray reads - an editor helper's item, material, transform or visibility; a decal; a DISTORTION particle
-        //      system live in the scene (every frame its clock runs: a warp, no coverage); the cloud sheet's scroll
-        //      (every frame it moves: its GI follows only at the capture cadence, OgreSky.cpp tickCloudClock); a clocked
-        //      material (a UV scroll or a custom shader piece reads the scene clock: every frame the clock runs - THE
-        //      WAIT IT KEEPS, ruling 22': a reflected clocked material is a real change, so while one draws the walk
-        //      never runs and a release waits for it, rtreflect.walk_real_change.clocked).
-        //      NOT ON IT (ruling 22'): a SCENE particle system or billboard set - it MARKS the pixels it covers in the
-        //      composite's alpha (OgreParticles.cpp markCoverage) and the walk shows those live, so the walk and the
-        //      release run under live particles.
-        // NOT A REAL CHANGE, and not here: the measured exposure, the tonemap, the looks and the AA profile all run AFTER
-        // the walk on its output (a change of them is never lagged); a distortion object holds no clock
-        // (JahDistortion_ps.glsl reads none: its edits are material edits, (1)); video textures: the engine has none.
-        // IT RUNS THROUGH an estimate converging: relights (B2's restHitKind 1, a sub-quantum relight), the readers'
-        // owed work, the release's re-rest - none of them is on the list.
-        {
-            scene->tickRasterClock();   // (after this frame's particle simulation: ruling 20 (d))
-            const unsigned long long raster = scene->rasterChangeSerial();
-            const bool realChange = rv.restFrames == 0u || pp.restLists[3] > 0.5f || rv.framesSinceMoverMoved <= 2u ||
-                                    rv.framesSincePoseMoved <= 2u || raster != rv.rasterSerialSeen;
-            rv.rasterSerialSeen = raster;
-            // AFTER A REAL CHANGE THE WALK STAYS OFF until the rest has stopped again (ruling 20 (a): a lamp edit's bounce
-            // converges at the estimator's own pace, never a code a frame; the walk smooths only what changes a HELD
-            // picture - the release's re-rest, a refinement after the hold)
-            if (realChange) rv.walkAllowed = false;
-            // (the measuring arms, walkCan: reflect.heldOutputOff - neither held nor walked, the re-rest shown at once;
-            // the rest's reference - the rest's own mean shown unwalked)
-            const bool walkOn = !realChange && rv.walkAllowed && walkCan;
-            rv.walkMode = !walkOn ? 0u : rv.walkRan ? 1u : 2u;
-            rv.walkRan = false;
-            if (restHits && rv.walkMode != 0u) restHits->walkOpenFrame = frameNow();   // (its walkers read back: 24')
-            pp.stereo[1] = float(rv.walkMode);
-        }
+        scene->tickRasterClock();   // (after this frame's particle simulation)
         // THE REST'S TWO PATHS (kReflectRestRaysCap's note): the TILE pass traces every batching texel at k a frame, the
         // rest's first frame's work on fewer texels; the COMPACT pass (kReflectCompactTexels) takes the tail, its rays a
         // frame the rest's count / kReflectRestTailDivisor - the count fixed from this rest's first read-back that
@@ -8232,9 +8143,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         // ...AND THE CACHE OWES THE READERS NOTHING (PHOTON-7 stage 10, (1) (ii): readersHoldOwed): the stop's one decision
         // taken, its work done, no relight's report in flight - the rest runs across a sub-quantum relight, so a hold
         // must wait until the late reading says whether it moved a code (the gather's own rule)
-        // ...AND NO RELEASE OWED (REDS-C8: a rest that saw an input owed holds only after its release)
-        hold = rv.restFrames > 0u && !listed && !rv.restSawOwed &&
-               (restReference ? rv.restFrames > 4096u : rv.restAllStopped) && !readersOwed;
+        hold = rv.restFrames > 0u && !listed && (restReference ? rv.restFrames > 4096u : rv.restAllStopped) &&
+               !readersOwed;
         pp.knobs2[0] = restBreak ? -1.0f : float(rv.restFrames);   // (< 2^20: exact)
         // THE REST'S SEQUENCE BASE (the shader adds each sample's number v; kReflectRestSequence).
         // (the reference arm's value 2 takes a disjoint rest sequence: two references measure their own noise)

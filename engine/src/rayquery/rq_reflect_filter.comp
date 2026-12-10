@@ -11,8 +11,9 @@
 //   of each texel's surface against this pixel's: an edge's texels on the other surface carry nothing) - its count N and
 //   its temporal standard deviation sigma = the root of the history's luma variance (stored centred by the temporal
 //   pass, denoiser space). AT REST
-//   the rest's answer composed (the frozen moving mean handed over to the rest mean, jah_reflect_rest.glsl) and sigma
-//   := the REST MEAN'S STANDARD ERROR (the luminance stop tightens as it converges; jahRestReach is deleted).
+//   the texel's accumulator (jah_reflect_rest.glsl: seeded from the moving mean) and sigma := the spread until its
+//   standard error falls under the moving mean's, then that error's share of it (the luminance stop tightens as it
+//   converges: answerAt).
 //   THE KERNEL: LUMEN'S SUPPORT AND WEIGHTS, ENOUGH TAPS FOR A PIPELINE WITHOUT TSR (the lead's ruling on commit 7):
 //   the support is the lobe's projected footprint, Lumen's 8 saturate( 8 r ) full-resolution pixels (r the perceptual
 //   roughness) - filtering inside the lobe's own footprint leaves the expected image as it is - times the COMPOSED lobe's
@@ -166,52 +167,28 @@ Answer answerAt( ivec2 t )
 		a.n = sc.N;
 		return a;
 	}
-	// AT REST: the frozen moving history H and the rest mean M composed; sigma from H's variance handed over to
-	// the rest mean's standard error (the second moment of its samples' denoiser-space luma kept beside it, over its v
-	// samples - both in the denoiser space, commit 8).
+	// AT REST: THE ACCUMULATOR (jah_reflect_rest.glsl: at v = 0 its seed, the frozen moving history H). Its sigma: the
+	// moving pass's - the per-sample spread - scaled by how far the accumulator's standard error has fallen under the
+	// moving mean's own, spread / sqrt( 2 N - 1 ) (the exponential mean's at blend 1 / N): sigma = min( spread, SE sqrt(
+	// 2 N - 1 ) ) - the spread itself until the grown window passes the moving one, so the frame the camera stops filters
+	// as the moving frame did, then the luminance stop tightens as the accumulator converges (ONE RULE FOR EVERY READ OF
+	// A VARIANCE, the lead's ruling after the moment's defects: from the residual-carrying moment, never the 16-bit store
+	// alone, whose m2 - mean^2 cancels below ~2 % relative noise).
 	const vec4 Hr = imageLoad( historyPrev, ivec3( t, gEye ) );
 	const float Hn = jahStateUnpack( imageLoad( statePrev, ivec3( t, gEye ) ).xy ).N;
 	const bool hasH = finite3( Hr.xyz ) && Hn > 0.0;
 	const float v = float( sc.v );
 	if( !hasH && !( v > 0.0 ) )
 		return a;
-	const float N = max( p.stereo.w, 1.0 );
-	// A TEXEL WITH NO REST SAMPLE PAST THE HAND-OVER IS NO SAMPLE (PHOTON-7 stage 10-3; L8 R2, L1: the gather's law at
-	// the hold, rq_probe_integrate.comp): its frozen moving history H is the PATH's estimate - which frames traced before
-	// the rest began, set by the scene's rest timing and so by another view's state (the resize history's row: the glossy
-	// floor's reflection, 14,978 px) - so once the rest is past its hand-over length (the rest frame p.knobs2.x, one
-	// sample a frame) a texel still holding none answers nothing: the composite's weight 0, the probe or the sky answers.
-	// ...UNLESS IT RESUMED (PHOTON-7 8B, B2): a texel resumed at rest this frame (a per-texel break: its composed answer
-	// taken into its history, its rest restarted at v = 0) holds the answer it showed - not the path's; dropping it to the
-	// probe or the sky flashed the mirror 98 codes for a frame (rtreflect.lamp_step_held's eref, frames 143-161, the first
-	// rest frames past 2N)
-	if( !( v > 0.0 ) && p.knobs2.x >= jahRestHandOverLength( N ) && !sc.resume )
-		return a;
-	const vec3 answer = jahRestAnswer( hasH ? Hr.xyz : vec3( 0.0 ), hasH, M.xyz, v, N );
-	if( !finite3( answer ) )
-		return a;
+	const JahRestStats rs = jahRestRead( M, Hr, hasH, v );
 	a.ok = true;
-	a.d = jahToDenoise( clamp( answer, vec3( 0.0 ), vec3( kMaxRadiance ) ) );
-	const float sigmaH = hasH ? sqrt( max( Hr.w, 0.0 ) ) : 0.0;   // (H's alpha: the moving variance)
-	float se = 0.0;
-	if( v >= 1.0 )
-	{
-		// (the rest half's w is the second moment of the samples' denoiser-space luma, commit 8: the SE is in the space)
-		// ONE RULE FOR EVERY READ OF A VARIANCE (the lead's ruling after the moment's defects): it is taken from the
-		// residual-carrying moment - the stop's own jahRestErrorD - never from the 16-bit store alone, whose m2 - mean^2
-		// cancels below ~2 % relative noise (here the luminance edge-stop's sigma: it read 0, floored at 0.001).
-		JahRestStats rs;
-		rs.M = M.xyz;
-		rs.m2 = finite1( M.w ) ? M.w : 0.0;
-		rs.res = jahRestHasResidual( v, hasH, N ) && finite3( Hr.xyz ) && finite1( Hr.w ) ? Hr : vec4( 0.0 );
-		se = jahRestErrorD( rs, v );
-	}
-	a.sigma = hasH ? mix( sigmaH, se, jahRestHandOverWeight( v, N ) ) : se;
+	a.d = jahToDenoise( rs.M );
+	const float spread = sqrt( jahRestVarD( rs ) );
+	a.sigma = v >= 1.0 ? min( spread, jahRestErrorD( rs, v, Hn ) * sqrt( 2.0 * max( Hn, 1.0 ) - 1.0 ) ) : spread;
 	a.n = ( hasH ? Hn : 0.0 ) + v;
 	return a;
 }
-/// THE WRITE OF WHAT IS SHOWN: this frame's answer (w the feather; 0 = none, the probe's). The no-pop walk across a rest's
-/// re-rest is the composite's (rq_reflect_walk.comp, REDS-C8 ruling 17: the shown pixel, after the composite).
+/// THE WRITE OF WHAT IS SHOWN: this frame's answer (w the feather; 0 = none, the probe's).
 void jahShow( ivec2 px, vec4 live )
 {
 	imageStore( ssrReflection, ivec3( px, gEye ), jahRoundHalf( live ) );

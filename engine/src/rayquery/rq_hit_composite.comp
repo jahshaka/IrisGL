@@ -23,7 +23,7 @@
 //     and the fold takes the WHOLE sample, vouch x screen + ray share x ray); the run's
 //     HEAD folds the whole run into the texel's rest mean, in that order, by the fold
 //     the trace makes of the caches' answers (jah_reflect_rest.glsl jahRestFold), in
-//     the denoiser space the trace ran at (the list's words 5 and 6).
+//     the denoiser space the trace ran at (the list's word 5).
 //
 // A record the decode could not shade (w = 0: a material HlmsAtom serves no twin
 // for, a stale slot) takes the dropped record's answer: the reflection's sample
@@ -150,17 +150,15 @@ void main()
 				return;
 		}
 		gExposure = uintBitsToFloat( jahHitBuf[5] );
-		const float N = uintBitsToFloat( jahHitBuf[6] );
 		JahReflectState st = jahStateUnpack( imageLoad( stateCur, at3 ).xy );
-		// THE TEXEL'S REST MEAN AS THE TRACE LEFT IT (rq_reflect.comp's batch: the same three stores, the same rule)
+		// THE TEXEL'S ACCUMULATOR AS THE TRACE LEFT IT (rq_reflect.comp's batch: the same stores, the same rule; its
+		// window's moving count N_mov the frozen half's state)
 		const vec4 Hr = imageLoad( historyPrev, at3 );
-		const bool hasH = finite3( Hr.xyz ) && jahStateUnpack( imageLoad( statePrev, at3 ).xy ).N > 0.0;
+		const float Nmov = jahStateUnpack( imageLoad( statePrev, at3 ).xy ).N;
+		const bool hasH = finite3( Hr.xyz ) && Nmov > 0.0;
 		const vec4 Mt = imageLoad( historyCur, at3 );
 		uint v = st.v;
-		JahRestStats rs;
-		rs.M = v > 0u && finite3( Mt.xyz ) ? Mt.xyz : ( hasH ? Hr.xyz : vec3( 0.0 ) );
-		rs.m2 = v > 0u && finite1( Mt.w ) ? Mt.w : 0.0;
-		rs.res = jahRestHasResidual( float( v ), hasH, N ) && finite3( Hr.xyz ) && finite1( Hr.w ) ? Hr : vec4( 0.0 );
+		JahRestStats rs = jahRestRead( Mt, Hr, hasH, float( v ) );
 		float restT = st.hitT;
 		const uint last = min( jahHitBuf[0], capacity );
 		uint lost = 0u;
@@ -212,7 +210,7 @@ void main()
 				++lost;
 				continue;
 			}
-			jahRestFold( rs, clamp( sampleJ, vec3( 0.0 ), vec3( kMaxRadiance ) ), float( v ) );
+			jahRestFold( rs, clamp( sampleJ, vec3( 0.0 ), vec3( kMaxRadiance ) ), float( v ), Nmov );
 			++v;
 			restT = v > 1u && restT > 0.0 ? max( restT + ( tj - restT ) / float( v ), 1e-3 ) : tj;
 		}
@@ -221,8 +219,7 @@ void main()
 		if( v > st.v )
 		{
 			imageStore( historyCur, at3, jahRoundHalf( vec4( rs.M, rs.m2 ) ) );
-			if( jahRestHasResidual( float( v ), hasH, N ) )
-				imageStore( historyPrev, at3, jahRoundHalf( rs.res ) );
+			imageStore( historyPrev, at3, jahRoundHalf( rs.res ) );
 			st.v = v;
 			st.hitT = restT;
 			imageStore( stateCur, at3, uvec4( jahStatePack( st ), 0u, 0u ) );

@@ -1,39 +1,35 @@
-// THE REFLECTION'S REST, PER TEXEL (PHOTON-2 round 2: R1 + G1-G6; PHOTON-7 stage 6 commit 8, PREFLIGHT_R section 3) -
-// one text for the trace, the temporal pass, the filter and the break's compose pass.
+// THE REFLECTION'S REST, PER TEXEL (the settle rebuild, SPECS/team/architect/DECISION-settle-rebuild.md section 1, sub-step
+// A) - one text for the trace, the temporal pass, the write-back, the filter and the break's compose pass.
 //
-// AT REST the moving history H stays FROZEN in the half the trace reads (`historyPrev`) and the other half
-// (`historyCur`) holds the REST MEAN M of the texel's own rest samples (rgb = M, w = its second moment); the counts are
-// the state texel's (jah_reflect_state.glsl): H's moving count N, carried into the rest half, and v = the rest samples
-// M holds - a frame that gave the texel no sample adds none (G1). The answer is COMPOSED AT THE READ (G2):
-//   O = lerp( H, M, w( v ) ),  w( v ) = 1 - ( 1 - v / 2N )^2 for v < 2N, then 1
-// (N = the gather's settle of the moving history's MaxFrames 12, 19) - the hand-over drains the motion lag at fix F1's
-// starting rate (w'( 0 ) = 1 / N) and EASES OUT over 2N samples; the held answer is M alone. A texel with no moving
-// history, or a fixed estimator, takes M from its first rest sample.
-// M IS A MEAN IN THE DENOISER SPACE (commit 8: the moving mean is one - Lumen's D( c ) = c / ( 1 + E L / 10 ) - so a
-// linear rest mean stepped by the Jensen gap when the hand-over ended), stored as its linear image D^-1( M ) like the
-// moving history; its w the second moment of the samples' denoiser-space luma (the moving history's alpha, the same
-// quantity). THE STORES ARE ERROR-FED (jahRestFold): what a 16-bit store loses of the running mean and of the moment is
-// carried into the next fold, so neither drifts however many samples it takes (round to nearest drops an increment
-// under half a unit in the last place, and drops it UNEVENLY: 0.71 codes dark at 512 samples, P1) - the residual lives in
-// the FROZEN HALF once the hand-over is done (no reader composes H past 2N: zero bytes, PREFLIGHT_R section 9 W5), and
-// a texel with no moving history keeps it there from its first sample.
-// THE STOP (the lead's levers (i) + (ii), and the share rule after the SE floor's diagnostic): M goes on accumulating
-// PER TEXEL until ITS OWN rest mean's standard error (the denoiser space's, the space the filter combines its taps in)
-// is within ITS SHARE for kReflectStopFrames frames. A pixel p's displayed SE is sqrt( sum w_i^2 SE_i^2 ) / W_p carried
-// to display codes by its slope (the denoiser space's to linear luma, then jahDisplayCodes: the exact slope of the
-// view's exposure, grade, film curve and sRGB encode at its value), over the filter's fixed rest taps (W_p = the
-// centre's 1 + sum w_i; Q_p = sum of the squared weights of those whose answer has a variance - a centre ray's has
-// none): it is under ONE CODE when every such tap's SE is under W_p / sqrt( Q_p ) codes - sqrt( n_eff ), >= 1 as
-// ( sum w )^2 >= sum w^2. A texel feeds several pixels, so its share is the MIN over the pixels that read it (the
-// filter's atomic min, binding 51): then EVERY pixel's displayed SE is under one code whatever its neighbours' n_eff
-// and slopes, and NO TEXEL WAITS ON ANOTHER (the rule (ii) it replaces stopped a texel on its pixel's combined SE, and
-// one whose stopped neighbours kept a 4-7 code SE never could: measured on photon-glass, its own SE 0.09 codes at
-// v 35,901 under a displayed 1.18).
-// Then the texel STOPS tracing (R1), and the view holds when every texel has stopped. There
-// is NO SAMPLE CAP (K_max 512 deleted): a texel's count saturates only at its 16-bit field, a CAPPED texel - stopped,
-// counted (the hit list's word 3, RayQueryStatus::reflectRestCapped) as the defect reading it is, never a deadline (the
-// denoiser bound's guarantee, sigma^2 <= mu (10 - mu), needs 10^4 (10 - mu) / mu samples: 42 s to 38 min at four a
-// frame - PREFLIGHT_R section 3).
+// ONE ACCUMULATOR A TEXEL. At rest the half the trace reads (`historyPrev`) is frozen and the other (`historyCur`) holds
+// the accumulator: rgb = its mean (linear, the image's), w = the second moment of its samples' denoiser-space luma. The
+// counts are the state texel's (jah_reflect_state.glsl): N_mov = the moving history's count, the frozen half's state; v
+// = the rest samples folded since the texel's inputs last changed (a frame that gave the texel no sample adds none).
+// THE SEED: before its first rest sample the accumulator IS the moving history H - its mean, its second moment (H's
+// alpha is a CENTRED variance: plus its own luma squared) - and from that sample on the frozen half holds the stores'
+// residual (below): H is consumed into the seed, never composed.
+// THE WINDOW: sample v + 1 folds in with the blend 1 / W, W = max( N_mov, 1 + v / 2 ). At v = 0 that is the moving
+// estimator's own blend 1 / N_mov (stopping cannot step: moving, stereo and the first still frame are one recurrence);
+// once 1 + v / 2 passes N_mov the window grows, its weights linear in the sample's index (w_i = 2 i / ( v ( v + 1 ) )),
+// so what was folded before sample v0 keeps the weight v0 ( v0 + 1 ) / ( v ( v + 1 ) ) ~ ( v0 / v )^2: an input that
+// was still converging is FORGOTTEN quadratically (a cumulative mean kept it at v0 / v). The price: n_eff =
+// 3 v ( v + 1 ) / ( 2 ( 2 v + 1 ) ) >= 3 v / 4. THE SHOWN ANSWER IS THE ACCUMULATOR, always (no hand-over, no second
+// mean): v = 0 shows H, which is the seed.
+// THE ACCUMULATOR IS A MEAN IN THE DENOISER SPACE (Lumen's D( c ) = c / ( 1 + E L / 10 ), the moving mean's space), stored
+// as its linear image D^-1( M ) like the moving history. THE STORES ARE ERROR-FED (jahRestFold): what a 16-bit store
+// loses of the running mean and of the moment is carried into the next fold, so neither drifts however many samples it
+// takes (round to nearest drops an increment under half a unit in the last place, and drops it UNEVENLY: 0.71 codes dark
+// at 512 samples, P1).
+// THE STOP (the lead's levers (i) + (ii), the share rule): the accumulator goes on PER TEXEL until ITS OWN standard error
+// (jahRestErrorD: the denoiser space's, the space the filter combines its taps in) is within ITS SHARE for
+// kReflectStopFrames frames, across a window of kReflectStopSamples samples, while the view's stop windows are open
+// (knobs2.z: no reader's work owed, the gather held). A pixel p's displayed SE is sqrt( sum w_i^2 SE_i^2 ) / W_p carried
+// to display codes by its slope (jahDisplayCodes), over the filter's taps (W_p = the centre's 1 + sum w_i; Q_p = sum of
+// the squared weights of those whose answer has a variance): it is under ONE CODE when every such tap's SE is under W_p /
+// sqrt( Q_p ) codes. A texel feeds several pixels, so its share is the MIN over the pixels that read it (the filter's
+// atomic min, binding 51). Then the texel STOPS tracing (R1), and the view holds when every texel has stopped. A texel
+// whose count reaches its 16-bit field is CAPPED - stopped, counted (the hit list's word 3,
+// RayQueryStatus::reflectRestCapped) as the defect reading it is.
 #ifndef JAH_REFLECT_REST_GLSL
 #define JAH_REFLECT_REST_GLSL
 
@@ -57,37 +53,46 @@ const uint kReflectRestVCap = 65535u;
 /// THE REST'S SAMPLE SEQUENCE (commit 8): a rest sample's index is the rest sequence's base (knobs.z at rest) plus the
 /// sample's own number v - per SAMPLE, never per frame, so the k samples of a frame's batch and a dropped record's retry
 /// are each the sequence's next, and a held answer is a function of the scene and the eye.
-/// THE HAND-OVER'S LENGTH in rest samples (2N) and its eased weight.
-float jahRestHandOverLength( float N )
+/// THE WINDOW (law 1): the divisor sample vPrev + 1 folds in with - the moving count until the grown window passes it.
+float jahRestWindow( float vPrev, float Nmov )
 {
-	return 2.0 * max( N, 1.0 );
+	return max( Nmov, 1.0 + 0.5 * vPrev );
 }
-float jahRestHandOverWeight( float v, float N )
+/// THE STANDARD ERROR's FACTOR (law 3): SE^2 = var x this, over v >= 1 samples. In the grown window it is EXACT: the sum
+/// of the squared weights 2 ( 2 v + 1 ) / ( 3 v ( v + 1 ) ) = 2 / ( 3 W ) x ( 1 + 1 / ( 2 v ) ), W the last fold's
+/// window ( v + 1 ) / 2 (the design's 2 / ( 3 W ) alone is under it by 1 / ( 2 v )); while the window is the moving
+/// count it is over the exponential mean's 1 / ( 2 N - 1 ) for N >= 2 (engine.settle_window_law proves both, the seed's
+/// own error included, over the state's whole N field).
+float jahRestSeFactor( float v, float Nmov )
 {
-	const float x = 1.0 - min( v / jahRestHandOverLength( N ), 1.0 );
-	return 1.0 - x * x;
-}
-/// A CACHE REFINEMENT AT REST (PHOTON-7 8B, B2): a texel reached at rest by an ESTIMATE CONVERGING alone (rq_reflect.comp
-/// restHitKind 1: a card's capture, relight or card-to-card round, a scroll's slab, the store's bricks relighting on a close
-/// that lists no scene change) re-rests like any resume, and the SHOWN PIXEL follows its re-convergence at most one display
-/// code a frame (rq_reflect_walk.comp: the composite's walk, REDS-C8 ruling 17' - the texel-space walk of the shown answer
-/// it replaces was bounded in the reflection's own codes, not the pixel's).
-/// THE COMPOSED ANSWER (G2): the hand-over from the frozen history H (`hasH`: the texel carried one) to the rest mean
-/// M of v samples, the rest mean after it.
-vec3 jahRestAnswer( vec3 H, bool hasH, vec3 M, float v, float N )
-{
-	if( v <= 0.0 )
-		return H;
-	if( hasH && v < jahRestHandOverLength( N ) )
-		return mix( H, M, jahRestHandOverWeight( v, N ) );
-	return M;
+	return 2.0 / ( 3.0 * jahRestWindow( v - 1.0, Nmov ) ) * ( 1.0 + 0.5 / max( v, 1.0 ) );
 }
 
 #ifdef JAH_REFLECT_DENOISE_GLSL
-/// THE REST'S RUNNING STATISTICS (commit 8; the includer has jah_reflect_denoise.glsl and its exposure first): the
-/// stored mean `M` (linear, the image's) and the moment `m2` (the denoiser-space luma's, the image's), and `res` - what
-/// their stores lost (the denoiser-space mean's rgb, the moment's w), carried into the next fold.
+/// THE ACCUMULATOR'S RUNNING STATISTICS (the includer has jah_reflect_denoise.glsl and its exposure first, and
+/// jah_rq_finite.glsl): the stored mean `M` (linear, the image's) and the moment `m2` (the denoiser-space luma's, the
+/// image's), and `res` - what their stores lost (the denoiser-space mean's rgb, the moment's w), carried into the next fold.
 struct JahRestStats { vec3 M; float m2; vec4 res; };
+/// THE ACCUMULATOR AS ITS HALVES HOLD IT: `Mt` the rest half, `Hr` the frozen half (the moving history H while v = 0 -
+/// `hasH`: the texel carried one - then the stores' residual), v the rest samples. At v = 0 it is THE SEED: H's mean and
+/// its second moment (its centred variance plus its luma squared), no residual; a texel with no H starts empty (its first
+/// fold's window is 1: it takes its first sample whole).
+JahRestStats jahRestRead( vec4 Mt, vec4 Hr, bool hasH, float v )
+{
+	JahRestStats s;
+	if( v >= 1.0 )
+	{
+		s.M = finite3( Mt.xyz ) ? clamp( Mt.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
+		s.m2 = finite1( Mt.w ) ? Mt.w : 0.0;
+		s.res = finite3( Hr.xyz ) && finite1( Hr.w ) ? Hr : vec4( 0.0 );
+		return s;
+	}
+	s.M = hasH ? clamp( Hr.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
+	const float LH = jahDenoiseLuma( jahToDenoise( s.M ) );
+	s.m2 = hasH ? ( finite1( Hr.w ) ? max( Hr.w, 0.0 ) : 0.0 ) + LH * LH : 0.0;
+	s.res = vec4( 0.0 );
+	return s;
+}
 /// WHAT A 16-BIT STORE KEEPS OF x, built from the float's bits: the nearest fp16 value (ties to even), as an fp32 the
 /// rgba16f store holds exactly - so the store rounds nothing whatever its own rounding, and the residual below carries
 /// the whole error. MEASURED (PHOTON-7 stage 6, the reference diagnostic): unpackHalf2x16( packHalf2x16( x ) ) did not
@@ -103,30 +108,17 @@ float jahHalf1( float x )
 	return sign( x ) * uintBitsToFloat( ( u + 0x00000FFFu + ( ( u >> 13u ) & 1u ) ) & 0xFFFFE000u );
 }
 vec3 jahHalf3( vec3 x ) { return vec3( jahHalf1( x.x ), jahHalf1( x.y ), jahHalf1( x.z ) ); }
-/// Whether the frozen half holds the residual: once no reader composes H - past the hand-over, or with no H - for EVERY
-/// texel, by its count alone (a texel's draw can turn from the fixed estimator to the lobe at rest, its throw settling:
-/// the residual's validity may never depend on which it is). Before it, a fixed estimator keeps its plain mean in H
-/// (every reader then composes M) and a lobe keeps H itself.
-bool jahRestHasResidual( float v, bool hasH, float N )
+/// ONE SAMPLE INTO THE ACCUMULATOR: the running mean and moment, blend 1 / jahRestWindow( vPrev, Nmov ), in the denoiser
+/// space - exactly from what the stores hold plus what they lost - and the stores' new values and residual.
+void jahRestFold( inout JahRestStats s, vec3 sampleLin, float vPrev, float Nmov )
 {
-	return v >= 1.0 && ( !hasH || v >= jahRestHandOverLength( N ) );
-}
-/// ONE SAMPLE INTO THE REST MEAN: the running mean and moment over vPrev + 1 samples in the denoiser space - exactly
-/// from what the stores hold plus what they lost - and the stores' new values and residual.
-void jahRestFold( inout JahRestStats s, vec3 sampleLin, float vPrev )
-{
-	const float v = vPrev + 1.0;
 	const vec3 sD = jahToDenoise( clamp( sampleLin, vec3( 0.0 ), vec3( kMaxRadiance ) ) );
 	const float sL = jahDenoiseLuma( sD );
-	vec3 MD = sD;
-	float q = sL * sL;
-	if( vPrev > 0.0 )
-	{
-		MD = jahToDenoise( s.M ) + s.res.xyz;
-		q = s.m2 + s.res.w;
-		MD += ( sD - MD ) / v;
-		q += ( sL * sL - q ) / v;
-	}
+	const float W = jahRestWindow( vPrev, Nmov );
+	vec3 MD = jahToDenoise( s.M ) + s.res.xyz;
+	float q = s.m2 + s.res.w;
+	MD += ( sD - MD ) / W;
+	q += ( sL * sL - q ) / W;
 	MD = max( MD, vec3( 0.0 ) );
 	s.M = jahHalf3( clamp( jahFromDenoise( MD ), vec3( 0.0 ), vec3( kMaxRadiance ) ) );
 	s.m2 = jahHalf1( max( q, 0.0 ) );
@@ -134,15 +126,22 @@ void jahRestFold( inout JahRestStats s, vec3 sampleLin, float vPrev )
 	// unbiased, the next order, and not carried)
 	s.res = vec4( jahHalf3( MD - jahToDenoise( s.M ) ), jahHalf1( q - s.m2 ) );
 }
-/// THE REST MEAN'S STANDARD ERROR over v samples, in the DENOISER space's luma (the spatial filter's sigma at rest) and
-/// carried to LINEAR luma by the space's slope at the mean (dL / dL_D = 1 / ( 1 - E L_D / 10 )^2). 0 for v < 1.
-float jahRestErrorD( JahRestStats s, float v )
+/// THE ACCUMULATOR'S PER-SAMPLE SPREAD: the variance of its samples' denoiser-space luma (the moment less the mean's
+/// square, from the residual-carrying stores: the 16-bit store alone cancels below ~2 % relative noise).
+float jahRestVarD( JahRestStats s )
+{
+	const float LD = jahDenoiseLuma( jahToDenoise( s.M ) + s.res.xyz );
+	return max( s.m2 + s.res.w - LD * LD, 0.0 );
+}
+/// THE ACCUMULATOR'S STANDARD ERROR over v samples (law 3), in the DENOISER space's luma (the spatial filter's sigma at
+/// rest); 0 for v < 1.
+float jahRestErrorD( JahRestStats s, float v, float Nmov )
 {
 	if( !( v >= 1.0 ) )
 		return 0.0;
-	const float LD = jahDenoiseLuma( jahToDenoise( s.M ) + s.res.xyz );
-	return sqrt( max( s.m2 + s.res.w - LD * LD, 0.0 ) / v );
+	return sqrt( jahRestVarD( s ) * jahRestSeFactor( v, Nmov ) );
 }
+/// The denoiser space's slope at the mean (dL / dL_D = 1 / ( 1 - E L_D / 10 )^2): a denoiser-space SE to linear luma.
 float jahDenoiseSlopeAt( float LD )
 {
 	const float k = 1.0 - LD * ( JAH_DENOISE_EXPOSURE / kDenoiserTonemapRange );

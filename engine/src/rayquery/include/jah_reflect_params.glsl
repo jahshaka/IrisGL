@@ -39,14 +39,12 @@ layout( set = 0, binding = 1 ) uniform Params
 	/// world units, z = the frame index (the sample sequence's only input),
 	/// w = THE NEE (PHOTON-7 11-1b; the arm reflect.nee) (the cascades bound are the hit set's: JahHitParams).
 	vec4 knobs;
-	/// x = THE REST FRAME k, 1..N on a frame the view rests (PHOTON-2 1e, fix F1: the gather's rule — a rest mean handed
-	/// over from the frozen moving history, rq_reflect_temporal.comp), 0 while it moves, y = the
+	/// x = THE REST FRAME k, 1..N on a frame the view rests (the accumulator seeded from the frozen moving history,
+	/// jah_reflect_rest.glsl), 0 while it moves, y = the
 	/// drawn surface's bound in sample footprints (Types.h rayOriginDrawnFootprints) - the RAY ORIGIN's
 	/// (jah_ray_origin.glsl, at the point's Euclidean distance from its eye),
-	/// z = 1 = THE RELEASE this frame (REDS-C8, OgreRayQuery.cpp recordReflect: a rest that ran while an input was owed
-	/// would hold with none owed): every texel at rest RESUMES at once (rq_reflect.comp), so the held mean is taken on the
-	/// settled inputs alone, never across their path - what is shown walks to it a code a frame (stereo.y, the held
-	/// output: rq_reflect_filter.comp); 0 every other frame, w = the history's minimum blend
+	/// z = 1 = THE VIEW's STOP WINDOWS ARE OPEN (OgreRayQuery.cpp recordReflect: no reader's work owed, the gather held):
+	/// only then may a texel count toward its stop (rq_reflect_temporal.comp), w = the history's minimum blend
 	/// weight (the floor on 1/n — how long the temporal mean remembers).
 	vec4 knobs2;
 	/// The VIEW space's three axes in world space (the camera's orientation as

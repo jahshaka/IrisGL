@@ -340,26 +340,25 @@ void main()
 	// THE CHANCE the trace drew with: the surface's (jahReflectCentreChance - no throw, no history).
 	const float centreChance = jahReflectCentreChance( alpha );
 	// THE MEMORY FOLLOWS THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's
-	// message, reflectNee.w); the rest's centreOnly below keeps the primary's (it is the trace's draw)
+	// message, reflectNee.w)
 	const float hitDraw = imageLoad( reflectNee, ivec3( tc, gEye ) ).w;
 	const float maxFrames = jahReflectMaxFrames( jahReflectComposedChance( centreChance, finite1( hitDraw ) ? hitDraw : 0.0 ),
 												 maxFramesLobe );
 	const vec3 curD = hasCurrent ? jahToDenoise( clamp( resolved.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) : vec3( 0.0 );
 
-	// ---- AT REST: THE REST CONVERGES PER TEXEL, THEN HOLDS (PHOTON-2 round 2: R1, G1-G3, G6; commit 8; jah_reflect_rest.glsl)
-	// The frozen moving history H is this texel's `historyPrev` (from the second rest frame the ping-pong does not flip)
-	// and its rest mean M lives in place in `historyCur` (the state's v = the rest samples it holds). THE TRACE FOLDS ITS
-	// BATCH (the rest's k rays a frame) into M in place, up to the first ray that needs a RECORD; this pass folds the
-	// frame's SAMPLE - that record's, or the one ray of a frame without a batch (the first rest frame, a fixed estimator,
-	// the reference arm) - by the same fold (G1: a frame with none adds none), and then, for every texel still
-	// converging, makes the frame's STOP test: the rest mean's standard error under one output code for
-	// kReflectStopFrames frames in a row (once the hand-over is done) stops it - the trace skips it; the view holds when
-	// no texel is left (OgreRayQuery.cpp). The ANSWER is composed at every read, lerp( H, M, w( v ) ). A texel with no
-	// moving history (a disocclusion at the stop) or whose draw is the centre ray every frame takes the plain mean of its
-	// rest samples. A RESUMING texel (G6: a moved instance crossed its ray) takes THE MOVING RULE this frame from its
-	// composed answer (the count it holds, the box's clamp and confidence - never one raw sample: G4) into both halves,
-	// its stop count cleared: its rest restarts from there. No firefly bound: the denoiser space bounds a sample's weight
-	// (every sample's luma in [0, 10)).
+	// ---- AT REST: ONE ACCUMULATOR PER TEXEL, THEN IT HOLDS (the settle rebuild, sub-step A; jah_reflect_rest.glsl)
+	// The frozen half `historyPrev` holds the moving history H until the texel's first rest sample (from the second rest
+	// frame the ping-pong does not flip), then the stores' residual; the accumulator lives in place in `historyCur` (the
+	// state's v = the rest samples it holds), SEEDED from H and windowed by H's count N_mov. THE TRACE FOLDS ITS BATCH
+	// (the rest's k rays a frame) into it in place, up to the first ray that needs a RECORD; this pass folds the frame's
+	// SAMPLE - that record's, or the one ray of a frame without a batch (the first rest frame, the reference arm) - by the
+	// same fold (G1: a frame with none adds none), and then, for every texel still converging, makes the frame's STOP
+	// test: its standard error within its share for kReflectStopFrames frames in a row, while the view's stop windows are
+	// open (knobs2.z), stops it - the trace skips it; the view holds when no texel is left (OgreRayQuery.cpp). The ANSWER
+	// is the accumulator. A RESUMING texel (G6: a moved instance crossed its ray) takes THE MOVING RULE this frame from it
+	// (the count it holds, the box's clamp and confidence - never one raw sample: G4) into both halves, its stop count
+	// cleared: its rest restarts from there. No firefly bound: the denoiser space bounds a sample's weight (every
+	// sample's luma in [0, 10)).
 	const float restK = p.knobs2.x;
 	History hs = historyNone(), hh = historyNone();
 	bool resumed = false;
@@ -371,12 +370,11 @@ void main()
 		const bool hasSample = s.w > 0.0 && finite3( s.xyz );
 		const vec3 sample1 = hasSample ? clamp( s.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
 		const float N = max( p.stereo.w, 1.0 );
-		// H = the frozen moving history (its count: the frozen half's state); M = the rest half in place, its v rest
-		// samples the state's (the first rest frame: v = 0).
+		// H = the frozen moving history (its count N_mov: the frozen half's state); the accumulator in the rest half in
+		// place, its v rest samples the state's (the first rest frame: v = 0).
 		const float Hn = ownPrev.N;
 		const vec4 Hr = imageLoad( historyPrev, ivec3( tc, gEye ) );
 		const bool hasH = finite3( Hr.xyz ) && Hn > 0.0;
-		const vec3 H = hasH ? clamp( Hr.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
 		const vec4 Mt = imageLoad( historyCur, ivec3( tc, gEye ) );
 		const bool reference = p.rest.y > 0.5;
 		if( reference && hasSample )
@@ -388,29 +386,20 @@ void main()
 			imageStore( restReference, ivec3( tc, gEye ), vec4( R0.xyz + ( sample1 - R0.xyz ) / n, n ) );
 		}
 		const float vPrev = float( st.v );
-		const bool centreOnly = centreChance >= 1.0;
-		JahRestStats rs;
-		rs.M = vPrev > 0.0 && finite3( Mt.xyz ) ? Mt.xyz : H;
-		rs.m2 = vPrev > 0.0 && finite1( Mt.w ) ? Mt.w : 0.0;
-		rs.res = jahRestHasResidual( vPrev, hasH, N ) && finite3( Hr.xyz ) && finite1( Hr.w ) ? Hr : vec4( 0.0 );
+		JahRestStats rs = jahRestRead( Mt, Hr, hasH, vPrev );
 		if( st.resume )
 		{
 			if( !hasSample )
 				return;   // a resume with no answer: the texel's rest restarts next frame, as it stands
-			// THE COMPOSED ANSWER IS THIS TEXEL'S HISTORY for the moving rule below (the surface's, in place) - what it
-			// SHOWS. (A card-only reach re-rests like any resume: the shown pixel's walk, rq_reflect_walk.comp, carries
-			// its re-convergence to the screen at a code a frame - REDS-C8 ruling 17', B2's texel walk deleted.) The
-			// stop window restarts with the rest.
-			const vec3 sofar = jahRestAnswer( H, hasH, rs.M, vPrev, N );
+			// THE ACCUMULATOR IS THIS TEXEL'S HISTORY for the moving rule below (the surface's, in place) - what it SHOWS.
+			// The stop window restarts with the rest.
 			window = 0u;
 			imageStore( restWindow, ivec3( tc, gEye ), uvec4( 0u ) );
 			if( vPrev > 0.0 || hasH )
 			{
 				hs.ok = true;
-				hs.d = jahToDenoise( sofar );
-				// (its variance: the rest samples' - the per-sample spread, not the mean's - else none known)
-				const float eR = jahRestErrorD( rs, vPrev );
-				hs.var = vPrev >= 2.0 ? eR * eR * vPrev : 0.0;
+				hs.d = jahToDenoise( rs.M );
+				hs.var = jahRestVarD( rs );   // (the per-sample spread, as the moving history's alpha)
 				hs.n = ( hasH ? Hn : 0.0 ) + vPrev;
 				hs.hitT = st.hitT;
 			}
@@ -427,49 +416,47 @@ void main()
 			float v = vPrev;
 			if( hasSample && st.v < kReflectRestVCap )
 			{
-				jahRestFold( rs, sample1, vPrev );
+				jahRestFold( rs, sample1, vPrev, Hn );
 				v = vPrev + 1.0;
 				// (the rest's mean length: the rest samples' own running mean)
 				st.hitT = vPrev > 0.0 && st.hitT > 0.0 ? max( st.hitT + ( s.w - st.hitT ) / v, 1e-3 ) : s.w;
 				st.v = uint( v );
 				imageStore( historyCur, ivec3( tc, gEye ), jahRoundHalf( vec4( rs.M, rs.m2 ) ) );
-				if( jahRestHasResidual( v, hasH, N ) )
-					imageStore( historyPrev, ivec3( tc, gEye ), jahRoundHalf( rs.res ) );   // the stores' residual (jahRestFold)
-				else if( centreOnly )
-					imageStore( historyPrev, ivec3( tc, gEye ), jahRoundHalf( vec4( rs.M, 0.0 ) ) );   // the plain mean: every reader composes M
+				imageStore( historyPrev, ivec3( tc, gEye ), jahRoundHalf( rs.res ) );   // the stores' residual (jahRestFold)
 			}
 			if( !( v >= 1.0 ) )
-				return;   // nothing in the rest mean yet
-			// THE STOP (R1; jah_reflect_rest.glsl): the texel's OWN rest mean's standard error (the denoiser space's)
-			// within its share - the strictest over the pixels that read it of each one's slice of the one-code display
-			// budget - counted over consecutive frames once the hand-over is done (a texel with no hand-over: once
-			// kReflectStopFrames samples are in). The filter measured the share last frame (restShare); where no pixel
-			// measured it (the first rest frame, a texel no pixel reads with a variance) the share is one code at its
-			// own value.
-			const bool handOver = hasH && !centreOnly;
-			const vec3 answer = jahRestAnswer( handOver ? H : rs.M, hasH, rs.M, v, N );
+				return;   // no rest sample yet: the accumulator is its seed
+			// THE STOP (R1; jah_reflect_rest.glsl): the texel's OWN standard error (the denoiser space's) within its share -
+			// the strictest over the pixels that read it of each one's slice of the one-code display budget - counted
+			// over consecutive frames once kReflectStopFrames samples are in, while the view's stop windows are open. The
+			// filter measured the share last frame (restShare); where no pixel measured it (the first rest frame, a texel
+			// no pixel reads with a variance) the share is one code at its own value.
+			const vec3 answer = rs.M;
 			// (no pixel measured it: the whole code at its own value)
 			const float LD = jahDenoiseLuma( jahToDenoise( clamp( answer, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) );
 			const float share = gShareRaw != 0xFFFFFFFFu
 									? uintBitsToFloat( gShareRaw )
 									: 1.0 / max( jahDisplayCodes( jahDenoiseLuma( answer ), jahDenoiseSlopeAt( LD ) ), 1e-12 );
-			const float e = jahRestErrorD( rs, v );
+			const float e = jahRestErrorD( rs, v, Hn );
 			// (and never before ONE FULL CYCLE of the hits' time-stratified area draw where the hit table holds an area
 			// light: p.alpha.w = its S samples, 0 without - 11-2 (2): a stop never judges a stream it has not seen whole)
-			const bool settled = v >= max( handOver ? jahRestHandOverLength( N ) : float( kReflectStopFrames ), p.alpha.w );
+			const bool settled = v >= max( float( kReflectStopFrames ), p.alpha.w );
+			// THE VIEW's STOP WINDOWS (knobs2.z, the arbiter's rule before its struct: no reader's work owed, the gather
+			// held): closed, no texel counts toward its stop - its accumulator goes on
+			const bool stopsOpen = p.knobs2.z > 0.5;
 			// A CAPPED TEXEL (its count at the field's ceiling) stops as it stands - the defect the trace counts.
 			const bool capped = st.v >= kReflectRestVCap;
 			// THE STOP (B2's (e)): within the share for its last kReflectStopFrames frames AND across a window of
 			// kReflectStopSamples samples since it first came within it (jah_reflect_rest.glsl) - the window's samples stand
-			// across a frame out of the share (its frame count restarts); it closes only while not settled
+			// across a frame out of the share (its frame count restarts); it closes while not settled or not open
 			const uint windowWas = window;
 			const uint stopWas = st.stop;
 			if( capped )
 				st.stop = kReflectStopFrames;
-			else if( !( e <= share && settled && !reference ) )
+			else if( !( e <= share && settled && stopsOpen && !reference ) )
 			{
 				st.stop = 0u;
-				if( !settled )
+				if( !settled || !stopsOpen )
 					window = 0u;
 			}
 			else
@@ -498,7 +485,7 @@ void main()
 					jahPick[b + 3u] = floatBitsToUint( v );
 					jahPick[b + 4u] = st.stop;
 					jahPick[b + 5u] = ( settled ? 1u : 0u ) | ( capped ? 2u : 0u ) | ( reference ? 4u : 0u ) |
-									  ( handOver ? 8u : 0u );
+									  ( stopsOpen ? 8u : 0u );
 					jahPick[b + 6u] = floatBitsToUint( LD );
 					jahPick[b + 7u] = floatBitsToUint( answer.x );
 					jahPick[b + 8u] = floatBitsToUint( answer.y );

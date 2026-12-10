@@ -1,13 +1,13 @@
 #version 460
 // PHOTON-2 round 2, G2 — THE BREAK'S COMPOSE: on the first frame that leaves a rest (a camera move, a write), before
-// the trace, every texel's ANSWER is composed into the half the trace is about to read. At rest the frozen moving
-// history H and the rest mean M live in the two halves and the answer is composed at the read (jah_reflect_rest.glsl:
-// lerp( H, M, w( v ) )); the trace reprojects its history from ONE half, at another texel than its own, so the
-// composition cannot happen there - this pass writes it at each texel's own place (no texel reads another's), and the
-// moving rules resume from the answer that was on screen, never from H or M alone.
-// The set and the Params are the trace's (declared here up to `denoiser`); binding 6 is the half that held M (now the
-// trace's `historyPrev`), binding 7 the half that held H; binding 8 the M half's state (jah_reflect_state.glsl: the rest
-// samples v), which takes the composed count - a moving history's - and binding 9 the H half's (its count).
+// the trace, every texel's ANSWER - its accumulator (jah_reflect_rest.glsl: at v = 0 its seed, the frozen moving
+// history H) - is written into the half the trace is about to read. The trace reprojects its history from ONE half, at
+// another texel than its own, and the residual-carrying accumulator spans both halves - so this pass writes it at each
+// texel's own place (no texel reads another's), and the moving rules resume from the answer that was on screen.
+// The set and the Params are the trace's (declared here up to `denoiser`); binding 6 is the half that held the
+// accumulator (now the trace's `historyPrev`), binding 7 the half that held H, then the residual; binding 8 the
+// accumulator's state (jah_reflect_state.glsl: the rest samples v), which takes the composed count - a moving
+// history's - and binding 9 the H half's (its count).
 #extension GL_GOOGLE_include_directive : require
 
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
@@ -42,32 +42,16 @@ void main()
 		return;   // no answer here (the texel was declined at rest): the trace finds none either
 	const vec4 Mr = imageLoad( historyPrev, ivec3( tc, eye ) );
 	const vec4 Hr = imageLoad( historyCur, ivec3( tc, eye ) );
-	const vec3 M = Mr.xyz;
-	const vec3 H = Hr.xyz;
 	const float v = float( st.v );
 	const float Hn = jahStateUnpack( imageLoad( stateCur, ivec3( tc, eye ) ).xy ).N;
 	// (the composed answer's count: H's plus the rest samples; a texel holding neither has no answer to compose)
-	if( !( Hn + v > 0.0 ) || !finite3( M ) )
+	if( !( Hn + v > 0.0 ) )
 		return;
-	const bool hasH = finite3( H ) && Hn > 0.0;
-	const float N = max( p.stereo.w, 1.0 );
-	// THE COMPOSED ANSWER'S VARIANCE (the moving history's alpha, centred - rq_reflect_temporal.comp): the per-sample
-	// spread the moving rules resume from - the rest samples' (their second moment and its residual, in the space they
-	// were folded in) once two are in, else the frozen moving history's own (its alpha is a variance), else none. It was
-	// 0 - a raw moment of 0 against the mean's square: the moving variance read 0 for the walk's first tens of frames.
+	const bool hasH = finite3( Hr.xyz ) && Hn > 0.0;
 	gExposure = p.denoiser.y > 0.5 ? texelFetch( jahExposure, ivec2( 0 ), 0 ).x : p.denoiser.x;
-	float var = hasH ? max( Hr.w, 0.0 ) : 0.0;
-	if( v >= 2.0 && finite1( Mr.w ) )
-	{
-		JahRestStats rs;
-		rs.M = M;
-		rs.m2 = Mr.w;
-		rs.res = jahRestHasResidual( v, hasH, N ) && finite3( Hr.xyz ) && finite1( Hr.w ) ? Hr : vec4( 0.0 );
-		const float e = jahRestErrorD( rs, v );
-		var = e * e * v;
-	}
-	imageStore( historyPrev, ivec3( tc, eye ),
-				jahRoundHalf( vec4( jahRestAnswer( hasH ? H : vec3( 0.0 ), hasH, M, v, N ), var ) ) );
+	const JahRestStats rs = jahRestRead( Mr, Hr, hasH, v );
+	// (its variance: the per-sample spread the moving rules resume from - the moving history's alpha, centred)
+	imageStore( historyPrev, ivec3( tc, eye ), jahRoundHalf( vec4( rs.M, jahRestVarD( rs ) ) ) );
 	// THE COMPOSED COUNT: the answer's samples, H's and the rest's - packed at the state's 5.3 ceiling, 31.875, which binds
 	// only here and above the moving MaxFrames 12: the first moving frame after the break takes min( N c + 1, 12 ) = 12 for
 	// any confidence c >= 0.345 (READ_A W3: the 6.2 field's 63.75 left 32 frames for c >= 0.49 only).
