@@ -2,25 +2,25 @@
 // resolve that re-derives a neighbour's (from its per-pixel seed: no direction is stored) and the passes that weigh a
 // texel by its chance of the centre ray. Pure functions; nothing here reads a binding.
 //
-// THE MIRROR - ONE AVERAGED ESTIMATOR, A RAMP ON THE FOOTPRINT (PREFLIGHT_R section 4). f = the lobe's footprint at its
-// hit in trace texels (jahReflectFootprint, the throw from the state); p( f ) = 1 - smoothstep( kCentreFull,
-// kCentreNone, f ); the draw is the lobe's CENTRE RAY with probability p (the coin, same seed), else the GGX
-// visible-normal sample. The temporal pass' memory follows it: MaxFrames( f ) = 1 + ( 12 - 1 ) ( 1 - p ) - a lobe under a
-// texel takes its sample whole (the centre ray IS its integral: nothing to average, nothing to lag), a wide one Lumen's
-// 12, between a continuous mixture. No flag, no hysteresis, no restart: p is continuous in f and f moves with the
-// throw, never by a flip. (It replaces the fixed/stochastic switch with its hysteresis band and its restart, AB E6.)
-// The G-buffer's floor (alpha 0.001, the packing's: a roughness-0 mirror) is always the centre ray.
+// THE MIRROR - THE DRAW FROM THE SURFACE (reflect-rest-root step 1, J1; the lead with the architect, 2026-12-10). The
+// draw is the lobe's CENTRE RAY at the G-buffer's floor (alpha 0.001, the packing's: a roughness-0 mirror, whose lobe IS
+// its centre) and the GGX visible-normal sample everywhere else: p = 1 or 0 by the surface's alpha alone, the same in
+// both eyes and on every frame. HISTORY MAY CHOOSE HOW MUCH IS AVERAGED, NEVER WHAT: a chance read from the texel's own
+// running throw was a selector fed by the draws it chose, and two sessions of one input held two estimators of unequal
+// expectation at one texel (rtreflect.sky_invariant.hold). The temporal pass' memory follows the draw:
+// MaxFrames = 1 + ( 12 - 1 ) ( 1 - p ) - a mirror takes its sample whole, a lobe Lumen's 12.
 // THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): a centre ray is the integral only where its HIT is shaded without a draw -
 // the hit's own traced lobe (C2) is a draw of its own, so the memory and the spatial filter take the COMPOSED chance
-// p x ( 1 - q ), q the hit lobe's chance of a draw by the same ramp (jahReflectHitDraw): a mirror of a sharp metal keeps
-// one frame, a mirror of a rough hit Lumen's 12, continuously between. The trace's draw keeps p (its coin is its own).
+// p x ( 1 - q ), q the hit lobe's chance of a draw by a ramp on its footprint at its hit (jahReflectHitDraw: C2's own
+// ray of this sample, no history): a mirror of a sharp metal keeps one frame, a mirror of a rough hit Lumen's 12,
+// continuously between. The trace's draw keeps p (its coin is its own).
 #ifndef JAH_REFLECT_DRAW_GLSL
 #define JAH_REFLECT_DRAW_GLSL
 
 /// THE G-BUFFER'S FLOOR (fork 16d8e29d4 packs alpha over [0.001, 1]): an alpha this low IS a roughness-0 mirror - the
 /// renderer's sharpest surface - and its draw is the lobe's centre at every throw.
 const float kMirrorPackAlpha = 0.0011;
-/// The ramp's two ends in footprints (the fixed estimator's hysteresis band before: its two edges, now a ramp).
+/// The hit draw share's ramp, its two ends in footprints (jahReflectHitDraw).
 const float kCentreFull = 0.8, kCentreNone = 1.25;
 
 /// PCG's mixing step: the sequences' one hash.
@@ -168,16 +168,11 @@ float jahReflectFootprint( float lobeAlpha, float throwT, float eyeDist, float t
 	const float texelAtImage = perspective ? texelAngle * ( eyeDist + throwT ) : texelAngle;
 	return 4.0 * lobeAlpha * throwT / max( texelAtImage, 1e-9 );
 }
-/// THE CENTRE RAY'S CHANCE p( f ) for a texel of GGX alpha `lobeAlpha` whose state's throw is `throwT`: 1 at the
-/// packing floor, 0 with no throw known (the lobe's width is unknown: the sample stays stochastic).
-float jahReflectCentreChance( float lobeAlpha, float throwT, float eyeDist, float texelAngle, bool perspective )
+/// THE CENTRE RAY'S CHANCE p for a texel of GGX alpha `lobeAlpha` - a function of the surface alone: 1 at the packing
+/// floor (a true mirror), else 0 (the GGX sample, averaged by the temporal mean). No throw, no history.
+float jahReflectCentreChance( float lobeAlpha )
 {
-	if( lobeAlpha <= kMirrorPackAlpha )
-		return 1.0;
-	if( !( throwT > 0.0 ) )
-		return 0.0;
-	return 1.0 - smoothstep( kCentreFull, kCentreNone,
-							 jahReflectFootprint( lobeAlpha, throwT, eyeDist, texelAngle, perspective ) );
+	return lobeAlpha <= kMirrorPackAlpha ? 1.0 : 0.0;
 }
 /// THE MEMORY'S LENGTH at that chance (the COMPOSED one, below): 1 + ( maxFrames - 1 ) ( 1 - p ) - one frame for a
 /// fixed sample, Lumen's MaxFrames for a stochastic one.
@@ -186,13 +181,19 @@ float jahReflectMaxFrames( float centreChance, float maxFrames )
 	return 1.0 + ( maxFrames - 1.0 ) * ( 1.0 - clamp( centreChance, 0.0, 1.0 ) );
 }
 /// THE HIT's DRAW SHARE q: the chance that the hit's traced lobe (C2, jah_rq_hit_radiance.glsl jahHitSpecularLobeTraced)
-/// is a draw, not its centre ray - the primary's ramp at the hit: C2's lobe of alpha `hitAlpha`, thrown `hitThrow` from
-/// the hit (its BRDF ray's length; 0 = not traced: a draw that left the surface, a sample of no light), against a trace
-/// texel at the image's distance `eyeToHit` (the eye's distance to the reflector plus the primary's throw: a flat
-/// mirror's image). 0 at the packing floor (C2's centre ray: a sharp metal), 1 once the lobe outgrows a texel.
+/// is a draw, not its centre ray - a ramp on the lobe's footprint at the hit: C2's lobe of alpha `hitAlpha`, thrown
+/// `hitThrow` from the hit (its BRDF ray's length; 0 = not traced: a draw that left the surface, a sample of no light),
+/// against a trace texel at the image's distance `eyeToHit` (the eye's distance to the reflector plus the primary's
+/// throw: a flat mirror's image). 0 at the packing floor (C2's centre ray: a sharp metal), 1 once the lobe outgrows a
+/// texel, smoothstep( kCentreFull, kCentreNone, f ) between.
 float jahReflectHitDraw( float hitAlpha, float hitThrow, float eyeToHit, float texelAngle, bool perspective )
 {
-	return 1.0 - jahReflectCentreChance( hitAlpha, hitThrow, eyeToHit, texelAngle, perspective );
+	if( hitAlpha <= kMirrorPackAlpha )
+		return 0.0;
+	if( !( hitThrow > 0.0 ) )
+		return 1.0;
+	return smoothstep( kCentreFull, kCentreNone,
+					   jahReflectFootprint( hitAlpha, hitThrow, eyeToHit, texelAngle, perspective ) );
 }
 /// THE COMPOSED LOBE's CHANCE: the sample is fixed only where both draws are - the primary's centre ray (p) and the
 /// hit's (1 - q). The memory takes it, the filter's support while moving (at rest the primary's p); q = 0 (no hit draw:

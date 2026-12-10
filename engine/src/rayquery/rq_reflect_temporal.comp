@@ -24,9 +24,9 @@
 //   THE PICK AND THE CONFIDENCE (Lumen's exactly): the surface history takes 0.8 only where the hit history is farther
 //   from the box's centre by more than 0.01; confidence = saturate( 1 - |clamp shift| / max( extent, 0.1 ) ), floored at
 //   0.25 ( 0.75 c + 0.25 ); N = min( N_hist c + 1, MaxFrames ); the blend is 1 / N.
-//   THE MEMORY: MaxFrames = 1 + ( 12 - 1 ) ( 1 - p ), p the COMPOSED lobe's chance (the mirror ramp times the hit's,
+//   THE MEMORY: MaxFrames = 1 + ( 12 - 1 ) ( 1 - p ), p the COMPOSED lobe's chance (the surface's times the hit's,
 //   jah_reflect_draw.glsl; FLAT-MIRROR-1 stage 4): 12 frames for a stochastic sample (Lumen's; PHOTON-2's 32 deleted with
-//   its six readers re-derived), ONE for a lobe under a texel whose hit draws nothing - a mirror of a sharp metal: its
+//   its six readers re-derived), ONE for a mirror whose hit draws nothing - a mirror of a sharp metal: its
 //   centre ray is the integral, and the reflected direction changes with the view.
 //   A TEXEL WITH NO HISTORY (a disocclusion, a new surface) shows its current answer, N = 0 - no fade, no warm seed: the
 //   spatial filter widens over it (DRAG-1, PAN-SMEAR-1 (a) and (b) deleted: Lumen's N = 0 covers them). A texel with no
@@ -336,11 +336,9 @@ void main()
 	nrm = dot( nrm, nrm ) > 1e-6 ? normalize( p.viewAxisX.xyz * nrm.x + p.viewAxisY.xyz * nrm.y + p.viewAxisZ.xyz * nrm.z )
 								 : -viewDir;
 	const float maxFramesLobe = 1.0 / max( p.knobs2.w, 1e-3 );   // Lumen's MaxFrames, 12
-	const float texelAngle = length( now.rayDown ) / float( traceRes.y );
-	// THE THROW the trace drew with (the frozen half's at rest: the same chance the trace took).
 	const JahReflectState ownPrev = jahStateUnpack( imageLoad( statePrev, ivec3( tc, gEye ) ).xy );
-	const float throwT = ownPrev.surfDist > 0.0 ? ownPrev.hitT : 0.0;
-	const float centreChance = jahReflectCentreChance( alpha, throwT, length( world - now.camPos ), texelAngle, persp );
+	// THE CHANCE the trace drew with: the surface's (jahReflectCentreChance - no throw, no history).
+	const float centreChance = jahReflectCentreChance( alpha );
 	// THE MEMORY FOLLOWS THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's
 	// message, reflectNee.w); the rest's centreOnly below keeps the primary's (it is the trace's draw)
 	const float hitDraw = imageLoad( reflectNee, ivec3( tc, gEye ) ).w;

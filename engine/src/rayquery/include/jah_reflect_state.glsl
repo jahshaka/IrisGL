@@ -8,10 +8,10 @@
 //
 //   .x  [ 0:15] surfDist  fp16 - the surface's view distance the texel's answer is for; 0 = NO ANSWER this frame
 //                                 (the trace declined the texel, or the temporal pass found neither a sample nor a history)
-//       [16:31] hitT      fp16 - the THROW: the temporal mean of the resolved hit distance (the lobe's footprint at its
-//                                 hit, so the centre ray's chance; the stopped texel's resume segment). Between the trace
-//                                 and the temporal pass of one frame it holds the throw THIS frame's draw used (the resolve
-//                                 re-derives a neighbour's chance from it).
+//       [16:31] hitT      fp16 - the THROW: the temporal mean of the resolved hit distance (the rest's mean length, the
+//                                 stopped texel's resume segment; never the centre ray's chance: that is the surface's,
+//                                 jah_reflect_draw.glsl). Between the trace and the temporal pass of one frame it holds
+//                                 the throw the trace carried (the rest's in place).
 //   .y  [ 0: 7] N         5.3 fixed - the frames in the moving mean (Lumen's NumFramesAccumulated: step 0.125, ceiling
 //                         31.875 - above the moving MaxFrames 12, so the ceiling binds only a composed rest answer
 //                         (W3): its first moving frame takes min( N c + 1, 12 ) = 12 for any confidence c >= 0.345)
@@ -21,7 +21,7 @@
 //       [28]    resume    this frame the texel RESUMES at rest (a moved instance crossed its ray)
 //       [29]    folded    this frame's VNDF draw was FOLDED above the drawn surface's geometric plane (READ_A W4): its
 //                         density is p( L ) + p( R L ), not the VNDF's - the resolve weighs it so (READ_B Q2)
-//       [30]    centre    this frame's draw was the lobe's CENTRE RAY (the mirror ramp's, jah_reflect_draw.glsl)
+//       [30]    centre    this frame's draw was the lobe's CENTRE RAY (a mirror's, jah_reflect_draw.glsl)
 //       [31]    delta     this frame's direction is the MIRROR FALLBACK (a lobe sample that left the shading plane takes
 //                         the mirror direction): a delta, never reweighted as a density - out of a neighbour's resolve
 // All four bits are the trace's message to the passes after it in the same frame.

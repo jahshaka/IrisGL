@@ -282,8 +282,8 @@ struct ScratchArena {
 // note there says what each half does with it.
 /// THE MOVING MEMORY: Lumen's MaxFrames (r.Lumen.Reflections.Temporal.MaxFramesAccumulated, 12; PHOTON-7 stage 6 commit 6,
 /// LUMEN_VR_FACTS C7.2) - the temporal pass' window N = min( N c + 1, MaxFrames ), shortened by the clamp's confidence
-/// where the light or the reflected thing changed; one frame for a lobe under a texel (the mirror ramp:
-/// jah_reflect_draw.glsl). PHOTON-2's 32 is deleted with its SIX readers re-derived (PREFLIGHT_R W9): the hit's sample
+/// where the light or the reflected thing changed; one frame for a mirror whose hit draws nothing (the
+/// surface's centre ray: jah_reflect_draw.glsl). PHOTON-2's 32 is deleted with its SIX readers re-derived (PREFLIGHT_R W9): the hit's sample
 /// footprint and the sky's mip (both ~ 1 / sqrt( N ), rq_reflect.comp), the rest's firefly bound and the moving window
 /// (rq_reflect_temporal.comp, through knobs2.w), and the rest's hand-over length (reflectRestLength below: 51 -> 19).
 constexpr unsigned kReflectMaxFrames = 12u;

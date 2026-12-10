@@ -122,7 +122,7 @@ float exposureOf()
 }
 /// ONE TRACE TEXEL'S SURFACE, as the trace reconstructed it (its block's centre pixel, read exactly): its point, its
 /// shading normal N, its geometric normal g (the trace's fold plane), the viewer, the lobe.
-struct Surface { bool ok; vec3 world; vec3 N; vec3 g; vec3 V; float alpha; float dist; float eyeDist; };
+struct Surface { bool ok; vec3 world; vec3 N; vec3 g; vec3 V; float alpha; float dist; };
 Surface surfaceAt( ivec2 t, ivec2 scale, ivec2 fullRes, EyeImage e )
 {
 	Surface s;
@@ -138,7 +138,6 @@ Surface surfaceAt( ivec2 t, ivec2 scale, ivec2 fullRes, EyeImage e )
 	s.N = normalize( p.viewAxisX.xyz * n.x + p.viewAxisY.xyz * n.y + p.viewAxisZ.xyz * n.z );
 	s.V = e.perspective < 0.5 ? -e.fwd : normalize( e.camPos - s.world );
 	s.alpha = max( texelFetch( gBufShadowRoughness, ivec3( px, gEye ), 0 ).y * 0.999 + 0.001, 1e-6 );
-	s.eyeDist = length( s.world - e.camPos );
 	s.ok = dot( s.N, s.V ) > 0.0;
 	gNormalEye = e;
 	s.g = s.ok ? jahGeometricNormal( px, fullRes, raw, s.world, s.N, s.V ) : s.N;
@@ -193,10 +192,8 @@ void main()
 		imageStore( ssrReflection, ivec3( tc, gEye ), jahRoundHalf( ownValid ? own : vec4( 0.0 ) ) );
 		return;
 	}
-	const bool persp = e.perspective > 0.5;
-	const float texelAngle = length( e.rayDown ) / float( traceRes.y );
 	const uint frame = uint( p.knobs.z );
-	const float pc = jahReflectCentreChance( c.alpha, st.hitT, c.eyeDist, texelAngle, persp );
+	const float pc = jahReflectCentreChance( c.alpha );
 	vec3 sum = vec3( 0.0 );
 	float sumW = 0.0;
 	float minT = 3.0e38;
@@ -265,7 +262,7 @@ void main()
 				continue;
 			if( dot( Lq, n.g ) < 0.0 )
 				Lq -= 2.0 * dot( Lq, n.g ) * n.g;
-			const float pq = jahReflectCentreChance( n.alpha, sq.hitT, n.eyeDist, texelAngle, persp );
+			const float pq = jahReflectCentreChance( n.alpha );
 			const float pdfQ = ( 1.0 - pq ) * foldedPdf( n, Lq );
 			const float pdfC = foldedPdf( c, Lq );
 			if( !( pdfQ > 0.0 ) || !( pdfC > 0.0 ) )

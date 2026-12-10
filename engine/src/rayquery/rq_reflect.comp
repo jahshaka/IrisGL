@@ -25,8 +25,8 @@
 // ONE RAY PER PIXEL PER FRAME, and Lumen's denoiser behind it (commit 6): this pass writes the texel's SAMPLE (its
 // radiance and hit distance) and its state; the resolve reconstructs each texel from its neighbours' samples
 // (rq_reflect_resolve.comp), the temporal pass reprojects the histories and blends (rq_reflect_temporal.comp), the
-// spatial filter writes the picture (rq_reflect_filter.comp). The lobe is drawn with the GGX VNDF (Heitz 2018), or - by
-// the mirror ramp, with the chance the lobe's footprint at its hit gives - the lobe's centre ray (jah_reflect_draw.glsl).
+// spatial filter writes the picture (rq_reflect_filter.comp). The lobe is drawn with the GGX VNDF (Heitz 2018), or - on
+// a mirror, the surface's alpha at the packing floor - the lobe's centre ray (jah_reflect_draw.glsl).
 //
 // COMPILED AT BUILD TIME by glslangValidator at --target-env spirv1.4 (what
 // SPV_KHR_ray_query documents), like rq_rays.comp beside it: Ogre's own GLSL
@@ -679,7 +679,7 @@ bool screenAnswer( EyeImage e, EyeImage before, vec3 world, vec3 L, vec3 V, ivec
 	return finite3( radiance );
 }
 
-/// THE DRAW (the sequence, the VNDF sample, its density, the mirror ramp): jah_reflect_draw.glsl, the one text the
+/// THE DRAW (the sequence, the VNDF sample, its density, the centre ray's chance): jah_reflect_draw.glsl, the one text the
 /// resolve re-derives a neighbour's direction from.
 #include "jah_reflect_draw.glsl"
 
@@ -736,7 +736,7 @@ float reflectGainAt( vec3 N, vec3 g, vec3 V, vec3 L, float alpha )
 }
 
 /// What is read as a MIRROR at the hit — the card texel-exact, the containing cascade whole at LOD 0 and no crossfade,
-/// the sky's finest mip — is the lobe's CENTRE RAY (the mirror ramp's draw, jah_reflect_draw.glsl), never an alpha.
+/// the sky's finest mip — is the lobe's CENTRE RAY (a mirror's draw, jah_reflect_draw.glsl), never an alpha.
 
 /// THIS TRACE'S SAMPLE FOOTPRINT at a hit `t` away along a lobe of GGX alpha
 /// `lobeAlpha` — the currency both reads select on. Not the WHOLE lobe: the
@@ -756,7 +756,7 @@ float reflectFootprint( float lobeAlpha, float t )
 
 /// An escaping sample, read at the SAME honest footprint as a hit (GA-SKY): the
 /// spacing between the samples the temporal mean holds, as a half-angle —
-/// lobeAlpha / sqrt(N), N = the MaxFrames 12 — and the lobe's centre ray (the mirror ramp's draw)
+/// lobeAlpha / sqrt(N), N = the MaxFrames 12 — and the lobe's centre ray (a mirror's draw)
 /// reads the environment's finest mip.
 vec3 skyRadiance( vec3 dir, float lobeAlpha, bool centreRay )
 {
@@ -1924,21 +1924,17 @@ void main()
 			resume = true;
 	}
 
-	// ---- THE DRAW (jah_reflect_draw.glsl: the mirror ramp, PHOTON-7 stage 6 commit 6) --------------------------------
-	// The lobe is the alpha decoded above — NOT squared again; see the note there. THE CENTRE RAY'S CHANCE is the lobe's
-	// footprint at its hit in trace texels - its THROW, the state's temporal mean of the resolved hit distance (the
-	// texel's own last frame: the half the ping-pong hands this frame; at rest the frozen half, constant through the
-	// rest) - against one trace texel's width at the reflected image: p( f ) = 1 - smoothstep( 0.8, 1.25, f ). A lobe
-	// under one texel takes the centre ray (it IS the integral: no variance, the mirror's speckle never shows), a wide one
-	// the GGX sample (the temporal mean averages it), between a continuous mixture - no flag, no hysteresis, no restart
-	// (the fixed estimator's switch, AB E6, deleted). A centre draw fixes every random input (the screen's coin, the hit's
-	// mover-visibility rays turn per texel, never per frame).
+	// ---- THE DRAW (jah_reflect_draw.glsl: the draw from the surface, reflect-rest-root step 1) ------------------------
+	// The lobe is the alpha decoded above — NOT squared again; see the note there. THE CENTRE RAY'S CHANCE is the
+	// surface's alone: 1 at the packing floor (a true mirror: its lobe IS the centre ray), else 0 (the GGX sample, the
+	// temporal mean averages it) - never the texel's own throw, so no history chooses the estimator and both eyes draw
+	// alike. A centre draw fixes every random input (the screen's coin, the hit's mover-visibility rays turn per texel,
+	// never per frame). THE THROW (the state's temporal mean of the resolved hit distance: the texel's own last frame, at
+	// rest the frozen half) is the rest's mean length and resume segment only.
 	const float lobeAlpha = max( alpha, 1e-4 );
 	const JahReflectState ownState = jahStateUnpack( imageLoad( statePrev, ivec3( tc, gEye ) ).xy );
 	const float throwT = ownState.surfDist > 0.0 ? ownState.hitT : 0.0;
-	const float centreChance = jahReflectCentreChance( alpha, throwT, length( world - thisEye.camPos ),
-													   length( thisEye.rayDown ) / float( traceRes.y ),
-													   thisEye.perspective > 0.5 );
+	const float centreChance = jahReflectCentreChance( alpha );
 
 	// THIS SURFACE, LAST FRAME (REFLECT-MOVERS-1) - Lumen's velocity term, handed to the temporal pass' reprojection
 	// (below). A pixel the id pass drew for a slot that MOVED this frame was at that slot's previous pose: its point is
@@ -2013,7 +2009,7 @@ void main()
 	// frame. A ray that crosses a moved instance (G6) ends it too: the texel resumes on that sample. One ray a frame
 	// otherwise - moving, the first rest frame, a DETERMINISTIC sample (below), the reference arm, the freeze.
 	// The batch's rays are DEALT across the subgroup's lanes (below), its folds made in this order all the same.
-	// A DETERMINISTIC SAMPLE (DETERMINISM-1, the R13 tail): a lobe under a texel draws its centre ray every time
+	// A DETERMINISTIC SAMPLE (DETERMINISM-1, the R13 tail): a mirror (the packing floor) draws its centre ray every time
 	// (centreChance 1: no lobe draw, the screen's coin fixed, no NEE - the NEE pairs only a VNDF draw), but its SAMPLE is
 	// still stochastic wherever the HIT's shading is: C2's traced lobe at the hit (its own VNDF draw, keyed on the sample
 	// index) and the hit's area-light stratum (jahHitAreaSeq / the rest's cycle) - known only once the hit is. Measured on
