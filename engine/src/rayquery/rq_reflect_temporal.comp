@@ -340,7 +340,7 @@ void main()
 	// THE CHANCE the trace drew with: the surface's (jahReflectCentreChance - no throw, no history).
 	const float centreChance = jahReflectCentreChance( alpha );
 	// THE MEMORY FOLLOWS THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's
-	// message, reflectNee.w); the rest's centreOnly below keeps the primary's (it is the trace's draw)
+	// message, reflectNee.w)
 	const float hitDraw = imageLoad( reflectNee, ivec3( tc, gEye ) ).w;
 	const float maxFrames = jahReflectMaxFrames( jahReflectComposedChance( centreChance, finite1( hitDraw ) ? hitDraw : 0.0 ),
 												 maxFramesLobe );
@@ -355,8 +355,9 @@ void main()
 	// converging, makes the frame's STOP test: the rest mean's standard error under one output code for
 	// kReflectStopFrames frames in a row (once the hand-over is done) stops it - the trace skips it; the view holds when
 	// no texel is left (OgreRayQuery.cpp). The ANSWER is composed at every read, lerp( H, M, w( v ) ). A texel with no
-	// moving history (a disocclusion at the stop) or whose draw is the centre ray every frame takes the plain mean of its
-	// rest samples. A RESUMING texel (G6: a moved instance crossed its ray) takes THE MOVING RULE this frame from its
+	// moving history (a disocclusion at the stop) takes the plain mean of its rest samples; EVERY texel that has one hands
+	// over - a mirror's centre ray too (MIRROR-HANDOVER: since FLAT-MIRROR-1 stage 4 its moving history holds the composed
+	// lobe's frames, and showing its first rest sample alone popped the mirror up to 68 codes). A RESUMING texel (G6: a moved instance crossed its ray) takes THE MOVING RULE this frame from its
 	// composed answer (the count it holds, the box's clamp and confidence - never one raw sample: G4) into both halves,
 	// its stop count cleared: its rest restarts from there. No firefly bound: the denoiser space bounds a sample's weight
 	// (every sample's luma in [0, 10)).
@@ -388,7 +389,6 @@ void main()
 			imageStore( restReference, ivec3( tc, gEye ), vec4( R0.xyz + ( sample1 - R0.xyz ) / n, n ) );
 		}
 		const float vPrev = float( st.v );
-		const bool centreOnly = centreChance >= 1.0;
 		JahRestStats rs;
 		rs.M = vPrev > 0.0 && finite3( Mt.xyz ) ? Mt.xyz : H;
 		rs.m2 = vPrev > 0.0 && finite1( Mt.w ) ? Mt.w : 0.0;
@@ -435,8 +435,6 @@ void main()
 				imageStore( historyCur, ivec3( tc, gEye ), jahRoundHalf( vec4( rs.M, rs.m2 ) ) );
 				if( jahRestHasResidual( v, hasH, N ) )
 					imageStore( historyPrev, ivec3( tc, gEye ), jahRoundHalf( rs.res ) );   // the stores' residual (jahRestFold)
-				else if( centreOnly )
-					imageStore( historyPrev, ivec3( tc, gEye ), jahRoundHalf( vec4( rs.M, 0.0 ) ) );   // the plain mean: every reader composes M
 			}
 			if( !( v >= 1.0 ) )
 				return;   // nothing in the rest mean yet
@@ -446,8 +444,8 @@ void main()
 			// kReflectStopFrames samples are in). The filter measured the share last frame (restShare); where no pixel
 			// measured it (the first rest frame, a texel no pixel reads with a variance) the share is one code at its
 			// own value.
-			const bool handOver = hasH && !centreOnly;
-			const vec3 answer = jahRestAnswer( handOver ? H : rs.M, hasH, rs.M, v, N );
+			// (every texel with a moving history hands over: the composed answer every reader shows)
+			const vec3 answer = jahRestAnswer( H, hasH, rs.M, v, N );
 			// (no pixel measured it: the whole code at its own value)
 			const float LD = jahDenoiseLuma( jahToDenoise( clamp( answer, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) );
 			const float share = gShareRaw != 0xFFFFFFFFu
@@ -456,7 +454,7 @@ void main()
 			const float e = jahRestErrorD( rs, v );
 			// (and never before ONE FULL CYCLE of the hits' time-stratified area draw where the hit table holds an area
 			// light: p.alpha.w = its S samples, 0 without - 11-2 (2): a stop never judges a stream it has not seen whole)
-			const bool settled = v >= max( handOver ? jahRestHandOverLength( N ) : float( kReflectStopFrames ), p.alpha.w );
+			const bool settled = v >= max( hasH ? jahRestHandOverLength( N ) : float( kReflectStopFrames ), p.alpha.w );
 			// A CAPPED TEXEL (its count at the field's ceiling) stops as it stands - the defect the trace counts.
 			const bool capped = st.v >= kReflectRestVCap;
 			// THE STOP (B2's (e)): within the share for its last kReflectStopFrames frames AND across a window of
@@ -498,7 +496,7 @@ void main()
 					jahPick[b + 3u] = floatBitsToUint( v );
 					jahPick[b + 4u] = st.stop;
 					jahPick[b + 5u] = ( settled ? 1u : 0u ) | ( capped ? 2u : 0u ) | ( reference ? 4u : 0u ) |
-									  ( handOver ? 8u : 0u );
+									  ( hasH ? 8u : 0u );
 					jahPick[b + 6u] = floatBitsToUint( LD );
 					jahPick[b + 7u] = floatBitsToUint( answer.x );
 					jahPick[b + 8u] = floatBitsToUint( answer.y );
