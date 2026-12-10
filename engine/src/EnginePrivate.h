@@ -2095,6 +2095,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(ReflectShapeMismatch, "reflect.shapeMismatch") /* a STEREO view's recording reads its chain as the other shape: the shape refusal's negative control (vr.hit_list_stereo) */ \
     X(ReflectFlatHits, "reflect.flatHits") /* every reflection ray's hit answered by a constant of its instance (the estimator and denoiser measured alone) */ \
     X(ReflectWindow, "reflect.window") /* the moving window MaxFrames N (0 = shipped kReflectMaxFrames) and every reader of it */ \
+    X(ReflectCentreSurface, "reflect.centreSurface") /* the centre ray's chance from the surface alone: 1 at the packing floor, else 0 - no throw (reflect-rest-root step 1's measuring arm) */ \
     X(ReflectPosed, "reflect.posed") /* the posed (skinned) identification */ \
     X(ReflectPick, "reflect.pick") /* THE PICK (the reds' instrument): 1 + x + 4096 y names a full-resolution pixel whose trace texel's sample and rest terms are kept a frame (0 off) */ \
     X(ColourPick, "colour.pick") /* THE COLOUR PICK (BUGS-8): 1 + x + 4096 y names a full-resolution pixel whose colour passes' fragments record what built them, a frame a slot of a 256-frame ring (0 off; JahColourPick_piece_ps.any) */ \

@@ -347,8 +347,8 @@ void main()
 	// view's rest, one push for both eye layers; the break's -1 is moving); at rest the primary's p (a hit draw of 0)
 	const float hitDraw = imageLoad( reflectNee, ivec3( own, gEye ) ).w;
 	const float centreChance = jahReflectComposedChance(
-		jahReflectCentreChance( alpha, os.hitT, length( c.world - e.camPos ), length( e.rayDown ) / float( traceRes.y ),
-								e.perspective > 0.5 ),
+		jahReflectCentreChance( alpha, p.alpha.x > 0.5 ? 0.0 : os.hitT, length( c.world - e.camPos ),
+								length( e.rayDown ) / float( traceRes.y ), e.perspective > 0.5 ),
 		finite1( hitDraw ) && p.knobs2.x < 0.5 ? hitDraw : 0.0 );
 	// ---- THE KERNEL ----
 	const float maxFrames = jahReflectMaxFrames( centreChance, 1.0 / max( p.knobs2.w, 1e-3 ) );

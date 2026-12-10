@@ -1936,7 +1936,7 @@ void main()
 	const float lobeAlpha = max( alpha, 1e-4 );
 	const JahReflectState ownState = jahStateUnpack( imageLoad( statePrev, ivec3( tc, gEye ) ).xy );
 	const float throwT = ownState.surfDist > 0.0 ? ownState.hitT : 0.0;
-	const float centreChance = jahReflectCentreChance( alpha, throwT, length( world - thisEye.camPos ),
+	const float centreChance = jahReflectCentreChance( alpha, p.alpha.x > 0.5 ? 0.0 : throwT, length( world - thisEye.camPos ),
 													   length( thisEye.rayDown ) / float( traceRes.y ),
 													   thisEye.perspective > 0.5 );
 
