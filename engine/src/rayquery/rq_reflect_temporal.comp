@@ -340,8 +340,7 @@ void main()
 	// THE THROW the trace drew with (the frozen half's at rest: the same chance the trace took).
 	const JahReflectState ownPrev = jahStateUnpack( imageLoad( statePrev, ivec3( tc, gEye ) ).xy );
 	const float throwT = ownPrev.surfDist > 0.0 ? ownPrev.hitT : 0.0;
-	const float centreChance = jahReflectCentreChance( alpha, p.alpha.x > 0.5 ? 0.0 : throwT, length( world - now.camPos ),
-													   texelAngle, persp );
+	const float centreChance = jahReflectCentreChance( alpha, throwT, length( world - now.camPos ), texelAngle, persp );
 	// THE MEMORY FOLLOWS THE COMPOSED LOBE (FLAT-MIRROR-1 stage 4): the primary's chance and its hit's draw (the trace's
 	// message, reflectNee.w); the rest's centreOnly below keeps the primary's (it is the trace's draw)
 	const float hitDraw = imageLoad( reflectNee, ivec3( tc, gEye ) ).w;

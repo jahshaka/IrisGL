@@ -1327,11 +1327,6 @@ constexpr ArmDef kArms[] = {
       "MaxFrames N while moving - and with it every reader of N, the hit's footprint and the sky's mip (1 / sqrt N), "
       "the rest's hand-over length (gatherSettleFramesOf N) and the temporal pass' window. 0 = shipped "
       "(kReflectMaxFrames, Lumen's 12)." },
-    { ArmId::ReflectCentreSurface, 0.0, 0.0, 1.0,
-      "THE DRAW FROM THE SURFACE (DECISION reflect-rest-root, step 1, J1; a measuring arm): 1 = the centre ray's chance "
-      "is 1 at the G-buffer's packing floor (alpha <= kMirrorPackAlpha, a true mirror) and 0 everywhere else - no "
-      "throw in it - at every reader of the chance (the trace's draw, the resolve's densities, the filter's radius, "
-      "the temporal memory's length). 0 = shipped (the chance from the texel's own throw, jah_reflect_draw.glsl)." },
     { ArmId::ReflectPosed, 1.0, 0.0, 1.0,
       "The POSED identification (SKINNED-VELOCITY-1): the trace and the march's velocity take "
       "the posed geometry rows. 0 = the id image alone, the pre-lane motion for a character. "

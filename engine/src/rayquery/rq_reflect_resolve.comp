@@ -196,7 +196,7 @@ void main()
 	const bool persp = e.perspective > 0.5;
 	const float texelAngle = length( e.rayDown ) / float( traceRes.y );
 	const uint frame = uint( p.knobs.z );
-	const float pc = jahReflectCentreChance( c.alpha, p.alpha.x > 0.5 ? 0.0 : st.hitT, c.eyeDist, texelAngle, persp );
+	const float pc = jahReflectCentreChance( c.alpha, st.hitT, c.eyeDist, texelAngle, persp );
 	vec3 sum = vec3( 0.0 );
 	float sumW = 0.0;
 	float minT = 3.0e38;
@@ -265,7 +265,7 @@ void main()
 				continue;
 			if( dot( Lq, n.g ) < 0.0 )
 				Lq -= 2.0 * dot( Lq, n.g ) * n.g;
-			const float pq = jahReflectCentreChance( n.alpha, p.alpha.x > 0.5 ? 0.0 : sq.hitT, n.eyeDist, texelAngle, persp );
+			const float pq = jahReflectCentreChance( n.alpha, sq.hitT, n.eyeDist, texelAngle, persp );
 			const float pdfQ = ( 1.0 - pq ) * foldedPdf( n, Lq );
 			const float pdfC = foldedPdf( c, Lq );
 			if( !( pdfQ > 0.0 ) || !( pdfC > 0.0 ) )
