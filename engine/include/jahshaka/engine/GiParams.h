@@ -567,36 +567,18 @@ struct GiQualityFacts {
     // ---- THE GATHER ROW (PHOTON-GATHER-1d) -----------------------------------
     /// The screen-probe gather at this tier (GiGatherFacts says what and why).
     GiGatherFacts gather;
-    // ---- THE REFLECTION ROW (PHOTON-F12-PCC) ---------------------------------
-    /// THIS TIER'S REFLECTIONS ARE TRACED, so it builds NO reflection-probe
-    /// grid wherever the machine traces (the rule: `OgreScene::probeGridByRays`
-    /// — this row AND `rayTracingResolved()`, the gather's own shape). The three
-    /// sources are the answer there: the screen march, the rays (a hit lit from
-    /// its card, the decode or the voxels) and the anisotropic cone with the sky
-    /// as its escape; a planar mirror stays a planar mirror. True at High (and
-    /// Epic, which reads High's rows); Low and Medium keep the grid wherever a
-    /// technique asks for one.
-    ///
-    /// WHAT IT DELETES, measured on Grand Showroom 2 at Epic (32 probes kept at
-    /// 512 px HDR, app.textureMemory A/B): 838,987,760 bytes of texture — the
-    /// probe array 536,739,840, its capture and IBL cubes 33,550,320, each probe
-    /// workspace's shadow node and capture depth 268,435,456 (7 + 1 MiB a probe at
-    /// the High shadow settings — PCC-BUDGET-2, giProbeGridBytes) and the placement's
-    /// 256 px depth buffer 262,144 — and the
-    /// open's placement, 713-799 ms of the UI thread.
-    bool rayReflections = false;
-    /// THE TRACE'S RESOLUTION WHERE THE RAYS ARE THE REFLECTION (D4-PHOTON-TIERS,
-    /// the SSR row's meaning at a ray tier): 1 = one reflection ray per 2x2 block
-    /// (High), 2 = every pixel (Epic), 0 where `rayReflections` is false. At a
-    /// ray tier the view's reflection trace reads THIS, never the document's SSR
-    /// row — the rays replace the screen march as the reflection, and the row
-    /// reads "traced" (worldmodes). The values are the SSR row's own High/Epic
-    /// columns, so the shipped pictures do not move.
-    int  reflectTrace = 0;
+    // ---- THE REFLECTION ROW (OLDWAYS-O4: ONE REFLECTION AT EVERY TIER) --------
+    /// THE TRACE'S RESOLUTION (D4-PHOTON-TIERS, the SSR row's meaning): 1 = one reflection ray per 2x2 block (Low,
+    /// Medium, High), 2 = every pixel (Epic). THE RAYS ARE THE REFLECTION AT EVERY TIER (the owner, 2026-12-10,
+    /// PHOTON_AUDIT_PLAN Q1; OLDWAYS-O4): no tier builds a reflection-probe grid, and wherever the SSR row is on the
+    /// view's trace reads THIS, never the row's march quality - the row reads "traced" (worldmodes); off is honoured
+    /// at every tier.
+    int  reflectTrace = 1;
     /// THE REST'S RAYS A FRAME (PHOTON-7 stage 6 commit 8, PREFLIGHT_R section 3): at rest a texel still converging
     /// traces this many of its rest sequence's samples a frame (the batch: up to the first that needs a record) - the
-    /// rest converges in about (2N + its measured samples) / k + 8 frames, then holds. 4 where the rays are the
-    /// reflection (the preflight's simulated stop: ~100 frames on photon-glass against the deleted K_max's 513), 1 else.
+    /// rest converges in about (2N + its measured samples) / k + 8 frames, then holds. 4 at High and Epic (the
+    /// preflight's simulated stop: ~100 frames on photon-glass against the deleted K_max's 513), 1 at Low and Medium
+    /// (their count, unchanged by OLDWAYS-O4: the settle rebuild owns the rest's counts).
     unsigned reflectRestRays = 1u;
     /// THE EMITTER TABLE'S CAP (PHOTON-7 stage 11, 11-1a/d; GATHER-TRUTH-1 stage 4: ONE cap, every ray tier): at most
     /// this many emissive traced instances are the NEE targets - the gather's and the reflection's (the brightest by
@@ -617,8 +599,7 @@ struct GiQualityFacts {
     /// capture + IBL cubes (`giProbeGridBytes`). The probe COUNT is derived from
     /// it (`giProbeGridBudgetCount`), never the other way round: a placement that
     /// keeps more probes than fit keeps the ones that see the most geometry and
-    /// logs the cut. Only where a grid is built at all — a tier whose reflections
-    /// are traced on this machine builds none (`rayReflections`).
+    /// logs the cut. No tier builds a grid since OLDWAYS-O4 (this row's body goes with O5).
     /// MEASURED (PHOTON-F12-PCC, Grand Showroom 2 at Epic): 32 probes at 512 px
     /// HDR and shadowed = 838,987,760 B (array 536,739,840 + shadow targets
     /// 268,435,456 + cubes 33,550,320 + the placement's depth 262,144), i.e.
@@ -730,8 +711,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         // the same doubling (2 -> 4, 1 -> 2 pages), not measured: re-measured on two scenes in the optimisation round.
         f.cardIndirectTexels = 262144u;
         f.gather = { 16u, 8u, 2u };   // 64 rays a probe, a probe per 16x16; the twins capped at half the grid
-        f.rayReflections = true;        // no probe grid where the machine traces (F12-PCC)
-        f.reflectTrace = quality == GiQuality::Epic ? 2 : 1;   // the SSR row's High/Epic columns
+        if (quality == GiQuality::Epic) f.reflectTrace = 2;   // the SSR row's Epic column
         f.reflectRestRays = 4u;
         f.probeGridBudgetBytes = quality == GiQuality::Epic ? (1024ull << 20) : (512ull << 20);
         break;

@@ -7651,17 +7651,13 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
         fx.aa = AaMethod(int(iris::aaMethodFor(*mSource, mTarget && mTarget->engine() &&
                                                              view == mTarget->engine()->vrView())));
         fx.aaQuality      = mSource->aaQuality;
-        // THE SSR ROW'S MEANING AT A RAY TIER (D4-PHOTON-TIERS). OFF IS HONOURED
-        // AT EVERY TIER: a document whose row is off gets no trace and no march
-        // (fx.ssr 0 — the ray tier rides the SSR chain, so nothing records).
-        // Where the row is ON and this scene's reflections are TRACED — Photon on,
-        // a quality whose facts say rayReflections (High, Epic), rays resolved on
-        // this machine — the rays are the reflection and the view traces at the
-        // tier's own resolution (GiQualityFacts::reflectTrace: High one ray per
-        // 2x2 block, Epic every pixel — the row's own High/Epic columns); the
-        // march's lq/hq means nothing there and the editor offers only "Off" and a
-        // disabled "Traced" (worldmodes::comboItems). Everywhere else the row is
-        // fed as authored: the screen march, and the machine's rays with it.
+        // THE SSR ROW'S MEANING (D4-PHOTON-TIERS; OLDWAYS-O4: THE RAYS ARE THE REFLECTION AT EVERY TIER). OFF IS
+        // HONOURED AT EVERY TIER: a document whose row is off gets no trace and no march (fx.ssr 0 — the trace rides
+        // the SSR chain, so nothing records). Where the row is ON, Photon is on and the machine traces, the view
+        // traces at the tier's own resolution (GiQualityFacts::reflectTrace: Low, Medium and High one ray per 2x2
+        // block, Epic every pixel) or the document's Reflection Resolution pin; the march's lq/hq means nothing there
+        // and the editor offers only "Off" and a disabled "Traced" (worldmodes::comboItems). With Photon off the row
+        // is fed as authored.
         {
             const bool photonOn = mSource->giMode != iris::GiMode::OFF;
             GiQuality q = GiQuality::Medium;
@@ -7672,7 +7668,7 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
             default: break;
             }
             const GiQualityFacts facts = giQualityFacts(q);
-            const bool traced = mSource->ssrMode > 0 && photonOn && facts.rayReflections &&
+            const bool traced = mSource->ssrMode > 0 && photonOn &&
                                 mTarget && mTarget->engine() && mTarget->engine()->rayQueryAvailable();
             // ...AT THE DOCUMENT'S RESOLUTION (REFLECT-MODE-1): Auto the tier's, else the row's full (2) or half (1).
             const int resolution = qBound(0, mSource->reflectionResolution, 2);

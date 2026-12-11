@@ -48,7 +48,6 @@ const Ogre::IdString kJahIfd("jah_ifd");
 const Ogre::IdString kVctNumProbes("vct_num_probes");
 const Ogre::IdString kVctAnisotropic("vct_anisotropic");
 const Ogre::IdString kVctSdfQuality("vct_enable_specular_sdf_quality");
-const Ogre::IdString kVctDisableSpecular("vct_disable_specular");
 const Ogre::IdString kIrradianceField("irradiance_field");
 const Ogre::IdString kNormalMap("normal_map");
 const Ogre::IdString kNeedsReflDir("needs_refl_dir");
@@ -207,8 +206,6 @@ void PhotonPassBinding::preparePassHash(bool casterPass, Ogre::SceneManager *sce
         // none of our pieces reads it.
         hlms->_setProperty(tid, kVctAnisotropic, 1);
         hlms->_setProperty(tid, kVctSdfQuality, b->vct->shouldEnableSpecularSdfQuality());
-        // 'Static' reflections on cubemaps look horrible (upstream's own words).
-        if (b->pcc && b->pcc->isRendering()) hlms->_setProperty(tid, kVctDisableSpecular, 1);
     }
     if (fieldBound(b)) {
         // The bind needs the field's sampler; a registered Hlms always has a manager,

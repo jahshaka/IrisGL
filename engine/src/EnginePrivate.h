@@ -4586,10 +4586,6 @@ public:
     /// cubemap on every PBR material's datablock. (Body in complete-class context,
     /// so it may call the private impl declared further down.)
     void applyReflectionToAll();
-    /// "Do THIS scene's passes bind a probe grid" — which is what the env-probe
-    /// slot's occupancy turns on in its passes. See OgreSky.cpp's long note, THE
-    /// ENV-PROBE SLOT HAS ONE OCCUPANT.
-    bool probeGridBound() const { return mGiBinding.pcc != nullptr; }
     /// THE ROUGHNESS-TO-LOD MAP'S CHAIN LENGTH FOR THIS SCENE'S PASSES
     /// (SceneGiBinding::iblMipmaps). Every site that changes what a datablock's
     /// env-probe slot holds — or whether a grid is bound — marks it; the frame
@@ -5080,10 +5076,7 @@ public:
     /// A ray consumer that failed to build (NO-RAY-CUT-1 stage 3: no fallback behind it) publishes its error here: the
     /// engine's error sink (takeLastError), the scene's consumer waiting.
     void noteRayFault(const std::string &text) { mError = text; }
-    bool probeGridByRays() const { return mPhoton.probeGridByRays(); }
-    bool probeGridWanted() const { return mPhoton.probeGridWanted(); }
     unsigned long long probeShadowBytes() const { return mPhoton.probeShadowBytes(); }
-    void dropProbeGridByRays() { return mPhoton.dropProbeGridByRays(); }
     unsigned long long gatherRestartKey() const { return mPhoton.gatherRestartKey(); }
     void gatherStatusInto(GatherStatus &out) const;
     /// The cards' view readers have finished their rest sample sequences (RayQueryTier::cardReadersRestComplete; no
@@ -6518,23 +6511,10 @@ public:
     }
     /// Whole-arm rebuilds this scene has done — `StreamingWork::giRebuilds`.
     unsigned long long giRebuildCount() const { return mPhoton.giRebuildCount(); }
-    /// Is a deferred read of a texture's PIXELS owed this frame? True while the
-    /// sky's IBL convolution is pending — the one piece of per-frame work that
-    /// reads texture contents and cannot be asked twice (OPEN_COVER_SPEC §2 E).
-    void latchProbeCaptures(bool drawn) { return mPhoton.latchProbeCaptures(drawn); }
     void updateGiTracking(const Ogre::Vector3 &camPos, bool driverStereo) { return mPhoton.updateGiTracking(camPos, driverStereo); }
     void noteGiCamera(const Ogre::Vector3 &camPos, bool driverStereo, bool still, const GiEyePose *eyes,
                       unsigned eyeCount) {
         mPhoton.noteGiCamera(camPos, driverStereo, still, eyes, eyeCount);
-    }
-    /// THE PCC'S DIRTY-PROBE COLLECTION (U4 decision 14.3; the fork's ParallaxCorrectedCubemapAuto::collectDirtyProbes):
-    /// the engine's, once a frame after its probe budget — the PCC's own frameStarted collection is switched off at
-    /// its build (setCollectsExternally). A paused PCC (an undrawn scene) collects nothing, as frameStarted did.
-    void collectDirtyProbes() {
-        if (Ogre::ParallaxCorrectedCubemapAuto *p = mPhoton.pcc()) {
-            p->collectDirtyProbes();
-            mPhoton.noteProbeCollection();   // the guard's reading (gi.pccPlacementLights): the list after it
-        }
     }
     /// THE PLAN AFTER THE SCENE GRAPH (ENGINE-UPGRADE-U4 decisions 8 + 14): the drain STASHES what the GI scheduler's
     /// plan reads from the record (planGi: its refresh serial, the material preview, whether the configuration was

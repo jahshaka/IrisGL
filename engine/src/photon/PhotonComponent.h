@@ -797,19 +797,9 @@ public:
     /// Scene::giHalfStoreWords: level 0 of the half light as stored (its RGBA16F words, no decode; a stalling readback).
     bool giHalfStoreWords(int cascade, std::vector<std::uint16_t> &out);
     bool giFeedbackBricks(int cascade, GiFeedbackBricks &out);
-    /// AT A RAY TIER THE PROBE GRID IS NOT BUILT (PHOTON-F12-PCC; OgreGi.cpp).
-    /// `probeGridByRays` is the rule — the tier's facts say its reflections
-    /// are traced (GiQualityFacts::rayReflections) AND this scene traces on
-    /// this machine (rayTracingResolved), the gather's own shape — and
-    /// `probeGridWanted` is the one question every grid path asks: the hybrid,
-    /// and not a ray tier.
-    bool probeGridByRays() const;
-    bool probeGridWanted() const;
     /// One probe's shadow-node bytes when this grid's captures are shadowed, else
     /// 0 (PCC-BUDGET-2: OgreEngine::probeShadowNodeBytes at the live settings).
     unsigned long long probeShadowBytes() const;
-    /// ...and the grid such a tier does not build, taken down (OgreGi.cpp).
-    void dropProbeGridByRays();
     /// THE LIGHTING SERIAL the gather's settled history counts from
     /// (PHOTON-GATHER-1d, OgreGi.cpp): folded from the light-write serial and
     /// from what moves when an injection LANDS (the chain's settles, each

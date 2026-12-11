@@ -497,58 +497,6 @@ static float probeShapeCellRatio(const Ogre::CubemapProbe *p) {
     return worst;
 }
 
-// ---------------------------------------------------------------------------
-// AT A RAY TIER THE PROBE GRID IS NOT BUILT (PHOTON-F12-PCC; C3 design §2.2)
-// ---------------------------------------------------------------------------
-// The tier's facts say its reflections are traced, and this scene traces on this
-// machine: the SAME two terms the screen-probe gather is resolved from
-// (`probeGatherWanted`), so a tier traces its reflections exactly where it
-// traces its diffuse. There the three sources are the answer — the screen march,
-// the rays (a hit lit from its card, the decode or the voxels) and the
-// anisotropic cone with the sky as its escape — and a grid of photographs under
-// them is 839 MB of texture and 713-799 ms of the open (Grand Showroom 2 at
-// Epic, measured — GiQualityFacts::rayReflections has the breakdown).
-//
-// THE ONE GATE. Every grid path asks `probeGridWanted` and nothing else: the
-// placement (rebuildVct and the staged machine), and the cheap paths' belts
-// that refuse a hybrid with no grid. With no grid everything downstream is
-// already a no-op on `mPcc` — `staleProbeGrid` marks nothing, the budget scans
-// nothing, `ensureCubemapProbeSlots` is never reached (the Forward+ probe slots
-// stay at the scene's default), the binding's `pcc` stays null, so
-// `reflectionTexFor` hands the env slot to the authored map or the sky cube and
-// the IBL mip count follows that cube.
-bool PhotonComponent::probeGridByRays() const {
-    if (!giQualityFacts(mGi.quality,
-                        mGiDriverStereo ? GiViewProfile::Vr : GiViewProfile::Desktop)
-             .rayReflections)
-        return false;
-    return mScene.rayTracingResolved();
-}
-
-bool PhotonComponent::probeGridWanted() const {
-    return mGi.mode == GiMode::VctPccHybrid && !probeGridByRays();
-}
-
-
-// THE DOWN HALF, in one place: the grid a ray tier does not build is taken down
-// (the binding lets go, the datablocks take their sky cube back) and the probe
-// record goes with it, so giStatus reads the ray tier and not a drop verdict. A
-// staged build parked on a probe stage walks on to the field. Called by the
-// frame's flush for every way the rule can turn — the device answering
-// `rayQueryAvailable` only once a view exists, the tier's facts.
-void PhotonComponent::dropProbeGridByRays() {
-    JAH_TRY {
-        destroyProbeGrid();
-        mProbesDropped = 0;
-        mProbesOverBudget = 0;
-        mProbeSlots.clear();
-        mGiProbeRegion = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
-        if (mGiBuildStage == GiBuildStage::ProbeScout || mGiBuildStage == GiBuildStage::ProbeFit ||
-            mGiBuildStage == GiBuildStage::ProbeFinish)
-            mGiBuildStage = GiBuildStage::Field;
-    } JAH_CATCH(mError, );
-}
-
 bool PhotonComponent::setGlobalIllumination(const GiParams &p) {
     JAH_TRY {
         switch (p.mode) {
@@ -1051,10 +999,6 @@ GiStatus PhotonComponent::giStatus() const {
         st.voxelMetres    = !mVctCascades.empty() ? mVctCascades.back().cell() : 0.0f;
         st.probeRegionMin = toV(mGiProbeRegion.getMinimum());
         st.probeRegionMax = toV(mGiProbeRegion.getMaximum());
-        if (probeGridWanted()) {
-            st.probeFitMin = toV(mProbeFitVolume.getMinimum());
-            st.probeFitMax = toV(mProbeFitVolume.getMaximum());
-        }
         // RESOLVED, not requested: both default to GiToggle::Auto, and the
         // shadow half additionally falls back when there is no shadow node.
         st.probeCaptureSize   = mPcc ? mPccCaptureSize : 0;
@@ -1062,21 +1006,6 @@ GiStatus PhotonComponent::giStatus() const {
         // caller can tell "no grid because every candidate probe saw nothing"
         // from "no grid because the mode does not build one".
         st.probesDropped      = mProbesDropped;
-        // THE PROBE GRID'S BUDGET (PCC-BUDGET-1), where a grid is placed.
-        if (probeGridWanted()) {
-            const GiQualityFacts facts = giQualityFacts(mGi.quality);
-            st.probeGridBudgetBytes  = facts.probeGridBudgetBytes;
-            st.probeGridBudgetProbes = mPccProbeRes
-                ? int(giProbeGridBudgetCount(facts.probeGridBudgetBytes, mPccProbeRes, mPccHdr,
-                                             probeShadowBytes()))
-                : 0;
-            st.probeGridBytes = mPcc && mPccProbeRes
-                ? giProbeGridBytes(mPccProbeRes, mPccHdr, probeShadowBytes(),
-                                   unsigned(mPcc->getProbes().size()))
-                : 0ull;
-            st.probesOverBudget = mProbesOverBudget;
-        }
-        st.probeGridByRays    = mGi.mode == GiMode::VctPccHybrid && probeGridByRays();
         st.probePlacements    = mProbePlacements;
         st.probeReplacements  = mProbeReplacements;
         st.probeCapturesTotal = mProbeCapturesTotal;
@@ -3431,51 +3360,15 @@ bool PhotonComponent::refreshCascadesFast(bool explicitAsk) {
     if (mVctCascades.empty() || !mVctCascades[0].built || !mVctCascades[0].lighting)
         return false;
     if (mGi.mode != GiMode::Vct && mGi.mode != GiMode::VctPccHybrid) return false;
-    bool replaceProbes = false;
-    Ogre::Aabb replacedRegion;
     // A CHAIN IS NOT A WHOLE ARM WHEN THE REST OF IT IS STILL OWED (fix round
-    // item 1's belt). This path keeps a LIVE arm cheap, and a hybrid with no
-    // probe grid — and no record of having dropped every candidate, which is a
-    // BUILT state (buildPcc's depth rule) — or a scene
-    // that wants an irradiance field and has none is not one. Refusing forces
-    // the caller's `rebuildVct`, which is the only thing that can finish it.
+    // item 1's belt). This path keeps a LIVE arm cheap, and a scene that wants an
+    // irradiance field and has none is not one. Refusing forces the caller's
+    // `rebuildVct`, which is the only thing that can finish it.
     //
     // ONLY WHILE NO BUILD IS STAGED: between two stages this is exactly the
     // state the machine is walking through on purpose, and refusing there would
     // rebuild the 57 ms chain on every edit inside the window.
-    if (mGiBuildStage == GiBuildStage::Idle) {
-        if (probeGridWanted() && !mPcc && !mProbesDropped) return false;
-        if (ddgiWanted() && !mIfd) return false;
-        // THE PROBE GRID IS PLACED IN THE CONTENT'S REGION (computeProbeRegion — a
-        // placement heuristic pending A9), so a refresh whose content MOVED that
-        // region materially RE-PLACES THE GRID — the grid ALONE (REGION-REBUILD-1):
-        // the chain is camera-relative and re-voxelises the moved item's box on
-        // its own dirt below, so tearing it down for a probe placement (what this
-        // did through `rebuildVct` until D8) rebuilt every cascade for nothing.
-        // Without the re-placement a grid placed around a hidden, deleted or moved
-        // object stayed there until the next configuration push. "Materially" is
-        // 2 % of the box's own size, scale-free. Small edits inside a space keep
-        // the space, so they keep its probes. The comparison is against the FIT
-        // the grid was placed from (mProbeFitVolume, the question), never against
-        // mGiProbeRegion — the scout's answer, smaller by construction, which
-        // would re-place on every refresh. The walk is memoised on the content
-        // (giItemBounds' signature): a refresh over unchanged content pays the
-        // boxes' read, not the fit.
-        if (probeGridWanted() && !mProbeFitVolume.mHalfSize.isZeroLength()) {
-            Ogre::Vector3 mn, mx;
-            if (computeProbeRegion(mn, mx)) {
-                const Ogre::Aabb now = Ogre::Aabb::newFromExtents(mn, mx);
-                const Ogre::Vector3 scale = now.getSize() + mProbeFitVolume.getSize();
-                const float tol = std::max(std::max(std::max(scale.x, scale.y), scale.z) * 0.02f,
-                                           1e-4f);
-                const Ogre::Vector3 dc = now.mCenter - mProbeFitVolume.mCenter;
-                const Ogre::Vector3 dh = now.mHalfSize - mProbeFitVolume.mHalfSize;
-                for (size_t ax = 0; ax < 3u; ++ax)
-                    if (std::fabs(dc[ax]) > tol || std::fabs(dh[ax]) > tol) replaceProbes = true;
-                replacedRegion = now;
-            }
-        }
-    }
+    if (mGiBuildStage == GiBuildStage::Idle && ddgiWanted() && !mIfd) return false;
     JAH_TRY {
         // A MATERIAL PARAMETER THE VOXELISER READ HAS CHANGED.
         const bool materialGen = mGiBuiltMaterialGeneration != mGiMaterialGeneration;
@@ -3521,30 +3414,9 @@ bool PhotonComponent::refreshCascadesFast(bool explicitAsk) {
         // compares the poses, stage 3).
         if (!marked && explicitAsk) refreshGiLighting();
         mGiReusedLastRefresh = true;
-        if (replaceProbes) {
-            // THE GRID, RE-PLACED IN THE MOVED REGION — rebuildVct's probe half
-            // and nothing else: staged over the next frames when the frame asked
-            // for staging (the streaming open), whole here otherwise. A fresh grid
-            // captures every probe, so there is nothing to mark stale after it.
-            destroyProbeGrid();
-            mGiProbeRegion = replacedRegion;
-            ++mProbeReplacements;
-            if (mGiStageBuild) {
-                mGiStagedVolume = replacedRegion;
-                mGiBuildStage = GiBuildStage::ProbeScout;
-            } else {
-                buildPcc(mGiProbeRegion);
-                mScene.applyReflectionToAll();
-            }
-            noteProbeFitVolume(replacedRegion, !probeRegionPinned());
-        } else if (mGi.updateBudget > 0) {
-            staleProbeGrid(GiStaleReason::Refresh);
-        } else if (mPcc) {
-            for (Ogre::CubemapProbe *p : mPcc->getProbes()) p->mDirty = true;
-            for (ProbeSlot &sl : mProbeSlots) sl.sweepPending = false;
-            mLastStaleReason = GiStaleReason::Refresh;
-            ++mStaleSerial;
-        }
+        // The refresh's stale record (mLastStaleReason, mStaleSerial: the monitor's reason); no grid is re-placed or
+        // marked - no tier builds one (OLDWAYS-O4).
+        if (mGi.updateBudget > 0) staleProbeGrid(GiStaleReason::Refresh);
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -3681,28 +3553,11 @@ bool PhotonComponent::stepStagedGiBuild() {
         switch (mGiBuildStage) {
         case GiBuildStage::Idle:
             return true;
-        case GiBuildStage::ProbeScout: {
-            // A RAY TIER REACHED BETWEEN TWO STAGES PLACES NOTHING (F12-PCC):
-            // the machine walks straight on to the field.
-            if (!probeGridWanted()) {
-                mGiBuildStage = GiBuildStage::Field;
-                return false;
-            }
-            // THE BOX IS RE-FITTED HERE, never carried from the cascade stage:
-            // an edit between two stages rewinds the machine to THIS one, and
-            // the whole point of the rewind is that the grid is placed in the
-            // world as it is now (`restartStagedProbeBuild`).
-            Ogre::Vector3 mn, mx;
-            if (!computeProbeRegion(mn, mx)) {      // nothing to place a grid in
-                mGiBuildStage = GiBuildStage::Field;
-                return false;
-            }
-            buildPccScout(Ogre::Aabb::newFromExtents(mn, mx));
-            // The scout is also the refusal: no probe workspace, no camera, no
-            // grid. Skip straight to the field rather than placing nothing.
-            mGiBuildStage = mPccStageOk ? GiBuildStage::ProbeFit : GiBuildStage::Field;
+        case GiBuildStage::ProbeScout:
+            // NO TIER PLACES A PROBE GRID (OLDWAYS-O4: the rays are the reflection at every tier): a rewind
+            // (`restartStagedProbeBuild`) walks straight on to the field. The grid's stages go with its bodies (O5).
+            mGiBuildStage = GiBuildStage::Field;
             return false;
-        }
         case GiBuildStage::ProbeFit:
             buildPccFit();
             // `buildPccFit` deletes the grid when every candidate photographed
@@ -3774,10 +3629,6 @@ void PhotonComponent::applyPendingGi() {
     // NOTHING OF THIS WORLD IS ON SCREEN YET: spend nothing at all
     // (Scene::setLoading). The ordinary flush below is gated on the same thing
     // inside `rebuildVct`; this is the staged machine's half.
-    // A GRID THE RULE NO LONGER WANTS GOES FIRST (PHOTON-F12-PCC) — a ray tier
-    // reached by any route but the row's own write (dropProbeGridByRays).
-    if ((mPcc || mProbesDropped) && !probeGridWanted() && mGi.mode == GiMode::VctPccHybrid)
-        dropProbeGridByRays();
     const bool staged = (mGiBuildStage != GiBuildStage::Idle);
     if (staged && mScene.sceneLoading()) return;
     // THE ORDINARY FLUSH RUNS FIRST, AND IT RUNS WHILE A BUILD IS STAGED — the
@@ -4240,13 +4091,6 @@ void PhotonComponent::recordFrame(const FrameWork &w) {
         if (n >= 0.0 && size_t(n) < mVctCascades.size() && mVctCascades[size_t(n)].lighting)
             mVctCascades[size_t(n)].lighting->regenerateDirectional();
     }
-    if (!mPcc || !mGiCamera) return;
-    monitor::PhaseScope phase("gi.probes", mRoot->getRenderSystem());
-    JAH_TRY {
-        mGiCamera->setPosition(w.camPos);
-        mPcc->setUpdatedTrackedDataFromCamera(mGiCamera);
-        updateProbeBudget(w.camPos);
-    } JAH_CATCH(mError, );
 }
 
 // THE ENGINE'S PER-FRAME GI STEP (the authoritative view, engine.pre): the readouts that
@@ -4827,39 +4671,7 @@ bool PhotonComponent::rebuildVct() {
     // `giStatus().boundsMin/Max` and `voxelMetres` report.
     mGiLitVolume = Ogre::Aabb(mVctCascades.back().centre,
                               Ogre::Vector3(mVctCascades.back().halfSize));
-    // THE PROBE REGION IS THE CONTENT'S FITTED BOX (R5-ROOM; computeProbeRegion —
-    // a placement heuristic pending A9). The probes are spread through it and
-    // each one then photographs its own surroundings; `buildPcc` keeps the ones
-    // that saw something and drops the rest.
-    // ...AND NOT AT A RAY TIER (PHOTON-F12-PCC): `probeGridWanted`.
-    Ogre::Vector3 mn, mx;
-    const bool haveBounds = probeGridWanted() && computeProbeRegion(mn, mx);
-    const Ogre::Aabb aabb = haveBounds ? Ogre::Aabb::newFromExtents(mn, mx)
-                                       : Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
-    if (haveBounds) {
-        mGiProbeRegion = aabb;
-        // STAGED, WHEN THE FRAME ASKED FOR IT (OPEN_COVER_SPEC §2 A). The
-        // cascade arm above is 57 ms and the probe grid below is 673 on Grand
-        // Showroom 2, so this is where a streaming open parks: the world draws
-        // with the chain it has, and the next three streaming frames spend one
-        // probe stage each. `Complete` — every other caller — falls straight
-        // through and builds the grid in this call, as it always did.
-        if (mGiStageBuild) {
-            mGiStagedVolume = aabb;
-            mGiBuildStage = GiBuildStage::ProbeScout;
-        } else {
-            buildPcc(mGiProbeRegion);
-            // The probe grid now owns the shader's one env-probe slot in this
-            // scene's passes, so the IBL cubemap must come OFF every datablock —
-            // see OgreSky.cpp's long note, THE ENV-PROBE SLOT HAS ONE OCCUPANT.
-            // Unconditional: applyReflectionToAll is a no-op walk when there is
-            // no sky reflection.
-            mScene.applyReflectionToAll();
-        }
-    }
-    // LAST: the hysteresis floor inside giItemBounds must see the same record the
-    // region was fitted against or the two could disagree about which items exist.
-    if (haveBounds) noteProbeFitVolume(aabb, !probeRegionPinned());
+    // (NO PROBE GRID IS PLACED: the rays are the reflection at every tier, OLDWAYS-O4.)
     // A BUILT ARM MOVES THE TRANSFORM EPOCH (it did through the single volume's fit
     // record until D4-PHOTON-TIERS): the epoch-gated walks — the GI walk, the ray
     // tier's instance update, the geometry signature — re-read the world once after
