@@ -801,8 +801,8 @@ public:
     /// reflection may cost, and this says how the march decides — a question
     /// the tier table has no opinion about (world.postFx, not world.override).
     int   ssrMarch;
-    /// ...AND THE TRACE'S RESOLUTION (owner section 1804): 0 AUTO - the tier's own (High one ray per 2x2 pixels, Epic
-    /// every pixel: GiQualityFacts::reflectTrace) - 1 FULL, 2 HALF.
+    /// ...AND THE TRACE'S RESOLUTION (owner section 1804): 0 AUTO - the tier's own (Low, Medium and High one ray per 2x2
+    /// pixels, Epic every pixel: GiQualityFacts::reflectTrace) - 1 FULL, 2 HALF.
     int   reflectionResolution;
     /// 0 off, 1 AUTO (the chain gains its refraction nodes only while the scene
     /// actually contains a refractive material — cost when unused is zero),
