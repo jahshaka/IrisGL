@@ -4836,7 +4836,24 @@ public:
         mSceneLoading = loading;
     }
     bool isLoading() const override { return mSceneLoading; }
-    GiStatus giStatus() const { return mPhoton.giStatus(); }
+    /// The GI's status with THE ARBITER's state as it last stepped (publishFrame: stepSettle).
+    GiStatus giStatus() const {
+        GiStatus st = mPhoton.giStatus();
+        st.settleStage = mSettle.stage;
+        st.giAtRest = mSettle.stage == SettleArbiter::kHeld;
+        return st;
+    }
+    /// THE ARBITER's STAGE as it last stepped (GiStatus::settleStage): a stage's stop windows open at a stage >= its own.
+    unsigned settleStage() const { return mSettle.stage; }
+    /// THE SCREEN's REPORT (the arbiter's stage 3): a view of this scene drew its smoothed SMAA this frame
+    /// (OgreView::smaaSmoothGates), an eye's gate open (its weights move toward this frame's decision,
+    /// JahSmaaSmooth_ps.glsl) or every gate shut (this frame's decision whole: the count starts again after it).
+    void noteSmoothedAa(bool open) {
+        mSettle.screenOpenDraw = open ? mDrawSerial : mSettle.screenOpenDraw;
+        mSettle.screenSeen = mSettle.screenSeen || open;
+        mSettle.screenDrew = mSettle.screenDrew || open;
+        mSettle.screenShut = mSettle.screenShut || !open;
+    }
     GiVoxelStats giVoxelStats(int cascade) override {
         if (hostPosts()) { GiVoxelStats r{}; requestOnEngine([&] { r = giVoxelStats(cascade); }); return r; }   // a REQUEST on the host's side (U3 4b)
         JAH_HOST_CALL("Scene::giVoxelStats"); return mPhoton.giVoxelStats(cascade); }
@@ -5089,13 +5106,8 @@ public:
     /// A ray job of the tier refused its dispatch, or a ray its inputs (RayQueryTier::rayInputRefused; GATHER-HANG-1
     /// stage 2, PublishedFrame::Completeness term bit 5) since this scene's last note. No ray tier: false.
     bool rayInputRefused();
-    /// THE REFLECTION's REST PAST ITS HAND-OVER (RayQueryTier::reflectRestPastHandOver; GiStatus::giAtRest's term,
-    /// PHOTON-7 stage 10-3 carrier 2). True without a ray tier.
-    bool reflectRestPastHandOver() const;
-    /// ...and the gather's (RayQueryTier::gatherRestPastHandOver: N rest frames). True without a ray tier.
-    bool gatherRestPastHandOver() const;
-    /// ...and every reflection reader of the scene HELD (RayQueryTier::reflectReadersHeld; GiStatus::readersHeld, the
-    /// still picture's wait). True without a ray tier.
+    /// Every reflection reader of the scene HELD (RayQueryTier::reflectReadersHeld; the arbiter's stage 2 report). True
+    /// without a ray tier.
     bool reflectReadersHeld() const;
     /// The test-and-tool knobs (Engine.h's `setGatherTuning`): every zero means
     /// "what the tier derives", so the default is the shipped configuration.
@@ -6817,6 +6829,32 @@ private:
     /// published rest, and the cumulative counts publishFrame copies into every published GiStatus.
     mutable bool mGiRestBroken = false;
     bool mGiAtRestLast = true;
+    /// THE SETTLE ARBITER (the settle rebuild, sub-step C; DECISION-settle-rebuild.md 6): ONE a scene, the one owner of
+    /// "settled" (GiStatus::giAtRest, settleStage). Stepped once a frame by publishFrame (stepSettle), fed in ONE
+    /// direction - the stores, the gather, the reflection, the screen - each stage read only while every lower one rests.
+    struct SettleArbiter {
+        static constexpr unsigned kHeld = 4u;
+        /// THE SMOOTHED SMAA's OWN BOUND, DERIVED FROM ITS LAW (JahSmaaSmooth_ps.glsl): a weight's UNORM16 history H moves
+        /// toward this frame's target C by ceil(|C - H| / 16) codes a frame, never past it. The distance d -> d - ceil(d /
+        /// 16) does not grow with d, so the worst start is the whole range, d = 65,535 codes; the frames that walk it to 0
+        /// are this count (139; the shader's comment bounds it loosely by 16 ln 65535 + 16 = 194). From the first frame
+        /// whose input stays unchanged, the weights equal C - and the blend draws plain SMAA's picture exactly - after at
+        /// most this many frames, and never move again. A frame with the gate shut takes C at once (sooner, never later).
+        static constexpr unsigned smaaConvergeFrames() {
+            unsigned d = 65535u, n = 0u;
+            while (d) { d -= (d + 15u) / 16u; ++n; }
+            return n;
+        }
+        unsigned stage = kHeld;
+        /// the frames a smoothed SMAA drew open while every stage below the screen rested (0 when one does not)
+        unsigned screenFrames = 0u;
+        /// the scene's draw at its last smoothed-open report (screenSeen: one ever came), and this frame's reports: one
+        /// drew open, one drew shut (noteSmoothedAa)
+        uint32_t screenOpenDraw = 0u;
+        bool screenSeen = false, screenDrew = false, screenShut = false;
+    };
+    SettleArbiter mSettle;
+    void stepSettle(GiStatus &st);
     unsigned long long mGiSettleStart = 0, mGiSettles = 0, mGiSettleLast = 0, mGiSettleTotal = 0, mGiSettleMax = 0;
     /// Planar reflectors asked for on DOCUMENT nodes this frame, armed at the drain once their poses landed.
     std::vector<NodeId> mReflectorsToArm;

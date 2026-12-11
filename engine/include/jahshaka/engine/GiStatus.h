@@ -366,23 +366,20 @@ struct GiStatus {
     /// as its last readback found it (four frames late) - differenced over a window, the true integrations a per-
     /// integration price divides by (a skipped or stopped probe's group exits without one).
     unsigned long long ifdIntegrations = 0;
-    /// GI IS AT REST (PHOTON-FIELD-ROTATE-1): nothing this scene's GI owes will
-    /// change the picture - no rebuild or re-voxelisation pending (the flush, a
-    /// staged build, a cascade step, a chain-shape change, a dirty box), no light
-    /// tick or settle injection owed, no field follow owed, and the irradiance
-    /// field's passes all done (refinements included, unless the budget is paused),
-    /// and THE SURFACE CACHE OWES NOTHING (PHOTON-7 stage 10): the stop's one rest
-    /// decision taken, its captures, relights and card-to-card rounds done, no
-    /// relight's report in flight - the voxels' sides and the reflection read the
-    /// cards. THE one settle predicate: a screenshot, the selftest's poses and every
-    /// "the picture has stopped moving" check wait on it, in frames. True with
+    /// GI IS AT REST = THE SCENE IS HELD: NOTHING THE USER SEES CHANGES AFTER IT READS TRUE (the settle rebuild's
+    /// arbiter, OgreScene::stepSettle - its one home; DECISION-settle-rebuild.md 6). It is the arbiter's `settled`:
+    /// every stage below at its rest, in order, each read only while every lower one is (settleStage == 4). THE one
+    /// settle predicate: a screenshot, the selftest's poses and every "the picture has stopped moving" check wait on it,
+    /// in frames - and nothing in the product BLOCKS on it but the screenshot path (THE EDITOR NEVER FREEZES). True with
     /// GI off. (Reflection-probe captures are `staleProbes`, separately.)
     bool giAtRest = true;
-    /// EVERY READER VIEW OF THE SCENE HELD (HISTORY-1 stage 3, the owner's screenshot rule: hold still, settle, capture):
-    /// each reflection view that records this scene and can rest held its last frame (traced nothing: every texel
-    /// stopped). The still picture waits for it after giAtRest (src/bridge/stableoffscreenrender.h); giAtRest does not
-    /// (its waiters would take the holds' frames). True with no such view.
-    bool readersHeld = true;
+    /// THE ARBITER's STAGE: how many of its four stages are at rest, in order (giAtRest = 4). 0 the STORES owe work (the
+    /// chain, the field, the cards' decision and its work - PhotonComponent::giInputsOwed / readersHoldOwed - or the
+    /// frame is incomplete); 1 the GATHER moves (its history short of N, a cell not held, or the field's last write
+    /// under its settle frames); 2 a REFLECTION reader view does not hold (a texel still taking samples); 3 the SCREEN's
+    /// own filter is converging (the smoothed SMAA's weights, JahSmaaSmooth_ps.glsl); 4 held. A stage's stop windows
+    /// are open only at a stage at least its own (the reflection's at 2).
+    unsigned settleStage = 4;
     /// THE CHAIN STILL OWES VOXEL WORK (PHOTON-7 stage 1's voxel door): a rebuild, a re-voxelisation, a cascade step or an
     /// injection (a light tick, a settle step, a bounce series being measured) - giAtRest's predicate without the
     /// irradiance field's integration. A readback of the voxels (giVoxelVolume, giVoxelStats) taken while it is false

@@ -812,9 +812,11 @@ public:
     /// reflection rest, but do not hold, until the stop's one decision and its work are done and no relight's report is
     /// still in flight (a relight's visibility is read back late: neither reader holds over an unread change).
     bool readersHoldOwed() const;
-    /// The GI chain's own owed work (GiStatus::giAtRest's predicate, PhotonGi.cpp): a rebuild or re-solve pending, an
+    /// The GI chain's own owed work (the arbiter's stage 0, OgreScene::stepSettle): a rebuild or re-solve pending, an
     /// injection owed, the field's integration or refinements owed.
     bool giInputsOwed() const;
+    /// The field's last write is at least `frames` writer frames old (no field: true) - the gather's settle after it.
+    bool fieldWriteSettled(unsigned frames) const;
     /// The chain's own owed work, the field aside (GiStatus::chainOwed; giInputsOwed = it or the field busy).
     bool chainWorkOwed() const;
     /// EVERY MATERIAL EDIT the scene's writer reports (noteMaterialChanged), counted (ENGINE-UPGRADE-U5

@@ -229,6 +229,8 @@ struct StillnessFrame {
     /// ...and THE GATHER's OWN HOLD (GatherStatus::held, the running gather's): its settle law reads it apart from the
     /// view's (StillnessWindow::gatherHoldFrame).
     bool               gatherHeld = false;
+    /// THE SCENE's SETTLE ARBITER this frame (GiStatus::settleStage; 4 = giAtRest: held, nothing the user sees moves).
+    unsigned           settleStage = 0;
     /// THE REFLECTION'S REST this frame (RayQueryStatus, PHOTON-2 round 2 R1/G6): its rest frames (0 = moving or
     /// broken), held, the newest count of its texels still converging (-1 = none read for this rest) and the rest
     /// frames so far on which a moved instance crossed it.

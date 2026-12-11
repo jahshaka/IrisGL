@@ -179,7 +179,7 @@ const Table<GiStatus> &Record<GiStatus>::table()
         JAH_FIELD(GiStatus, ifdReadUnheld),
         JAH_FIELD(GiStatus, ifdIntegrations),
         JAH_FIELD(GiStatus, giAtRest),
-        JAH_FIELD(GiStatus, readersHeld),
+        JAH_FIELD(GiStatus, settleStage),
         JAH_FIELD(GiStatus, chainOwed),
         JAH_FIELD(GiStatus, regionFrame),
         JAH_FIELD(GiStatus, regionCount),

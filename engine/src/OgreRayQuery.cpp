@@ -1482,9 +1482,6 @@ private:
         /// THE REST FRAME at which the view's stop windows last opened (knobs2.z; 0 = closed or moving):
         /// RayQueryStatus::reflectRestOpenFrame, the stop's bound counts from it.
         unsigned restOpenFrame = 0u;
-        /// THE REST's N this view last recorded with (reflectRestLength): GiStatus::giAtRest waits for 2N rest frames
-        /// (reflectRestPastHandOver; the settle rebuild's sub-step C makes giAtRest the arbiter's settled)
-        unsigned restN = 0u;
         unsigned cameraCuts = 0u;           ///< camera cuts detected (N3: each one the histories cleared)
         /// This frame is a held one (finishReflect skips the temporal pass).
         bool held = false;
@@ -1676,17 +1673,11 @@ public:
     /// The last measured numbers for a scene, for `GiStatus::gather`.
     void gatherStatsInto(const OgreScene *scene, GatherStatus &out) const;
     bool cardReadersRestComplete(const OgreScene *scene, unsigned restFrames[2], bool active[2]) const;
-    /// THE REFLECTION's REST PAST ITS HAND-OVER (PHOTON-7 stage 10-3, carrier 2; GiStatus::giAtRest): every reflection
-    /// view of the scene that records and can rest has held still for at least its hand-over (2N rest frames) since its
-    /// last restart - every texel's composite is then its rest mean, a function of the pose and the rest index alone. A
-    /// view that no longer records makes no demand (ScreenProbeGather::kReaderStaleFrames), nor one that cannot rest.
-    bool reflectRestPastHandOver(const OgreScene *scene) const;
-    /// EVERY READER HELD (HISTORY-1 stage 3; GiStatus::readersHeld): every reflection view of the scene that records and
-    /// can rest - the same views as above - held its last frame. RayQueryStatus::reflectHeld is ONE view's (the last in
-    /// the map's order), never the scene's.
+    /// EVERY READER HELD (the arbiter's stage 2 report, OgreScene::stepSettle): every reflection view of the scene that
+    /// records and can rest held its last frame. A view that no longer records makes no demand
+    /// (ScreenProbeGather::kReaderStaleFrames), nor one that cannot rest. RayQueryStatus::reflectHeld is ONE view's (the
+    /// last in the map's order), never the scene's.
     bool reflectReadersHeld(const OgreScene *scene) const;
-    /// ...and the gather's (N rest frames: every view that drew the scene's latest frame and can rest, or none).
-    bool gatherRestPastHandOver(const OgreScene *scene) const;
     /// The readers' demand span L = N + the due, as cardReadersRestComplete last derived it (0: none yet - stamp always):
     /// a reader stamps its rest indices [1, L] alone (JAH_HIT_PARAMS.cards.z).
     mutable unsigned mDemandSpan = 0u;
@@ -7771,7 +7762,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // ---- THE REST (PHOTON-2 1e, fix F1; round 2: R1, G1-G6) -----------------------------------------------------
     const unsigned restN = reflectRestLength(reflectWindow);
     pp.stereo[3] = float(restN);
-    rv.restN = restN;
     // THE REST BREAKS PER TEXEL AGAINST THE CHANGED-REGION LIST (PHOTON-7 8B, B2; G6's swept boxes, their cap of 16 and
     // its view-wide break DELETED): the list as it closed before the render - a moved or posed slot's swept box (the
     // stage-3 list's movers, OgreEngine::listRayMovers: the same boxes), an edit, a scroll's slab, a relit card, a lamp -
@@ -7906,14 +7896,13 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             rv.restListFrame = 0u;
             rv.restAllStopped = false;
         }
-        // THE VIEW's STOP WINDOWS (the settle rebuild, sub-step A: the arbiter's rule before its struct): a texel may count
-        // toward its stop only while no reader's work is owed (the cards' readers, PhotonComponent::readersHoldOwed) and
-        // the gather holds - knobs2.z, one uniform bit; closed, the accumulators go on (rq_reflect_temporal.comp). A store
+        // THE VIEW's STOP WINDOWS ARE THE ARBITER's (OgreScene::stepSettle): a texel may count toward its stop only while
+        // every stage below the reflection rests - the stores and the gather, as the arbiter last stepped (settleStage
+        // >= 2) - knobs2.z, one uniform bit; closed, the accumulators go on (rq_reflect_temporal.comp). A store
         // converging restarts nothing: the accumulator's window forgets it (jah_reflect_rest.glsl).
-        const bool readersOwed = scene->photon().readersHoldOwed();
-        const bool inputsOwed = readersOwed || (mGather && mGather->holds(key) && !mGather->heldFor(key));
-        pp.knobs2[2] = inputsOwed ? 0.0f : 1.0f;
-        rv.restOpenFrame = rv.restFrames == 0u || inputsOwed ? 0u : rv.restOpenFrame ? rv.restOpenFrame : rv.restFrames;
+        const bool windowOpen = scene->settleStage() >= 2u;
+        pp.knobs2[2] = windowOpen ? 1.0f : 0.0f;
+        rv.restOpenFrame = rv.restFrames == 0u || !windowOpen ? 0u : rv.restOpenFrame ? rv.restOpenFrame : rv.restFrames;
         if (rv.restFrames > 0u && listed) {
             rv.restListFrame = rv.restFrames;   // the texels it reached resume: every count before it is stale
             rv.restAllStopped = false;
@@ -7950,13 +7939,11 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
             pp.rest[3] = float(allowance);
         }
         // THE HOLD: every texel has stopped (settled by law 5 or capped, counted: RayQueryStatus::reflectRestCapped) - at
-        // most kReflectRestCap + 3 frames after the stop windows opened (reflectRestOpenFrame; jah_reflect_rest.glsl).
-        // (under the reference arm no texel stops: the view holds after its 4,096 samples)
-        // ...AND THE CACHE OWES THE READERS NOTHING (PHOTON-7 stage 10, (1) (ii): readersHoldOwed): the stop's one decision
-        // taken, its work done, no relight's report in flight - the rest runs across a sub-quantum relight, so a hold
-        // must wait until the late reading says whether it moved a code (the gather's own rule)
-        hold = rv.restFrames > 0u && !listed && (restReference ? rv.restFrames > 4096u : rv.restAllStopped) &&
-               !readersOwed;
+        // most kReflectRestCap + 3 frames after the stop windows opened (reflectRestOpenFrame; jah_reflect_rest.glsl) -
+        // while the windows are open: a lower stage moving (the arbiter's) ends the hold with them. (Under the reference
+        // arm no texel stops: the view holds after its 4,096 samples.) The view's hold is its REPORT to the arbiter
+        // (reflectReadersHeld); the scene's settled is the arbiter's.
+        hold = rv.restFrames > 0u && !listed && (restReference ? rv.restFrames > 4096u : rv.restAllStopped) && windowOpen;
         pp.knobs2[0] = restBreak ? -1.0f : float(rv.restFrames);   // (< 2^20: exact)
         // THE REST'S SEQUENCE BASE (the shader adds each sample's number v; kReflectRestSequence).
         // (the reference arm's value 2 takes a disjoint rest sequence: two references measure their own noise)
@@ -9962,32 +9949,10 @@ bool RayQueryTier::cardReadersRestComplete(const OgreScene *scene, unsigned rest
     return complete;
 }
 
-bool RayQueryTier::gatherRestPastHandOver(const OgreScene *scene) const {
-    if (!mGather) return true;
-    unsigned restFrames = 0u, n = 0u;
-    bool active = false;
-    return mGather->restDemandComplete(scene, restFrames, n, 0u, active);
-}
-
-bool RayQueryTier::reflectRestPastHandOver(const OgreScene *scene) const {
-    for (const auto &kv : mReflects) {
-        const ReflectView &rv = kv.second;
-        if (rv.sceneId != scene->historyId()) continue;   // (a stale view of a dead scene at this address is not its reader)
-        if (uint32_t(scene->drawSerial() - rv.recordedDraw) > ScreenProbeGather::kReaderStaleFrames) continue;
-        if (!rv.restableLast) continue;
-        // THE HAND-OVER IS 2N REST SAMPLES (jah_reflect_rest.glsl, jahRestHandOverLength) and a converging texel takes at
-        // least one a frame (its batch: up to k, the first that needs a record ends it), while a texel stops only past
-        // it (rq_reflect_temporal.comp's `settled`): 2N rest frames bound every texel's hand-over. N frames did not
-        // (scripting.e2e.resize_history at 21 rest frames, N 19: the two boots still 5,876 px apart).
-        if (rv.restFrames < 2u * std::max(rv.restN, 1u)) return false;
-    }
-    return true;
-}
-
 bool RayQueryTier::reflectReadersHeld(const OgreScene *scene) const {
     for (const auto &kv : mReflects) {
         const ReflectView &rv = kv.second;
-        if (rv.sceneId != scene->historyId()) continue;
+        if (rv.sceneId != scene->historyId()) continue;   // (a stale view of a dead scene at this address is not its reader)
         if (uint32_t(scene->drawSerial() - rv.recordedDraw) > ScreenProbeGather::kReaderStaleFrames) continue;
         if (!rv.restableLast) continue;
         if (!rv.held) return false;
@@ -14618,16 +14583,49 @@ bool OgreScene::rayInputRefused() {
     return mEngine && mEngine->mRayTier && mEngine->mRayTier->rayInputRefused(this);
 }
 
-bool OgreScene::reflectRestPastHandOver() const {
-    return !mEngine || !mEngine->mRayTier || mEngine->mRayTier->reflectRestPastHandOver(this);
-}
-
-bool OgreScene::gatherRestPastHandOver() const {
-    return !mEngine || !mEngine->mRayTier || mEngine->mRayTier->gatherRestPastHandOver(this);
-}
-
 bool OgreScene::reflectReadersHeld() const {
     return !mEngine || !mEngine->mRayTier || mEngine->mRayTier->reflectReadersHeld(this);
+}
+
+// THE SETTLE ARBITER (the settle rebuild, sub-step C; DECISION-settle-rebuild.md 6; GiStatus::giAtRest / settleStage):
+// "settled" MEANS HELD - nothing the user sees changes after it reads true. Each stage below only REPORTS; the arbiter
+// reads them in ONE direction and a stage counts only while every lower one rests (a lower stage moving drops the stage
+// at once: the higher stop windows close - recordReflect reads settleStage - and their accumulators go on).
+void OgreScene::stepSettle(GiStatus &st) {
+    unsigned stage = 0u;
+    // 0 THE STORES: the chain's and the field's owed work (giInputsOwed), the cards' one rest decision and its work, no
+    // relight's report in flight (readersHoldOwed: the voxels' sides and the reflection read the cards - a shot taken
+    // mid-rounds was not the next one's picture, hdr.bloom_showroom), and THE FRAME COMPLETE (COLD-BOOT-1 item 3: a
+    // placeholder, a skipped pending draw, a ray consumer refused by its build, a fallback texture).
+    if (!mPhoton.giInputsOwed() && !mPhoton.readersHoldOwed() && !frameIncomplete()) {
+        stage = 1u;
+        // 1 THE GATHER: its history N frames past its last restart (GatherStatus::settled), the field's last write its
+        // settle frames old (fieldWriteSettled), and EVERY CELL HELD (GatherStatus::held: nothing it shows moves). THE
+        // ONE NAMED VR DIFFERENCE (DECISION-settle-rebuild.md 8): a headset's view has no rest (its per-texel
+        // certificate needs the mono id / motion pass), so its picture is the settled EMA and nothing holds.
+        const GatherStatus &g = st.gather;
+        if (!g.running || (g.settled && (g.held || g.stereo) && mPhoton.fieldWriteSettled(g.settleFrames))) {
+            stage = 2u;
+            // 2 THE REFLECTION: every reader view of the scene that can rest HELD - every texel stopped (law 5's SE or
+            // the cap, jah_reflect_rest.glsl), traced nothing (RayQueryTier::reflectReadersHeld).
+            if (reflectReadersHeld()) stage = 3u;
+        }
+    }
+    // 3 THE SCREEN's OWN FILTER: a smoothed SMAA that draws with an eye's gate open converges on its own clock, at most
+    // SettleArbiter::smaaConvergeFrames() frames after the last change under it (derived there from its shader's law).
+    // Everything under it is still from the frame stage 3 is first read (the reflection held, the gather held, the
+    // stores at rest), so the count runs from there, over the frames it drew open; a frame it drew shut took this
+    // frame's decision whole (the count starts again). No smoothed view drawing open within the frames in flight: no
+    // filter is converging.
+    const bool screenLive = mSettle.screenSeen &&
+                            uint32_t(mDrawSerial - mSettle.screenOpenDraw) <= ScreenProbeGather::kReaderStaleFrames;
+    mSettle.screenFrames = stage < 3u || mSettle.screenShut ? 0u : mSettle.screenFrames + (mSettle.screenDrew ? 1u : 0u);
+    mSettle.screenDrew = mSettle.screenShut = false;
+    if (stage == 3u && (!screenLive || mSettle.screenFrames >= SettleArbiter::smaaConvergeFrames()))
+        stage = SettleArbiter::kHeld;
+    mSettle.stage = stage;
+    st.settleStage = stage;
+    st.giAtRest = stage == SettleArbiter::kHeld;
 }
 
 /// HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the row, held inside its band.

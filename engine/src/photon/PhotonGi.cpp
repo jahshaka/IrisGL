@@ -1075,16 +1075,9 @@ GiStatus PhotonComponent::giStatus() const {
             st.ifdGrantLastFrame = mIfdGrantLastFrame;
             st.ifdReadUnheld = mIfd->countReadUnheld();
         }
-        {
-            // THE ONE SETTLE PREDICATE (GiStatus.h, GiStatus::giAtRest; giInputsOwed) - AND THE CARDS OWE NOTHING
-            // (PHOTON-7 stage 10, the contract fix): the stop's one decision taken, its captures, relights and
-            // card-to-card rounds done, no report in flight (readersHoldOwed). "At rest" with the cards still relighting
-            // was false since 10-2c: the voxels' sides and the reflection read the cards, and a screenshot taken
-            // mid-rounds was not the next one's picture (hdr.bloom_showroom: two shots 7 codes apart). Not in
-            // giInputsOwed: the gather's rest reads that, and the decision waits for the readers' rest (a deadlock).
-            st.giAtRest = !giInputsOwed() && !readersHoldOwed();
-            st.chainOwed = chainWorkOwed();
-        }
+        // (giAtRest and settleStage are the scene's arbiter's, OgreScene::stepSettle: this component only REPORTS to it -
+        // giInputsOwed, readersHoldOwed, fieldWriteSettled)
+        st.chainOwed = chainWorkOwed();
         // THE PROBE CACHE (ENGINE_CACHE_POLICY_SPEC P1/P6/P7).
         st.probeCapturesLastFrame = mPcc ? mProbeCapturesLastFrame : 0;
         st.probeCapturesDeferred  = mProbeCapturesDeferred;
@@ -1251,38 +1244,6 @@ GiStatus PhotonComponent::giStatus() const {
         // in OgreRayQuery.cpp, which is where the tier is; `on` false with
         // every other field zero is the shipped state.
         mScene.gatherStatusInto(st.gather);
-        // ...AND THE SETTLED HISTORY IS THE PREDICATE'S FOURTH TERM
-        // (PHOTON-GATHER-1d; the 1c audit's M1). Where the gather is the diffuse,
-        // the picture keeps moving after everything above is done: the pixel
-        // history is an EMA, so a young view shows the raw estimate and a
-        // lighting step arrives over N frames. "At rest" therefore also waits
-        // for a history at least N frames old over lighting that has held for N
-        // (GatherStatus::settled, N = settleFrames — 16 for a 5-code step).
-        // Everything that waits on `giAtRest` — editor.screenshot, the selftest's
-        // poses, gi.ddgi — waits for it with no change of its own.
-        if (st.gather.running && !st.gather.settled) st.giAtRest = false;
-        // ...AND THE FIELD'S LAST WRITE IS A LIGHTING STEP FOR IT (ENGINE-UPGRADE-2B stage 4): a gather pixel reads
-        // the field, and every field dispatch breaks the gather's rest (its rest key, PHOTON-2 H1: no rest mean
-        // starts while the field writes), so rest waits the gather's settle frames after the last write the readback
-        // saw - the held picture is then a mean of the finished field only (pool.world_sky_b's height_fog: two
-        // at-rest shots 1.4e-4 apart without it).
-        if (st.gather.running && mIfd && giWriterFrame() - mIfdWriteFrame < st.gather.settleFrames) st.giAtRest = false;
-        // ...AND EVERY READER's REST PAST ITS HAND-OVER: THE REFLECTION's AND THE GATHER's (PHOTON-7 stage 10-3, carrier 2
-        // and the gather's term; the lead's ruling - the contract, as with the cards). A shot that ended "at rest"
-        // photographed the reflection mid-hand-over, its rest restarted a history-dependent number of times during the
-        // settle (scripting.e2e.resize_history: 0 rest frames at both shots), so the picture carried the path. Past its
-        // hand-over since its last restart every texel's composite is its rest mean, a function of the pose and the rest
-        // index alone: the reflection's is 2N rest samples, at least one a frame (2N rest frames); the gather's N rest
-        // frames (its hand-over weight reaches 1 at restK = N). NOT their holds (open-ended until stage 11 bounds them).
-        // A shot freezes the document clock while it settles, so an animated scene is still for its shot and owes the
-        // rest like any other (scripting.e2e.paused_shot).
-        if (st.giAtRest && !mScene.reflectRestPastHandOver()) st.giAtRest = false;
-        if (st.giAtRest && !mScene.gatherRestPastHandOver()) st.giAtRest = false;
-        // ...AND THE READERS' HOLD, beside it and never in it (HISTORY-1 stage 3: the still picture waits for both)
-        st.readersHeld = mScene.reflectReadersHeld();
-        // ...AND THE FRAME IS COMPLETE (COLD-BOOT-1 item 3, PublishedFrame::Completeness): a scene that drew a placeholder,
-        // skipped a pending draw, had a ray consumer refused by its build or wore a fallback texture is not at rest
-        if (st.giAtRest && mScene.frameIncomplete()) st.giAtRest = false;
     } JAH_CATCH(mError, st);
     return st;
 }
@@ -8739,6 +8700,15 @@ bool PhotonComponent::giInputsOwed() const {
     // (the field's: its work running, the marked probes' restarts or the refinements owed - PHOTON-7 stage 5, 5-4:
     // the ledger's; a paused field refines nothing and runs its restarts inline)
     return chainWorkOwed() || fieldWideWorkOwed();
+}
+
+// THE FIELD'S LAST WRITE IS A LIGHTING STEP FOR THE GATHER (ENGINE-UPGRADE-2B stage 4; the arbiter's stage 1 reads it,
+// OgreScene::stepSettle): a gather pixel reads the field, and every field dispatch breaks the gather's rest (its rest
+// key, PHOTON-2 H1: no rest mean starts while the field writes), so the gather is at rest only its settle frames after
+// the last write the readback saw - the held picture is then a mean of the finished field only (pool.world_sky_b's
+// height_fog: two at-rest shots 1.4e-4 apart without it).
+bool PhotonComponent::fieldWriteSettled(unsigned frames) const {
+    return !mIfd || giWriterFrame() - mIfdWriteFrame >= frames;
 }
 
 // THE CHAIN'S OWN OWED WORK (GiStatus::chainOwed, PHOTON-7 stage 1's voxel door): a rebuild, a re-voxelisation or an
