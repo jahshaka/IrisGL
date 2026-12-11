@@ -37,7 +37,6 @@ bool OgreScene::setGrid(const GridDesc &desc) {
     JAH_HOST_CALL("Scene::setGrid");
     JAH_TRY {
         if (desc == mGridDesc) return true;
-        noteRasterChange();   // (REDS-C8 ruling 17'' (b): the grid is editor furniture)
         if (!desc.enabled) {
             // Hidden, not destroyed: the grid is toggled every day. The
             // BillboardSet2 rule applied to a Rectangle2D — visibility is an

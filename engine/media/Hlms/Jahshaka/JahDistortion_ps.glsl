@@ -59,7 +59,7 @@ void main()
 
 	// Three fetches at 80 / 90 / 100 % for the chromatic fringe. The ALPHA is the full-offset fetch's: the scene's
 	// coverage mark (REDS-C8 ruling 22' - a particle or billboard covering the pixel the composite shows here) travels
-	// with the pixel it was drawn on, so the shown pixel's walk never walks a covered pixel after a warp.
+	// with the pixel it was drawn on.
 	const vec4 full = texture( vkSampler2D( sceneTexture, sceneSampler ),
 							   clamp( inPs.uv0 + offset, vec2( 0.0 ), vec2( 1.0 ) ) );
 	fragColour = vec4(

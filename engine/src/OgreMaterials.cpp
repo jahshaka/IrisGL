@@ -54,8 +54,8 @@ Ogre::Hlms *OgreScene::hlmsFor(const MaterialRec &m) const {
 
 /// A BLENDED SURFACE KEEPS THE COMPOSITE's ALPHA (REDS-C8, the lead's ruling 23): its blendblock's separate alpha factors
 /// are (ZERO, ONE) - dst.a stays as it was - so the composite's alpha carries ONLY the coverage mark of a scene particle
-/// or billboard (OgreParticles.cpp markCoverage), and the shown pixel's walk runs behind glass, a fade, an additive or a
-/// modulating surface as it runs behind nothing (rq_reflect_walk.comp). The colour's blend is untouched.
+/// or billboard (OgreParticles.cpp markCoverage, whose note says why both stay after their reader's deletion). The
+/// colour's blend is untouched.
 static void keepComposedAlpha(Ogre::HlmsBlendblock &b) {
     b.mSeparateBlend = true;
     b.mSourceBlendFactorAlpha = Ogre::SBF_ZERO;
@@ -1135,17 +1135,6 @@ void OgreScene::applyScrollOffsets() {
 void OgreScene::setShaderTime(float seconds) {
     // THE HOST'S CALL IS A MESSAGE of the scene's stream (U3 stage 4a, decision 39), applied at the drain.
     if (postScene([=](OgreScene &s) { s.setShaderTime(seconds); return true; })) return;
-    // (REDS-C8 ruling 17'' (b): a CLOCKED material - a UV scroll, or a generated piece that reads the clock
-    // (applyClockProperty) - moves the picture whenever the clock moves; no reflection ray reads the clock)
-    if (seconds != mShaderTime)
-        for (const auto &kv : mMaterials) {
-            const MaterialRec &rec = kv.second;
-            const bool scroll = !rec.unlit && (rec.params.uvVelocity[0] != 0.0f || rec.params.uvVelocity[1] != 0.0f);
-            if (scroll || !rec.customPiece[0].empty() || !rec.customPiece[1].empty()) {
-                noteRasterChange();
-                break;
-            }
-        }
     mShaderTime = seconds;
     // THE SCROLLING MAPS (TORNADO-1) take the clock as a per-material OFFSET:
     // an alpha-tested caster's pixel shader has no pass buffer to read it from.
@@ -1261,7 +1250,6 @@ bool OgreScene::attachMesh(NodeId id, MeshId meshId, MaterialId matId) {
     if (tit == mMaterials.end()) { mError = "attachMesh: unknown material"; return false; }
     JAH_TRY {
         Node &n = nit->second;
-        noteRasterChange();   // (REDS-C8 ruling 17'' (b): an item enters the picture)
         // A TRUE MEANS NO ERROR (SCRIPT-IN-ENGINE-1 2e e1, the audit's C2): the old item's detach can leave the error
         // of an Ogre exception its helpers caught (disarmReflector, unshareFollower: JAH_CATCH(mError, )) - then the
         // attach answers false in those words, never true with an error left
@@ -1376,7 +1364,6 @@ bool OgreScene::setNodeMaterial(NodeId id, MaterialId matId) {
     Node &n = nit->second;
     if (!n.item || !n.meshRef) { mError = "setNodeMaterial: the node carries no mesh"; return false; }
     if (n.materialRef == matId) return true;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b): a material swapped - a helper's included)
     auto mit = mMeshes.find(n.meshRef);
     auto oit = mMaterials.find(n.materialRef);
     if (mit == mMeshes.end() || oit == mMaterials.end()) {
@@ -1501,7 +1488,6 @@ bool OgreScene::setNodeDrawOrder(NodeId id, unsigned order) {
         mError = "setNodeDrawOrder: node " + std::to_string(id) + " is blended (a blended item is ordered by depth)";
         return false;
     }
-    if (n.drawOrder != static_cast<Ogre::uint8>(order)) noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     n.drawOrder = static_cast<Ogre::uint8>(order);
     fileSubGroup(n, mit->second);
     return true;
@@ -2639,14 +2625,11 @@ bool OgreScene::setUnlitMaterial(MaterialId id, const Colour &c) {
             auto *pbs = static_cast<Ogre::HlmsPbsDatablock *>(
                 hlmsFor(it->second)->getDatablock(Ogre::IdString(it->second.datablockName)));
             if (!pbs) return false;
-            if (pbs->getEmissive() != Ogre::Vector3(c.r, c.g, c.b)) noteRasterChange();   // (REDS-C8 ruling 17'' (b))
             pbs->setEmissive(Ogre::Vector3(c.r, c.g, c.b));
             return true;
         }
         auto *db = static_cast<Ogre::HlmsUnlitDatablock *>(hlmsFor(it->second)->getDatablock(Ogre::IdString(it->second.datablockName)));
         if (!db) return false;
-        // (REDS-C8 ruling 17'' (b): an overlay's colour - the gizmo's hover, the outline's - is a raster change)
-        if (db->getColour() != toOgre(c)) noteRasterChange();
         // A LIVE ALPHA CROSSING SWAPS THE BLENDBLOCK (GIZMO-2 item 4). The
         // colour is a shader constant and costs a const-buffer write; whether
         // the surface BLENDS is rasterizer state, chosen once at creation from
@@ -2864,7 +2847,6 @@ void OgreScene::setNodeFaceCull(NodeId id, FaceCull cull) {
     }
     Node &n = it->second;
     if (n.faceCull == cull) return;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     n.faceCull = cull;
     if (!n.item || !n.materialRef) return;   // applied when the geometry arrives
     auto mit = mMaterials.find(n.materialRef);

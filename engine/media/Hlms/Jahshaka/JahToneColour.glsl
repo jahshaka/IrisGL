@@ -1,9 +1,7 @@
-// THE TONEMAP PASS's COLOUR PATH - ONE TEXT (REDS-C8, the lead's ruling 19): the fork's HDR/FinalToneMapping quad
-// (its display) and the reflection's shown-pixel walk (irisgl rq_reflect_walk.comp, through
-// rayquery/include/jah_reflect_walk.glsl: the walk measures what the display will show) include this file, and both
-// feed it the SAME seven values - the tonemap quad's Params block (jahImage0, jahImage1, jahFilm0, jahFilm1, jahWhite0
-// .. jahWhite2), written for the quad and for the reflection's ReflectParams by ONE function (OgreChain.cpp
-// tonemapImageBlock: the source of truth). The exposure and the bloom are the caller's (both come before this);
+// THE TONEMAP PASS's COLOUR PATH (REDS-C8, the lead's ruling 19): the fork's HDR/FinalToneMapping quad (its display)
+// includes this file and feeds it seven values - the tonemap quad's Params block (jahImage0, jahImage1, jahFilm0,
+// jahFilm1, jahWhite0 .. jahWhite2), written by ONE function (OgreChain.cpp tonemapImageBlock: the source of truth).
+// The exposure and the bloom are the caller's (both come before this);
 // the sRGB encode (JahSrgb.glsl) and the dither come after it.
 // Plain GLSL: no layout, no Hlms directive mark (this file sits beside JahSrgb.glsl in the Hlms media folder).
 

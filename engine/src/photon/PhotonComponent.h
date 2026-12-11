@@ -208,8 +208,7 @@ public:
     static const char *const kUpdatePass;    ///< "photon_update"
     static const char *const kTracePass;     ///< "photon_trace"
     static const char *const kResolvePass;   ///< "photon_resolve"
-    static const char *const kWalkPass;      ///< "photon_walk": the shown pixel's walk after the composite (REDS-C8)
-    /// Registers the four passes' recorders and gates on the engine's pass provider
+    /// Registers the three passes' recorders and gates on the engine's pass provider
     /// (AtomPassProvider::install calls it: the provider is Ogre's one per manager).
     static void registerPasses(AtomPassProvider *provider);
 

@@ -2095,7 +2095,6 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GiFreeze, "gi.freeze") /* the GI frozen: no cache work, every history kept (M1's measuring arm); 2 = the world held, the reflections live */ \
     X(HitListCap, "rq.hitListCap") /* the hit list holds at most N records (0: its demand-sized capacity) - the overflow arm */ \
     X(ReflectRestReference, "reflect.restReference") /* the reflection's 4,096-sample reference at rest, no stop, no filter (R1 (f)'s measuring arm) */ \
-    X(ReflectHeldOutputOff, "reflect.heldOutputOff") /* the shown pixel neither held nor walked (rq_reflect_walk.comp): a release shows the live picture at once (REDS-C8's measuring arm) */ \
     X(GatherDecodeHits, "gather.decodeHits") /* every gather hit a record (the decode route), never the caches */ \
     X(GatherOctRes, "gather.octRes") /* the probe map's resolution (rays = octRes^2; 0 = the tier's) */ \
     X(GatherStride, "gather.stride") /* the probe stride in pixels (0 = the tier's) */ \
@@ -7128,22 +7127,7 @@ public:
     FogHlmsListener::SceneBinds &passRecord() { return mPassRecord; }
     unsigned long long textureUploadSerial() const { return mTextureUploadSerial; }
     unsigned long long cloudGiSerial() const { return mCloudGiSerial; }
-    /// THE RASTER-CHANGE SERIAL (REDS-C8, the lead's ruling 17'' (b)): moved by every change the PICTURE shows that no
-    /// reflection ray reads - so no input of the reflection's rest key (RayQueryTier::reflectRestKey, PhotonComponent::
-    /// reflectionReadsKey) carries it: an editor helper's item, material, transform or visibility (and any node's: a
-    /// visibility, an item or a material swapped, a free node moved), an overlay's colour, a billboard set, a decal, a
-    /// particle system (set, removed, and every frame one is live), the sky and the environment (any change of their
-    /// descriptions, before the capture lands), the fog, the grid, the shadow settings, a light mask, a caster flag, the
-    /// environment light's gain, the cloud sheet's scroll and a clocked material's clock (every frame either moves). The
-    /// reflection's shown-pixel walk ends at once on it (OgreRayQuery.cpp THE REAL-CHANGE LIST, its source clause).
-    unsigned long long rasterChangeSerial() const { return mRasterChangeSerial; }
-    void noteRasterChange() { ++mRasterChangeSerial; }
-    /// A particle system live in the scene moves the picture this frame (REDS-C8 ruling 20 (d)): asked by the reflection's
-    /// record (RayQueryTier::recordReflect), which runs AFTER the frame's particle simulation (SceneManager::
-    /// updateSceneGraph) - so an emission's first frame counts.
-    void tickRasterClock();
 private:
-    unsigned long long mRasterChangeSerial = 0ull;
     PhotonComponent mPhoton{ *this, mRoot, mSceneMgr, mEngine, mError };
     /// THE SCENE'S TWO GI SEAMS: every structural edit (an attach, a detach, a material or
     /// texture replaced, a light removed, a hide or a show) and every probe input reaches

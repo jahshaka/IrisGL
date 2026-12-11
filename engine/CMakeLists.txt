@@ -309,19 +309,6 @@ if(JAH_RAY_QUERY_OK)
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h.d"
         COMMENT "Compiling the coupled lobe law compute shader at SPIR-V 1.4"
         VERBATIM)
-    # rtreflect.slew_law's harness (REDS-C8, the lead's rulings 8' and 19): the shown pixel's walk step (jahWalkStep) over
-    # a list of questions - a test-only job, same rule (and the media include: the tonemap's colour path).
-    add_custom_command(
-        OUTPUT "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h"
-        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h.d" --target-env spirv1.4 -S comp -x
-                "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include" "-I${JAH_RQ_GEN_DIR}"
-                "-I${CMAKE_CURRENT_SOURCE_DIR}/media/Hlms/Jahshaka"
-                --vn krq_slewLawSpv -o "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_slew_law.comp"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_slew_law.comp"
-        DEPFILE "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h.d"
-        COMMENT "Compiling the reflection slew law compute shader at SPIR-V 1.4"
-        VERBATIM)
     # REFLECT-MOVERS-1's object motion for the screen march's resolve, same rule.
     add_custom_command(
         OUTPUT "${JAH_RQ_GEN_DIR}/rq_motion_spv.h"
@@ -388,20 +375,6 @@ if(JAH_RAY_QUERY_OK)
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_reflect_compose.comp"
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_reflect_compose_spv.h.d"
         COMMENT "Compiling the reflection rest's compose compute shader at SPIR-V 1.4"
-        VERBATIM)
-    # ...and THE SHOWN PIXEL's WALK (REDS-C8 rulings 17, 19): the composite held and walked a displayed code a frame at
-    # rest - its step measures the display through the tonemap pass's own colour path (media/Hlms/Jahshaka's
-    # JahToneColour.glsl and JahSrgb.glsl: the one text the fork's tonemap quad includes too).
-    add_custom_command(
-        OUTPUT "${JAH_RQ_GEN_DIR}/rq_reflect_walk_spv.h"
-        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_reflect_walk_spv.h.d" --target-env spirv1.4 -S comp -x
-                "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include"
-                "-I${CMAKE_CURRENT_SOURCE_DIR}/media/Hlms/Jahshaka"
-                --vn krq_reflectWalkSpv -o "${JAH_RQ_GEN_DIR}/rq_reflect_walk_spv.h"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_reflect_walk.comp"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_reflect_walk.comp"
-        DEPFILE "${JAH_RQ_GEN_DIR}/rq_reflect_walk_spv.h.d"
-        COMMENT "Compiling the reflection's shown-pixel walk compute shader at SPIR-V 1.4"
         VERBATIM)
     # THE SCREEN-PROBE GATHER'S FOUR JOBS (GATHER-1a; the filter PHOTON-GATHER-1b), same rule plus ONE
     # addition: `-I src/rayquery/include`, so the hit-radiance functions and the
@@ -706,14 +679,12 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_reflect_temporal_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_reflect_resolve_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_reflect_compose_spv.h"
-        "${JAH_RQ_GEN_DIR}/rq_reflect_walk_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_motion_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_motion_skin_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_card_parity_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_share_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_card_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
-        "${JAH_RQ_GEN_DIR}/rq_slew_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"

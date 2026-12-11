@@ -316,9 +316,6 @@ struct RayQueryStatus {
     bool     reflectShotHeld = false;
     unsigned reflectShotRests = 0u;
     unsigned reflectRestMoverFrames = 0u;
-    /// ...and THE RELEASES its rests took (REDS-C8): a rest that ran while an input was owed re-rested once on settled inputs.
-    unsigned reflectRestReleases = 0u;
-    unsigned reflectWalk = 0u; int reflectWalkers = -1;   ///< THE WALK (REDS-C8): mode 0/2/1; its walkers read back (-1: unknown)
     /// THE CAMERA CUTS a reflection view detected (N3, the gather's rule) - each one its histories cleared.
     unsigned reflectCameraCuts = 0u;
     /// THE RECORDINGS REFUSED for a chain not at its view's stereo shape (PHOTON-7-9A; the tier's, every view): a view's

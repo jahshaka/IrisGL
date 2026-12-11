@@ -201,11 +201,11 @@ void fillInterpStages(const float *srcTimes, const T *srcValues, unsigned count,
     }
 }
 
-/// THE COVERAGE MARK (REDS-C8, the lead's ruling 22'; rq_reflect_walk.comp): a scene particle or billboard draws INTO
-/// the composite (RQ 15, the opaque or the blended pass), so it marks the pixels it covers in the composite's alpha -
-/// dst.a <- dst.a x (1 - src.a), the colour's blend untouched - and the shown pixel's walk never walks a covered pixel
-/// (it shows the live composite there): a particle is never smeared, and needs no raster-change serial - the release
-/// fires under live particles. (No picture carries the mark: OgreView::readPixels and the frame capture are opaque.)
+/// THE COVERAGE MARK (REDS-C8, the lead's ruling 22'): a scene particle or billboard draws INTO the composite (RQ 15, the
+/// opaque or the blended pass), so it marks the pixels it covers in the composite's alpha - dst.a <- dst.a x (1 - src.a),
+/// the colour's blend untouched. Its one reader, the reflection's shown-pixel walk, is deleted (the settle rebuild's
+/// sub-step B); the mark stays until its removal is measured on the five (no read has proven the composite's alpha
+/// unread). (No picture carries the mark: OgreView::readPixels and the frame capture are opaque.)
 void markCoverage(Ogre::HlmsBlendblock &blend) {
     blend.mSeparateBlend = true;
     blend.mSourceBlendFactorAlpha = Ogre::SBF_ZERO;
@@ -819,7 +819,6 @@ bool OgreScene::setParticleSystem(NodeId id, const ParticleSystemDesc &d) {
         // reaches it.
         n.particleDistortion = d.distortion;
         n.particleDef->setVisibilityFlags(n.shown ? particleVisibilityBits(n) : 0u);
-        if (d.distortion) noteRasterChange();   // (a distortion system warps the composite: ruling 22' keeps it a real change)
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -830,30 +829,9 @@ bool OgreScene::removeParticleSystem(NodeId id) {
     auto it = mNodes.find(id);
     if (it == mNodes.end() || !it->second.particleDef) return false;
     JAH_TRY {
-        if (it->second.particleDistortion) noteRasterChange();   // (ruling 22': a scene system's pixels are marked)
         releaseParticleSystem(it->second);
         return true;
     } JAH_CATCH(mError, false);
-}
-
-// THE RASTER's CLOCKED CHANGE (REDS-C8 rulings 17'' (b), 22'): a DISTORTION particle system with live particles on a
-// shown node warps the composite every frame the scene's clock runs (ParticleSystemManager2 steps by the frame delay
-// OgreEngine sets from the scene's time, applyFrameDelta - the one meaning of scene time) - no reflection ray reads it,
-// and its warp is no coverage the walk can see - so it moves the raster-change serial every such frame. A SCENE system
-// marks the pixels it covers instead (markCoverage) and never moves the serial. A paused clock moves no particle. ASKED AFTER THE SIMULATION (ruling
-// 20 (d): the reflection's record, inside the frame's passes, reads the count this frame's simulation left - an
-// emission's first frame included).
-void OgreScene::tickRasterClock() {
-    if (mParticleNodeIds.empty() || !(mClock.dt > 0.0)) return;
-    for (NodeId id : mParticleNodeIds) {
-        auto it = mNodes.find(id);
-        if (it == mNodes.end() || !it->second.shown || !it->second.particleDef || !it->second.particleDistortion)
-            continue;
-        if (it->second.particleDef->getNumSimdActiveParticles() > 0u) {
-            noteRasterChange();
-            return;
-        }
-    }
 }
 
 unsigned OgreScene::particleCount(NodeId id) const {

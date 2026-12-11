@@ -787,7 +787,6 @@ struct StillnessRun::Impl {
 //   + W          the decision's own work: its captures and card-to-card rounds, from the decision to its last GI row
 //   + N + 1      the re-rest after that work, and the hold's own frame
 //   + C, + H     the re-rest's convergence and the hand-over's steps after it (8B: B1's C, B3's H - both measured)
-//   + F + 1 + S  where the reflection RELEASES after the decision (REDS-C8): the release's wait and its re-rest, below
 // with N the gather's settle (StillnessFrame::settleFrames) and the due the cards' demand due (the record's period + lag +
 // 1); and W'S PACE: W <= ceil(the work's pages / the tier's indirect pages a frame) + due (the rounds pipelined: one due
 // covers the chain), the pages the frames' own indirect texels relit over a page. A window without a decision derives none.
@@ -844,29 +843,6 @@ void stillnessDeriveLiveness(StillnessWindow &w) {
     for (size_t i = size_t(w.decisionWorkEnd) + 1u; i < n; ++i)
         w.handoverFrames = std::max(w.handoverFrames, int(w.frames[i].handoverM));
     w.holdBound = int(N + due) + int(due) + W + w.convergeFrames + int(N) + w.handoverFrames + 1;
-    // THE RELEASE's TERM (REDS-C8, the lead's rulings 1 and 4; OgreRayQuery.cpp THE RELEASE): a reflection rest that ran
-    // while an input was owed - the decision's re-rest, the gather unheld - never holds: on the first frame none is owed
-    // and every texel's stop is read back it RELEASES, re-rests, and the view holds once that re-rest has stopped. So
-    // where the reflection releases after the decision, two spans follow the gather's hold (the bound's term above):
-    //  (a) THE WAIT, F + 1: what holds the release after that hold is the gather's own (measured, the arm in
-    //      spikes/reds-c8/wait-arm/: readersOwed 0 throughout, heldFor 0 for exactly those frames). This record's gather
-    //      hold is its clock's, dated at the GPU frame it ran on (everyHeld); the host knows it when that clock retires,
-    //      the device's F frames in flight later (OgreScreenProbeGather.cpp readPending: now - frame >= F), and heldFor
-    //      reads the gather's LAST frame (ScreenProbeGather.h heldFor) - one more.
-    //  (b) THE RE-REST, S (rtreflect.release_no_pop's law (2): no longer than the rest it re-runs): the reflection's STOP
-    //      SPAN as this window measured it, from its rest's first frame before the release to the first frame its active
-    //      count read back zero.
-    // No release after the decision: no term (spikes/reds-c8/ws-red-20261208.tsv: F 3, S 4).
-    for (size_t i = size_t(std::max(w.decisionFrame, 1)); i < n; ++i) {
-        if (w.frames[i].reflReleases <= w.frames[i - 1u].reflReleases) continue;
-        int start = -1, stop = -1;
-        for (int k = int(i); k >= w.decisionFrame && start < 0; --k)
-            if (w.frames[size_t(k)].reflRestFrames == 1u) start = k;
-        for (int k = start; k >= 0 && k <= int(i) && stop < 0; ++k)
-            if (w.frames[size_t(k)].reflRestActive == 0) stop = k;
-        if (stop >= 0) w.holdBound += int(d.framesInFlight) + 1 + (stop - start + 1);
-        break;
-    }
     const double page = double(d.cardsPageSize) * double(d.cardsPageSize);
     const double P = page > 0.0 ? double(d.cardsIndirectTexels) / page : 0.0;
     for (int i = w.decisionFrame; i <= w.decisionWorkEnd; ++i) {
@@ -1161,9 +1137,6 @@ bool StillnessRun::frameDone(std::string &err)
         f.restarts = g.ownSurfaceRestarts >= m.lastRestarts ? g.ownSurfaceRestarts - m.lastRestarts : 0ull;
         f.reflRestFrames = pub.rayQuery.reflectRestFrames;
         f.reflRestMovers = pub.rayQuery.reflectRestMoverFrames;
-        f.reflReleases = pub.rayQuery.reflectRestReleases;
-        f.reflWalk = pub.rayQuery.reflectWalk;
-        f.reflWalkers = pub.rayQuery.reflectWalkers;
         f.reflHeld = pub.rayQuery.reflectHeld;
         f.reflRestActive = pub.rayQuery.reflectRestActive;
         f.reflRestCapped = pub.rayQuery.reflectRestCapped;
@@ -1304,9 +1277,6 @@ bool StillnessRun::frameDone(std::string &err)
         f.restarts = g.ownSurfaceRestarts >= m.lastRestarts ? g.ownSurfaceRestarts - m.lastRestarts : 0ull;
         f.reflRestFrames = pub.rayQuery.reflectRestFrames;
         f.reflRestMovers = pub.rayQuery.reflectRestMoverFrames;
-        f.reflReleases = pub.rayQuery.reflectRestReleases;
-        f.reflWalk = pub.rayQuery.reflectWalk;
-        f.reflWalkers = pub.rayQuery.reflectWalkers;
         f.reflHeld = pub.rayQuery.reflectHeld;
         f.reflRestActive = pub.rayQuery.reflectRestActive;
         f.reflRestCapped = pub.rayQuery.reflectRestCapped;
@@ -1538,7 +1508,7 @@ std::string StillnessReport::tsv() const
       << "\tclass_px\tclass_restart\tstep_px\tslow_stage\thold_key\tfoliage_rule"
       << "\trefl_rest_frames\trefl_held\trefl_rest_active\trefl_rest_movers\tcuts\trefl_cuts\tgpu_rows"
       << "\tperiod_ms\tread_ms\tgpu_span_ms\tgpu_idle_ms\tgpu_unattr_ms\tgpu_passes_ms\tgpu_rows_ms\trefl_rest_capped"
-      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_texels\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_relit\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\town_restarts\trefl_releases\trefl_walk\trefl_walkers\n";
+      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_texels\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_relit\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\town_restarts\n";
     for (const StillnessWindow &w : windows)
         for (int part = 0; part < 2; ++part)
         for (const StillnessFrame &f : part == 0 ? w.trail : w.frames) {
@@ -1573,7 +1543,7 @@ std::string StillnessReport::tsv() const
               << "\t" << f.cardsMoveCodes << "\t" << (f.gatherHeld ? 1 : 0) << "\t" << f.cardsReportsDropped
               << "\t" << f.cardsChange << "\t" << f.cardsFirst[0] << "\t" << f.cardsFirst[1] << "\t" << f.cardsNewest[0]
               << "\t" << f.cardsNewest[1] << "\t" << f.cardsOpenLag << "\t" << f.handoverM << "\t" << f.historyFrames
-              << "\t" << f.restLength << "\t" << f.restarts << "\t" << f.reflReleases << "\t" << f.reflWalk << "\t" << f.reflWalkers << "\n";
+              << "\t" << f.restLength << "\t" << f.restarts << "\n";
         }
     return o.str();
 }

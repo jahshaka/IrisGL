@@ -2732,14 +2732,11 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // frame is Undefined to the barrier solver (the colour history's rule, below).
     // ...AND SO IS THE SCREEN TRACE's SOURCE (screenTraceSource: jahRt0 or the refractives' copy), read the same way by
     // the trace (the hybrid's screen half) - one texture where neither AO nor distortion runs.
-    // ...AND THE COMPOSED SCENE IS A UAV on a ray chain (REDS-C8 ruling 17): the shown pixel's walk (photon_walk, below)
-    // reads and writes it in place after the composite, every eye's layer in one pass.
     if (desc.rayReflect) {
         const Ogre::IdString composed(desc.composedTexture()), traced(desc.screenTraceSource());
         for (auto &td : n->getLocalTextureDefinitionsNonConst()) {
             if (td.getName() == composed || td.getName() == traced)
                 td.textureFlags &= ~Ogre::uint32(Ogre::TextureFlags::DiscardableContent);
-            if (td.getName() == composed) td.textureFlags |= Ogre::TextureFlags::Uav;
         }
     }
 
@@ -2950,12 +2947,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         }
     }
     sceneResult = desc.composedTexture();   // (the last linear stage: the picture the composed stop reads, by the one rule)
-    // THE SHOWN PIXEL's WALK (REDS-C8, the lead's ruling 17; PhotonComponent::kWalkPass, rq_reflect_walk.comp): on a ray
-    // chain, after the last linear stage and before the exposure, the tonemap and the AA - the pixel the no-pop law
-    // judges. Its gate and its own decision make it nothing on a frame with no walk (moving, a real change; a view that
-    // does not rest - a stereo view today - never walks).
-    if (prepass && desc.rayReflect)
-        addPhotonPass(n, sceneResult, PhotonComponent::kWalkPass, "Jahshaka photon walk");
 
     // THE PHOTON VIEW'S TERM SHOWN (ChainDesc::photonTerm): ONE quad (Jahshaka/PhotonTerm) reads the scene result and the
     // opaque surfaces' term and writes the term where a term shader wrote it (straight alpha: 1 written, 0 the
@@ -3198,8 +3189,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // THE SMOOTHED SMAA (AaMethod::SmaaSmoothed; JahSmaaSmooth_ps.glsl): the weights move 1/16 a frame toward this
         // frame's while the eye and the pixel's input hold, and the blend reads the smoothed weights. Then ONE copy
         // quad writes both histories (MRT); it runs on every pixel, unscissored: the bars' weights are zero.
-        // ORDER with REDS-C8's walk (the rulings (v)): the walk shapes SMAA's INPUT before the tonemap, on reflection
-        // pixels; this bounds SMAA's OUTPUT, on all pixels - two mechanisms, one fixed order, no shared state.
         const bool smooth = desc.aa == AaMethod::SmaaSmoothed;
         if (smooth) {
             auto *q = addQuad(n, kSmaaSmoothRtv, "Jahshaka/SmaaSmooth", "Jahshaka SMAA smoothing");

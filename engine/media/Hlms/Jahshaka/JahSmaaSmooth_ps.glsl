@@ -23,7 +23,7 @@
 //     picture of the edges);
 //   - the PIXEL's: the input's luma moved by more than the dead-band smaaSmoothGate.z since last frame (SMAA's own edge
 //     threshold / 2: a change under half the threshold cannot make or unmake an edge by its own contrast). A real
-//     change takes plain SMAA in the same frame; the walk's one-code steps stay inside it;
+//     change takes plain SMAA in the same frame;
 //   - the SCENE's: a real scene change this frame (a moved or posed instance, an edit, a material edit, a lamp: the
 //     changed-region list's real changes, REDS-C8's split) resets every pixel inside its screen rect, smaaResetRects
 //     (up to 8 an eye: x0 y0 x1 y1 in pixels, dilated by SMAA's search reach; an empty rect, x1 <= x0, resets

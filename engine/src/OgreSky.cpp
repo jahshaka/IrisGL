@@ -195,11 +195,6 @@ bool OgreScene::setSky(const SkyDesc &desc) {
     // default, and when it is not, moving the sun already stales them through
     // the light itself.
     const bool sunChanged  = !(mSkyDesc.sun == desc.sun);
-    // (REDS-C8 ruling 17'' (b): any of the description's four halves changed moves the drawn sky before its capture
-    // lands - a real change to the shown pixel's walk)
-    if (skyChanged || sunChanged || !(mSkyDesc.clouds == desc.clouds) ||
-        (desc.mode == SkyMode::Atmosphere && desc.atmosphere.aerialScale != mSkyDesc.atmosphere.aerialScale))
-        noteRasterChange();
     if (sunChanged) {
         // ...WITH ONE EXCEPTION, and it is the whole of ENGINE-6 item 5: while
         // the disc IS in the probe captures it is part of what they
@@ -351,7 +346,6 @@ bool OgreScene::setEnvironment(const EnvironmentDesc &desc) {
     if (postScene([=](OgreScene &s) { return s.setEnvironment(desc); })) return true;
     JAH_HOST_CALL("Scene::setEnvironment");
     if (desc == mEnvDesc) return true;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b): the drawn picture moves before the capture lands)
     JAH_TRY {
         Ogre::TextureGpu *dome = nullptr;
         if (desc.source == EnvironmentSource::Cubemap) {
@@ -2573,8 +2567,6 @@ void OgreScene::tickCloudClock() {
     const double dt = mClock.dt;
     const bool scrolling = (c.wind[0] != 0.0f || c.wind[1] != 0.0f);
     if (scrolling && dt > 0.0) {
-        // (the sheet moves on screen every such frame; its GI follows at the capture's cadence: REDS-C8 ruling 17'' (b))
-        noteRasterChange();
         ++mCloudStatus.clockTicks;
         mCloudClock += dt;
         // The capture cadence, in drawn frames that actually moved the sheet.

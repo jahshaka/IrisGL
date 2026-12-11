@@ -118,10 +118,8 @@ void OgreScene::setShadowSettings(const ShadowDesc &desc) {
     JAH_HOST_CALL("Scene::setShadowSettings");
     mShadowDesc = desc;
     if (!mEngine) return;
-    // (REDS-C8 ruling 17'' (b): the raster's shadows change with either)
     if (desc.hasFilter && mEngine->shadowFilter() != desc.filter) {
         mEngine->setShadowFilter(desc.filter);
-        noteRasterChange();
     }
     if (desc.resolution) {
         // Clamp before comparing: the engine clamps inside its setter, so an
@@ -130,7 +128,6 @@ void OgreScene::setShadowSettings(const ShadowDesc &desc) {
         const unsigned want = std::min(8192u, std::max(256u, desc.resolution));
         if (mEngine->shadowResolution() != want) {
             mEngine->setShadowResolution(want);
-            noteRasterChange();
         }
     }
 }
@@ -353,7 +350,6 @@ void OgreScene::setEnvironmentLight(const Colour &gain) {
         return;
     }
     mSkyGain = c;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b): the drawn sky's gain, before the capture lands)
     applySkyGain();
     // ...and the environment follows the picture: a recapture (the cloud sheet's clear sky too - its ambient is
     // that sky's light). The previous set stays bound until the new one lands (landEnvironmentIfComplete).
@@ -936,11 +932,7 @@ void OgreScene::setNodeTransform(NodeId id, const Vec3 &pos, const Quat &rot, co
             return;
         }
         if (auto *n = node(id)) {
-            // (REDS-C8 ruling 17'' (b): a free node - the gizmo, the wires, a helper - moved is a raster change; a still
-            // write is none. A traced item's move is the movers' list's besides.)
             const Ogre::Quaternion q(rot.w, rot.x, rot.y, rot.z);
-            if (n->getPosition() != toOgre(pos) || n->getOrientation() != q || n->getScale() != toOgre(scale))
-                noteRasterChange();
             n->setPosition(toOgre(pos));
             n->setOrientation(q);
             n->setScale(toOgre(scale));
@@ -1214,9 +1206,8 @@ void OgreScene::applyShownSubtree(Ogre::SceneNode *sn, Node *rec, bool inherited
             }
             // A DECAL moves no lighting serial (GATHER-TRUTH-1 stage 9a2): no gather or reflection hit reads one - the
             // cards' capture runs without Forward+ (OgreSurfaceCache.cpp: mEnableForwardPlus false), the only way Ogre
-            // draws decals; the voxels never see one (OgreGi.cpp, the decal walk); no ray reads one (the raster-change
-            // serial's list, OgreRayQuery.cpp). Its readers are the probe grid (here) and the raster serial
-            // (setNodeVisibleImpl's noteRasterChange).
+            // draws decals; the voxels never see one (OgreGi.cpp, the decal walk); no ray reads one. Its reader is the
+            // probe grid (here).
             else if (dynamic_cast<Ogre::Decal *>(obj)) staleProbeGrid(GiStaleReason::Moved);
         }
         obj->setVisible(shown);
@@ -1325,7 +1316,6 @@ void OgreScene::setNodeHelper(NodeId id, bool helper) {
     auto it = mNodes.find(id);
     if (it == mNodes.end()) { mError = unknownNode("Scene::setNodeHelper", id); return; }
     if (it->second.helper == helper) return;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     const bool probeBefore = probeSeesItem(it->second);
     it->second.helper = helper;
     if (!helper) it->second.backdrop = false;   // one flag pair, one meaning
@@ -1663,7 +1653,6 @@ void OgreScene::setNodeLightMask(NodeId id, unsigned mask) {
     // Remembered even when nothing is attached yet: attachMesh applies it to
     // the Item it creates, which is also what makes the mask survive the Item
     // rebuild a material swap performs.
-    if (it->second.lightMask != Ogre::uint32(mask)) noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     it->second.lightMask = Ogre::uint32(mask);
     if (it->second.item) {
         it->second.item->setLightMask(Ogre::uint32(mask));
@@ -1693,7 +1682,6 @@ void OgreScene::setNodeCastShadow(NodeId id, bool on) {
     auto it = mNodes.find(id);
     if (it == mNodes.end()) { mError = unknownNode("Scene::setNodeCastShadow", id); return; }
     const bool changed = it->second.castShadow != on;
-    if (changed) noteRasterChange();   // (REDS-C8 ruling 17'' (b): the raster's shadows)
     it->second.castShadow = on;
     if (it->second.item) {
         applyNodeCasterBit(it->second);   // castShadow AND a caster channel
@@ -1764,7 +1752,6 @@ void OgreScene::setNodeVisibleImpl(NodeId id, bool visible, const bool *parentSh
         // (One parent-chain walk, at worst, against a whole subtree.)
         const bool parentEff = parentShown ? *parentShown : inheritedShown(n.node);
         if (n.visible == visible && n.shown == (visible && parentEff)) return;
-        noteRasterChange();   // (REDS-C8 ruling 17'' (b): what is shown changed)
         n.visible = visible;
         // THE WHOLE SUBTREE, EFFECTIVELY (RENDER_PIPELINE_AUDIT 1.1/1.2). This
         // was Ogre's setVisible(visible, cascade = true) plus the GI bit of
@@ -2280,7 +2267,6 @@ void OgreScene::destroy() {
 }
 
 void OgreScene::detachItem(NodeId id, Node &n) {
-    if (n.item) noteRasterChange();   // (REDS-C8 ruling 17'' (b): an item leaves the picture)
     // BEFORE the Item dies: PlanarReflections keeps a raw Renderable* and its
     // header says "You must call removeRenderable before destroying the
     // Renderable". The reflector FLAG survives in mReflectors, so a node that is

@@ -489,7 +489,6 @@ bool OgreScene::setDecal(NodeId id, const DecalDesc &d)
         // too (named: the walk runs and its decal half re-reads the box).
         noteSceneTransformWrite(it->second);
         staleProbeGrid(GiStaleReason::Moved);
-        noteRasterChange();   // (REDS-C8 ruling 17'' (b): no reflection ray reads a decal)
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -503,7 +502,6 @@ bool OgreScene::removeDecal(NodeId id)
     JAH_TRY {
         releaseDecal(it->second);
         refreshDecalBindings();
-        noteRasterChange();
         return true;
     } JAH_CATCH(mError, false);
 }

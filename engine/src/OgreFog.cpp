@@ -1273,7 +1273,6 @@ void OgreScene::setFog(const FogDesc &desc) {
         mLastFogDesc = desc;
         mFogDescKnown = true;
         if (!same) staleProbeGrid(GiStaleReason::Fog);   // a no-op before a grid exists
-        if (!same) noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     }
     if (!desc.enabled) {
         // Bit-exact off: no component registered means no hlms_fog property,
@@ -1357,7 +1356,6 @@ void OgreScene::setHeightFog(const HeightFogDesc &desc) {
     JAH_HOST_CALL("Scene::setHeightFog");
     const bool on = desc.enabled && desc.density > 0.0f;
     if (on == mHeightFogOn && (!on || desc == mHeightFog)) return;
-    noteRasterChange();   // (REDS-C8 ruling 17'' (b))
     mHeightFog = desc;
     mHeightFogOn = on;
     // NO probe-grid stale: the height fog never reaches a probe face (its pass
