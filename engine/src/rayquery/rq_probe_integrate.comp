@@ -691,6 +691,23 @@ vec4 roughTexel( vec3 lobe, vec3 diffuse, float roughness )
 	return gate > 0.0 ? vec4( mix( lobe, diffuse, roughToDiffuse( roughness ) ), gate ) : vec4( 0.0 );
 }
 
+/// THE REST MEAN IS THE MEAN OF THE PIXEL's OWN SAMPLES (OLDWAYS-O1, the architect's addendum 1 (2)): a pixel no probe
+/// supports takes no sample that rest frame, so it is sampled on a SUBSET of the rest frames, and a mean weighted 1/k by
+/// the rest frame k gives those samples unequal weights (on alternate frames .32 .16 .12 .10 .09 .08 .07 .07: n_eff 5.7 of
+/// 8). Each sample weighs 1/n instead, n the pixel's own count of rest samples: mean_n = mean_(n-1) + (s - mean_(n-1)) / n.
+/// THE COUNT RIDES w as -(1 + n) (exact in a half to n = 2047): -1 'empty', -2, -3, ... 'n samples'; a w over -0.5 is
+/// the hold's B3 target code (2 .. 7.5, written below and read by the hand-over) or an off-surface pixel's 0, untouched.
+/// The stored mean keeps its stochastic store, its draw seeded by the rest frame restK.
+bool restHasSample( float w ) { return w < -1.5 || w > -0.5; }
+vec4 restTake( vec4 stored, vec3 s, ivec2 pix, int eye, float restK )
+{
+	const float n = ( stored.w < -1.5 ? -stored.w - 1.0 : 0.0 ) + 1.0;
+	const vec3 m = n < 1.5 ? s : stored.xyz + ( s - stored.xyz ) / n;
+	return vec4( jahRestStoreMean( m, pix, eye, restK ), -( 1.0 + n ) );
+}
+/// ...and the stored rest as an answer: rgb, w its coverage (1 for a mean of samples, each taken with coverage 1)
+vec4 restAnswerOf( vec4 rest ) { return vec4( rest.xyz, rest.w < -1.5 ? 1.0 : rest.w ); }
+
 void main()
 {
 	const ivec2 full = ivec2( p.resolution.zw );
@@ -1265,11 +1282,9 @@ void main()
 		// its history (the rest mean holds none yet) or its rest mean as it is - no new sample enters anywhere.
 		restTakes = supported && !( p.stereo.w > 0.5 && prevCount > 0u );
 		const vec4 stored = restK < 1.5 ? vec4( 0.0, 0.0, 0.0, -1.0 ) : imageLoad( restMean, at );
-		const bool empty = stored.w < -0.5;
-		vec4 rest = !restTakes ? stored : empty ? sample1 : mix( stored, sample1, 1.0 / restK );
-		// (stored through the half's stochastic rounding: round to nearest drops the increment under half an ulp, and
-		// drops it unevenly - the stage 7 read's F5; w, the count's sentinel, is exact)
-		if( restTakes ) rest.xyz = jahRestStoreMean( rest.xyz, pix, eye, restK );
+		// (the mean of the pixel's own samples, restTake; stored through the half's stochastic rounding: round to nearest
+		// drops the increment under half an ulp, and drops it unevenly - the stage 7 read's F5; w, the count, is exact)
+		const vec4 rest = restTakes ? restTake( stored, sample1.xyz, pix, eye, restK ) : stored;
 		imageStore( restMean, at, jahRoundHalf( rest ) );
 		// AT THE HOLD A PIXEL WITH NO REST SAMPLE SHOWS THE RELAXED READ (PHOTON-7 stage 10-3; L8 R2; L1; OLDWAYS-O1, the
 		// lead's ruling: the design's rule 2 with the rest mean standing in for the history): its pre-rest EMA is an
@@ -1278,15 +1293,16 @@ void main()
 		// self-test's fixture B's pillar top, 56 codes); the relaxed read of the hold's own frame is a function of the
 		// pose. Stored in the history at count 0 (never averaged). Before the hold the hand-over still reads the history
 		// (its weight reaches the rest mean at k = N), or this frame's relaxed read where there is none.
-		const bool starved = rest.w < -0.5 && restK >= p.knobs6.y;
+		const bool restHas = restHasSample( rest.w );
+		const bool starved = !restHas && restK >= p.knobs6.y;
 		if( starved )
 		{
 			atomicAdd( gatherCounter.words[2], 1u );
 			countNext = 0u;
 			showsRelaxed = relaxed.w > 0.5;
 		}
-		const vec4 restAnswer = starved ? relaxed : rest.w < -0.5 ? ( prevCount > 0u ? prev : sample1 ) : rest;
-		diffuseRest = rest;
+		const vec4 restAnswer = starved ? relaxed : !restHas ? ( prevCount > 0u ? prev : sample1 ) : restAnswerOf( rest );
+		diffuseRest = restHas ? restAnswerOf( rest ) : vec4( 0.0, 0.0, 0.0, -1.0 );
 		restHandover = clamp( ( restK - 1.0 ) / max( p.knobs6.y - 1.0, 1.0 ), 0.0, 1.0 );
 		mean = mix( mix( prev, restAnswer, blend ), restAnswer, restHandover );
 	}
@@ -1373,18 +1389,16 @@ void main()
 		if( restK >= 1.0 )
 		{
 			const vec4 stored = restK < 1.5 ? vec4( 0.0, 0.0, 0.0, -1.0 ) : imageLoad( roughRest, at );
-			vec4 rest = !lobeTakes ? stored
-							  : stored.w < -0.5 ? vec4( lobe, 1.0 )
-												: mix( stored, vec4( lobe, 1.0 ), 1.0 / restK );
-			// (the diffuse rest mean's stochastic store, its own draws: R1, F5)
-			if( lobeTakes ) rest.xyz = jahRestStoreMean( rest.xyz, pix, eye + 2, restK );
+			// (the diffuse's own-sample mean and stochastic store, its own draws: restTake; R1, F5)
+			const vec4 rest = lobeTakes ? restTake( stored, lobe, pix, eye + 2, restK ) : stored;
 			imageStore( roughRest, at, jahRoundHalf( rest ) );
 			// (the diffuse's law at the hold: no rest sample is NO SAMPLE - the rough specular's weight 0, below, so the
 			// probe or the sky answers the lobe)
-			roughStarved = rest.w < -0.5 && restK >= p.knobs6.y;
+			const bool lobeHas = restHasSample( rest.w );
+			roughStarved = !lobeHas && restK >= p.knobs6.y;
 			if( roughStarved )
 				atomicAdd( gatherCounter.words[3], 1u );
-			const vec3 restAnswer = rest.w < -0.5 ? prevLobe : rest.xyz;
+			const vec3 restAnswer = !lobeHas ? prevLobe : rest.xyz;
 			meanLobe = mix( mix( prevLobe, restAnswer, blend ), restAnswer, restHandover );
 		}
 		meanLobe = finite3( meanLobe ) ? clamp( meanLobe, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );

@@ -847,6 +847,12 @@ private:
         void *irrReadbackMapped = nullptr;
         std::vector<float> irrHost;
         unsigned irrHostFrame = 0u;
+        /// ...and the rest mean of the same frames (a mono view's), its w decoded to each pixel's own rest-sample count
+        /// (GatherStatus::restSamples; OLDWAYS-O1: rq_probe_integrate.comp's restTake keeps it in w as -(1 + n)).
+        VkBuffer restReadback = VK_NULL_HANDLE;
+        VkDeviceMemory restReadbackMemory = VK_NULL_HANDLE;
+        void *restReadbackMapped = nullptr;
+        std::vector<unsigned short> restHost;
         /// THE HISTORY-COUNT READBACK (GatherTuning::historyReadback, PHOTON-2 stage 0): the same ring shape
         /// over the pixel history the integrate wrote, its count decoded for GatherStatus::historyCount.
         VkBuffer histReadback = VK_NULL_HANDLE;
@@ -919,6 +925,8 @@ private:
     /// is re-bound (and copied out when the readback door asks).
     void hold(View &v, const GatherInputs &in, bool temporal);
     void clearAtlas(View &v, VkCommandBuffer cmd);
+    /// The irradiance readback's companion: the rest mean (a mono view's) into ring slot `slot` of restReadback.
+    void copyRestReadback(View &v, VkCommandBuffer cmd, unsigned slot);
 
     GatherHost &mHost;
     std::unordered_map<const void *, View> mViews;

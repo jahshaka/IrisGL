@@ -383,6 +383,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, irradiance),
         JAH_FIELD(GatherStatus, irradianceW),
         JAH_FIELD(GatherStatus, irradianceH),
+        JAH_FIELD(GatherStatus, restSamples),
         JAH_FIELD(GatherStatus, irradianceFrame),
         JAH_FIELD(GatherStatus, frame),
         JAH_FIELD(GatherStatus, historyCount),

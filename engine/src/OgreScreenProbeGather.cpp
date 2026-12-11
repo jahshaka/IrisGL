@@ -907,6 +907,11 @@ void ScreenProbeGather::drop(View &v) {
     v.irrReadbackMapped = nullptr;
     v.irrHost.clear();
     v.irrHostFrame = 0u;
+    mHost.gatherRetireBuffer(v.restReadback, v.restReadbackMemory);
+    v.restReadback = VK_NULL_HANDLE;
+    v.restReadbackMemory = VK_NULL_HANDLE;
+    v.restReadbackMapped = nullptr;
+    v.restHost.clear();
     mHost.gatherRetireBuffer(v.histReadback, v.histReadbackMemory);
     v.histReadback = VK_NULL_HANDLE;
     v.histReadbackMemory = VK_NULL_HANDLE;
@@ -1055,6 +1060,18 @@ void ScreenProbeGather::readPending(View &v) {
                                 src[(size_t(k) * layerTexels + size_t(y) * v.w) * 4u + x]);
                 v.irrHostFrame = v.pending[i].gatherFrame;
                 v.pending[i].irradiance = false;
+                // ...and each pixel's own rest-sample count from the rest mean's w (-(1 + n); -1 and the hold's target
+                // codes over -0.5 read 0)
+                v.restHost.clear();
+                if (v.restReadbackMapped) {
+                    const uint16_t *rest = reinterpret_cast<const uint16_t *>(
+                        static_cast<const char *>(v.restReadbackMapped) + i * layerTexels * 8u);
+                    v.restHost.resize(layerTexels);
+                    for (size_t t = 0; t < layerTexels; ++t) {
+                        const float w = Ogre::Bitwise::halfToFloat(rest[t * 4u + 3u]);
+                        v.restHost[t] = w < -1.5f ? (unsigned short)(-w - 1.0f + 0.5f) : (unsigned short)0u;
+                    }
+                }
                 // ...and the uniform cells' twin links (each record's normalW.w).
                 if (v.recReadbackMapped) {
                     const char *rec = static_cast<const char *>(v.recReadbackMapped) +
@@ -1163,6 +1180,24 @@ void ScreenProbeGather::clearAtlas(View &v, VkCommandBuffer cmd) {
     toCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0, 1, &toCompute, 0, nullptr, 0, nullptr);
+}
+
+void ScreenProbeGather::copyRestReadback(View &v, VkCommandBuffer cmd, unsigned slot) {
+    if (v.stereo) return;   // (a stereo view's rest mean is a 1 x 1 stand-in: it never rests)
+    const VkDeviceSize slotBytes = VkDeviceSize(v.w) * v.h * 8u;
+    if (!v.restReadback) {
+        std::string rerr;
+        if (!mHost.gatherMakeBuffer(slotBytes * kFramesInFlight, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true,
+                                    v.restReadback, v.restReadbackMemory, &v.restReadbackMapped, rerr))
+            v.restReadback = VK_NULL_HANDLE;
+    }
+    if (!v.restReadback) return;
+    VkBufferImageCopy region{};
+    region.bufferOffset = VkDeviceSize(slot) * slotBytes;
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1u;
+    region.imageExtent = { v.w, v.h, 1u };
+    vkCmdCopyImageToBuffer(cmd, v.restMean, VK_IMAGE_LAYOUT_GENERAL, v.restReadback, 1, &region);
 }
 
 void ScreenProbeGather::releaseBinding(const void *key) {
@@ -1424,6 +1459,7 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
     out.irradianceW = v.irrHost.empty() ? 0u : v.w * v.layers;
     out.irradianceH = v.irrHost.empty() ? 0u : v.h;
     out.irradianceFrame = v.irrHostFrame;
+    out.restSamples = v.restHost;
     out.frame = v.frame;
     out.adaptiveCells = v.adaptiveHost;
     out.rays = v.raysHost;
@@ -1555,6 +1591,7 @@ void ScreenProbeGather::hold(View &v, const GatherInputs &in, bool temporal) {
                 rc.size = recBytes;
                 vkCmdCopyBuffer(cmd, v.records, v.recReadback, 1, &rc);
             }
+            copyRestReadback(v, cmd, heldSlot);   // ...and the rest mean (its sample counts)
             VkMemoryBarrier toHost{};
             toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
             toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1718,6 +1755,8 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
             v.irrHost.clear();
             v.irrHost.shrink_to_fit();
             v.irrHostFrame = 0u;
+            v.restHost.clear();
+            v.restHost.shrink_to_fit();
         }
     }
     if (!in.hitsReadback) {
@@ -2873,6 +2912,7 @@ void ScreenProbeGather::finish(const void *key) {
                 rc.size = recBytes;
                 vkCmdCopyBuffer(cmd, v.records, v.recReadback, 1, &rc);
             }
+            copyRestReadback(v, cmd, unsigned(v.frame % kFramesInFlight));   // ...and the rest mean (its sample counts)
             // The host reads it after the frame retires; and the copy is ordered
             // before whatever the layout transition below does to the image (an
             // execution chain through the compute stage Ogre's barrier starts at).

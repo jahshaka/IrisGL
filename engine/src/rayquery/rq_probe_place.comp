@@ -236,10 +236,8 @@ void main()
 /// its own at most), read once per workgroup.
 shared vec4 nbWorld[9];    // xyz the probe's point, w 1 = a surface under it
 shared vec3 nbNormal[9];
-/// The pixels the grid does not answer (their count and pixel sums, for their centre), then each
-/// thread's nearest of them to that centre (the reduction below, in a fixed order).
-shared uint unCount, unSumX, unSumY;
-shared uint bestDist[64];
+/// Each thread's best unanswered pixel by the twin's key (the reduction below, in a fixed order).
+shared uint bestKey[64];
 shared uint bestPixel[64];
 
 /// THE SURFACE WITHOUT ITS RAY-ORIGIN TERMS (the per-pixel test reads only the point, the normal
@@ -301,6 +299,26 @@ uint historyCountAt( ivec2 lp, int eye )
 	return ( imageLoad( historyLast, ivec3( q, eye ) ).y >> 22u ) & 15u;
 }
 
+/// THE TWIN's DRAW AMONG TIED PIXELS (OLDWAYS-O1, the architect's addendum 1 (1)): 20 bits of the pixel's index INSIDE ITS
+/// CELL and the cell's rest-clock frame. For each frame a BIJECTION of the index on 20 bits (an xor with the frame's draw,
+/// then odd multiplies and xor-shifts mod 2^20, each invertible), so no two pixels of a cell ever share a key and no scan
+/// order decides; across frames each of K tied pixels is the least about 1 frame in K. It reads a place and a frame, never
+/// a radiance (the pick stays unbiased), and the LOCAL index, so a column's cells pick the same surface on the same frame
+/// and their twins keep filtering against each other (rq_probe_filter.comp's twins).
+uint twinDraw20( uint k, uint frame )
+{
+	uint s = frame * 0x9E3779B9u;
+	s ^= s >> 15u;
+	s *= 0x2C1B3C6Du;
+	s ^= s >> 12u;
+	uint x = ( k ^ s ) & 0xFFFFFu;
+	x = ( x * 0x2C1B3u ) & 0xFFFFFu;
+	x ^= x >> 11u;
+	x = ( ( x ^ ( s >> 12u ) ) * 0x5A0E7u ) & 0xFFFFFu;
+	x ^= x >> 9u;
+	return x;
+}
+
 void main()
 {
 	const ivec2 grid = ivec2( p.resolution.xy );
@@ -357,23 +375,14 @@ void main()
 	// bilinearTaps: the bracket on the shifted grid, a cell off the grid clamped onto the border's,
 	// each weighed by jahPlaneWeight); under the integrate's own floor (knobs4.y) the four cannot
 	// answer it. ONE TWIN A CELL, at the unanswered pixel of LOWEST HISTORY COUNT, then the LEAST
-	// SUPPORTED, then NEAREST THE CENTRE of the cell's unanswered pixels, then the first in the
-	// cell's scan order (OLDWAYS-O1, the design's section 1.1: an unanswered pixel takes no sample
-	// and its count holds, so the surface the twin last served rises and the next one is served -
-	// every surface of the cell in turn within the window's ceil(demand / share) frames). The
-	// counts and supports tie wherever no history leads (a first frame, a settled region): then
-	// the centre decides, and the twin answers the region it stands in by its plane - at the
-	// region's centre its single value is the region's own, not its edge's.
-	if( tid == 0u )
-	{
-		unCount = 0u;
-		unSumX = 0u;
-		unSumY = 0u;
-	}
-	barrier();
+	// SUPPORTED, then the frame's DRAW among those still tied (twinDraw20; OLDWAYS-O1, the design's
+	// section 1.1 and the architect's addendum 1 (1)): an unanswered pixel takes no sample and its
+	// count holds, so below the count's ceiling the surface the twin last served rises and the next
+	// one is served (every surface of the cell inside K frames for K surfaces); at any tie, the
+	// ceiling's included, the draw serves each tied pixel about 1 frame in K, so a surface is served
+	// in proportion to its unanswered pixels, for ever.
 	const float floorW = max( p.knobs4.y, 1e-6 );
 	uvec2 mine = uvec2( 0u );   // this thread's unanswered pixels, bit j = pixel tid + 64 j
-	uint myCount = 0u, mySumX = 0u, mySumY = 0u;
 	for( uint k = tid, j = 0u; k < uint( s * s ); k += 64u, ++j )
 	{
 		const ivec2 q = ivec2( int( k ) % s, int( k ) / s );
@@ -384,54 +393,37 @@ void main()
 			mine.x |= 1u << j;
 		else
 			mine.y |= 1u << ( j - 32u );
-		++myCount;
-		mySumX += uint( q.x );
-		mySumY += uint( q.y );
 	}
-	if( myCount > 0u )
-	{
-		atomicAdd( unCount, myCount );
-		atomicAdd( unSumX, mySumX );
-		atomicAdd( unSumY, mySumY );
-	}
-	barrier();
-	// the centre, in units of 1/count of a pixel: |count q - sum| is the distance scaled by count
-	const uint count = unCount;
-	uint myDist = 0xFFFFFFFFu, myPixel = 0xFFFFFFFFu;
-	for( uint k = tid, j = 0u; k < uint( s * s ) && count > 0u; k += 64u, ++j )
+	uint myKey = 0xFFFFFFFFu, myPixel = 0xFFFFFFFFu;
+	for( uint k = tid, j = 0u; k < uint( s * s ); k += 64u, ++j )
 	{
 		if( ( ( j < 32u ? mine.x >> j : mine.y >> ( j - 32u ) ) & 1u ) == 0u )
 			continue;
-		const ivec2 q = ivec2( int( k ) % s, int( k ) / s );
-		const int dx = int( count ) * q.x - int( unSumX ), dy = int( count ) * q.y - int( unSumY );
-		// (the scaled distance fits: count <= 4096 and a pixel coordinate <= 63, so each term < 2^18 and the sum < 2^19)
-		const uint dist = uint( abs( dx ) ) + uint( abs( dy ) );   // L1: exact in integers
 		// THE PICK's KEY, one integer in its order (an exact compare, the same winner whatever the threads' timing): the
-		// history count (4 bits), the support as a fraction of the floor (8 bits; under the floor by the test above), the
-		// scaled centre distance (20 bits). The support is the first loop's, read again for the unanswered pixels only.
-		const ivec2 lp = ivec2( cellOrigin ) + q;
+		// history count (4 bits), the support as a fraction of the floor (8 bits; under the floor by the test above, so at
+		// most 254 and the key never 0xFFFFFFFF), the frame's draw (20 bits; distinct for every pixel of the cell). The
+		// support is the first loop's, read again for the unanswered pixels only.
+		const ivec2 lp = ivec2( cellOrigin ) + ivec2( int( k ) % s, int( k ) / s );
 		const float support = pixelSupport( lp, eye, offset, stride, own, gridEye );
 		const uint supportQ = uint( clamp( support / floorW, 0.0, 1.0 ) * 255.0 );
-		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | min( dist, 0xFFFFFu );
-		if( key < myDist )
+		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | twinDraw20( k, frame );
+		if( key < myKey )
 		{
-			myDist = key;
+			myKey = key;
 			myPixel = k;
 		}
 	}
-	bestDist[tid] = myDist;
+	bestKey[tid] = myKey;
 	bestPixel[tid] = myPixel;
 	barrier();
 	if( tid != 0u )
 		return;
-	// THE REDUCTION, in one fixed order (the key: count, support, distance; then the scan index - the same
-	// winner whatever the threads' timing)
-	uint dist = 0xFFFFFFFFu, pixel = 0xFFFFFFFFu;
+	// THE REDUCTION (the keys are distinct, so the least is one pixel whatever the threads' timing)
+	uint best = 0xFFFFFFFFu, pixel = 0xFFFFFFFFu;
 	for( uint t = 0u; t < 64u; ++t )
-		if( bestPixel[t] != 0xFFFFFFFFu &&
-			( bestDist[t] < dist || ( bestDist[t] == dist && bestPixel[t] < pixel ) ) )
+		if( bestPixel[t] != 0xFFFFFFFFu && bestKey[t] < best )
 		{
-			dist = bestDist[t];
+			best = bestKey[t];
 			pixel = bestPixel[t];
 		}
 	const Surface probe = surfaceAt( probePix, eye );

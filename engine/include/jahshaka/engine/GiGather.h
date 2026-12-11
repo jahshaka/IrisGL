@@ -180,10 +180,12 @@ struct GatherStatus {
     /// THE READBACK (`GatherTuning::readback`): the last retired frame's
     /// `probeIrradiance`, row-major, four floats per pixel (rgb = E/pi, the
     /// mean radiance over the cosine-weighted hemisphere of the pixel's own
-    /// normal; w = 1 where probes answered, 0 where the fallback owns the
-    /// pixel). Empty without the readback, and until a frame has retired.
+    /// normal; w = 1 where the pixel holds an estimate, 0 where it holds none).
+    /// Empty without the readback, and until a frame has retired.
     std::vector<float> irradiance;
     unsigned irradianceW = 0u, irradianceH = 0u;
+    /// ...and per pixel of a mono view the rest samples its rest mean holds (0: none), the same frame
+    std::vector<unsigned short> restSamples;
     /// Which gather frame the readback is of (the view's frame counter), so a
     /// suite can tell a fresh copy from a repeat.
     unsigned irradianceFrame = 0u;
