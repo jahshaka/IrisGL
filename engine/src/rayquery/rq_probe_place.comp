@@ -406,7 +406,7 @@ void main()
 		const ivec2 lp = ivec2( cellOrigin ) + ivec2( int( k ) % s, int( k ) / s );
 		const float support = pixelSupport( lp, eye, offset, stride, own, gridEye );
 		const uint supportQ = uint( clamp( support / floorW, 0.0, 1.0 ) * 255.0 );
-		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | k;
+		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | twinDraw20( k, frame );
 		if( key < myKey )
 		{
 			myKey = key;
