@@ -172,11 +172,11 @@ struct RayQueryStatus {
     /// THE REFLECTION'S STOP (the settle rebuild's law 5, jah_reflect_rest.glsl): `reflectRestOpenFrame` the rest frame at
     /// which the view's stop windows last OPENED (every lower stage settled: no reader's work owed, the gather held; 0 =
     /// closed or moving) - every texel has stopped kReflectRestCap (1,024) frames after it, plus the read-back's 3
-    /// (a converging texel takes at least one sample a frame); `reflectRestCappedSe` the largest standard error OVER ITS
-    /// BAR (max( one display code, 1 % of the mean ) = 1) of a texel this rest CAPPED, at its cap - the residual the cap
-    /// left, published, never hidden (0: none capped, or none read back for this rest yet).
-    unsigned reflectRestOpenFrame = 0u;
-    float reflectRestCappedSe = 0.0f;
+    /// (a texel takes >= 1 sample a frame); this rest's largest, at a texel's stop (0: none, or none read back yet): its
+    /// standard error OVER ITS BAR (the shown pixel's: max( 1 code, 1 % ) x sqrt( n_t ) = 1) of a CAPPED texel (`CappedSe`,
+    /// the cap's residual, never hidden) and a SETTLED one (`StoppedSe`), and a capped one's SE^2 over mu ( R - mu ) 4 / 3072
+    unsigned reflectRestOpenFrame = 0u;   // (`CappedVar`: the bounded value's variance law - over 1 is a broken moment)
+    float reflectRestCappedSe = 0.0f, reflectRestStoppedSe = 0.0f, reflectRestCappedVar = 0.0f;
     /// True when the last top-level update was a REFIT rather than a full
     /// rebuild. The default is a rebuild (NVIDIA's own guidance for a TLAS;
     /// 0.5 ms at 8k instances buys the better tree); the refit is the

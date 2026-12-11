@@ -72,13 +72,12 @@ float gExposure = 1.0;
 #include "jah_reflect_rest.glsl"
 #include "jah_reflect_state.glsl"
 
-/// Lumen's spatial constants (r.Lumen.Reflections.BilateralFilter.*): the kernel radius in pixels, the samples, the depth
-/// weight's scale, the disocclusion frames.
-const float kKernelRadius = 8.0;
-/// THE TAPS: a Vogel disk of kTaps over the support (the golden angle), and the tile they are read from - per 8 x 8 group
-/// of full-resolution pixels, the trace texels its kernels and its bilinear centres reach (kKernelRadius pixels and one
-/// texel around the group's own): 26 x 26 at full resolution, 14 x 14 at half.
-const int kTaps = 32;
+/// Lumen's spatial constants (r.Lumen.Reflections.BilateralFilter.*): the kernel radius in pixels and the samples
+/// (jah_reflect_draw.glsl's kReflectFilterRadius / kReflectFilterTaps, the support's one function), the depth weight's
+/// scale, the disocclusion frames.
+/// THE TAPS: a Vogel disk of kReflectFilterTaps over the support (the golden angle), and the tile they are read from - per
+/// 8 x 8 group of full-resolution pixels, the trace texels its kernels and its bilinear centres reach (kReflectFilterRadius
+/// pixels and one texel around the group's own): 26 x 26 at full resolution, 14 x 14 at half.
 const float kGoldenAngle = 2.39996323;
 const int kTileSide = 26;
 const float kDepthWeightScale = 10000.0;
@@ -200,7 +199,7 @@ void main()
 	const ivec2 scale = max( fullRes / max( traceRes, ivec2( 1 ) ), ivec2( 1 ) );
 	const EyeImage e = eyeNow( gEye );
 	// ---- THE TILE: every invocation loads its share, then the barrier ----
-	const int reachT = int( ceil( kKernelRadius / float( scale.x ) ) ) + 1;
+	const int reachT = int( ceil( kReflectFilterRadius / float( scale.x ) ) ) + 1;
 	const ivec2 groupPx = ivec2( gl_WorkGroupID.xy ) * 8;
 	const ivec2 tile0 = groupPx / scale - ivec2( reachT );
 	const int side = min( ( groupPx.x + 7 ) / scale.x - groupPx.x / scale.x + 1 + 2 * reachT, kTileSide );
@@ -304,7 +303,7 @@ void main()
 	// ---- THE KERNEL ----
 	const float maxFrames = jahReflectMaxFrames( centreChance, 1.0 / max( p.knobs2.w, 1e-3 ) );
 	const float D = maxFrames > 1.0 ? 1.0 - clamp( n / kMaxDisocclusionFrames, 0.0, 1.0 ) : 0.0;
-	const float radius = kKernelRadius * clamp( r * 8.0, 0.0, 1.0 ) * ( 1.0 - centreChance );
+	const float radius = jahReflectFilterRadius( alpha, centreChance );   // (the temporal pass's stop reads the same)
 	const float cl = jahDenoiseLuma( cd );
 	vec3 sum = tm( cd, D );
 	float wsum = 1.0;
@@ -314,10 +313,10 @@ void main()
 		// the disk's turn: a hash of the PIXEL - never of the frame
 		const float turn = float( jahReflectPcg( uint( px.x ) * 73856093u ^ uint( px.y ) * 19349663u ^
 									 uint( gEye ) * 83492791u ) & 0xFFFFu ) * ( 6.2831853 / 65536.0 );
-		for( int i = 0; i < kTaps; ++i )
+		for( int i = 0; i < kReflectFilterTaps; ++i )
 		{
 			const float a = float( i ) * kGoldenAngle + turn;
-			const vec2 off = radius * sqrt( ( float( i ) + 0.5 ) / float( kTaps ) ) * vec2( cos( a ), sin( a ) );
+			const vec2 off = radius * sqrt( ( float( i ) + 0.5 ) / float( kReflectFilterTaps ) ) * vec2( cos( a ), sin( a ) );
 			const ivec2 q = ivec2( floor( vec2( px ) + off + 0.5 ) );
 			if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, fullRes ) ) )
 				continue;

@@ -2015,10 +2015,15 @@ void main()
 	if( JAH_HIT_ON && all( equal( gl_GlobalInvocationID, uvec3( 0u ) ) ) )
 	{
 		jahHitBuf[5] = floatBitsToUint( gExposure );
-		// THE CAPPED TEXELS' LARGEST SE over their bar (word 8, the temporal pass's): zeroed on every frame off rest and
-		// on the rest's first; it holds across the rest (the host's copy of every later frame reads it)
+		// THE STOPPED TEXELS' LARGEST SE over their bar (words 8 capped, 9 settled) and the capped one's over its variance
+		// bound (word 6), the temporal pass's: zeroed on every frame off rest and on the rest's first; they hold across the
+		// rest (the host's copy of every later frame reads them)
 		if( restK <= 1.5 )
+		{
+			jahHitBuf[6] = 0u;
 			jahHitBuf[8] = 0u;
+			jahHitBuf[9] = 0u;
+		}
 	}
 	// THE ACCUMULATOR (jah_reflect_rest.glsl): seeded from the frozen moving history at v = 0, windowed by its count
 	const float restNmov = ownState.N;

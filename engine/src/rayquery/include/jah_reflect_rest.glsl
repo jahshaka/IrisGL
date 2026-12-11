@@ -23,11 +23,13 @@
 // THE STOP (the settle rebuild's law 5, sub-step C): the accumulator goes on PER TEXEL, and while the view's stop
 // windows are open (knobs2.z: every lower stage settled - no reader's work owed, the gather held; closed, the
 // accumulator goes on and the texel's window closes) the texel is SETTLED when its standard error (law 3, jahRestErrorD,
-// SE^2 = var x 2 / ( 3 W ) x ( 1 + 1 / ( 2 v ) )) is within ITS BAR - max( one display code at its own value, 1 % of
-// its mean: jahRestBarD) - held over a window of kReflectStopSamples samples, with v at least TWICE the window's first
-// sample (the samples before the window then weigh at most v0 ( v0 + 1 ) / ( v ( v + 1 ) ) <= 1 / 4 of the mean);
-// OR it is CAPPED at kReflectRestCap samples since its stop window opened (counted every frame, RayQueryStatus::
-// reflectRestCapped; its SE at the cap, over its bar, published: reflectRestCappedSe). Then the texel STOPS tracing
+// SE^2 = var x 2 / ( 3 W ) x ( 1 + 1 / ( 2 v ) )) is within ITS BAR - THE SHOWN PIXEL's (the design's addendum 1):
+// max( one display code at its own value, 1 % of its mean: jahRestBarD ) x sqrt( n_t ), n_t the trace texels the spatial
+// filter averages at least (jah_reflect_draw.glsl jahReflectShownTexels, from the filter's own radius) - held over a
+// window of kReflectStopSamples samples, with v at least TWICE the window's first sample (the samples before the window
+// then weigh at most v0 ( v0 + 1 ) / ( v ( v + 1 ) ) <= 1 / 4 of the mean); OR it is CAPPED at kReflectRestCap samples
+// since its stop window opened (counted every frame, RayQueryStatus::reflectRestCapped; at its stop its SE over its
+// bar is published: reflectRestCappedSe / reflectRestStoppedSe). Then the texel STOPS tracing
 // (R1) - it takes no sample, so it cannot move by a code - and the view holds when every texel has stopped.
 // THE BOUND IN FRAMES: a converging texel takes at least one sample a frame (its batch: up to k, the first that needs a
 // record ends it), so every texel has stopped kReflectRestCap frames after the windows opened, plus the active count's

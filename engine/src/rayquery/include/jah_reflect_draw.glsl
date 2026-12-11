@@ -202,6 +202,28 @@ float jahReflectComposedChance( float centreChance, float hitDraw )
 {
 	return clamp( centreChance, 0.0, 1.0 ) * ( 1.0 - clamp( hitDraw, 0.0, 1.0 ) );
 }
+/// THE SPATIAL FILTER's SUPPORT (rq_reflect_filter.comp's kernel), ONE function for the filter and the temporal pass's stop
+/// (law 5's bar is the SHOWN pixel's: SPECS/team/architect/DECISION-settle-rebuild.md addendum 1): Lumen's
+/// kReflectFilterRadius saturate( 8 r ) FULL-RESOLUTION pixels, r = sqrt( alpha ) the perceptual roughness, times the
+/// composed lobe's chance of a stochastic sample ( 1 - p ); kReflectFilterTaps taps on its disk; over one pixel only, it
+/// averages.
+const float kReflectFilterRadius = 8.0;
+const int kReflectFilterTaps = 32;
+float jahReflectFilterRadius( float lobeAlpha, float composedChance )
+{
+	return kReflectFilterRadius * clamp( sqrt( lobeAlpha ) * 8.0, 0.0, 1.0 ) * ( 1.0 - composedChance );
+}
+/// THE TRACE TEXELS A SHOWN PIXEL AVERAGES, AT LEAST (law 5's bar x sqrt of it, addendum 1): n_t = 1 + min( taps,
+/// pi R_t^2 ) / 4, R_t the support `radiusPx` in TRACE texels (over the trace's scale) - a pixel at a convex corner keeps a
+/// quarter of its disk, so its SE = bar sqrt( n_t / n ) <= the texel's bar; 1 where the filter does not average (a
+/// support of one pixel or less: a mirror). At most 1 + 32 / 4 = 9.
+float jahReflectShownTexels( float radiusPx, float traceScale )
+{
+	if( !( radiusPx > 1.0 ) )
+		return 1.0;
+	const float Rt = radiusPx / traceScale;
+	return 1.0 + min( float( kReflectFilterTaps ), 3.14159265 * Rt * Rt ) / 4.0;
+}
 
 /// ONE TEXEL'S DRAW: the direction L for a surface of shading normal N seen along V (both unit), GGX alpha `alpha`,
 /// at the seed's pixel and frame, with the centre ray's chance `centreChance`. `centre` = the draw was the lobe's centre

@@ -89,9 +89,9 @@ float gExposure = 1.0;
 /// (after the denoiser space: the rest's fold is a denoiser-space mean; its stop reads the display's code)
 #define JAH_DISPLAY_LUT( i ) p.display[( i ) >> 2][( i ) & 3]
 #include "jah_reflect_rest.glsl"
-/// THE HIT LIST'S BUFFER (binding 28, the hit set's): its word 8 takes this rest's largest SE over its bar of a texel at
-/// the frame it CAPPED (a float's bits, atomicMax: positive floats order as their bits; RayQueryStatus::
-/// reflectRestCappedSe).
+/// THE HIT LIST'S BUFFER (binding 28, the hit set's): this rest's largest, at a texel's stop (a float's bits, atomicMax:
+/// positive floats order as their bits): word 8 a CAPPED texel's SE over its bar, word 9 a SETTLED one's, word 6 a capped
+/// one's SE^2 over its variance bound (RayQueryStatus::reflectRestCappedSe / StoppedSe / CappedVar).
 layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 #include "jah_reflect_state.glsl"
 #include "jah_reflect_draw.glsl"
@@ -418,8 +418,12 @@ void main()
 			// THE STOP (law 5, jah_reflect_rest.glsl): the texel's OWN standard error (the denoiser space's) within its
 			// bar, held over kReflectStopSamples samples with v at least twice the window's first, while the view's stop
 			// windows are open - or capped kReflectRestCap samples after they opened (or at the v field's ceiling).
+			// THE BAR IS THE SHOWN PIXEL's (addendum 1): max( one code, 1 % ) x sqrt( n_t ), n_t the trace texels the
+			// filter's support averages at least - its radius from this texel's own roughness and (at rest: no hit draw)
+			// centre chance, the filter's own function
 			const vec3 answer = rs.M;
-			const float bar = jahRestBarD( answer );
+			const float bar = jahRestBarD( answer ) *
+							  sqrt( jahReflectShownTexels( jahReflectFilterRadius( alpha, centreChance ), float( scale.x ) ) );
 			const float e = jahRestErrorD( rs, v, Hn );
 			// THE VIEW's STOP WINDOWS (knobs2.z: every lower stage settled - no reader's work owed, the gather held):
 			// closed, the texel's window closes and its accumulator goes on (never under the reference arm)
@@ -449,9 +453,26 @@ void main()
 			}
 			else
 				within = 0u;
-			// THE CAPPED TEXEL's SE, published (law 5: counted, never hidden): over its bar, the largest of this rest's capped texels
-			if( JAH_HIT_ON && st.capped && bar > 0.0 && finite1( e / bar ) )
-				atomicMax( jahHitBuf[8], floatBitsToUint( e / bar ) );
+			// THE STOPPED TEXEL's SE over its bar, published (law 5: counted, never hidden) at its stop, the largest of this
+			// rest's: a capped texel's (word 8: the residual the cap left), a settled one's (word 9: <= 1 by the stop's law)
+			if( JAH_HIT_ON && st.stopped && bar > 0.0 && finite1( e / bar ) )
+			{
+				if( st.capped )
+					atomicMax( jahHitBuf[8], floatBitsToUint( e / bar ) );
+				else
+					atomicMax( jahHitBuf[9], floatBitsToUint( e / bar ) );
+			}
+			// A CAPPED texel's SE^2 over THE VARIANCE BOUND OF A BOUNDED VALUE (word 6, the largest): a sample's denoiser-space
+			// luma lies in [0, R), R = kDenoiserTonemapRange / E, so its (weighted) variance is at most mu ( R - mu ) and,
+			// at v >= kReflectRestCap samples (n_eff >= 3 v / 4), SE^2 <= mu ( R - mu ) x 4 / ( 3 kReflectRestCap): over 1 is
+			// a broken fold or moment, never noise
+			if( JAH_HIT_ON && st.capped )
+			{
+				const float muD = jahDenoiseLuma( jahToDenoise( rs.M ) + rs.res.xyz );
+				const float bound = muD * ( kDenoiserTonemapRange / JAH_DENOISE_EXPOSURE - muD ) * 4.0 /
+									( 3.0 * float( kReflectRestCap ) );
+				atomicMax( jahHitBuf[6], floatBitsToUint( min( e * e / max( bound, 1e-30 ), 1e30 ) ) );
+			}
 			window = opened | ( within << 16u );
 			if( window != windowWas )
 				imageStore( restWindow, ivec3( tc, gEye ), uvec4( window ) );

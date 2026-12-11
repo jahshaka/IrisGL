@@ -2035,9 +2035,10 @@ private:
         /// THE NEE's CONE HIT RATE (PHOTON-7 11-1b, counter words 10-11; the lead's condition): the NEE rays and those
         /// whose first hit was the target drawn, summed over every retired frame read.
         unsigned long long neeRays = 0ull, neeHits = 0ull;
-        /// THE CAPPED TEXELS' LARGEST SE over their bar (counter word 8, a float's bits, held across the rest): as the
-        /// newest retired frame of a rest read it, with that frame's rest tag.
-        uint32_t cappedSe = 0u, cappedTag = 0u;
+        /// THE STOPPED TEXELS' LARGEST SE over their bar (counter words 8 capped, 9 settled) and a capped one's SE^2 over
+        /// its variance bound (word 6), float bits held across the rest: as the newest retired frame of a rest read them,
+        /// with that frame's rest tag.
+        uint32_t cappedSe = 0u, stoppedSe = 0u, cappedVar = 0u, cappedTag = 0u;
         /// Armed for the decode pass: the SceneManager whose draws are shown, and
         /// the camera whose auto aspect is held off for the pass (the decode's
         /// target is the list, not a picture — F7).
@@ -7190,10 +7191,14 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         if (const auto h = mHits.find(kv.first); h != mHits.end()) {
             st.reflectNeeRays += h->second.neeRays;
             st.reflectNeeHits += h->second.neeHits;
-            // THE CAPPED TEXELS' LARGEST SE over their bar, this rest's (RayQueryStatus::reflectRestCappedSe)
+            // THE STOPPED TEXELS' LARGEST SE over their bar and the capped one's over its variance bound, this rest's
+            // (RayQueryStatus::reflectRestCappedSe / StoppedSe / CappedVar)
             const uint32_t tag = h->second.cappedTag;
-            if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu))
+            if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu)) {
                 std::memcpy(&st.reflectRestCappedSe, &h->second.cappedSe, sizeof(float));
+                std::memcpy(&st.reflectRestStoppedSe, &h->second.stoppedSe, sizeof(float));
+                std::memcpy(&st.reflectRestCappedVar, &h->second.cappedVar, sizeof(float));
+            }
         }
     }
     // THE SHOT-VIEW FOLD (mForgottenReflects): the last destroyed view's rest, as the last shot's
@@ -9765,15 +9770,18 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
     if (boundOwed) {
         HitView &hv = hit->second;
         const VkDescriptorBufferInfo bi = rawBufferInfo(hv.buf);
-        // (the rest bound's words 8-9, and the active count, word 2)
-        VkBufferCopy regions[2]{};
+        // (the stop's words 8-9 and 6, and the active count, word 2)
+        VkBufferCopy regions[3]{};
         regions[0].srcOffset = bi.offset + 8u * 4u;
         regions[0].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 8u * 4u;
         regions[0].size = 2u * 4u;
         regions[1].srcOffset = bi.offset + 2u * 4u;
         regions[1].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 2u * 4u;
         regions[1].size = 4u;
-        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 2, regions);
+        regions[2].srcOffset = bi.offset + 6u * 4u;
+        regions[2].dstOffset = VkDeviceSize(hv.boundCopySlot) * kHitCounterBytes + 6u * 4u;
+        regions[2].size = 4u;
+        vkCmdCopyBuffer(cmd, bi.buffer, hv.readback.buffer, 3, regions);
         VkMemoryBarrier h{};
         h.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         h.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
@@ -13034,6 +13042,8 @@ void RayQueryTier::readHitCounters(HitView &hv) {
             hv.restActiveTag = pd.restTag;
             if (pd.restTag != 0u) {
                 hv.cappedSe = w[8];
+                hv.stoppedSe = w[9];
+                hv.cappedVar = w[6];
                 hv.cappedTag = pd.restTag;
             }
             newest = pd.frame;
@@ -13142,9 +13152,10 @@ bool RayQueryTier::prepareHitList(const ReflectPassListener *key, OgreView *view
         b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1,
                              &b, 0, nullptr, 0, nullptr);
-        // (every counter word but the rest bound's two, 8-9: the trace zeroes them up to the rest's 2N and they hold
-        // the temporal pass' figures after it - PHOTON-7 11-1c)
-        vkCmdFillBuffer(cmd, bufInfo.buffer, bufInfo.offset, 32u, 0u);
+        // (every counter word but the stop's three, 6 and 8-9: the trace zeroes them on the rest's first frame and they
+        // hold the temporal pass' largest across the rest - the settle rebuild's law 5)
+        vkCmdFillBuffer(cmd, bufInfo.buffer, bufInfo.offset, 24u, 0u);
+        vkCmdFillBuffer(cmd, bufInfo.buffer, bufInfo.offset + 28u, 4u, 0u);
         vkCmdFillBuffer(cmd, bufInfo.buffer, bufInfo.offset + 40u, kHitCounterBytes - 40u, 0u);
         b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -13685,9 +13696,9 @@ void RayQueryTier::recordHitComposite(const ReflectPassListener *key) {
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
         // appended, dropped, the reflection's active resting texels, its CAPPED texels (word 3: the copy stopped at 12
         // bytes, so RayQueryStatus::reflectRestCapped read a word no frame wrote - 0 - until PHOTON-7 stage 6), its
-        // batching texels, ... and the NEE's two (PHOTON-7 11-1b) - every counter word but the rest bound's two (8-9),
+        // batching texels, ... and the NEE's two (PHOTON-7 11-1b) - every counter word but the stop's three (6, 8-9),
         // which the temporal pass writes after this copy: copied after finishReflect (M1) - which copies the active
-        // count (2) AGAIN, over this one
+        // count (2) AGAIN, over this one, and word 6 over this copy's
         VkBufferCopy regions[2]{};
         regions[0].srcOffset = bufInfo.offset;
         regions[0].dstOffset = VkDeviceSize(hv.frame % kFramesInFlight) * kHitCounterBytes;

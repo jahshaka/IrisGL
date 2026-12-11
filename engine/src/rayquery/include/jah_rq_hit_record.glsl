@@ -29,12 +29,12 @@
 //                        a crash), [2] = the reflection's active resting texels,
 //                        [3] = its CAPPED texels, [4] = its BATCHING texels
 //                        (the rest's tail budget), [5] = the exposure its
-//                        denoiser space ran at and [6] its hand-over length N
-//                        (float bits, the trace's: the write-back folds a
-//                        texel's RECORD RUN in the same space), [7] = the run
-//                        records the decode left unshaded (their index lost),
-//                        [8] / [9] the reflection's rest BOUND's two (PHOTON-7
-//                        11-1c), [10] the reflection's NEE rays and [11] those
+//                        denoiser space ran at (float bits, the trace's: the
+//                        write-back folds a texel's RECORD RUN in the same
+//                        space), [7] = the run records the decode left
+//                        unshaded (their index lost), [6] / [8] / [9] the
+//                        reflection's STOP's largest (rq_reflect_temporal.comp,
+//                        held across a rest), [10] the reflection's NEE rays and [11] those
 //                        whose first hit was the target drawn (11-1b: the cone's
 //                        hit rate); then kJahHitAuxWords (TEN) WORDS PER RECORD
 //                        from word kJahHitAuxBase (12):
