@@ -1630,8 +1630,8 @@ private:
     VkPipeline            mComposePipeline = VK_NULL_HANDLE;
     VkShaderModule        mComposeModule = VK_NULL_HANDLE;
     VkDescriptorPool      mReflectPool = VK_NULL_HANDLE;
-    /// The laws' harness (lawBlocking: gi.share_law, gi.card_law), one per GiLaw, made on first use.
-    static constexpr unsigned kGiLaws = 4u;
+    /// The laws' harness (lawBlocking: gi.share_law, gi.card_law, gi.lobe_parity), one per GiLaw, made on first use.
+    static constexpr unsigned kGiLaws = 3u;
     VkDescriptorSetLayout mLawSetLayout[kGiLaws] = {};
     VkPipelineLayout      mLawPipeLayout[kGiLaws] = {};
     VkShaderModule        mLawModule[kGiLaws] = {};
