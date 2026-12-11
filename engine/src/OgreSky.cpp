@@ -1897,8 +1897,8 @@ void OgreScene::applyReflectionToAll() { applyReflectionToAllImpl(); }
 // No tier binds a reflection-probe grid any more (the rays are the reflection at every tier: the owner,
 // 2026-12-10), so the cube ARRAY an automatic ParallaxCorrectedCubemap put in that slot - and the manual-cube
 // exclusion it forced (a manual cube beside the array did not compile) - no longer arise. The pass-level sky slot
-// that served a grid's uncovered pixels (FogHlmsListener::SkyEnvState, OgreFog.cpp) goes with the grid's bodies
-// (OLDWAYS-O5). rebuildVct/teardownVct still call applyReflectionToAll(), which re-binds every datablock's slot.
+// (FogHlmsListener::SkyEnvState, OgreFog.cpp) STAYS: every VCT pass claims it (`jah_env`, OgreFog.cpp: the reader is
+// any pass with jah_vct_cascades), not only a grid's. rebuildVct/teardownVct still call applyReflectionToAll(), which re-binds every datablock's slot.
 //
 // THE ROUGHNESS-TO-LOD MAP IS THE SCENE'S (PHOTON-SCENE-SWITCH-2).
 // `passBuf.envMapNumMipmaps` is ONE number per pass: the envSpecularRoughness
@@ -1932,9 +1932,9 @@ void OgreScene::resolveIblMipmaps() {
 }
 
 void OgreScene::applyReflectionToAllImpl() {
-    // THE ENV SLOT'S OCCUPANT JUST CHANGED. This runs on every PCC bind/unbind
-    // (rebuildVct/teardownVct call it for exactly that reason) and on every sky
-    // rebuild: the pass-level sky slot follows it here.
+    // THE ENV SLOT'S OCCUPANT JUST CHANGED. This runs on every VCT build and
+    // teardown (rebuildVct/teardownVct) and on every sky rebuild: the
+    // pass-level sky slot follows it here.
     refreshSkyEnv();
     markIblMipmapsDirty();
     auto *hlmsPbs = mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS);
@@ -1943,8 +1943,7 @@ void OgreScene::applyReflectionToAllImpl() {
         auto *db = static_cast<Ogre::HlmsPbsDatablock *>(hlmsPbs->getDatablock(Ogre::IdString(kv.second.datablockName)));
         // PER MATERIAL now (ADDENDUM A-5): a material with its own reflection
         // cubemap keeps it here, and one without gets the global IBL cube —
-        // and BOTH go dark under automatic PCC, because reflectionTexFor
-        // carries that gate. This loop used to compute one answer for the whole
+        // (reflectionTexFor). This loop used to compute one answer for the whole
         // scene, which is exactly what an override cannot survive.
         if (db) db->setTexture(Ogre::PBSM_REFLECTION, reflectionTexFor(kv.second));
         syncCullTwins(kv.second);   // its cull twins' env slot too (CULL-MODE-2)

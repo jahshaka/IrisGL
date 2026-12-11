@@ -317,10 +317,6 @@ void OgreScene::shadowWorkspaces(ShadowNodeKind kind,
         if (!mPlanar || !mPlanarParams.shadows) return;
         for (size_t i = 0; i < mPlanar->getNumActiveActorSlots(); ++i)
             if (Ogre::CompositorWorkspace *ws = mPlanar->getActiveActorWorkspace(i)) out.push_back(ws);
-    } else if (kind == ShadowNodeKind::Probe) {
-        if (!mPhoton.pcc() || !mPhoton.pccShadowed()) return;
-        for (const Ogre::CubemapProbe *p : mPhoton.pcc()->getProbes())
-            if (Ogre::CompositorWorkspace *ws = p->getWorkspace()) out.push_back(ws);
     }
 }
 
@@ -348,36 +344,6 @@ void OgreScene::monitorWorkspaces(std::vector<Ogre::CompositorWorkspace *> &out,
                 out.push_back(ws);
                 if (owners) owners->push_back("planar:" + std::to_string(i));
             }
-    }
-    if (mPhoton.pcc()) {
-        const Ogre::CubemapProbeVec &probes = mPhoton.pcc()->getProbes();
-        for (size_t i = 0; i < probes.size(); ++i)
-            if (Ogre::CompositorWorkspace *ws = probes[i]->getWorkspace()) {
-                out.push_back(ws);
-                if (owners) owners->push_back("probe:" + std::to_string(i));
-            }
-    }
-}
-
-void OgreScene::collectProbeInfo(std::vector<ProbeInfo> &out) const {
-    if (!mPhoton.pcc()) return;
-    const Ogre::CubemapProbeVec &probes = mPhoton.pcc()->getProbes();
-    for (size_t i = 0; i < probes.size(); ++i) {
-        const Ogre::CubemapProbe *p = probes[i];
-        if (!p) continue;
-        ProbeInfo pi;
-        pi.index = unsigned(i);
-        const Ogre::Aabb area = p->getArea();
-        pi.centre = Vec3(area.mCenter.x, area.mCenter.y, area.mCenter.z);
-        pi.halfSize = Vec3(area.mHalfSize.x, area.mHalfSize.y, area.mHalfSize.z);
-        const Ogre::Aabb shape = p->getProbeShape();
-        const Ogre::Vector3 lo = shape.getMinimum(), hi = shape.getMaximum();
-        pi.shapeMin = Vec3(lo.x, lo.y, lo.z);
-        pi.shapeMax = Vec3(hi.x, hi.y, hi.z);
-        pi.dirty = p->mDirty;
-        pi.isStatic = p->getStatic();
-        if (const Ogre::TextureGpu *t = p->getInternalTexture()) pi.resolution = t->getWidth();
-        out.push_back(pi);
     }
 }
 

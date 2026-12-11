@@ -2153,7 +2153,6 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GpuWalkTiming, "gpuscene.walkTiming") /* the GPU scene's walk times its observers' notifies (a measuring arm, U4 stage 3) */ \
     X(GpuObserversOff, "gpuscene.observersOff") /* the change feed's observers are not told (the paired arm of the notify share; a test door) */ \
     X(CardsNullMove, "cards.nullMove") /* the sun trace takes one more still-caster move with a NULL box (the non-finite search's test door, U4 stage 3) */ \
-    X(GiPccPlacementLights, "gi.pccPlacementLights") /* every staged probe placement's light list and probe nodes checked (the guard, U4 decision 14) */ \
     X(GpuSerialCompose, "gpuscene.serialCompose") /* the GPU scene's compose after the barrier on the frame's thread (the identity row's other arm, U4 stage 4) */ \
     X(GpuComposeDigest, "gpuscene.composeDigest") /* the compose's digest of every staged row and tail (the identity row, U4 stage 4) */ \
     X(GpuThrowInLane, "gpuscene.throwInLane") /* the GPU scene compose throw door: before the stage, after it, or every time (a test door, U4 decisions 18.3 + 22.4) */ \
@@ -2805,7 +2804,6 @@ void noteEvent(MonitorEventKind kind, WorkReason reason, const std::string &labe
 /// Per-frame counters the frame loop knows and no listener can see.
 void noteTextureWait(float ms);
 void noteShaderCompiles(unsigned n);
-void noteProbeCaptures(unsigned captures);
 /// One Photon cascade re-voxelisation, counted on the frame that paid for it.
 void noteCascadeRebuild();
 /// Ogre's current command buffer as a tag: it changes exactly when the queue
@@ -4104,9 +4102,6 @@ void resetSharedTextures();
 struct SceneGiBinding {
     Ogre::PhotonVoxelLighting          *vct = nullptr;
     Ogre::PhotonIrradianceField        *ifd = nullptr;
-    Ogre::ParallaxCorrectedCubemapBase *pcc = nullptr;
-    /// The PCC-versus-VCT trust window the grid was bound with (buildPccFinish).
-    float pccMinDist = 1.0f, pccMaxDist = 2.0f;
     /// THE SCENE'S PLANAR MIRRORS (PHOTON-SCENE-SWITCH-2). Bound per pass like the
     /// arms above (`cameraMatches` then gates on THIS scene's reflected cameras) AND
     /// at HASH time per renderable — ScenePbs::calculateHashForPreCreate binds the
@@ -4143,7 +4138,6 @@ const SceneGiBinding *sceneGiBindingOf(const Ogre::SceneManager *sm);
 /// Photon volumes are dropped from the listener's per-host pass state the same way.
 void forgetGiArms(Ogre::HlmsManager *manager, const Ogre::PhotonVoxelLighting *vct,
                   const Ogre::PhotonIrradianceField *ifd,
-                  const Ogre::ParallaxCorrectedCubemapBase *pcc,
                   const Ogre::PlanarReflections *planar = nullptr);
 
 /// THE REGISTERED HLMS_PBS: upstream's HlmsPbs, plus the per-pass binding above.
@@ -5076,7 +5070,6 @@ public:
     /// A ray consumer that failed to build (NO-RAY-CUT-1 stage 3: no fallback behind it) publishes its error here: the
     /// engine's error sink (takeLastError), the scene's consumer waiting.
     void noteRayFault(const std::string &text) { mError = text; }
-    unsigned long long probeShadowBytes() const { return mPhoton.probeShadowBytes(); }
     unsigned long long gatherRestartKey() const { return mPhoton.gatherRestartKey(); }
     void gatherStatusInto(GatherStatus &out) const;
     /// The cards' view readers have finished their rest sample sequences (RayQueryTier::cardReadersRestComplete; no
@@ -5161,8 +5154,6 @@ public:
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message
         JAH_HOST_CALL("Scene::refreshGiLighting"); return mPhoton.refreshGiLighting(); }
-    void setNodeProbeGridExcluded(NodeId id, bool excluded) override;
-    bool nodeProbeGridExcluded(NodeId id) const override;
     void setNodeHelper(NodeId id, bool helper) override;
     void setNodeMovable(NodeId id, bool movable) override;
     bool nodeMovable(NodeId id) const override;
@@ -5224,9 +5215,6 @@ public:
     /// The scene's live PlanarReflections, or null when the budget is 0. Views
     /// read this once a frame to decide whether to arm their listener.
     Ogre::PlanarReflections *planarReflections() const { return mPlanar; }
-    /// The hybrid's reflection-probe arm, or null (the shadow-cache probe in
-    /// tests/shadow drives captures through it).
-    Ogre::ParallaxCorrectedCubemapAuto *parallaxCorrectedCubemap() const { return mPhoton.pcc(); }
     /// Re-derives every actor's world plane from its node's CURRENT transform.
     /// Actors are world-space objects that do NOT follow a SceneNode, so this
     /// has to happen after the host has pushed transforms and before the frame
@@ -5237,8 +5225,6 @@ public:
     /// node, whose DEFINITION cannot be replaced while anything references it.
     /// Returns true when the arm was actually dropped (caller re-adds).
     bool dropPlanarForShadowRebuild();
-    bool dropGiForShadowRebuild() { return mPhoton.dropGiForShadowRebuild(); }
-    void recreateGiAfterShadowRebuild() { return mPhoton.recreateGiAfterShadowRebuild(); }
     /// THE LAMP-MAP CACHE'S REACH INTO THIS SCENE'S PRIVATE WORKSPACES
     /// (ENGINE_CACHE_POLICY_SPEC P4/P5): the live workspaces that instantiate
     /// the shadow node of `kind` — each planar budget slot (Reflect) and each
@@ -5262,8 +5248,6 @@ public:
     bool ssaoRefused() const { return giCarriesOcclusion(mPhoton.giParams().mode); }
     /// The planar-reflection arm's parameters, same contract.
     const PlanarReflectionParams &planarParams() const { return mPlanarParams; }
-    /// Each live reflection probe's placement and dirty state, for the snapshot.
-    void collectProbeInfo(std::vector<ProbeInfo> &out) const;
     /// Each light this scene holds, with its shadow-cache state filled in by
     /// the caller from ShadowStatus (which is process-wide).
     void collectLightInfo(std::vector<SnapshotLight> &out) const;
@@ -5641,12 +5625,6 @@ private:
         /// after the document destroyed an adopted node under us. Ogre ids are
         /// never reused, unlike node addresses.
         Ogre::IdType              ogreId = 0;
-        /// "Do not let this object define where GI happens"
-        /// (REFLECTIONS_ADOPTION_SPEC.md P1a.2). It still VOXELIZES, bounces light
-        /// and is photographed — the exclusion is only from the probe grid's
-        /// placement fit, the deterministic escape hatch for the ground plane,
-        /// the skybox shell, the level's terrain.
-        bool                      probeGridExcluded = false;
         /// EDITOR HELPER (REFLECTIONS_ADOPTION_SPEC.md P1b): the grid, light
         /// icons, range wires — things the user must see but a reflection probe
         /// must not capture. Carries kHelperBit instead of kVisibleBit.
@@ -7079,8 +7057,6 @@ public:
     const SceneGiBinding &giBinding() const { return mGiBinding; }
     void bindGiVct(Ogre::PhotonVoxelLighting *vct);
     void bindGiIfd(Ogre::PhotonIrradianceField *ifd);
-    void bindGiPcc(Ogre::ParallaxCorrectedCubemapBase *pcc, float minDist, float maxDist);
-    bool unbindGiPcc(const Ogre::ParallaxCorrectedCubemapBase *pcc);   ///< true when it was bound
     bool demoteDragMover(NodeId id);
     bool sceneLoading() const { return mSceneLoading; }
     FramePace framePace() const { return mFramePace; }
@@ -7490,7 +7466,6 @@ private:
     /// gi.coalesce's 60-frame light drag failed 3 runs in 6 (the wall-clock
     /// re-inject debounce shifted); with the index it passes, like the base.
     std::vector<NodeId> mLightNodes;
-    using ProbeSlot = PhotonComponent::ProbeSlot;
     /// EVERY WRITE A LIGHT INJECTION WOULD READ (DRAG-1 round 2, F5): a light's
     /// parameters (setLight) and its POSE (setNodeTransform on a node that owns
     /// one — a movable lamp never stales the probe grid, so nothing else sees
@@ -9287,14 +9262,6 @@ public:
     ShadowStatus shadowStatus() const;
     void publishShadowStatus(unsigned frames) override;
     void publishRenderStats(unsigned frames) override;
-    /// THE BYTES ONE SHADOWED REFLECTION PROBE HOLDS FOR ITS SHADOW NODE
-    /// (PCC-BUDGET-2): the probe node's atlas at this engine's live settings
-    /// (planShadowAtlas at probeShadowResolution, the derived focused count capped
-    /// at kProbeShadowMaxFocusedMaps — buildShadowNode's own arithmetic) plus its
-    /// point-light scratch cube (R/2 squared x 6, R32F) when it places a focused
-    /// map. The cube's depth buffer is POOLED (one per resolution for the whole
-    /// render system), never a probe's. What giProbeGridBytes counts per probe.
-    unsigned long long probeShadowNodeBytes() const;
     bool refreshShadows() override;
     /// THE LAMP-MAP CACHE, frame half one (OgreShadow.cpp; ENGINE_CACHE_POLICY
     /// P2): at the top of the frame, before any per-view work — switches the

@@ -30,7 +30,6 @@ const Name kSkyTypes[] = {
     {"material", int(SkyType::MATERIAL)},   {"realistic", int(SkyType::REALISTIC)}, {"none", int(SkyType::NONE)},
 };
 const Name kSsrMarches[] = {{"checker", 0}, {"refined", 1}, {"dither", 2}};
-const Name kProbeTriStates[] = {{"auto", -1}, {"off", 0}, {"on", 1}};
 const Name kPhysicsShapes[] = {
     {"none", int(PhysicsCollisionShape::None)},         {"plane", int(PhysicsCollisionShape::Plane)},
     {"sphere", int(PhysicsCollisionShape::Sphere)},     {"cube", int(PhysicsCollisionShape::Cube)},
@@ -45,7 +44,6 @@ const Name kConstraintTypes[] = {{"ball", int(PhysicsConstraintType::Ball)}, {"d
 
 const NameTable &skyTypes() { static const NameTable t = table(kSkyTypes); return t; }
 const NameTable &ssrMarches() { static const NameTable t = table(kSsrMarches); return t; }
-const NameTable &probeTriStates() { static const NameTable t = table(kProbeTriStates); return t; }
 const NameTable &physicsShapes() { static const NameTable t = table(kPhysicsShapes); return t; }
 const NameTable &physicsTypes() { static const NameTable t = table(kPhysicsTypes); return t; }
 const NameTable &constraintTypes() { static const NameTable t = table(kConstraintTypes); return t; }

@@ -63,20 +63,11 @@ int planarBudgetOf(const iris::ScenePtr &s)
 /// there is no second copy to drift — gi.tiers asserts the rows against the
 /// readers cell by cell (the review found 13 of the 20 cells were untested
 /// while they were hand-copied).
-/// The fifth column, probeSize, is the REFLECTION-PROBE CAPTURE SIZE in pixels
-/// per cube face (owner, 2026-09-13 Q4: "yes halve it but add it to the world
-/// settings"). 0 = follow the engine's quality dial, which is what every tier
-/// writes today, and the dial is where the sizes themselves live
-/// (OgreGi.cpp buildPcc: 128 at Low, 256 at Medium, 512 at High and Epic —
-/// the 2026-09-13 halving of High was REVERSED by the owner on 2026-09-15,
-/// ledger §324). A number here instead of 0 would move only scenes authored
-/// after the change and would make every scene already saved read as Custom,
-/// since its stored 0 would no longer match the tier — so the column stays 0
-/// and exists for an AUTHOR to pin a size per scene.
+/// (The probe-capture-size column went with the reflection-probe grid, OLDWAYS-O5.)
 /// THE ORDINALS MOVED WITH INSTANT RADIOSITY (PHOTON_SPEC §7 E2 (4)): the
-/// technique column is `iris::GiMode` and that enum is now Off 0 / VCT 1 /
-/// the hybrid 2 (techniqueLabel names it: VCT + rays; no tier builds a probe
-/// grid since OLDWAYS-O4). Low is a VOXEL tier now — two camera-centred cascades at
+/// technique column is `iris::GiMode` and that enum is now Off 0 / VCT 1 (the
+/// hybrid, VCT plus the probe grid, went with the grid, OLDWAYS-O5: every tier
+/// is VCT, and the traced rays are its reflection). Low is a VOXEL tier now — two camera-centred cascades at
 /// 64^3 with the irradiance field on and no probes — which is cheaper on the
 /// frame than the CPU ray trace it replaces, sees every light instead of one,
 /// and is the same arm as the tiers above it.
@@ -86,12 +77,12 @@ int planarBudgetOf(const iris::ScenePtr &s)
 /// THE FIELD COLUMN IS A PROJECTION of the engine's table (D4-PHOTON-TIERS):
 /// giQualityFacts(quality).fieldDefault, the same answer GiParams::ddgi's Auto
 /// resolves to in the renderer — one source, not two copies.
-struct PhotonRow { int technique = 0, quality = 0, bounces = 0, probeSize = 0; };
+struct PhotonRow { int technique = 0, quality = 0, bounces = 0; };
 const PhotonRow kPhotonTable[4] = {
-    /* Low    */ { 1, 0, 1, 0 },   // VCT, 2 cascades @ 64^3, the field on, no probes
-    /* Medium */ { 1, 1, 1, 0 },   // VCT, the chain at 64^3, DDGI-fed (voxel source)
-    /* High   */ { 2, 2, 1, 0 },   // the hybrid (the rays are the reflection), the chain's High table
-    /* Epic   */ { 2, 3, 1, 0 },   // the Epic row (4x the gather's probes)
+    /* Low    */ { 1, 0, 1 },   // VCT, 2 cascades @ 64^3, the field on
+    /* Medium */ { 1, 1, 1 },   // VCT, the chain at 64^3, DDGI-fed (voxel source)
+    /* High   */ { 1, 2, 1 },   // VCT, the chain's High table
+    /* Epic   */ { 1, 3, 1 },   // the Epic row (4x the gather's probes)
 };
 int photonFieldColumn(const PhotonRow &r)
 {
@@ -99,14 +90,13 @@ int photonFieldColumn(const PhotonRow &r)
                    .fieldDefault ? 1 : 0;
 }
 /// The Photon-tiered row ids, in kPhotonTable column order.
-const int kPhotonRowCount = 5;
+const int kPhotonRowCount = 4;
 int photonColumn(const PhotonRow &r, int i) {
     switch (i) {
     case 0: return r.technique;
     case 1: return r.quality;
     case 2: return photonFieldColumn(r);
-    case 3: return r.bounces;
-    default: return r.probeSize;
+    default: return r.bounces;
     }
 }
 /// Fills a Photon-tiered row's four tier cells from the table's column `column`.
@@ -117,11 +107,11 @@ void photonColumns(Row &r, int column)
 
 /// THE GI CARRIES OCCLUSION (SSAO-DOUBLE-1): the engine's one rule
 /// (jahshaka::engine::giCarriesOcclusion) on the scene's technique — the
-/// document's iris::GiMode ordinals are the engine's (Off 0, VCT 1, the hybrid 2).
+/// document's iris::GiMode ordinals are the engine's (Off 0, VCT 1).
 bool ssaoRefusedByGi(const iris::ScenePtr &scene)
 {
     return scene && jahshaka::engine::giCarriesOcclusion(
-                        jahshaka::engine::GiMode(iris::bound(0, int(scene->giMode), 2)));
+                        jahshaka::engine::GiMode(iris::bound(0, int(scene->giMode), 1)));
 }
 
 /// The four tier columns, in order: Low, Medium, High, Epic.
@@ -609,8 +599,7 @@ std::vector<Row> buildRows()
                                 "focused map costs R x R of the atlas (at 2048: ~17 MB), so the "
                                 "view's atlas runs ~56 MB at 2 lamps, ~88 at 4 and ~160 at 8 — "
                                 "and every planar mirror keeps its own half-resolution copy "
-                                "(~38 MB at 8) and every shadowed reflection probe a "
-                                "quarter-resolution one (~5.5 MB). A point lamp's map is six "
+                                "(~38 MB at 8). A point lamp's map is six "
                                 "cube-face renders plus a copy, but only in a frame where "
                                 "something in its reach changed: a still scene re-renders none "
                                 "of them. Empty maps cost no shaders. Lights beyond the budget "
@@ -698,17 +687,14 @@ std::vector<Row> buildRows()
         r.group = "Global Illumination";
         r.type = RowType::Enum;
         r.tierSpace = TierSpace::Photon;
-        // The NAMES are techniqueLabel's (the hybrid is "VCT + rays": the rays are
-        // the reflection at every tier, OLDWAYS-O4).
-        r.options = { { "off",            techniqueLabel(0), 0 },
-                      { "vct",            techniqueLabel(1), 1 },
-                      { "vct_pcc_hybrid", techniqueLabel(2), 2 } };
+        // The NAMES are techniqueLabel's.
+        r.options = { { "off", techniqueLabel(0), 0 },
+                      { "vct", techniqueLabel(1), 1 } };
         // PHOTON columns (Low, Medium, High, Epic) — not world-mode ones —
-        // read from kPhotonTable. Low and Medium are VCT and differ in the
-        // voxel resolution; the top two are the hybrid and differ in the
-        // giBounces row below, not here.
+        // read from kPhotonTable: every tier is VCT and they differ in the
+        // quality row below, not here.
         photonColumns(r, 0);
-        r.cost = iris::text::cat("Which technique Photon uses. VCT re-voxelizes on geometry edits (editing latency, not frame time) and lights from everything. At every tier the traced rays are the sharp reflections (the screen march first, the sky behind them) and no reflection-probe grid is built. Normally the Photon quality tier picks this (", tiersWithTechnique(1), " ", techniqueLabel(1), ", ", tiersWithTechnique(2), " ", techniqueLabel(2), "); setting it here PINS it.");
+        r.cost = iris::text::cat("Which technique Photon uses. VCT re-voxelizes on geometry edits (editing latency, not frame time) and lights from everything. Where the SSR row is on the traced rays are the sharp reflections (the screen march first, the sky behind them); no reflection-probe grid is built. Normally the Photon quality tier picks this (", tiersWithTechnique(1), " ", techniqueLabel(1), "); setting it here PINS it.");
         r.get = [](const iris::ScenePtr &s) { return int(s->giMode); };
         r.set = [](const iris::ScenePtr &s, int v) { s->giMode = iris::GiMode(v); };
         out.push_back(r);
@@ -725,16 +711,10 @@ std::vector<Row> buildRows()
                       { "high",   "High",   2 },
                       { "epic",   "Epic",   3 } };
         photonColumns(r, 1);
-        // GENERATED: the resolutions and probe sizes are the ENGINE's
-        // (giQualityFacts), per quality row (render audit A5).
-        {
-            using jahshaka::engine::GiQuality;
-            using jahshaka::engine::giQualityFacts;
-            r.cost = iris::text::cat("Ray/voxel budget: this dial picks the camera's cascade chain — Low ", photonTierVoxelPhrase(PhotonTier::Low), " voxels per axis, Medium ", photonTierVoxelPhrase(PhotonTier::Medium), ", High ", photonTierVoxelPhrase(PhotonTier::High), ", Epic ", photonTierVoxelPhrase(PhotonTier::Epic), " (Epic adds four times the gather's probes). It also sets the reflection probe's cube face: ", giQualityFacts(GiQuality::Low).probeFaceSize, " / ", giQualityFacts(GiQuality::Medium).probeFaceSize, " / ", giQualityFacts(GiQuality::High).probeFaceSize, " / ", giQualityFacts(GiQuality::Epic).probeFaceSize, " pixels");
-        }
-        r.cost += ". High traces its reflections, so it builds no probe grid at that face size (world.gi's "
-                  "probeHdr/probeShadows pin a grid's HDR and shadowed captures independently). High is a "
-                  "re-solve-latency trap in an editor: every geometry or light edit pays for it again.";
+        // GENERATED: the resolutions are the ENGINE's (giQualityFacts), per
+        // quality row (render audit A5).
+        r.cost = iris::text::cat("Ray/voxel budget: this dial picks the camera's cascade chain — Low ", photonTierVoxelPhrase(PhotonTier::Low), " voxels per axis, Medium ", photonTierVoxelPhrase(PhotonTier::Medium), ", High ", photonTierVoxelPhrase(PhotonTier::High), ", Epic ", photonTierVoxelPhrase(PhotonTier::Epic), " (Epic adds four times the gather's probes). High is a "
+                  "re-solve-latency trap in an editor: every geometry or light edit pays for it again.");
         r.get = [](const iris::ScenePtr &s) { return int(s->giQuality); };
         r.set = [](const iris::ScenePtr &s, int v) { s->giQuality = iris::GiQuality(v); };
         out.push_back(r);
@@ -802,30 +782,6 @@ std::vector<Row> buildRows()
     // Int rows over document fields the engine already consumes; the engine's
     // quality dial is untouched (it is the RESOLUTION dial, and Epic changes
     // no resolution).
-    // THE PROBE CAPTURE SIZE (owner decision 2026-09-13 Q4: "yes halve it but
-    // add it to the world settings"). A Photon-tiered row like the four above, so
-    // an edit PINS it; every tier's column is 0 = "follow the quality dial",
-    // because the halving itself is the engine's default now.
-    {
-        Row r;
-        r.id = "giProbeSize";
-        r.label = "Photon Probe Capture Size";
-        r.group = "Global Illumination";
-        r.type = RowType::Enum;
-        r.tierSpace = TierSpace::Photon;
-        r.options = { { "auto", "Automatic", 0 },
-                      { "128",  "128 px",  128 },
-                      { "256",  "256 px",  256 },
-                      { "512",  "512 px",  512 } };
-        photonColumns(r, 4);
-        // NO TIER BUILDS A PROBE GRID (OLDWAYS-O4: the rays are the reflection at every tier); the row and its
-        // column go with the grid's bodies (OLDWAYS-O5).
-        r.cost = "The pixel size of ONE reflection-probe cube face. NO tier builds a reflection-probe grid: the traced "
-                 "rays are the reflection at every tier, so this row sizes nothing.";
-        r.get = [](const iris::ScenePtr &s) { return iris::bound(0, s->giProbeCaptureSize, 1024); };
-        r.set = [](const iris::ScenePtr &s, int v) { s->giProbeCaptureSize = iris::bound(0, v, 1024); };
-        out.push_back(r);
-    }
     {
         Row r;
         r.id = "giBounces";
@@ -1315,8 +1271,7 @@ std::string photonRowId() { return "photon"; }
 std::vector<std::string> photonRowIds()
 {
     return { "giMode", "giQuality",
-             "giDdgi", "giBounces",
-             "giProbeSize" };
+             "giDdgi", "giBounces" };
 }
 
 std::string photonTierName(PhotonTier t)
@@ -1366,7 +1321,6 @@ bool photonFieldAuto(const iris::ScenePtr &scene)
                jahshaka::engine::GiQuality(iris::bound(0, int(scene->giQuality), 3))).fieldDefault;
 }
 int photonBounces(PhotonTier t)   { return kPhotonTable[tierIndex(t)].bounces; }
-int photonProbeSize(PhotonTier t) { return kPhotonTable[tierIndex(t)].probeSize; }
 
 // THE GATHER COLUMN IS A PROJECTION, NOT A COPY (PHOTON-GATHER-1d): the engine's
 // tier table holds the gather row (GiParams.h GiGatherFacts — on/off, stride,
@@ -1435,12 +1389,6 @@ std::string photonTierVoxelPhrase(PhotonTier t)
     return iris::text::join(parts, ", ") + " and " + last;
 }
 
-int photonTierProbeFaceSize(PhotonTier t)
-{
-    const int pinned = photonProbeSize(t);
-    return pinned > 0 ? pinned : int(factsFor(t).probeFaceSize);
-}
-
 bool reflectionsTraced(const iris::ScenePtr &scene)
 {
     return scene && scene->giMode != iris::GiMode::OFF;
@@ -1450,16 +1398,8 @@ std::string techniqueLabel(int technique)
 {
     switch (technique) {
     case 0:  return "Off";
-    case 1:  return "VCT";
-    default: return "VCT + rays";
+    default: return "VCT";
     }
-}
-
-std::string probeGridByRaysReason()
-{
-    return "the rays are the reflection at every tier — no reflection-probe grid is built: "
-    "the screen march, the traced rays (a hit lit from its surface card or the decode) "
-    "and the sky at an earned miss are the reflection.";
 }
 
 std::string photonTierSentence(PhotonTier t)
@@ -1493,8 +1433,9 @@ std::string photonTierSentence(PhotonTier t)
         out += " (in a headset too, per eye)";
     out += photonBounces(t) > 0 ? "; the light bounces, converged" : "; no bounce";
 
-    // THE REFLECTION: traced at every tier, and no tier builds a reflection-probe grid (OLDWAYS-O4).
-    out += "; the reflections are traced and no reflection-probe grid is built";
+    // THE REFLECTION: traced where the SSR row is on (scenemirror.cpp: traced = the SSR row > 0, Photon on and ray
+    // query); the SSR row's Low and Medium columns are 0. No tier builds a reflection-probe grid (OLDWAYS-O4/O5).
+    out += "; the reflections are traced where the SSR row is on";
     return out + ".";
 }
 
@@ -1525,11 +1466,6 @@ const std::vector<OffscreenPicture> &offscreenPictures()
         // on purpose, and declared so.
         { "projectTile", false,
           "the tonemap grade (screenshot.tonemap) at tile size" },
-        // A reflection probe is a photograph for the SPECULAR term; a chain inside it
-        // would count the screen-space and traced terms twice.
-        { "probeCapture", false,
-          "the probe workspace's six faces: the scene lit directly and by the "
-                         "voxel cascades, no post chain, HDR and shadowed per the tier" },
         // A surface-cache card is the hit's lighting, lit on the GPU from its own
         // capture (JahCardLight).
         { "cardCapture", false,
@@ -1559,7 +1495,6 @@ void photonHave(const iris::ScenePtr &s, int have[kPhotonRowCount])
     have[1] = int(s->giQuality);
     have[2] = s->giDdgi < 0 ? (photonFieldAuto(s) ? 1 : 0) : (s->giDdgi > 0 ? 1 : 0);
     have[3] = s->giBounces ? 1 : 0;
-    have[4] = iris::bound(0, s->giProbeCaptureSize, 1024);
 }
 }   // namespace
 
@@ -1589,13 +1524,12 @@ void setPhoton(const iris::ScenePtr &scene, bool enabled, PhotonTier tier)
     // resolution; a tier writes no concrete copy of its column for it to part from.
     if (!pinned(scene, "giDdgi"))    scene->giDdgi = -1;
     if (!pinned(scene, "giBounces")) scene->giBounces = row.bounces != 0;
-    if (!pinned(scene, "giProbeSize")) scene->giProbeCaptureSize = iris::bound(0, row.probeSize, 1024);
-    if (!pinned(scene, "giMode")) scene->giMode = iris::GiMode(iris::bound(1, row.technique, 2));
+    if (!pinned(scene, "giMode")) scene->giMode = iris::GiMode(iris::bound(1, row.technique, 1));
     else if (scene->giMode == iris::GiMode::OFF) {
         // A pin of "off" is what an Advanced technique picker set to Off would
         // record; turning Photon on means the tier's technique, so the pin goes.
         scene->worldOverrides.erase("giMode");
-        scene->giMode = iris::GiMode(iris::bound(1, row.technique, 2));
+        scene->giMode = iris::GiMode(iris::bound(1, row.technique, 1));
     }
 }
 

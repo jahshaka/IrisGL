@@ -521,7 +521,6 @@ Value encodeNode(SceneNode &node, int parent, int material)
     n.emplace_back("visible", Value(node.isVisible()));
     n.emplace_back("mobility", Value(mobilityName(node.mobility())));
     n.emplace_back("planarReflector", Value(node.getPlanarReflector()));
-    n.emplace_back("probeGridExcluded", Value(node.getProbeGridExcluded()));
     n.emplace_back("castShadow", Value(node.getShadowCastingEnabled()));
     n.emplace_back("lightMask", Value(std::int64_t(node.getLightMask())));
     n.emplace_back("socketAttachment",
@@ -609,7 +608,6 @@ void decodeNode(const Value &n, const SceneNodePtr &node, const Value::Array &ma
     node->setScaleLock(boolOr(n, "scaleLock", node->getScaleLock()));
     node->setVisible(boolOr(n, "visible", node->isVisible()));
     node->setPlanarReflector(boolOr(n, "planarReflector", node->getPlanarReflector()));
-    node->setProbeGridExcluded(boolOr(n, "probeGridExcluded", node->getProbeGridExcluded()));
     node->setShadowCastingEnabled(boolOr(n, "castShadow", node->getShadowCastingEnabled()));
     node->setLightMask(std::uint32_t(std::int64_t(numberOr(n, "lightMask", double(node->getLightMask()))) & 0xFFFFFFFFll));
     // the RAW setter: the parent chain is not built yet; applyStaticDefaults (the caller's tail) acts on it

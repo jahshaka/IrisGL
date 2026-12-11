@@ -884,11 +884,7 @@ public:
     /// every tick of those three sliders tore the whole arm down and
     /// re-voxelised the scene (under a cascade chain, N times).
     ///
-    /// Every OTHER field in GiParams still belongs to setGlobalIllumination,
-    /// including the probe-placement tolerances the audit grouped with these
-    /// (`probeOverlap`, `probeSnap*`): those are consumed while the probe grid
-    /// is PLACED, so pushing one without a rebuild would change nothing at all
-    /// and a silently ignored slider is worse than an expensive one.
+    /// Every OTHER field in GiParams still belongs to setGlobalIllumination.
     ///
     /// No-op with GI off or nothing built. Returns false only on an engine
     /// error.
@@ -1186,16 +1182,6 @@ public:
     /// yet (render one frame first).
     virtual bool traceRays(const std::vector<float> &rays, std::vector<float> &hits) = 0;
 
-    /// "This object must not decide WHERE the reflection-probe grid is placed"
-    /// (REFLECTIONS_ADOPTION_SPEC.md P1a; renamed by D4-PHOTON-TIERS). The object
-    /// still voxelizes, bounces light and is photographed by every probe — it is
-    /// only kept out of the probe grid's placement fit, which runs where a
-    /// machine does not trace its reflections. The case it exists for is the
-    /// ground plane: 200 units of it under a 2-unit scene drags the grid over
-    /// empty air. The region is a placement heuristic pending A9 (a
-    /// camera-centred window), never a lighting volume. Takes effect on the next
-    /// placement, exactly like moving the geometry would.
-    virtual void        setNodeProbeGridExcluded(NodeId, bool) = 0;
     /// "This node is an EDITOR HELPER" (REFLECTIONS_ADOPTION_SPEC.md P1b): the
     /// ground grid, light icons, range wires, camera helpers — geometry the
     /// user must see in the viewport and a reflection probe must never capture.

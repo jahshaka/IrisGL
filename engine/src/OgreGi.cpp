@@ -4,7 +4,7 @@
 // WALK (walkItems — one walk for the GI and the shadow scan — with its gate, ensureGiWalk,
 // and the caster half, runItemWalk), the item and decal index, the change set's drain
 // (applyChangeSet, noteSceneTransformWrite) and the seams the component calls on nodes
-// (probeSeesItem, underGesture, demoteDragMover, the probe-grid exclusion flag, the
+// (probeSeesItem, underGesture, demoteDragMover, the
 // binding's arms, the structure edit's close).
 #include "EnginePrivate.h"
 #include "HlmsAtom.h"       // bindSceneGi's declaration (every PBS-family host calls it)
@@ -61,10 +61,6 @@ void bindSceneGi(Ogre::HlmsPbs *host, const Ogre::SceneManager *sm) {
     // one view, the shadow node's casters in between) costs a few compares. The
     // Photon volumes are not HlmsPbs's (OWN-GI-1): the listener resolves them from
     // the same record (PhotonPassBinding).
-    if (host->getParallaxCorrectedCubemap() != b->pcc ||
-        (b->pcc && (host->getPccVctMinDistance() != b->pccMinDist ||
-                    host->getPccVctMaxDistance() != b->pccMaxDist)))
-        host->setParallaxCorrectedCubemap(b->pcc, b->pccMinDist, b->pccMaxDist);
 #ifdef OGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS
     if (host->getPlanarReflections() != b->planar) host->setPlanarReflections(b->planar);
 #endif
@@ -76,7 +72,6 @@ void bindSceneGi(Ogre::HlmsPbs *host, const Ogre::SceneManager *sm) {
 
 void forgetGiArms(Ogre::HlmsManager *manager, const Ogre::PhotonVoxelLighting *vct,
                   const Ogre::PhotonIrradianceField *ifd,
-                  const Ogre::ParallaxCorrectedCubemapBase *pcc,
                   const Ogre::PlanarReflections *planar) {
     PhotonPassBinding::forget(vct);
     PhotonPassBinding::forget(ifd);
@@ -84,7 +79,6 @@ void forgetGiArms(Ogre::HlmsManager *manager, const Ogre::PhotonVoxelLighting *v
     for (int t = Ogre::HLMS_LOW_LEVEL + 1; t < Ogre::HLMS_MAX; ++t) {
         auto *host = dynamic_cast<Ogre::HlmsPbs *>(manager->getHlms(Ogre::HlmsTypes(t)));
         if (!host) continue;
-        if (pcc && host->getParallaxCorrectedCubemap() == pcc) host->setParallaxCorrectedCubemap(nullptr);
 #ifdef OGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS
         if (planar && host->getPlanarReflections() == planar) host->setPlanarReflections(nullptr);
 #else
@@ -226,15 +220,6 @@ bool OgreScene::probeSeesItem(const Node &n) const {
 // and unbinds, never the record itself.
 void OgreScene::bindGiVct(Ogre::PhotonVoxelLighting *vct) { mGiBinding.vct = vct; }
 void OgreScene::bindGiIfd(Ogre::PhotonIrradianceField *ifd) { mGiBinding.ifd = ifd; }
-void OgreScene::bindGiPcc(Ogre::ParallaxCorrectedCubemapBase *pcc, float minDist, float maxDist) {
-    mGiBinding.pcc = pcc;
-    if (pcc) { mGiBinding.pccMinDist = minDist; mGiBinding.pccMaxDist = maxDist; }
-}
-bool OgreScene::unbindGiPcc(const Ogre::ParallaxCorrectedCubemapBase *pcc) {
-    if (mGiBinding.pcc != pcc) return false;
-    mGiBinding.pcc = nullptr;
-    return true;
-}
 
 /// A dragged still the gesture put on the mover channel comes to rest: the node leaves the channel
 /// (its flags re-applied). False when the node is gone or no longer a mover. (The store already holds it
@@ -247,28 +232,6 @@ bool OgreScene::demoteDragMover(NodeId id) {
     n.dragMover = false;
     applyNodeVisibilityFlags(n);
     return true;
-}
-
-void OgreScene::setNodeProbeGridExcluded(NodeId id, bool excluded) {
-    if (postScene([=](OgreScene &s) { s.setNodeProbeGridExcluded(id, excluded); return s.mNodes.count(id) != 0; })) return;   // U3 4a: a message
-    JAH_HOST_CALL("Scene::setNodeProbeGridExcluded");
-    auto it = mNodes.find(id);
-    if (it == mNodes.end()) {   // (2e e1: never a silent no-op - OgreScene.cpp, unknownNode)
-        mError = "Scene::setNodeProbeGridExcluded: node " + std::to_string(id) + " is not a node of this scene";
-        return;
-    }
-    if (it->second.probeGridExcluded == excluded) return;
-    it->second.probeGridExcluded = excluded;
-    // The flag changes where the probe grid is placed, so it is as much of a
-    // change as moving the geometry: flag the caches and let the frame-time
-    // flush answer once, however many nodes the caller toggles in a burst. (The list gets the node's box, the
-    // voxeliser "somewhere": PHOTON-7 stage 3's read F3.)
-    invalidateGiCachesListed(it->second.node ? subtreeItemBox(it->second.node) : Ogre::Aabb::BOX_NULL);
-}
-
-bool OgreScene::nodeProbeGridExcluded(NodeId id) const {
-    auto it = mNodes.find(id);
-    return it != mNodes.end() && it->second.probeGridExcluded;
 }
 
 void OgreScene::endStructureEdit() {
@@ -845,21 +808,16 @@ void OgreScene::walkItems(bool gi, bool shadow, bool fresh, const std::vector<No
                         n.scan.probeKnown = true;
                         n.scan.probeBox = a;
                         n.scan.giXform = xf;
-                        if (!firstGi) mGiWalk.probeOnlyChanged = true;
                     } else if (giMove(n.scan.probeBox)) {
                         n.scan.probeBox = a;
                         n.scan.giXform = xf;
-                        mGiWalk.probeOnlyChanged = true;
                     }
                 }
             } else if (!n.scan.giKnown) {
                 n.scan.giKnown = true;
                 n.scan.giBox = a;
                 n.scan.giXform = xf;
-                // An ARRIVAL, after the first scan (which sees every item for
-                // the first time and is not news): the probes must capture it (P1) - a mover never (out of the captures).
-                if (!firstGi && !(flags & kMovableBit)) mGiWalk.itemsAppeared = true;
-                // ...AND THE CHAIN HAS TO GROW INTO IT (PHOTON_SPEC E2 (2)).
+                // AN ARRIVAL: THE CHAIN HAS TO GROW INTO IT (PHOTON_SPEC E2 (2)).
                 //
                 // Without this a NEW GI item that arrived after the chain was
                 // built cast no bounce at all, silently and for ever: nothing
@@ -1011,7 +969,6 @@ void OgreScene::walkItems(bool gi, bool shadow, bool fresh, const std::vector<No
             }
             if (PhotonComponent::giAabbMoved(n.scan.decalBox, a)) {
                 n.scan.decalBox = a;
-                mGiWalk.probeOnlyChanged = true;
             }
         }
     }

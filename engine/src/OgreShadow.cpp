@@ -156,23 +156,6 @@ ShadowAtlasPlan planShadowAtlas(unsigned baseResolution, unsigned focusedMaps, u
     return plan;
 }
 
-unsigned long long OgreEngine::probeShadowNodeBytes() const {
-    const Ogre::RenderSystem *rs = mRoot ? mRoot->getRenderSystem() : nullptr;
-    const unsigned maxDim = std::min(16384u, unsigned(rs && rs->getCapabilities()
-                                                          ? rs->getCapabilities()->getMaximumResolution2D()
-                                                          : 16384u));
-    const unsigned probeRes = probeShadowResolution(mShadowResolution);
-    const ShadowAtlasPlan plan =
-        planShadowAtlas(probeRes, std::min(mShadowMapCount, kProbeShadowMaxFocusedMaps), maxDim);
-    unsigned long long bytes = plan.bytes();
-    if (plan.focusedMaps) {
-        // buildShadowNode's tmpCubemap: max(64, R/2) square, six faces, R32F.
-        const unsigned long long c = std::max(64u, probeRes / 2u);
-        bytes += 6ull * c * c * 4ull;
-    }
-    return bytes;
-}
-
 // ---------------------------------------------------------------------------
 // The clear material
 // ---------------------------------------------------------------------------
@@ -806,11 +789,6 @@ bool OgreEngine::rebuildShadowAtlas(unsigned resolution, unsigned focusedMaps, b
         std::vector<OgreScene *> planarRebuilt;
         for (auto &s : mScenes)
             if (s->dropPlanarForShadowRebuild()) planarRebuilt.push_back(s.get());
-        // ...and the hybrid's SHADOWED probe captures, which instantiate the
-        // same node inside each probe workspace (risk R3 — a SEGV, reproduced).
-        std::vector<OgreScene *> giRebuilt;
-        for (auto &s : mScenes)
-            if (s->dropGiForShadowRebuild()) giRebuilt.push_back(s.get());
         if (cm->hasShadowNodeDefinition(OgreView::kShadowNodeName))
             cm->removeShadowNodeDefinition(OgreView::kShadowNodeName);
         if (cm->hasShadowNodeDefinition(OgreView::kReflectShadowNodeName))
@@ -820,7 +798,6 @@ bool OgreEngine::rebuildShadowAtlas(unsigned resolution, unsigned focusedMaps, b
         createShadowNode();
         for (OgreView *v : rebuilt) v->recreateWorkspaceAfterShadowRebuild();
         for (OgreScene *s : planarRebuilt) s->recreatePlanarAfterShadowRebuild();
-        for (OgreScene *s : giRebuilt) s->recreateGiAfterShadowRebuild();
         ++mShadowAtlasRebuilds;                 // ShadowStatus::atlasRebuilds
         ok = true;
     } JAH_CATCH(mLastError, false);

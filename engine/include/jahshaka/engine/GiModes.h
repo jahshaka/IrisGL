@@ -18,16 +18,15 @@ namespace jahshaka { namespace engine {
 /// cheaper on the frame, sees every light, and is the SAME arm as the tiers
 /// above it rather than a second lighting model nobody could reason about.
 ///
-/// The ORDINALS MOVED with it (Vct 2 -> 1, VctPccHybrid 3 -> 2). That is safe
+/// The ORDINALS MOVED with it (Vct 2 -> 1); the hybrid (VCT plus Ogre's cubemap-probe grid) went with the grid
+/// (OLDWAYS-O5: no tier built one since O4, and its engine reads were Vct's). That is safe
 /// and deliberate: every serializer in the tree writes these as STABLE STRINGS
 /// and says so at the table (`scenewriter.cpp`, "the enum ints must stay free to
 /// be reordered"), and a document that still says `instant_radiosity` reads back
 /// as `Vct` — which is what its tier resolves to now.
 enum class GiMode {
     Off,
-    Vct,                ///< voxel cone tracing over the GI bounds (diffuse + specular GI)
-    VctPccHybrid        ///< VCT plus parallax-corrected cubemap probes: probe reflections
-                        ///< near geometry, cone-traced reflections far from it
+    Vct                 ///< voxel cone tracing over the GI bounds (diffuse + specular GI)
 };
 /// THE GI CARRIES OCCLUSION (SSAO-DOUBLE-1, 2026-09-29, measured). Every GI mode
 /// routes the diffuse through the irradiance field, the cards and the cones, and
@@ -55,21 +54,13 @@ inline const char *ssaoSuppressedReason() {
 enum class GiQuality { Low, Medium, High, Epic };
 
 /// A three-state knob whose default answer is "whatever the quality dial says".
-/// Used by the hybrid's two expensive probe-capture options
-/// (REFLECTIONS_ADOPTION_SPEC.md P3a/P3b): both derive from GiQuality::High by
-/// default, and both can be pinned either way independently of it — which is
-/// what lets a suite measure ONE of them at a time instead of measuring "High".
+/// (GiParams::ddgi: Auto is the tier's GiQualityFacts::fieldDefault.)
 enum class GiToggle { Auto, Off, On };
 
-/// WHY THE REFLECTION-PROBE GRID WAS LAST MARKED STALE (ENGINE_CACHE_POLICY_SPEC
-/// §2 P1/P7) — GiStatus::lastStaleReason.
-///
-/// The probes are a CACHE: captured once, reused every frame, and re-captured
-/// only when one of their inputs changes. Every input that can change what a
-/// probe would capture marks the grid stale with its reason, and the per-frame
-/// update budget spends itself on stale probes only — so a still scene
-/// re-captures nothing at all. This names the input, so "why is the sweep
-/// running?" is a reading rather than a guess.
+/// WHY THE GI CACHES WERE LAST MARKED STALE (ENGINE_CACHE_POLICY_SPEC §2 P1/P7) — GiStatus::lastStaleReason,
+/// the monitor's cache-work rows. It names the input, so "why did GI work?" is a reading rather than a guess.
+/// (The reflection-probe grid these reasons were first written for went with OLDWAYS-O5; the reasons below
+/// still name the inputs.)
 ///
 ///   `Rebuild`   a from-scratch build placed a fresh grid (mode, quality, grid,
 ///               bounds, anything destroyed) — every probe owes a capture

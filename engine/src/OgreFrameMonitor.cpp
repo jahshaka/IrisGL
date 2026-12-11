@@ -1145,9 +1145,6 @@ void noteTextureWait(float ms) {
 void noteShaderCompiles(unsigned n) {
     if (gMonitor && gMonitor->inFrame()) gMonitor->current().shaderCompiles += n;
 }
-void noteProbeCaptures(unsigned captures) {
-    if (gMonitor && gMonitor->inFrame()) gMonitor->current().probeCaptures += captures;
-}
 void noteCascadeRebuild() {
     if (gMonitor && gMonitor->inFrame()) ++gMonitor->current().cascadeRebuilds;
 }
@@ -1665,11 +1662,6 @@ constexpr ArmDef kArms[] = {
       "THE NON-FINITE SEARCH'S TEST DOOR (ENGINE-UPGRADE-U4 stage 3, gi.trace_sun_cost): 1 = every sun trace takes one "
       "more still-caster move whose old and new boxes are Ogre's BOX_NULL (no engine item can carry one: createMesh "
       "refuses an empty mesh), so the grid's unbounded and unplaceable paths run under the parity arm. A test door." },
-    { ArmId::GiPccPlacementLights, 0.0, 0.0, 1.0,
-      "THE PLACEMENT'S GUARD (ENGINE-UPGRADE-U4 decision 14, gi.pcc_placement_lights): 1 = every staged probe placement "
-      "stage (Scout, Finish) — run after the frame's scene graph — records the scene manager's light count before and "
-      "after it and every placed probe's node offset from where it was set (inspect::SceneEcho::giPlan): the fork "
-      "keeps the frame's light list and makes a synced probe's node current. 0 = shipped: nothing read." },
     { ArmId::GpuSerialCompose, 0.0, 0.0, 1.0,
       "THE COMPOSE'S IDENTITY ARM (ENGINE-UPGRADE-U4 stage 4, engine.gpuscene_identity): 1 = the GPU scene's compose "
       "runs after the compare's barrier on the frame's thread instead of inside the workers' shares — the same rows, "
@@ -2186,7 +2178,6 @@ bool OgreEngine::captureSnapshot(EngineSnapshot &out, const std::string &label,
             out.giParams = s->giParams();
             out.gi = s->giStatus();
             out.mobility = s->mobilityStatus();
-            s->collectProbeInfo(out.probes);
             s->collectLightInfo(out.lights);
             // The per-light shadow-cache state is process-wide (it lives on the
             // shadow node instances), so it is joined in here rather than

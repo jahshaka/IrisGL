@@ -505,11 +505,8 @@ void SceneMirror::setSource(iris::ScenePtr scene)
     releaseGroundPlane();
     // The GI volume overlay's two boxes (fix 9): same discipline as the grid.
     if (mGiVolLitNode)   { postCall(&jahshaka::engine::Scene::removeNode, mGiVolLitNode);   mGiVolLitNode = 0; }
-    if (mGiVolProbeNode) { postCall(&jahshaka::engine::Scene::removeNode, mGiVolProbeNode); mGiVolProbeNode = 0; }
     if (mGiVolLitMesh)   { postCall(&jahshaka::engine::Scene::destroyMesh, mGiVolLitMesh);   mGiVolLitMesh = 0; }
-    if (mGiVolProbeMesh) { postCall(&jahshaka::engine::Scene::destroyMesh, mGiVolProbeMesh); mGiVolProbeMesh = 0; }
     if (mGiVolLitMaterial)   { postCall(&jahshaka::engine::Scene::destroyMaterial, mGiVolLitMaterial);   mGiVolLitMaterial = 0; }
-    if (mGiVolProbeMaterial) { postCall(&jahshaka::engine::Scene::destroyMaterial, mGiVolProbeMaterial); mGiVolProbeMaterial = 0; }
     mGiVolBuilt = false;
     mHighlighted.clear();
     mHighlightSet.clear();
@@ -2587,9 +2584,6 @@ void SceneMirror::syncGiVolume()
             if (mGiVolLitNode && mGiVolLitVisible != 0) {
                 postCall(&jahshaka::engine::Scene::setNodeVisible, mGiVolLitNode, false); mGiVolLitVisible = 0;
             }
-            if (mGiVolProbeNode && mGiVolProbeVisible != 0) {
-                postCall(&jahshaka::engine::Scene::setNodeVisible, mGiVolProbeNode, false); mGiVolProbeVisible = 0;
-            }
         }
         return;
     }
@@ -2600,20 +2594,16 @@ void SceneMirror::syncGiVolume()
     const jahshaka::engine::GiMode mode = mFrameGiMode ? *mFrameGiMode : st.mode;
     const bool haveLit = mode != jahshaka::engine::GiMode::Off &&
                          !degenerateBox(st.boundsMin, st.boundsMax);
-    const bool haveProbe = haveLit && !degenerateBox(st.probeRegionMin, st.probeRegionMax);
 
     if (!mGiVolLitNode) {
         mGiVolLitNode = newNode();
-        mGiVolProbeNode = newNode();
-        if (!mGiVolLitNode || !mGiVolProbeNode) return;
+        if (!mGiVolLitNode) return;
         // EDITOR HELPERS, marked at creation: these boxes describe where GI
         // happens and must never be captured BY it.
         postCall(&jahshaka::engine::Scene::setNodeHelper, mGiVolLitNode, true);
-        postCall(&jahshaka::engine::Scene::setNodeHelper, mGiVolProbeNode, true);
         // Unlit, depth-tested, blended — the same treatment as the grid, so a
         // box behind geometry reads as behind it.
         mGiVolLitMaterial   = newUnlitMaterial(Colour(0.35f, 0.85f, 1.0f, 0.65f), true);
-        mGiVolProbeMaterial = newUnlitMaterial(Colour(1.0f, 0.75f, 0.25f, 0.65f), true);
         mGiVolBuilt = true;
     }
 
@@ -2632,8 +2622,6 @@ void SceneMirror::syncGiVolume()
     };
     rebuild(mGiVolLitNode, mGiVolLitMesh, mGiVolLitMaterial,
             st.boundsMin, st.boundsMax, mGiVolLitMin, mGiVolLitMax, haveLit, mGiVolLitVisible);
-    rebuild(mGiVolProbeNode, mGiVolProbeMesh, mGiVolProbeMaterial,
-            st.probeRegionMin, st.probeRegionMax, mGiVolProbeMin, mGiVolProbeMax, haveProbe, mGiVolProbeVisible);
 }
 
 // ---------------------------------------------------------------------------
@@ -3996,18 +3984,6 @@ SceneMirror::VisitResult SceneMirror::visitNodeBody(iris::SceneNode *node, bool 
             postCall(&jahshaka::engine::Scene::setNodePlanarReflector, e.node, want != 0);
             e.planarReflector = want;
             notePush(node, "planar reflector");
-        }
-    }
-
-    // "Do not let this object decide where the probe grid is placed" (P1a.2).
-    // ON CHANGE ONLY, for the same reason: setNodeProbeGridExcluded invalidates
-    // the GI caches, so a per-frame push would flag a re-solve every frame.
-    {
-        const int want = node->getProbeGridExcluded() ? 1 : 0;
-        if (e.probeGridExcluded != want) {
-            postCall(&jahshaka::engine::Scene::setNodeProbeGridExcluded, e.node, want != 0);
-            e.probeGridExcluded = want;
-            notePush(node, "probe grid excluded");
         }
     }
 
@@ -7907,7 +7883,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         GiParams gi;
         switch (mSource->giMode) {
         case iris::GiMode::VCT:               gi.mode = GiMode::Vct; break;
-        case iris::GiMode::VCT_PCC_HYBRID:    gi.mode = GiMode::VctPccHybrid; break;
         case iris::GiMode::OFF: default:      gi.mode = GiMode::Off; break;
         }
         switch (mSource->giQuality) {
@@ -7916,24 +7891,12 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         case iris::GiQuality::EPIC:            gi.quality = GiQuality::Epic; break;
         case iris::GiQuality::MEDIUM: default: gi.quality = GiQuality::Medium; break;
         }
-        // NO REGION TRAVELS (owner decision D8): the probe grid's placement
-        // region is the engine's own fit (GiParams::testProbeRegion* are suite
-        // levers); the voxels are the camera's cascade chain.
         // THE BOUNCES ARE ON OR OFF (PHOTON-7 stage 4: the feedback converges the series, no count of passes exists).
         gi.bounces = mSource->giBounces;
-        gi.pccProbesX = qBound(1, qRound(mSource->giPccGrid.x()), 8);
-        gi.pccProbesY = qBound(1, qRound(mSource->giPccGrid.y()), 8);
-        gi.pccProbesZ = qBound(1, qRound(mSource->giPccGrid.z()), 8);
-        // Probe-capture knobs (REFLECTIONS_ADOPTION_SPEC P3). The two toggles
-        // travel as the document's tri-state int; anything outside -1..1 is a
-        // corrupt document and reads as Auto.
+        // The document's tri-state int; anything outside -1..1 is a corrupt document and reads as Auto.
         const auto toggle = [](int v) {
             return v == 0 ? GiToggle::Off : (v == 1 ? GiToggle::On : GiToggle::Auto);
         };
-        gi.probeCaptureSize = qBound(0, mSource->giProbeCaptureSize, 1024);
-        gi.probeHdr = toggle(mSource->giProbeHdr);
-        gi.probeShadows = toggle(mSource->giProbeShadows);
-        gi.probeOverlap = mSource->giProbeOverlap;
         // PHOTON cascades (SPECS/PHOTON_SPEC.md P0): always the chain; optionally
         // a pinned table. A row with a non-positive half size or resolution is not
         // a request the renderer can honour halfway, so the whole table is dropped
@@ -7955,12 +7918,8 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
             gi.cascadeSet[gi.cascadeCount].stepCells  = row.z();
             ++gi.cascadeCount;
         }
-        gi.probeSnapDeviation = mSource->giProbeSnapDeviation;
-        gi.probeSnapSidesMin = mSource->giProbeSnapSidesMin;
-        gi.probeSnapSidesMax = mSource->giProbeSnapSidesMax;
         gi.updateBudget = qMax(0, mSource->giUpdateBudget);        // FIX WAVE B1
-        // DDGI (GI_UNIFIED_SPEC.md §4 P1): the same tri-state travel as the
-        // probe toggles, plus our own intensity scalar. Both ride the CHANGE
+        // DDGI (GI_UNIFIED_SPEC.md §4 P1): the tri-state travel above, plus our own intensity scalar. Both ride the CHANGE
         // debounce below like every other GI field — the intensity included,
         // deliberately: it is a const-buffer write in the engine, but the only
         // channel into the engine is setGlobalIllumination, and a knob that

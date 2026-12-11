@@ -16,117 +16,15 @@ namespace jahshaka { namespace engine {
 struct GiParams {
     GiMode    mode    = GiMode::Off;
     GiQuality quality = GiQuality::Medium;
-    /// THE REFLECTION-PROBE GRID'S PLACEMENT REGION — TEST LEVERS (owner
-    /// decision D8, 2026-09-13; renamed by D4-PHOTON-TIERS). The region is where a
-    /// probe grid is PLACED where a technique keeps the grid (a pinned hybrid at
-    /// Low or Medium); it is a placement heuristic
-    /// pending A9's camera-centred window, NEVER a lighting volume — the voxels
-    /// are the camera's cascade chain and know nothing of it.
-    ///
-    /// Nothing a user can reach writes them: the document carries no region and
-    /// SceneMirror never touches them. Suites PIN a region so that a probe
-    /// assertion is about the thing it names and not about where the automatic
-    /// fit landed. Inside `operator==` on purpose: a moved pin is a re-placement.
-    ///
-    /// `testProbeRegionMin == testProbeRegionMax` (the default) is "no pin": the
-    /// engine fits the region to the scene's content, under `kProbeGridFitMax`.
-    Vec3      testProbeRegionMin, testProbeRegionMax;
-    /// The ceiling on the AUTOMATIC probe-region fit, in metres — a test lever
-    /// over `kProbeGridFitMax` (OgreGi.cpp, 64 m). Negative (the default) is the
-    /// engine's own; 0 disables the ceiling; anything else replaces it.
-    float     testProbeGridFitMax = -1.0f;
     /// THE BOUNCES (PHOTON-7 stage 4): on, every surface re-emits what it gathers - the lamps', the sky's and every
     /// other surface's light - and the voxel store converges to the series' limit by FEEDBACK (a pass a frame over the
     /// bricks still moving, each stopped once the tail of its series is under a code): no count of bounces exists any
     /// more. Off = THE DIRECT STORE ALONE (BOUNCES-ZERO-1): the voxels hold the lamps' direct light and nothing a surface
     /// re-emits of the sky or of another surface.
     bool      bounces = true;
-    /// Hybrid only: reflection-probe counts along each world axis of the GI
-    /// bounds (the parallax-corrected cubemap grid). Clamped to 1..8 per axis.
-    int       pccProbesX = 3, pccProbesY = 2, pccProbesZ = 3;
-
-    // ---- Probe capture options (hybrid only; REFLECTIONS_ADOPTION_SPEC P3) ----
-    /// HDR probe captures — PFG_RGBA16_FLOAT instead of PFG_RGBA8_UNORM_SRGB.
-    /// The main chain renders RGBA16_FLOAT, so an LDR probe clips every
-    /// highlight BEFORE the IBL convolution that blurs it across the mip chain;
-    /// in a room the lamps and windows ARE the reflection content. Costs 2x the
-    /// probe VRAM (High/512: ~151 -> ~302 MB at 18 probes), which is why Auto
-    /// means "on at GiQuality::High only".
-    GiToggle  probeHdr = GiToggle::Auto;
-    /// Shadowed probe captures — the probe's six face renders run the scene's
-    /// shadow node with `recalculate`, so the reflection contains the room's
-    /// shadows instead of a uniformly lit room. Multiplies each face render by
-    /// the shadow pass count; Auto means "on at GiQuality::High only". Falls
-    /// back silently to the unshadowed capture when no shadow node exists (a
-    /// headless engine has none) — GiStatus reports what actually happened.
-    GiToggle  probeShadows = GiToggle::Auto;
-    /// PROBE CAPTURE SIZE — the pixel size of one cube face, and the single
-    /// biggest VRAM lever the hybrid has (REFLECTION_PROBE_AUDIT §4.2: a probe
-    /// costs `6 * size^2 * bytes * mips`, so halving it quarters the grid).
-    /// 0 = follow the quality dial (128 at Low, 256 at Medium and High since
-    /// the 2026-09-13 halving: 512 spent 16 MiB per probe — 512 MiB on a
-    /// 32-probe room — for detail the roughness mip chain blurs away). Any
-    /// other value is taken verbatim, clamped to 64..1024 and rounded down to
-    /// a power of two, because Ogre's IBL mip chain is built from it.
-    int       probeCaptureSize = 0;
-    /// How far each probe's influence volume is stretched past its 1/N share of
-    /// the probe region, so neighbours blend instead of showing a hard seam.
-    /// 1.0 = no overlap (visible seams), the pin's own ctor default is 1.5, and
-    /// upstream's sample ships 1.25 — which is ours (P3c): less probe-count
-    /// pressure on the Forward+ cubemap slots for blending that is already
-    /// smooth. Valid range (0, inf).
-    float     probeOverlap = 1.25f;
-    /// Probe shrink-fit snapping, applied uniformly to all three axes. After
-    /// the depth readback re-fits each probe to the geometry around it, a face
-    /// that landed within this RELATIVE error of the probe region snaps back
-    /// out to it — the cure for "the wall itself has no reflection" when the
-    /// fit stops a hair short of it. `snapSidesMin/Max` are the same idea for
-    /// probes sitting on the region's own faces/corners, where a much larger
-    /// error is safe (upstream reasons about it at length in
-    /// PccPerPixelGridPlacement::setSnapSides). These were never set before —
-    /// they are the pin's ctor defaults, now OURS and explicit, so an upstream
-    /// bump cannot move probe placement without a diff saying so.
-    float     probeSnapDeviation = 0.05f;
-    float     probeSnapSidesMin  = 0.25f;
-    float     probeSnapSidesMax  = 0.25f;
-    /// THE GI UPDATE BUDGET (FIX WAVE B1/B2, 2026-09-07) — how many probe
-    /// UPDATES the renderer may spend per frame. It replaces P5a's
-    /// `dynamicProbes` ("keep the nearest N live for ever") and the document's
-    /// old giAutoRefresh flag, which were two spellings of the same question.
-    ///
-    /// A RATE, not a subset, and spent only on STALE probes (ENGINE_CACHE_POLICY_
-    /// SPEC P1, 2026-09-12): the probes are a cache. Every input that changes
-    /// what a probe would capture — a GI rebuild or re-solve, STILL geometry
-    /// moving, arriving, leaving or being shown/hidden, a light, material, sky,
-    /// ambient or fog change, an object's mobility changing — marks the grid
-    /// stale (GiStatus::lastStaleReason names it; time-varying content is
-    /// frozen, and MOVABLE objects are not in a capture at all, so moving one
-    /// is not an input — see GiStaleReason and MobilityStatus), and
-    /// each frame the engine re-captures up to `updateBudget` of the
-    /// highest-priority stale probes. So every probe re-captures within
-    /// ceil(probeCount / updateBudget) frames OF A CHANGE, whatever the priority
-    /// does — and a still scene re-captures NOTHING (it used to re-capture one
-    /// probe every frame for ever). Priority (staleness x proximity to the
-    /// tracked camera x covers-something-that-just-moved) only decides the ORDER
-    /// of the catch-up, which is what puts the probes the viewer can see, and
-    /// the ones the moving object is inside, at the front of it.
-    ///
-    /// 0 = PAUSED: no probe re-captures, and the mirror stops auto-refreshing GI
-    /// as well (it is the same "GI is frozen" intent). That is the pre-fix-wave
-    /// shipped behaviour, kept as one switch.
-    ///
-    /// 1 (the default) is a realtime editor: at most one probe face-set per
-    /// frame while anything is stale, measured at ~2.1 ms in a Debug build at
-    /// Medium quality (256px faces), and nothing at rest. Raising it buys
-    /// catch-up latency at a linear cost. `GiStatus::probeUpdatesPerFrame`
-    /// reports the resolved figure (clamped to the probes that exist).
-    ///
-    /// LOUD CONSEQUENCE, because it changes the picture: while this is above 0
-    /// the PCC/VCT trust window is inverted (P5a's finding — see the long note in
-    /// OgreGi.cpp buildPcc). Probes are fresher than the voxel volume by
-    /// construction once they re-capture, so a probe that covers a pixel wins it,
-    /// and ROUGH surfaces inside the probe region take their environment from the
-    /// probes instead of from cone tracing. Mirror-sharp pixels do not move.
+    /// THE GI UPDATE BUDGET: 0 = PAUSED (GI is frozen: the mirror stops auto-refreshing it, the field and the caches
+    /// keep what they hold; GiStatus::updateBudget publishes it), 1 (the default) = a live editor. (Its probe-capture
+    /// rate went with the reflection-probe grid, OLDWAYS-O5.)
     int       updateBudget = 1;
     /// DDGI — the irradiance-field diffuse layer (GI_UNIFIED_SPEC.md §4 P1).
     ///
@@ -148,13 +46,13 @@ struct GiParams {
     ///
     /// GiToggle::Auto means "the tier's": it resolves through the ONE tier table
     /// (`giQualityFacts(...).fieldDefault` — on at every quality, the owner's
-    /// option (b)) exactly as probeHdr, probeShadows, gather and cards resolve
+    /// option (b)) exactly as gather and cards resolve
     /// theirs (D4-PHOTON-TIERS deleted the "Auto is OFF so old scenes render as
     /// they did" arm). The struct's own default is OFF: a bare GiParams asks for
     /// no field, the way it asks for GI Off; a document's untouched field (-1)
     /// arrives as Auto and gets the tier's answer.
     ///
-    /// Ignored outside GiMode::Vct / GiMode::VctPccHybrid: the field is fed by
+    /// Ignored outside GiMode::Vct: the field is fed by
     /// PhotonVoxelLighting, so there is nothing to build without a voxel volume. A
     /// DDGI-only mode is deliberately NOT offered — with no VCT bound the
     /// shader's ambient gate (`@property(vct_num_probes) if(vctSpecular.w==0)`)
@@ -299,8 +197,7 @@ struct GiParams {
 
     /// "Is this the same GI configuration I last pushed?" Exact, like every
     /// other change guard here — and load-bearing rather than cosmetic: a GI
-    /// push is a teardown plus a re-voxelize plus (in the hybrid) every probe
-    /// re-rendered twice, so a comparison that missed a field would either
+    /// push is a teardown plus a re-voxelize, so a comparison that missed a field would either
     /// rebuild GI every frame or never notice a dial moving.
     ///
     /// EVERY FIELD setGlobalIllumination READS IS HERE — add one above and add
@@ -316,21 +213,11 @@ struct GiParams {
     /// for the tuning.
     bool operator==(const GiParams &o) const {
         return mode == o.mode && quality == o.quality &&
-               bounces == o.bounces && testProbeGridFitMax == o.testProbeGridFitMax &&
-               pccProbesX == o.pccProbesX && pccProbesY == o.pccProbesY &&
-               pccProbesZ == o.pccProbesZ &&
-               probeHdr == o.probeHdr && probeShadows == o.probeShadows &&
-               probeCaptureSize == o.probeCaptureSize &&
-               probeOverlap == o.probeOverlap &&
-               probeSnapDeviation == o.probeSnapDeviation &&
-               probeSnapSidesMin == o.probeSnapSidesMin &&
-               probeSnapSidesMax == o.probeSnapSidesMax &&
+               bounces == o.bounces &&
                updateBudget == o.updateBudget &&
                cascadeVoxelLod == o.cascadeVoxelLod &&
                dragMoverChannel == o.dragMoverChannel &&
                ddgi == o.ddgi &&
-               testProbeRegionMin == o.testProbeRegionMin &&
-               testProbeRegionMax == o.testProbeRegionMax &&
                cascadeCount == o.cascadeCount &&
                cascadeInstanceCap == o.cascadeInstanceCap &&
                cascadeSetEqual(o);
@@ -360,7 +247,7 @@ struct GiParams {
 ///
 /// Every number a Photon quality tier decides lives here and NOWHERE else: the
 /// engine reads it (`OgreScene::giVoxelResolution`, `resolveCascadeTable`'s
-/// fallback, `buildPcc`'s probe resolution and its HDR/shadow defaults) and so
+/// fallback) and so
 /// does the HOST, which is the point — the app's five tier tooltips used to
 /// describe a renderer that did not exist ("Medium voxelizes at twice the
 /// resolution" when both are 64; "32/64/128 voxels per axis" when the cascade
@@ -472,11 +359,6 @@ struct GiQualityFacts {
     GiParams::GiCascadeDesc cascades[kGiTierMaxCascades];
     /// How many entries of `cascades` are in use.
     int   cascadeCount = 0;
-    /// One reflection-probe cube face, in pixels, when the scene pins no size.
-    unsigned probeFaceSize = 256u;
-    /// What `GiToggle::Auto` resolves to for the two expensive probe options.
-    bool  probeHdrDefault = false;
-    bool  probeShadowsDefault = false;
     // ---- SURFACE-CACHE phase 2 ---------------------------------------------
     /// THE CARD CACHE'S PER-FRAME TEXEL BUDGET at this tier. Lumen's own
     /// capture budget is 512 x 512 = 262,144 texels a frame; ours is sized from
@@ -593,70 +475,7 @@ struct GiQualityFacts {
     /// that is right in open and sealed scenes alike). The Studio tier table's
     /// field column is READ from here (worldmodes::photonDdgi).
     bool fieldDefault = true;
-    /// THE REFLECTION-PROBE GRID'S VRAM BUDGET (PCC-BUDGET-1), in bytes, for the
-    /// WHOLE grid: the probe array (6 faces x mips per probe), each probe's
-    /// shadow targets when its captures are shadowed, and the grid's fixed
-    /// capture + IBL cubes (`giProbeGridBytes`). The probe COUNT is derived from
-    /// it (`giProbeGridBudgetCount`), never the other way round: a placement that
-    /// keeps more probes than fit keeps the ones that see the most geometry and
-    /// logs the cut. No tier builds a grid since OLDWAYS-O4 (this row's body goes with O5).
-    /// MEASURED (PHOTON-F12-PCC, Grand Showroom 2 at Epic): 32 probes at 512 px
-    /// HDR and shadowed = 838,987,760 B (array 536,739,840 + shadow targets
-    /// 268,435,456 + cubes 33,550,320 + the placement's depth 262,144), i.e.
-    /// 25.2 MB a probe plus 33.8 MB fixed — the arithmetic below reproduces it to
-    /// the byte from its real terms (PCC-BUDGET-2: the node's textures at the live
-    /// shadow settings and each capture's depth buffer). The budgets: Epic 1 GiB
-    /// (41 probes at its 512 px HDR shadowed — the measured 32-probe Showroom grid
-    /// fits), High 512 MiB (19), Medium 128 MiB (55 at 256 px, unshadowed), Low
-    /// 64 MiB (111 at 128 px) — the two unshadowed rows 61 and 125 while the
-    /// capture's depth went uncounted. PROVISIONAL: the
-    /// per-tier numbers are the lead's to confirm; the arithmetic is not.
-    unsigned long long probeGridBudgetBytes = 128ull << 20;
 };
-
-/// THE BYTES A REFLECTION-PROBE GRID HOLDS (PCC-BUDGET-1): `probes` probes at
-/// `faceSize` px, RGBA16F when `hdr` else RGBA8, each with its capture's own
-/// `faceSize`^2 D32 depth buffer (one per probe workspace, shadowed or not) and
-/// `shadowBytes` of shadow targets (0 when its captures are unshadowed), plus the
-/// grid's capture and IBL cubes and the placement's 256 px depth. A probe's array
-/// slice carries its mips down to 16x16 (the pin's IBL chain); the two cubes
-/// carry theirs to 1x1 between them (85 more texels a face).
-///
-/// THE SHADOW TERM IS THE NODE'S REAL TEXTURES (PCC-BUDGET-2), handed in by the
-/// engine that owns them (OgreEngine::probeShadowNodeBytes: the probe node's
-/// atlas at its live resolution and focused-map count, plus its point-light
-/// scratch cube) — a constant 8 MiB stood here, which reproduced one fixture
-/// (Showroom 2 at the High shadow settings) and no other: it was the node's 7 MiB
-/// (a 512 x 2816 D32 atlas with four focused maps + a 256^2 x 6 R32F cube) PLUS
-/// the capture's own 1 MiB depth buffer, which every probe holds shadowed or not
-/// and which the constant hid (measured on Showroom 2, app.textureMemory by size:
-/// 32 x each of the three; with the probes' shadows off only the depth stays).
-/// The node is 3.5 MiB (two focused maps, no cube) to 7 MiB at a 2048 atlas.
-/// Showroom 2 at Epic: 32 x (16,773,120 + 1,048,576 + 7,340,032) + 33,812,464 =
-/// 838,987,760 B — the F12-PCC measurement, now from its real terms.
-inline unsigned long long giProbeGridBytes(unsigned faceSize, bool hdr,
-                                           unsigned long long shadowBytes, unsigned probes)
-{
-    const unsigned long long bpp = hdr ? 8ull : 4ull;
-    unsigned long long texels = 0ull;
-    for (unsigned r = faceSize; r >= 16u; r >>= 1u) texels += (unsigned long long)r * r;
-    const unsigned long long slice = 6ull * texels * bpp;
-    const unsigned long long captureDepth = 4ull * faceSize * faceSize;
-    const unsigned long long fixed = 2ull * slice + 6ull * bpp * 85ull + 262144ull;
-    return fixed + (unsigned long long)probes * (slice + captureDepth + shadowBytes);
-}
-
-/// How many probes a grid at this face size / format / shadowing may keep under
-/// `budget` bytes (at least 1: a budget smaller than one probe still keeps the
-/// probe that sees the most, rather than silently building nothing).
-inline unsigned giProbeGridBudgetCount(unsigned long long budget, unsigned faceSize, bool hdr,
-                                       unsigned long long shadowBytes)
-{
-    const unsigned long long fixed = giProbeGridBytes(faceSize, hdr, shadowBytes, 0u);
-    const unsigned long long each = giProbeGridBytes(faceSize, hdr, shadowBytes, 1u) - fixed;
-    if (budget <= fixed || !each) return 1u;
-    return unsigned(std::max<unsigned long long>(1ull, (budget - fixed) / each));
-}
 
 /// THE TIER TABLE. Hand-edit this and every reader — engine and app — moves
 /// with it. `profile` picks the column (see GiViewProfile for the measurement
@@ -676,14 +495,12 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascades[0] = {  5.0f, 64, 0.0f };
         f.cascades[1] = { 20.0f, 64, 0.0f };
         f.cascadeCount = 2;
-        f.probeFaceSize   = 128u;
         f.cardBudgetTexels = 98304u;    // 6 cards a frame ~ 0.37 ms (sized 0.4)
         f.cardLightTexels = 65536u;     // 4 pages a frame
         f.cardIndirectTexels = 32768u;  // 2 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
         f.cardAreaStrata = 4u;          // 16 rays a texel an area light: 1 / 4 at a parallel edge
         // 64 rays a probe, a probe per 32x32 (7-4: Lumen High's density); the twins capped at THE GRID (GiGatherFacts)
         f.gather = { 32u, 8u, 1u };
-        f.probeGridBudgetBytes = 64ull << 20;
         break;
     case GiQuality::High:
     case GiQuality::Epic:
@@ -692,11 +509,6 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascades[2] = { 15.0f,  64, 0.0f };
         f.cascades[3] = { 60.0f,  64, 0.0f };
         f.cascadeCount = 4;
-        f.probeFaceSize   = 512u;
-        // The two expensive probe options are ON at this tier and only here
-        // (REFLECTIONS_ADOPTION_SPEC P3a/P3b) — the pair `GiToggle::Auto` reads.
-        f.probeHdrDefault     = true;
-        f.probeShadowsDefault = true;
         f.cardBudgetTexels = 131072u;   // the batch's 8 cards a frame ~ 0.50 ms (sized 1.0)
         f.cardLightTexels = 262144u;    // 16 pages a frame (Lumen's 1024^2 / 4)
         // 16 pages a frame (PHOTON-7 stage 10-3, the lead's ruling: DOUBLED at every tier). THE LAW: after a STOP the
@@ -713,7 +525,6 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.gather = { 16u, 8u, 2u };   // 64 rays a probe, a probe per 16x16; the twins capped at half the grid
         if (quality == GiQuality::Epic) f.reflectTrace = 2;   // the SSR row's Epic column
         f.reflectRestRays = 4u;
-        f.probeGridBudgetBytes = quality == GiQuality::Epic ? (1024ull << 20) : (512ull << 20);
         break;
     default:   // Medium: the same reach as High, at its own resolution
         f.cascades[0] = {  5.0f, 64, 0.0f };
@@ -721,13 +532,11 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascades[2] = { 15.0f, 64, 0.0f };
         f.cascades[3] = { 60.0f, 64, 0.0f };
         f.cascadeCount = 4;
-        f.probeFaceSize   = 256u;
         f.cardBudgetTexels = 131072u;   // the batch's 8 cards a frame ~ 0.50 ms (sized 0.6)
         f.cardLightTexels = 131072u;    // 8 pages a frame
         f.cardIndirectTexels = 65536u;  // 4 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
         f.cardAreaStrata = 6u;          // 36 rays a texel an area light: 1 / 6 at a parallel edge
         f.gather = { 16u, 6u, 2u };   // 36 rays a probe (T-A); the twins capped at half the grid
-        f.probeGridBudgetBytes = 128ull << 20;
         break;
     }
     // ---- THE EPIC TIER'S GATHER: FOUR TIMES THE PROBES -----------------------

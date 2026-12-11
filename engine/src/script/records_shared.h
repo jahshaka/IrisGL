@@ -19,7 +19,7 @@ namespace jahshaka { namespace engine { namespace script {
 /// and enum tables are written ONLY through these two: the name is the source token, never typed (source.script_names).
 ///   JAH_FIELD(R, m)       = field("m", &R::m)
 ///   JAH_ENUMERATOR(E, v)  = {E::v, "v" with its first letter lowered} (the engine's enumerators are UpperCamel, the
-///                           script's names lowerCamel: GiMode::VctPccHybrid -> "vctPccHybrid")
+///                           script's names lowerCamel: GiStaleReason::Camera -> "camera")
 #define JAH_FIELD(R, m) field(#m, &R::m)
 inline std::string lowerFirst(const char *s)
 {
@@ -35,7 +35,7 @@ inline std::string lowerFirst(const char *s)
         }()                                                                                                          \
     }
 
-JAH_ENUM_NAMES(GiMode, {JAH_ENUMERATOR(GiMode, Off), JAH_ENUMERATOR(GiMode, Vct), JAH_ENUMERATOR(GiMode, VctPccHybrid)});
+JAH_ENUM_NAMES(GiMode, {JAH_ENUMERATOR(GiMode, Off), JAH_ENUMERATOR(GiMode, Vct)});
 JAH_ENUM_NAMES(GiQuality, {JAH_ENUMERATOR(GiQuality, Low), JAH_ENUMERATOR(GiQuality, Medium),
                            JAH_ENUMERATOR(GiQuality, High), JAH_ENUMERATOR(GiQuality, Epic)});
 JAH_ENUM_NAMES(GiToggle, {JAH_ENUMERATOR(GiToggle, Auto), JAH_ENUMERATOR(GiToggle, Off), JAH_ENUMERATOR(GiToggle, On)});

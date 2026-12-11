@@ -648,15 +648,6 @@ PropertyRows SceneNode::getProperties()
     boolProp->value = planarReflector;
     props.add(std::move(boolProp));
 
-    // Probe-grid placement exclusion (REFLECTIONS_ADOPTION_SPEC.md P1a.2) —
-    // beside the other per-object rendering flags, reached from scripts as
-    // node.setProperty(id, "probeGridExcluded", true).
-    boolProp = std::make_unique<BoolProperty>();
-    boolProp->displayName = "Exclude From Probe Placement";
-    boolProp->name = "probeGridExcluded";
-    boolProp->value = probeGridExcluded;
-    props.add(std::move(boolProp));
-
     boolProp = std::make_unique<BoolProperty>();
     boolProp->displayName = "Pickable";
     boolProp->name = "pickable";
@@ -717,7 +708,6 @@ Value SceneNode::getPropertyValue(std::string_view valueName)
     if (valueName == "visible")    return Value(isVisible());
     if (valueName == "castShadow") return Value(getShadowCastingEnabled());
     if (valueName == "planarReflector") return Value(getPlanarReflector());
-    if (valueName == "probeGridExcluded") return Value(getProbeGridExcluded());
     if (valueName == "pickable")   return Value(isPickable());
     if (valueName == "scaleLock")  return Value(getScaleLock());
     // Signed, matching the row above: -1 is "all channels".
@@ -747,7 +737,6 @@ bool SceneNode::setPropertyValue(std::string_view valueName, const Value &value)
     if (valueName == "visible")    { if (!isBool) return false; setVisible(value.asBool());                 return true; }
     if (valueName == "castShadow") { if (!isBool) return false; setShadowCastingEnabled(value.asBool());    return true; }
     if (valueName == "planarReflector") { if (!isBool) return false; setPlanarReflector(value.asBool());     return true; }
-    if (valueName == "probeGridExcluded") { if (!isBool) return false; setProbeGridExcluded(value.asBool());   return true; }
     if (valueName == "pickable")   { if (!isBool) return false; setPickable(value.asBool());                return true; }
     if (valueName == "scaleLock")  { if (!isBool) return false; setScaleLock(value.asBool());               return true; }
     // THE 32 BITS, whichever spelling the int carries: -1 (the signed row this
@@ -1074,7 +1063,6 @@ SceneNodePtr SceneNode::duplicateInto(std::unordered_map<std::string, std::strin
 	// keeping.
 	node->scaleLock		= this->scaleLock;
 	node->planarReflector = this->planarReflector;
-	node->probeGridExcluded = this->probeGridExcluded;
 	node->lightMask		= this->lightMask;
 	node->attached		= this->attached;
 	// PHYSICS travels with the copy (platform audit B5.2): a duplicate of a rigid

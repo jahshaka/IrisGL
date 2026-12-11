@@ -387,15 +387,10 @@ bool OgreEngine::adoptScene(std::unique_ptr<OgreScene> adopted, unsigned workerT
         // ForwardClustered); without it only directional lights reach the shader.
         // 16x8 grid, 24 slices, 2..50 units depth range.
         //
-        // CUBEMAP PROBES PER CELL: the STARTING budget only
-        // (kCubemapProbeSlotsDefault, EnginePrivate.h, which carries the whole
-        // argument and the Grand Showroom measurement). A scene that arms the
-        // VCT+PCC hybrid grows it to hold its own probe grid in buildPcc, so
-        // this value is what a scene with no probes at all pays. Per-pixel PCC
-        // is culled through this grid and
-        // ForwardClustered::collectObjsForSlice drops, silently and per cell,
-        // every probe past the budget — which is the black-rectangle defect the
-        // derived budget exists to remove.
+        // CUBEMAP PROBES PER CELL: kCubemapProbeSlotsDefault (EnginePrivate.h). No
+        // tier builds a reflection-probe grid (OLDWAYS-O4/O5), so nothing grows it;
+        // it stays at its value because changing it moves the Forward+ Hlms
+        // property offsets (a recompile).
         //
         // 96 LIGHTS PER CELL STAYS, and the spec's recommended companion cut to
         // 32 is DELIBERATELY NOT TAKEN — measured, not argued. The spec's case

@@ -15,7 +15,7 @@ JAH_ENUM_NAMES(SunContactResolution, {JAH_ENUMERATOR(SunContactResolution, Auto)
                                       JAH_ENUMERATOR(SunContactResolution, Half)});
 
 JAH_RECORD_COUNT(GiParams::GiCascadeDesc, 3);
-JAH_RECORD_COUNT(GiParams, 25);
+JAH_RECORD_COUNT(GiParams, 12);
 JAH_RECORD_COUNT(GiPlacementPin, 5);
 JAH_RECORD_COUNT(SunContactDesc, 3);
 

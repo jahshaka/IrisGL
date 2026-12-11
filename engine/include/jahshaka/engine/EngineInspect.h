@@ -51,7 +51,6 @@ public:
     virtual bool           isLoading() const = 0;
     virtual bool           atomOcclusionEnabled() const = 0;
     virtual SunContactDesc sunContact() const = 0;
-    virtual bool           nodeProbeGridExcluded(NodeId) const = 0;
     virtual bool           nodeHelper(NodeId) const = 0;
     virtual bool           nodeBackdrop(NodeId) const = 0;
     virtual bool           nodeVrHelper(NodeId) const = 0;
@@ -159,16 +158,6 @@ public:
         /// THE PLAN'S PARTS (µs; the monitor's engine.plan children): the geometry signature's last pass, the walk
         /// with its boxes and marks, the scheduler's pick.
         double             signatureMicros = 0.0, boxesMicros = 0.0, pickMicros = 0.0;
-        /// THE PLACEMENT'S GUARD (gi.pccPlacementLights, U4 decision 14): probe-placement stages checked, the stages
-        /// that changed the scene manager's light count, the count before and after the last one, the probes checked
-        /// and the largest offset (m) of a placed probe's derived node from where it was set — 0 changes and 0 m are
-        /// the law.
-        unsigned long long pccStages = 0, pccStagesLit = 0, pccLightChanges = 0;   ///< (Lit: began with a light list)
-        unsigned           pccLightsBefore = 0, pccLightsAfter = 0, pccProbes = 0;
-        float              pccProbeOffsetMax = 0.0f;
-        /// ...and the frame's dirty-probe collection (decision 16.1): collections read, the light count after the last.
-        unsigned long long pccCollections = 0;
-        unsigned           pccCollectLights = 0;
     };
     virtual GiPlan giPlan() const = 0;
     /// THE NEAR COPIES' LEVELS (PHOTON-7 stage 6, gi.ray_level_fixed: ONE RAY LEVEL PER MESH): per GPU-scene slot, the

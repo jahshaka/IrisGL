@@ -29,8 +29,6 @@ struct NameTable {
 IRIS_DOCUMENT_API const NameTable &skyTypes();
 /// Scene::ssrMarch: checker (0), refined (1), dither (2).
 IRIS_DOCUMENT_API const NameTable &ssrMarches();
-/// The probe-capture tri-states (Scene::giProbeHdr, giProbeShadows): auto (-1), off (0), on (1).
-IRIS_DOCUMENT_API const NameTable &probeTriStates();
 /// iris::PhysicsCollisionShape: none, plane, sphere, cube, convexhull, trianglemesh, compound.
 IRIS_DOCUMENT_API const NameTable &physicsShapes();
 /// iris::PhysicsType: none, static, rigidbody (SoftBody is not reachable: no body is built for it).

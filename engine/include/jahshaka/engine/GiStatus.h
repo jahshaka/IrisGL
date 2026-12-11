@@ -96,37 +96,14 @@ constexpr float kGiBrickFloor = 5.9604645e-08f / 0.01f;
 /// What GI is ACHIEVING, as opposed to what GiParams requested — the same
 /// "the renderer beats the request" contract as View::sampleCount() and
 /// Scene::activePlanarReflectors().
-///
-/// It exists because the hybrid could silently degrade: a missing probe
-/// workspace definition made buildPcc log a line and return, leaving the scene
-/// rendering as plain VCT with every caller (and every test) still believing it
-/// had probe reflections (REFLECTIONS_ADOPTION_SPEC.md §3, finding F12). Read
-/// this after setGlobalIllumination to assert the hybrid actually armed.
+/// Read it after setGlobalIllumination to assert what actually armed.
 struct GiStatus {
     /// The mode currently in force (what the scene last accepted).
     GiMode mode = GiMode::Off;
     /// GiParams::updateBudget AS THE SCENE TOOK IT, in every mode (SCRIPT-IN-ENGINE-1 E0): 0 = GI PAUSED - the one route
     /// word the published record carried nowhere (the fields derived from the budget read 0 in other modes too:
-    /// probeUpdatesPerFrame, ifdProbesPerFrame). Its default is GiParams': a record no frame filled is not paused.
+    /// ifdProbesPerFrame). Its default is GiParams': a record no frame filled is not paused.
     int    updateBudget = 1;
-    /// Live parallax-corrected cubemap probes. In VctPccHybrid this is the
-    /// clamped grid product (pccProbesX * pccProbesY * pccProbesZ); 0 in every
-    /// other mode, and 0 in the hybrid when the probe arm failed to build.
-    int    probeCount = 0;
-    /// THE PROBE GRID'S BUDGET (PCC-BUDGET-1): the tier's whole-grid VRAM budget
-    /// in bytes (GiQualityFacts::probeGridBudgetBytes), the probe count it
-    /// allows at the grid's face size / format / shadowing, the bytes the BUILT
-    /// grid holds by the same arithmetic (giProbeGridBytes), and how many kept
-    /// probes the last placement cut to fit. All 0 where no grid is placed.
-    unsigned long long probeGridBudgetBytes = 0;
-    int    probeGridBudgetProbes = 0;
-    unsigned long long probeGridBytes = 0;
-    int    probesOverBudget = 0;
-    /// Whether THIS scene's passes sample its probe grid — i.e. whether probe
-    /// reflections are actually being drawn in it (the binding is per scene and
-    /// per pass: SceneGiBinding). False when the hybrid degraded to plain VCT,
-    /// and while a staged grid is not finished.
-    bool   pccBound = false;
     /// Whether THIS scene's passes sample its VCT lighting.
     bool   vctBound = false;
     /// THE LIT VOLUME — the OUTERMOST cascade's box, i.e. where the voxels
@@ -144,119 +121,6 @@ struct GiStatus {
     /// volume. It is the number that says whether GI in a scene means anything
     /// at all — a kilometre-wide volume at 128^3 is computing a constant.
     float  voxelMetres = 0.0f;
-    /// The RESOLVED reflection-probe region — the free space the probe grid was
-    /// placed in, which is deliberately NOT the lit volume (it carries no
-    /// margin and is pulled in to the room's walls). Equal corners in every mode
-    /// but the hybrid.
-    Vec3   probeRegionMin;
-    Vec3   probeRegionMax;
-    /// THE PLACEMENT FIT the probe region was measured from (D4-PHOTON-TIERS): the
-    /// content's world box after the per-node probe-grid exclude flag, the outlier
-    /// trimming and the 64 m ceiling — a PLACEMENT HEURISTIC PENDING A9, never a
-    /// lighting volume. The region above is the scout's answer inside it. Equal
-    /// corners where no probe grid is placed (every tier whose reflections are
-    /// traced on this machine, or GI off).
-    Vec3   probeFitMin;
-    Vec3   probeFitMax;
-    /// What the probe captures RESOLVED to (REFLECTIONS_ADOPTION_SPEC P3a/P3b),
-    /// as opposed to what GiParams::probeHdr/probeShadows asked for: both are
-    /// GiToggle::Auto by default, so the request alone never says what happened,
-    /// and `probeShadows` additionally falls back to false when the scene has no
-    /// shadow node to recalculate. False in every mode but the hybrid.
-    bool   probeHdr = false;
-    bool   probeShadows = false;
-    /// The RESOLVED probe capture size in pixels per cube face — what
-    /// `GiParams::probeCaptureSize` (0 = follow the quality dial) actually
-    /// became. 0 when no grid was built.
-    int    probeCaptureSize = 0;
-
-    // ---- WHAT THE PROBES SAW: why there is (or is not) a grid ---------------
-    // Owner decision 2026-09-13: "a user starts in the editor in a new project
-    // with an open scene ... I would think the sky is your first reflection
-    // asset." A probe that can see nothing but distance photographs the sky,
-    // and the sky IBL is both cheaper and sharper than 18-32 captures of it. So
-    // each candidate probe is kept or dropped by WHAT IT SAW — its own captured
-    // depth, measured during the placement — and a scene whose probes all saw
-    // nothing has no grid at all, which this says out loud instead of leaving
-    // `probeCount 0` looking like a failure.
-    //
-    // (The rule that used to live here measured the scene for an ENCLOSURE —
-    // facing walls, an axis count — and reported `probeEnclosedAxes` /
-    // `probeGridRefused`. Both are deleted with it: owner+lead joint decision
-    // 2026-09-14, "no room in any definition".)
-
-    /// How many candidate probes the renderer built, photographed and then
-    /// DROPPED because the VOLUME of the box their six faces measured was not
-    /// smaller than the volume the renderer lit — i.e. what they could see was
-    /// no nearer than the world itself. 0 in every mode but the hybrid.
-    /// `probeCount 0` with this NON-ZERO is the open-scene answer (and the sky
-    /// IBL is bound instead); `probeCount 0` with this ZERO while the mode is
-    /// the hybrid is the silent-degradation failure gi.pcc_mirror exists to
-    /// catch. NO TIER BUILDS A GRID since OLDWAYS-O4 (the rays are the reflection at every tier): 0 always, its
-    /// readouts go with the grid's bodies (O5).
-    int    probesDropped = 0;
-    /// Probe-grid placements STARTED on this scene over its life (the scout,
-    /// the first of the three stages) and probe captures RENDERED over its life
-    /// (the placement's and the budget's) — cumulative, never reset. A ray tier
-    /// moves neither.
-    unsigned probePlacements = 0;
-    /// ...of which RE-PLACEMENTS (REGION-REBUILD-1): a refresh whose content moved
-    /// the grid's region past its tolerance re-places the grid ALONE — the chain
-    /// keeps its cascades and re-voxelises only the edit's own box — and counts
-    /// here as well as in `probePlacements`. Cumulative, never reset.
-    unsigned probeReplacements = 0;
-    unsigned long long probeCapturesTotal = 0;
-    /// How many probes the renderer re-captures per frame — the RESOLVED
-    /// `GiParams::updateBudget`, clamped to the probes that actually exist, and
-    /// 0 whenever the probe arm did not build (FIX WAVE B1/B2). 0 in every mode
-    /// but the hybrid. It is the CEILING a frame may spend: a stale grid
-    /// catches up within ceil(probeCount / this) frames of a change, and a
-    /// still scene spends nothing (probeCapturesLastFrame reads what was
-    /// actually spent); see GiParams::updateBudget.
-    int    probeUpdatesPerFrame = 0;
-    /// The UNION of every probe's fitted PARALLAX SHAPE — the boxes the shader
-    /// reprojects reflection rays onto (FIX WAVE A2). Equal corners in every
-    /// mode but the hybrid, and in the hybrid it must lie inside
-    /// probeRegionMin/Max: a parallax box bigger than the free space the grid
-    /// was fitted to makes the hybrid's trust test reject the probe and hand the
-    /// pixel to cone tracing, which in an interior is black. The union is what
-    /// giStatus can carry in constant size; the per-probe boxes go to the log
-    /// under JAHSHAKA_GI_DEBUG.
-    Vec3   probeShapeMin;
-    Vec3   probeShapeMax;
-    /// THE PER-PROBE LOCALITY CHECK (2026-09-07 fix wave, defect 2b) — and the
-    /// reason the union above is NOT a self-check.
-    ///
-    /// The union is clamped into the probe region by construction, so "the union
-    /// is inside the region" is a tautology that can never fire: it stayed
-    /// perfectly healthy while every probe in the Grand Showroom had been given
-    /// the SAME whole-room parallax box and the metals flickered black. What
-    /// matters is per probe and RELATIVE: how far each probe's fitted box
-    /// reaches past its own cell (its 1/N share of the region), as a multiple of
-    /// that cell's half-extent, worst axis.
-    ///
-    ///   `worstProbeShapeCellRatio` — the largest such multiple in the grid.
-    ///   1.0 means "exactly its own cell"; the fit is ALLOWED to reach further,
-    ///   because a probe legitimately sees the whole room's walls, up to
-    ///   kProbeShapeCellAllowance (OgreGi.cpp).
-    ///   `probesExceedingCell`     — how many probes are past that allowance.
-    ///   Non-zero is a defect, not a tuning matter: the shrink-fit has returned
-    ///   a box unrelated to the space the probe is responsible for.
-    ///
-    /// Both are 0 in every mode but the hybrid, and 0 when no probe was placed.
-    float  worstProbeShapeCellRatio = 0.0f;
-    int    probesExceedingCell = 0;
-    /// How many probes the REGION CLAMP had to correct at the last build — how
-    /// many times `PccPerPixelGridPlacement`'s shrink-fit returned a parallax
-    /// box that was not inside the space the grid was fitted to. It fits from
-    /// ONE 1x1 AVERAGED depth value per cube face, which is only meaningful
-    /// when every face sees a wall; put a column, a partition or a parked car
-    /// in the room and the average means nothing (measured on the shipped Grand
-    /// Showroom: boxes reaching +-23.7 units in a room spanning +-12.25). A
-    /// high count is not itself an artifact — the clamp corrects it — but it is
-    /// the honest signal that the fit is not doing the work in this scene, and
-    /// unlike the union check above it CAN fire.
-    int    probesClampedToRegion = 0;
     /// How many material edits on this scene have CROSSED the reflection-probe
     /// gate — the point at which a material stops (or starts) being able to
     /// reflect anything, and its shader has to be rebuilt with or without the
@@ -267,17 +131,6 @@ struct GiStatus {
     /// exactly twice; a monotonically rising count on a still scene is a
     /// defect. Cumulative, never reset.
     unsigned probeGateCrossings = 0;
-    /// The Forward+ per-cell CUBEMAP PROBE budget in force for this scene.
-    ///
-    /// `ForwardClustered::collectObjsForSlice` writes probes into a cluster cell
-    /// only while the cell's count is below this, and drops the rest SILENTLY
-    /// (OgreForwardClustered.cpp:291-298). A dropped probe means the pixels in
-    /// that cell find no probe covering them and the hybrid hands them to cone
-    /// tracing, which in an interior is black — the "hard-edged black rectangles
-    /// crawling over the metals" defect of 2026-09-07. The engine therefore
-    /// grows this budget to hold the probe grid it just built; a value BELOW
-    /// `probeCount` means cells can still drop probes.
-    int    cubemapProbeSlotsPerCell = 0;
     /// Whether the LAST full refresh re-used the existing voxel arm instead of
     /// tearing it down and building a new one (FIX WAVE B4). False after a
     /// from-scratch build, which is what every mode change, quality change and
@@ -286,7 +139,7 @@ struct GiStatus {
     bool   reusedLastRefresh = false;
 
     // ---- DDGI / IrradianceField (GI_UNIFIED_SPEC.md §4 P1) ----------------
-    // Same "what it ACHIEVED" contract as pccBound above: `GiParams::ddgi` is
+    // Same "what it ACHIEVED" contract as vctBound above: `GiParams::ddgi` is
     // the request, and it can be refused for reasons the caller cannot see (no
     // VCT volume to feed the field, no IFD media staged, a construction that
     // threw). These four are what the shader is actually doing.
@@ -376,7 +229,7 @@ struct GiStatus {
     /// relight's report in flight - the voxels' sides and the reflection read the
     /// cards. THE one settle predicate: a screenshot, the selftest's poses and every
     /// "the picture has stopped moving" check wait on it, in frames. True with
-    /// GI off. (Reflection-probe captures are `staleProbes`, separately.)
+    /// GI off.
     bool giAtRest = true;
     /// EVERY READER VIEW OF THE SCENE HELD (HISTORY-1 stage 3, the owner's screenshot rule: hold still, settle, capture):
     /// each reflection view that records this scene and can rest held its last frame (traced nothing: every texel
@@ -407,33 +260,12 @@ struct GiStatus {
     bool ssaoSuppressed = false;
     std::string ssaoSuppressedReason;
 
-    // ---- THE PROBE CACHE (ENGINE_CACHE_POLICY_SPEC §2 P1/P6/P7) -------------
-    // Reflection probes are re-captured only while STALE. These say what the
-    // cache is doing, in counters rather than milliseconds: a still scene reads
-    // probeCapturesLastFrame 0 and staleProbes 0, every frame.
-
-    /// How many probes actually re-captured on the LAST rendered frame, from
-    /// every source: the budget's picks and anything else that marked a probe
-    /// dirty — plus, on a from-scratch build, the placement pass's own captures
-    /// of the whole grid. 0 in every mode but the hybrid.
-    int  probeCapturesLastFrame = 0;
-    /// HOW MANY FRAMES THE MOTION DEFERRAL HELD THE BUDGET, for the life of the
-    /// scene (DRAG-1, REFLECT F3). A capture of a box that is still moving is
-    /// out of date before it is displayed and the next frame stales it again,
-    /// so the spend waits for the content to hold still; the staleness itself
-    /// is recorded either way, so the sweep guarantee keeps its shape. A scene
-    /// nothing moves in reads 0 for ever; a drag raises it by one per frame.
-    unsigned long long probeCapturesDeferred = 0;
-    /// How many probes are still stale — owe a capture the budget has not
-    /// spent yet. The grid has caught up when this reads 0; it drains at the
-    /// resolved budget per frame (probeUpdatesPerFrame).
-    int  staleProbes = 0;
     /// The input that last marked the grid stale, and a serial that moves each
     /// time something does (so a reader can tell two events with the same
     /// reason apart).
     GiStaleReason lastStaleReason = GiStaleReason::None;
     unsigned long long staleSerial = 0;
-    /// FROM-SCRATCH GI builds (VCT/hybrid arm or an Instant Radiosity re-trace
+    /// FROM-SCRATCH GI builds (the VCT arm or an Instant Radiosity re-trace
     /// from setGlobalIllumination or a post-destruction flush) since the scene
     /// was created. A page return, a refresh and an idle frame must never move
     /// it; a mode, quality, grid or bounds change and a destroyed object do.
@@ -702,8 +534,7 @@ struct GiStatus {
         unsigned signFirstBrick = 0, signFirstCount = 0;
         float signFirstCodes = 0.0f;
     };
-    /// The live cascade chain, innermost first — the voxels of every Vct and
-    /// VctPccHybrid scene. Empty while GI is off or the chain waits for a camera
+    /// The live cascade chain, innermost first — the voxels of every Vct scene. Empty while GI is off or the chain waits for a camera
     /// (cascadesAwaitingCamera).
     std::vector<CascadeStatus> cascades;
     /// THE FAR-FIELD PROXY, AS APPLIED: whether the cascades are voxelising the

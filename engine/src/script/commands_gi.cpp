@@ -45,34 +45,26 @@ void registerGiCommands(Host &host, const Commands &k)
     const Param scene = target(handle("scene", kScene));
     r.add({"engine.gi.set", {Access::Changes, {scene, giParam()}, Kind::Bool},
            "The scene's global illumination over the WHOLE GiParams (Scene::setGlobalIllumination: built from scratch "
-           "every call), every member at the record's default unless given: mode \"off\" | \"vct\" | \"vctPccHybrid\", "
-           "quality \"low\" | \"medium\" | \"high\" | \"epic\", the bounces, the probe grid's options, the update budget "
+           "every call), every member at the record's default unless given: mode \"off\" | \"vct\", "
+           "quality \"low\" | \"medium\" | \"high\" | \"epic\", the bounces, the update budget "
            "(0 = paused), the irradiance field, the card cache... `cascades` is this command's form of the record's "
            "cascadeCount and cascadeSet: the voxel cascades in use (none: the quality's table decides; else up to 4, each "
            "{halfSize > 0 m, resolution 16..256 cells and a multiple of 8, stepCells 0 = derived or 1..resolution/2}, "
            "each one's halfSize and cell (halfSize x 2 / resolution) larger than the one before: the engine's own law, "
-           "a table it would round, clamp or drop FAILS by name). probeCaptureSize is 0 (the quality's) or a power of "
-           "two in 64..1024. THE TEST LEVERS (testProbeRegionMin / Max, testProbeGridFitMax, cascadeVoxelLod false: "
-           "measuring arms) leave their defaults only in a host started with --test-doors."},
+           "a table it would round, clamp or drop FAILS by name). THE TEST LEVER (cascadeVoxelLod false: a measuring arm) "
+           "leaves its default only in a host started with --test-doors."},
           [k](Call &c) -> Value {
               GiParams p;
               std::string why;
               if (!Record<GiParams>::table().fromValue(c[1], p, "params", why)) return c.fail(why);
-              // THE TEST LEVERS GiParams carries (GiParams.h: the probe region's pin and fit ceiling, "TEST LEVERS ... nothing
-              // a user can reach writes them"; cascadeVoxelLod off, "the A/B"): a measuring arm, never a product door -
+              // THE TEST LEVER GiParams carries (cascadeVoxelLod off, "the A/B"): a measuring arm, never a product door -
               // off its default only in a host started with --test-doors (the lead's rule: an "off" exists only as a
               // measuring arm, CODING_RULES 1)
               const GiParams d;
-              const char *lever = !(p.testProbeRegionMin == d.testProbeRegionMin) ? "testProbeRegionMin"
-                                  : !(p.testProbeRegionMax == d.testProbeRegionMax) ? "testProbeRegionMax"
-                                  : p.testProbeGridFitMax != d.testProbeGridFitMax ? "testProbeGridFitMax"
-                                  : p.cascadeVoxelLod != d.cascadeVoxelLod ? "cascadeVoxelLod" : nullptr;
+              const char *lever = p.cascadeVoxelLod != d.cascadeVoxelLod ? "cascadeVoxelLod" : nullptr;
               if (lever && !k.st->testDoors)
                   return c.fail(std::string("params.") + lever + " is a test lever (a measuring arm): off its default only in "
                                 "a host started with --test-doors");
-              if (p.probeCaptureSize != 0 && (p.probeCaptureSize < 64 || (p.probeCaptureSize & (p.probeCaptureSize - 1))))
-                  return c.fail("params.probeCaptureSize " + std::to_string(p.probeCaptureSize) + " is neither 0 nor a power "
-                                "of two in 64..1024 (the engine would clamp and round it down)");
               // THE REST OF THE ENGINE's CASCADE LAW, checked before the engine is asked (resolveCascadeTable would round,
               // clamp or drop the table for the quality's - silently): the caller's mistake, by name
               const Value::Array &cs = c[1]["cascades"].asArray();

@@ -331,53 +331,6 @@ static bool resolveToggle(GiToggle t, bool autoValue) {
     }
 }
 
-// HOW FAR A PROBE'S PARALLAX BOX MAY REACH PAST ITS OWN CELL, as a multiple of
-// that cell's half-extent, before it is reported as a defect
-// (GiStatus::probesExceedingCell, 2026-09-07 fix wave defect 2b).
-//
-// WHY IT IS NOT 1. The parallax box is a PROXY FOR THE GEOMETRY THE CUBEMAP
-// CAPTURED, not a region of influence: a probe standing in a room legitimately
-// sees that room's far wall, so its box legitimately reaches several cells away.
-// The number that IS wrong is a box unrelated to any surface — the shrink-fit
-// returning twice the room because one 1x1 averaged depth sample per face was
-// meaningless. So the allowance is generous enough for "this probe can see the
-// whole room" on the grids we ship (an 8-wide grid's corner probe needs ~7.5
-// half-cells to reach the far wall, and the clamp keeps it inside the region
-// anyway) and tight enough that a fit which escaped the room is caught.
-static const float kProbeShapeCellAllowance = 8.0f;
-
-// WHEN A PROBE IS WORTH BUILDING (buildPcc's depth rule; PHOTON-5 stage 1).
-// The placement hands back one depth ratio per cube face (fork
-// PccPerPixelGridPlacement::processProbeDepth): 1 = on the region's face, and
-// kProbeDepthSaturation is the encoding's ceiling — "nothing within twice that
-// distance", which is what a face full of sky returns. A probe is kept when at
-// least kProbeFacesOfGeometry of its six faces read under the ceiling: it
-// photographed geometry in two directions (a floor and a wall, a floor and the
-// facade across a street). A probe that saw one direction of geometry and sky
-// in the other five IS the sky, which answers wherever no probe's box does
-// (SKY-FALLBACK-1). How many of the kept a tier pays for is the VRAM budget's
-// question, never this rule's (the budget ranks them below).
-//
-// MEASURED AT THE RULE'S BASE (spikes/photon-5/stage1/BASE_RATIOS.txt): the
-// ratio is ONE averaged texel per face, so a horizontal face over a floor reads
-// ~1.1 whether or not a wall stands there — an open 20 m court with 3 m walls
-// reads 5 faces under the ceiling, a bare 20 m floor also 5, a sealed room 6.
-// The rule cannot tell a court from a bare floor and need not: a probe over a
-// floor photographs the floor and the sky, which is what a reflective thing on
-// that floor must reflect. What it must not do is the volume rule it replaced
-// did: drop every probe with one sky-facing face (the court kept 0 of 18; a
-// street, an atrium — Bistro Exterior at Low/Medium had no grid at all).
-static const float kProbeDepthSaturation = 2.0f;
-static const int   kProbeFacesOfGeometry = 2;
-
-// WHAT THE SCOUT PASS CAPTURES AT (buildPcc). The placement's shrink-fit reads
-// ONE 1x1 AVERAGED TEXEL per cube face — the smallest mip — so the only thing
-// the scout's resolution buys is how faithfully that average represents the
-// face. 32 is 1024 samples per face: enough that a wall, a column or a doorway
-// is in the average, small enough that the whole scout costs a fraction of one
-// real capture (a real one is 256 or 512 per face, 64x-256x the pixels).
-static const Ogre::uint32 kProbeScoutResolution = 32u;
-
 // ---- DDGI (GI_UNIFIED_SPEC.md §4 P1) constants ---------------------------
 
 // HOW MANY PROBES A FIELD HAS, total. A power of two, because the per-axis
@@ -478,25 +431,6 @@ static const Ogre::uint32 kIfdChangeSamples = kPhotonBlendFrames;
 // the batch is rounded UP to a power of two so it always divides the field.
 static const Ogre::uint32 kIfdConvergeFrames = 8u;
 
-
-
-/// How far this probe's fitted SHAPE reaches past its own AREA (its share of
-/// the probe region), as a multiple of the area's half-extent — worst axis,
-/// worst side. 1.0 = exactly its own cell.
-static float probeShapeCellRatio(const Ogre::CubemapProbe *p) {
-    const Ogre::Aabb area = p->getArea();
-    const Ogre::Aabb shape = p->getProbeShape();
-    const Ogre::Vector3 c = area.mCenter, h = area.mHalfSize;
-    const Ogre::Vector3 smn = shape.getMinimum(), smx = shape.getMaximum();
-    float worst = 0.0f;
-    for (size_t ax = 0; ax < 3u; ++ax) {
-        const float half = std::max(h[ax], 1e-4f);
-        worst = std::max(worst, (c[ax] - smn[ax]) / half);
-        worst = std::max(worst, (smx[ax] - c[ax]) / half);
-    }
-    return worst;
-}
-
 bool PhotonComponent::setGlobalIllumination(const GiParams &p) {
     JAH_TRY {
         switch (p.mode) {
@@ -505,15 +439,10 @@ bool PhotonComponent::setGlobalIllumination(const GiParams &p) {
             teardownGi();
             mGi = p;
             mCascadeVoxelLod = p.cascadeVoxelLod;
-            // Switching GI off is the user's own "start over": the hysteresis
-            // floor forgets what used to be lit, so switching back on fits the
-            // scene as it is now rather than as it was.
-            noteProbeFitVolume(Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO), false);
             mScene.noteSceneTransformWrite();
             return true;
 
         case GiMode::Vct:
-        case GiMode::VctPccHybrid:
             mGi = p;
             // THE APPLIED far-field-proxy answer (ATOM-2): the scene's request
             // met with the run-wide latch, resolved once per push and reported
@@ -572,7 +501,7 @@ bool PhotonComponent::setGiTuning(const GiParams &p) {
 void PhotonComponent::plan(const FrameInputScene &part, bool pushed) {
     GiPlan &g = mGiPlan;
     g.frame = giWriterFrame();
-    const bool vctLike = mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid;
+    const bool vctLike = mGi.mode == GiMode::Vct;
     const unsigned long long serial = part.giRefreshSerial ? *part.giRefreshSerial : g.refreshSerialSeen;
     const auto geometryNow = [&]() -> unsigned long long { return vctLike ? giGeometryKey() : 0ull; };
     const auto materialNow = [&]() -> unsigned long long {
@@ -642,7 +571,7 @@ void PhotonComponent::refreshGlobalIllumination(GiRefreshReason reason) {
         // staled the grid last. Read only by the render-loop monitor and by
         // giStatus.
         mLastStaleReason = GiStaleReason::Refresh;
-        if (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid) {
+        if (mGi.mode == GiMode::Vct) {
             // THE PER-CASCADE DIRTY PATH FIRST (G1). Both refuse in exactly the cases the from-scratch rule
             // exists for, and rebuildVct is what happens then — so these lines
             // can only make a refresh cheaper, never wrong.
@@ -979,14 +908,12 @@ GiStatus PhotonComponent::giStatus() const {
     st.regionCloses = mRegionCloses;
     st.regionClosesListing = mRegionClosesListing;
     JAH_TRY {
-        if (mPcc) st.probeCount = int(mPcc->getProbes().size());
         // "Bound" means THIS scene's passes sample the arm (SceneGiBinding): a
         // finished arm is bound whenever the scene is drawn, whatever else draws.
         // Read through the REGISTRY — the lookup every pass makes — so "bound"
         // says what a pass of this scene will actually bind, and a scene whose
         // record never reached the registry (or was unregistered) reads false.
         const SceneGiBinding *passBinds = sceneGiBindingOf(mSceneMgr);
-        st.pccBound = mPcc && passBinds && passBinds->pcc == mPcc;
         st.vctBound = mVctLighting && passBinds && passBinds->vct == mVctLighting;
         const auto toV = [](const Ogre::Vector3 &v) { return Vec3(v.x, v.y, v.z); };
         st.boundsMin      = toV(mGiLitVolume.getMinimum());
@@ -997,54 +924,9 @@ GiStatus PhotonComponent::giStatus() const {
         // High the outer cascade is 64^3 over 120 m, so dividing by the tier's
         // 128 reported 0.94 m for a 1.875 m voxel.
         st.voxelMetres    = !mVctCascades.empty() ? mVctCascades.back().cell() : 0.0f;
-        st.probeRegionMin = toV(mGiProbeRegion.getMinimum());
-        st.probeRegionMax = toV(mGiProbeRegion.getMaximum());
-        // RESOLVED, not requested: both default to GiToggle::Auto, and the
-        // shadow half additionally falls back when there is no shadow node.
-        st.probeCaptureSize   = mPcc ? mPccCaptureSize : 0;
-        // The depth rule's verdict (buildPcc). Reported in EVERY mode so a
-        // caller can tell "no grid because every candidate probe saw nothing"
-        // from "no grid because the mode does not build one".
-        st.probesDropped      = mProbesDropped;
-        st.probePlacements    = mProbePlacements;
-        st.probeReplacements  = mProbeReplacements;
-        st.probeCapturesTotal = mProbeCapturesTotal;
-        st.probeHdr     = mPcc && mPccHdr;
-        st.probeShadows = mPcc && mPccShadowed;
-        // RESOLVED, like the two above: the request is clamped to the probes
-        // that exist, and it is only ACTED ON once a view has pushed a tracked
-        // camera position (updateGiTracking), so this reads 0 for the frame
-        // between the rebuild and the first tracking update.
-        st.probeUpdatesPerFrame = mPcc ? mProbeUpdatesPerFrame : 0;
-        st.cubemapProbeSlotsPerCell = int(mCubemapProbeSlots);
-        if (mPcc) {
-            const Ogre::CubemapProbeVec &probes = mPcc->getProbes();
-            if (!probes.empty()) {
-                Ogre::Vector3 smn(1e30f), smx(-1e30f);
-                for (const Ogre::CubemapProbe *p : probes) {
-                    smn.makeFloor(p->getProbeShape().getMinimum());
-                    smx.makeCeil(p->getProbeShape().getMaximum());
-                }
-                st.probeShapeMin = toV(smn);
-                st.probeShapeMax = toV(smx);
-                // THE PER-PROBE LOCALITY CHECK (Types.h says why the union above
-                // cannot be one). Measured against the probe's own AREA, which
-                // is its share of the region — the same box updateProbeBudget
-                // calls "the space this probe is responsible for".
-                for (const Ogre::CubemapProbe *p : probes) {
-                    const float r = probeShapeCellRatio(p);
-                    if (r > st.worstProbeShapeCellRatio) st.worstProbeShapeCellRatio = r;
-                    if (r > kProbeShapeCellAllowance) ++st.probesExceedingCell;
-                }
-                st.probesClampedToRegion = mProbesClampedToRegion;
-            }
-        }
         st.reusedLastRefresh = mGiReusedLastRefresh;
-        // Outside the probe block on purpose: a material can cross the gate in
-        // a scene that has no probe grid at all (the shader is rebuilt either
-        // way), and the count is the honest answer there too.
         st.probeGateCrossings = mProbeGateCrossings;
-        // DDGI, reported the same way pccBound/vctBound are: what this scene's
+        // DDGI, reported the same way vctBound is: what this scene's
         // passes bind, not what was requested.
         st.ifdBound          = mIfd && passBinds && passBinds->ifd == mIfd;
         st.ifdProbes         = int(mIfdTotalProbes);
@@ -1085,12 +967,6 @@ GiStatus PhotonComponent::giStatus() const {
             st.giAtRest = !giInputsOwed() && !readersHoldOwed();
             st.chainOwed = chainWorkOwed();
         }
-        // THE PROBE CACHE (ENGINE_CACHE_POLICY_SPEC P1/P6/P7).
-        st.probeCapturesLastFrame = mPcc ? mProbeCapturesLastFrame : 0;
-        st.probeCapturesDeferred  = mProbeCapturesDeferred;
-        int stale = 0;
-        if (mPcc) for (const ProbeSlot &sl : mProbeSlots) if (sl.sweepPending) ++stale;
-        st.staleProbes     = stale;
         st.lastStaleReason = mLastStaleReason;
         st.staleSerial     = mStaleSerial;
         st.rebuilds        = mGiRebuilds;
@@ -2114,9 +1990,8 @@ bool PhotonComponent::giMaterialChangeEffect(MaterialId id, bool voxelInputsChan
                                        bool &bumpVoxels) const {
     bumpVoxels = false;
     if (mGi.mode == GiMode::Off) return false;
-    // NOTHING CACHED TO INVALIDATE: no probe grid and no voxelizer built yet,
-    // or a from-scratch rebuild already owed (it reads every material fresh and
-    // stales the whole grid itself). This is also what keeps the node walk
+    // NOTHING CACHED TO INVALIDATE: no voxelizer built yet,
+    // or a from-scratch rebuild already owed (it reads every material fresh). This is also what keeps the node walk
     // below off the LOAD path — every material and every texture bind is pushed
     // once while a scene opens, and an O(nodes) walk per push there is the
     // O(nodes x binds) class that once cost 2.1 s of boot (setPbrTexture's
@@ -2128,7 +2003,7 @@ bool PhotonComponent::giMaterialChangeEffect(MaterialId id, bool voxelInputsChan
     // early-out; the second clause, which is what keeps the node walk below off
     // the scene-load path, still applies to it.)
     if ((mGiCachesDirty && mVctCascades.empty()) ||
-        (!mPcc && !mVctVoxelizer)) return false;
+        !mVctVoxelizer) return false;
     bool voxelized = false;
     if (!materialSeenByGi(id, voxelized)) return false;   // nothing GI can see wears it
     bumpVoxels = voxelized && voxelInputsChanged;
@@ -2187,441 +2062,9 @@ void PhotonComponent::staleProbeGrid(GiStaleReason why) {
     // even see E0's `Camera` reason it exists to report.
     mLastStaleReason = why;
     ++mStaleSerial;
-    // WHICH INPUT OWES THE CAPTURE (DRAG-1). The motion deferral below holds
-    // only the captures MOTION asked for; any other input still spends the
-    // budget in the frame it arrives, drag or no drag.
-    if (why != GiStaleReason::Moved) mProbeStaleBeyondMotion = true;
-    if (!mPcc) return;
-    const size_t n = mPcc->getProbes().size();
-    if (mProbeSlots.size() != n) mProbeSlots.assign(n, ProbeSlot());
-    for (ProbeSlot &sl : mProbeSlots) { sl.sweepPending = true; sl.staleReason = why; }
-}
-
-// WHAT THE FRAME ACTUALLY RE-CAPTURES (GiStatus::probeCapturesLastFrame).
-// Counted at the last moment before the render, from the probes' own dirty
-// flags, so it covers every source that can raise one — the budget, a shape
-// clamp's CubemapProbe::set — rather than trusting any one of them to report
-// itself. A from-scratch placement captures synchronously inside buildPcc —
-// buildStart's updateAllDirtyProbes over every CANDIDATE probe, and a closing
-// one of our own over the survivors once their shapes are final — bypassing
-// the flags, so it reports its own count through mPlacementCapturesThisFrame.
-void PhotonComponent::latchProbeCaptures(bool drawn) {
-    // A SCENE NOTHING DRAWS THIS FRAME CAPTURES NO PROBES. Ogre's automatic PCC
-    // captures from its own frame listener (allWorkspacesBeginUpdate) for every
-    // scene in the process, but only the scenes an enabled view draws get
-    // updateSceneGraph — so an undrawn scene's probe would render against a
-    // light list and transforms from whenever it was last drawn. Measured (E2,
-    // 2026-09-12): after a GI rebuild of the off-screen editor scene, the
-    // placement's own updateAllDirtyProbes ends in clearFrameData, a same-frame
-    // capture's shadow node early-outs with the sun still in its slot 0, and
-    // the pass is hashed as "one directional caster, zero lights" — a PBS
-    // shader that cannot compile ('lights' : no such field in 'passBuf'), and
-    // the shader-cache save then crashed on the broken PSO. Paused, the probes
-    // wait for the frame the scene is drawn again; nothing else is gated by
-    // mPaused (the rebuild's own placement runs updateAllDirtyProbes directly).
-    if (mPcc) mPcc->mPaused = !drawn;
-    int captures = mPlacementCapturesThisFrame;
-    mPlacementCapturesThisFrame = 0;
-    if (drawn && mPcc) {
-        for (const Ogre::CubemapProbe *p : mPcc->getProbes())
-            if (p->mDirty && p->mEnabled) ++captures;
-    }
-    mProbeCapturesLastFrame = captures;
-    if (captures > 0) mProbeCapturesTotal += (unsigned long long)captures;
-    // THE MONITOR'S CACHE-WORK RECORD (RENDER_LOOP_MONITOR_SPEC §4.7). One
-    // entry per probe that is about to capture, carrying the input change that
-    // staled it — or `None`, which is the value that matters: a probe captured
-    // with no recorded input change is redundant work. RECORDED, never judged.
-    if (monitor::live()) {
-        // A capture the PLACEMENT did (buildPcc's synchronous
-        // updateAllDirtyProbes, which bypasses the dirty flags) is a build.
-        if (captures > int(mProbeDirtiedThisFrame.size()))
-            monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement",
-                                   unsigned(captures - int(mProbeDirtiedThisFrame.size())));
-        for (const auto &pd : mProbeDirtiedThisFrame)
-            monitor::noteCacheWork(CacheKind::Probe, monitor::reasonOf(pd.second), pd.first,
-                                   "capture", 6u);   // six cube faces per capture
-        monitor::noteProbeCaptures(unsigned(std::max(0, captures)));
-    }
-    mProbeDirtiedThisFrame.clear();
 }
 
 // ---- GI internals ----
-// THE REFLECTION-PROBE GRID'S PLACEMENT REGION (D4-PHOTON-TIERS). Everything from
-// here to `computeProbeRegion` decides ONE thing: where a reflection-probe grid is
-// placed where a technique keeps the grid (a pinned hybrid at Low or Medium). It is
-// the grid's PLACEMENT REGION and NEVER a lighting volume: the voxels are
-// the camera's cascade chain and nothing here reaches them. The single scene-fitted
-// voxel volume this machinery used to size is deleted (the owner's law: no fixed
-// GI volume, no "room" in any lighting definition); where the notes below say
-// "lit volume" they describe that history, and the region they now size is the
-// probe grid's.
-//
-// The GI-participating items' world AABBs, AFTER the two document-driven
-// filters: the per-node probe-grid exclude flag, and the extent-outlier
-// TRIMMING below.
-//
-// WHY ANY OF THIS EXISTS. Every default scene has a ground plane 200 units
-// across under a handful of 1-2 unit primitives. Unioning it puts the voxel
-// volume and the probe grid over 40,000 square units of empty air — the "basic
-// cubemap" look GI_SPEC blamed on probe count — so an enormous piece of
-// scenery must not be allowed to define the lit world on its own.
-//
-// WHAT WAS WRONG WITH THE FIRST ATTEMPT (the owner's regression, rig-measured
-// 2026-09-07). It took the MEDIAN largest extent and DROPPED every item more
-// than 4x it, and only ran at four items or more. Both halves are cliffs:
-//   * a drop is binary, so an item goes from defining the volume to not
-//     existing between one rebuild and the next;
-//   * the median is an order statistic, so ONE added object can move it by a
-//     factor of five (extents [1,1,10,10] -> median 5.5, all kept; add one more
-//     1 -> median 1, both tens dropped);
-//   * and the "four items or more" gate is itself a cliff by construction —
-//     the scene's fourth mesh changed the answer by two orders of magnitude
-//     (measured: 3 cubes -> y +-17, 4 cubes -> y +-1.1).
-// The visible symptom is a scene going dark, or losing its bounce, because a
-// user added an object.
-//
-// THE REPLACEMENT — trim, never drop; and never shrink below what is already
-// lit. Three properties, each one killing one of the cliffs above:
-//
-//  1. A SMOOTH POPULATION SCALE. The reference size is the GEOMETRIC MEAN of
-//     the items' largest extents, not the median. log(scale) is an arithmetic
-//     mean, so adding one item moves it by (log e - log scale)/(n+1): bounded,
-//     and it never jumps the way an order statistic does.
-//  2. A CONTINUOUS PER-ITEM WEIGHT, not a verdict. w = 1 while the item is at
-//     most kOutlierSoftStart scales big, 0 once it is kOutlierSoftEnd scales
-//     big, smoothstep in LOG space between. An item's contribution is then
-//     lerp(item clipped into the content region, item's own AABB, w) — a box
-//     that morphs continuously from trimmed to whole. At w = 1 the result is
-//     byte-identical to the plain union, which is the overwhelmingly common
-//     case and returns early.
-//  3. A HYSTERESIS FLOOR. An item that the PREVIOUS auto-resolved lit volume
-//     already covered is never trimmed, whatever its weight. This is what makes
-//     "add one object" incapable of collapsing a live scene's volume: the
-//     ground that was lit stays lit. It resets when GI is switched off and on,
-//     when the scene's bounds are typed by hand, and when the item is removed
-//     or flagged out of the bounds — every deliberate user action still gets a
-//     fresh, tight fit.
-//     ITS ONE QUALIFIER, and it is load-bearing (see noteProbeFitVolume): the
-//     floor only remembers a fit made over a real POPULATION, two items or
-//     more. A scene holding nothing but a ground plane has nothing to be an
-//     outlier against, so the ground IS the volume — recording that would pin
-//     the default editor scene's thousand-unit ground for the session. The
-//     guarantee is therefore the narrower, honest one: ONCE A SCENE HAS
-//     CONTENT, adding more content can never collapse its lit volume.
-//
-// The document's explicit per-node exclude flag remains the deterministic
-// escape hatch, and it runs BEFORE all of this: an excluded item is not in the
-// population, cannot be protected by the hysteresis floor, and therefore still
-// shrinks the volume the instant it is flagged.
-// The PLAIN gather, before any outlier trimming: every GI item's world AABB as
-// it actually is.
-// AN ITEM IS A SLAB FOR AN AXIS when it is at least kSlabAspect times broader
-// on BOTH other axes than it is thick on this one. Self-relative, so it is
-// scale-free and population-free — a floor is a floor whatever else is in the
-// scene, and nothing here reads a position or a size constant. The lit volume's
-// ground clip (giItemBounds) is its ONE caller.
-static bool giIsSlab(const Ogre::Aabb &a, size_t ax);
-
-std::vector<Ogre::Aabb> PhotonComponent::giItemBoundsRaw() const {
-    std::vector<Ogre::Aabb> all;
-    all.reserve(mScene.nodeRecords().size());
-    for (const auto &kv : mScene.nodeRecords()) {
-        const Ogre::Item *item = kv.second.item;
-        // (THE STILL WORLD's: a mover - GI geometry since PHOTON-7 stage 8A - fits no volume)
-        if (!item || !(item->getVisibilityFlags() & kGiGeometryBit) || (item->getVisibilityFlags() & kMovableBit)) continue;
-        if (kv.second.probeGridExcluded) continue;
-        ++mGiAabbReads;
-        // (after the scene graph — the frame's `engine.plan`, U4 stage 3 — the cached box is this frame's; the
-        // recomputing read would overwrite Ogre's SoA-derived transform with its scalar recompute)
-        Ogre::Item *it = const_cast<Ogre::Item *>(item);
-        all.push_back(mScene.boxesCurrent() ? it->getWorldAabb() : it->getWorldAabbUpdated());
-    }
-    return all;
-}
-
-// THE CONTENT THE CURRENT FIT WAS MADE FOR (lane ENGINE-7 item 2). A hash of
-// the gathered boxes, each quantized by its OWN largest extent — the same
-// quantum the scheduler's geometry term (giGeometryKey) uses, so an idle sway or a settling physics body
-// reads as "unchanged" here exactly as it does there. Order is mNodes' order,
-// which is stable for a still scene.
-unsigned long long PhotonComponent::giContentSignature(const std::vector<Ogre::Aabb> &boxes) {
-    unsigned long long h = 1469598103934665603ull;      // FNV-1a
-    const auto fold = [&h](unsigned long long v) { h ^= v; h *= 1099511628211ull; };
-    for (const Ogre::Aabb &a : boxes) {
-        const float quantum = giAabbQuantum(a);
-        const Ogre::Vector3 mn = a.getMinimum(), mx = a.getMaximum();
-        for (size_t ax = 0; ax < 3u; ++ax) {
-            fold((unsigned long long)(long long)std::floor(mn[ax] / quantum));
-            fold((unsigned long long)(long long)std::floor(mx[ax] / quantum));
-        }
-    }
-    return h;
-}
-
-std::vector<Ogre::Aabb> PhotonComponent::giItemBounds() const {
-    std::vector<Ogre::Aabb> all = giItemBoundsRaw();
-    // What this fit is being made FOR. The memo below is keyed on it.
-    mGiFitContentNow = giContentSignature(all);
-    // One item IS the scene; there is no population to be an outlier against.
-    mGiLastItemCount = all.size();
-    // THE ANSWER ALREADY ADOPTED FOR THIS CONTENT (lane ENGINE-7 item 2, round
-    // 2). Everything below is a pure function of the gathered boxes AND of the
-    // volume the last fit produced — and that second input is what makes a
-    // re-fit non-idempotent: an outlier the first fit trimmed sits inside the
-    // volume that trim produced, so the next fit keeps it WHOLE and the volume
-    // grows to hold it (Showroom 2: 48.14 -> 56.62 m, 0.376 -> 0.442 m per
-    // voxel, on the second solve of an open nobody touched).
-    //
-    // So the fit is COMPUTED ONCE PER CONTENT and remembered: while the content
-    // signature holds, every caller gets the answer that was adopted for it.
-    // That is both halves of the contract in one line — no ratchet (the fit
-    // cannot re-read its own output) and no oscillation (a re-solve with
-    // unchanged content cannot drop a floor an earlier solve granted; arming
-    // the floor on the content change alone did exactly that, 48 -> 56 -> 48,
-    // which is worse than the ratchet because it takes light away one solve
-    // late).
-    if (mGiFitBoxesValid && mGiFitBoxesKey == mGiFitContentNow) return mGiFitBoxes;
-    const auto adopt = [this](std::vector<Ogre::Aabb> out) {
-        mGiFitBoxes = out;
-        mGiFitBoxesKey = mGiFitContentNow;
-        mGiFitBoxesValid = true;
-        return out;
-    };
-    if (all.size() < 2u) return adopt(all);
-
-    const size_t n = all.size();
-    std::vector<float> extents(n);
-    double logSum = 0.0;
-    for (size_t i = 0; i < n; ++i) {
-        const Ogre::Vector3 s = all[i].getSize();
-        extents[i] = std::max(std::max(std::max(s.x, s.y), s.z), 1e-4f);
-        logSum += std::log(double(extents[i]));
-    }
-    const float scale = float(std::exp(logSum / double(n)));
-    if (!(scale > 0.0f)) return adopt(all);   // degenerate (all points) — keep everything
-
-    // The weight ramp, in log space so it is scale-invariant.
-    static const float kOutlierSoftStart = 4.0f;    // content up to here
-    static const float kOutlierSoftEnd   = 16.0f;   // pure scenery beyond here
-    const float logStart = std::log(kOutlierSoftStart);
-    const float logSpan  = std::log(kOutlierSoftEnd) - logStart;
-
-    // THE HYSTERESIS FLOOR (property 3): items the previous auto volume covered
-    // are kept whole, so ADDING an object can never take light away from
-    // something that was already lit (gi.cliff's live table).
-    //
-    // It applies to every fit this function actually COMPUTES — which, since
-    // the memo above, is one per content: the volume it reads is the one
-    // adopted for the PREVIOUS content, which is exactly the question the floor
-    // asks ("did this change take light away from something already lit?").
-    const bool havePrev = mProbeFitVolumeValid;
-    const Ogre::Vector3 prevMin = mProbeFitVolume.getMinimum();
-    const Ogre::Vector3 prevMax = mProbeFitVolume.getMaximum();
-    const auto coveredByPrev = [&](const Ogre::Aabb &a) {
-        if (!havePrev) return false;
-        const Ogre::Vector3 mn = a.getMinimum(), mx = a.getMaximum();
-        return mn.x >= prevMin.x && mn.y >= prevMin.y && mn.z >= prevMin.z &&
-               mx.x <= prevMax.x && mx.y <= prevMax.y && mx.z <= prevMax.z;
-    };
-
-    std::vector<float> w(n, 1.0f);
-    // How far into the ramp each item is, kept because the SLAB CLIP below has
-    // its own, shorter ramp over the same axis (round-2 review F2).
-    std::vector<float> ramp(n, 0.0f);
-    bool anyTrimmed = false;
-    for (size_t i = 0; i < n; ++i) {
-        const float t = (std::log(extents[i] / scale) - logStart) / logSpan;
-        if (t <= 0.0f) continue;                                  // content: w = 1
-        const float c = std::min(t, 1.0f);
-        w[i] = 1.0f - (c * c * (3.0f - 2.0f * c));                // smoothstep
-        if (coveredByPrev(all[i])) { w[i] = 1.0f; continue; }     // already lit: keep it whole
-        ramp[i] = c;
-        if (w[i] < 1.0f) anyTrimmed = true;
-    }
-    if (!anyTrimmed) return adopt(all);   // the common case: the plain union, untouched
-
-    // THE CONTENT CORE: every item at its weight, an outlier collapsing towards
-    // its own centre rather than vanishing. Continuous in w by construction —
-    // and GEOMETRICALLY so, for the same reason the final morph below is: a
-    // linear collapse leaves 2.4% of a 200-unit ground still measuring 5 units,
-    // which would then define the "content" it is supposed to be excluded from.
-    // kCoreFloor is a FRACTION of the item's own size rather than an absolute,
-    // so the shape of the ramp does not depend on the scene's units.
-    static const float kCoreFloor = 1e-3f;
-    Ogre::Vector3 coreMin(1e30f), coreMax(-1e30f);
-    for (size_t i = 0; i < n; ++i) {
-        const Ogre::Vector3 c = all[i].mCenter;
-        const float shrink = std::pow(kCoreFloor, 1.0f - w[i]);
-        const Ogre::Vector3 h = all[i].mHalfSize * shrink;
-        coreMin.makeFloor(c - h); coreMax.makeCeil(c + h);
-    }
-    // THE REGION an outlier is trimmed into: the core plus half of itself
-    // again, so the floor a scene stands on keeps the patch under (and around)
-    // the content and loses only the empty acres.
-    static const float kRegionGrow = 0.5f;
-    const Ogre::Vector3 grow = (coreMax - coreMin) * (kRegionGrow * 0.5f);
-    const Ogre::Vector3 regionMin = coreMin - grow, regionMax = coreMax + grow;
-
-    // THE CONTENT PATCH — what a SUPPORTING SLAB is clipped to (round-2 review
-    // F2). It is the union of the items that are NOT outliers at all (w == 1),
-    // i.e. the content itself, grown by a fraction of ITS OWN size — and that
-    // is the whole point of computing it separately from the core above: the
-    // core contains the collapsed outlier, so it carries the SLAB's own size
-    // into the answer (a 1 m cube on a 200 m ground resolved to a 2 m patch and
-    // on a 50 m ground to a 15 m one — the same scene, three answers). Nothing
-    // below reads the slab's extent.
-    //
-    // THE MARGIN IS A FRACTION OF THE CONTENT'S SMALLEST EXTENT, and that
-    // choice is measured rather than tasteful. A patch that ends exactly on the
-    // content's own boundary takes the floor's bounce away with the acres: on a
-    // bare scene — one 2 m crate on the default ground, the case
-    // scripting.e2e.live_texture_pixels photographs — the crate's lit surface
-    // reads 83 of 255 with a volume its own size, 162 at twice it, 179 at four
-    // times and 220 with the whole 46 m the old fit gave it (GI off reads 83,
-    // i.e. at its own size the bounce contributes NOTHING). So the patch has to
-    // reach a real distance past the content, and the honest scale for "how far
-    // does a floor's bounce matter" is the content's own SMALLEST dimension —
-    // its height, for anything standing on the ground — not its footprint,
-    // which would grow a room's patch by the width of the room.
-    //
-    // Half of it, each side: a 2 m crate gets a 4 m patch (162, the bounce back
-    // within a point of what it was) and an 18 m room whose storey is 4.75 m
-    // gets 2.4 m of floor past its walls. Nothing here reads the slab.
-    static const float kSlabPatchMargin = 0.5f;    // x the content's smallest extent, a side
-    Ogre::Vector3 contentMin(1e30f), contentMax(-1e30f);
-    bool haveContent = false;
-    for (size_t i = 0; i < n; ++i) {
-        if (w[i] < 1.0f) continue;
-        contentMin.makeFloor(all[i].getMinimum());
-        contentMax.makeCeil(all[i].getMaximum());
-        haveContent = true;
-    }
-    Ogre::Vector3 patchMin = coreMin, patchMax = coreMax;
-    if (haveContent) {
-        const Ogre::Vector3 csize = contentMax - contentMin;
-        const float reach = kSlabPatchMargin *
-                            std::max(std::min(std::min(csize.x, csize.y), csize.z), 1e-4f);
-        patchMin = contentMin - Ogre::Vector3(reach);
-        patchMax = contentMax + Ogre::Vector3(reach);
-    }
-    // THE GEOMETRIC BLEND between two boxes, by `k` (0 = a, 1 = b): sizes
-    // interpolated in LOG space and centres linearly, which is exactly what the
-    // outlier morph below does and for the reason stated there (a linear blend
-    // of a 2-unit box and a 200-unit one spends almost all of its travel near
-    // the large end). Shared so the two paths cannot drift apart.
-    const auto blendBoxes = [](const Ogre::Vector3 &amn, const Ogre::Vector3 &amx,
-                               const Ogre::Vector3 &bmn, const Ogre::Vector3 &bmx, float k) {
-        Ogre::Vector3 omn, omx;
-        for (size_t ax = 0; ax < 3u; ++ax) {
-            const float ac = 0.5f * (amn[ax] + amx[ax]), ah = 0.5f * (amx[ax] - amn[ax]);
-            const float bc = 0.5f * (bmn[ax] + bmx[ax]), bh = 0.5f * (bmx[ax] - bmn[ax]);
-            const float eps = 1e-4f;
-            const float c = ac + (bc - ac) * k;
-            const float h = std::exp(std::log(std::max(ah, eps)) * (1.0f - k) +
-                                     std::log(std::max(bh, eps)) * k);
-            omn[ax] = c - h; omx[ax] = c + h;
-        }
-        return std::make_pair(omn, omx);
-    };
-
-    std::vector<Ogre::Aabb> out;
-    out.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-        const Ogre::Vector3 mn = all[i].getMinimum(), mx = all[i].getMaximum();
-        if (w[i] >= 1.0f) { out.push_back(all[i]); continue; }
-        // WHAT THE GROUND SUPPORTS, AND NO MORE (UNPIN-1's measurement, lane
-        // ENGINE-4 item 5). An oversized item that is a SLAB — a self-relative
-        // shape test of this ONE item, and the only thing read here: no
-        // position, no size constant, no world origin — is
-        // the thing the rest of the scene stands on. Its extent past the
-        // content is empty ground, and lighting it costs resolution: on the
-        // three shipped rooms the morph below left the 100 m default ground
-        // measuring +-20.6 m around an 18 m room (41.3 m of volume at 0.32 m
-        // per voxel, with visible cone-trace banding), +-18.3 around 24, and
-        // +-32.5 around 48 — roughly twice the room, every time, and exactly
-        // the room once the ground was hidden.
-        //
-        // So a slab contributes on its BROAD axes only where the content is:
-        // clipped to the content core, which is the same box the trim region
-        // below is grown from. Its THIN axis is kept whole, because that is the
-        // surface itself — the floor stays in the volume, it just stops
-        // reaching past the walls. Non-slab outliers (a big prop, an imported
-        // vehicle) keep the geometric morph: they are content, not scenery.
-        size_t thin = 3u;
-        for (size_t ax = 0; ax < 3u; ++ax)
-            if (giIsSlab(all[i], ax) &&
-                (thin == 3u || all[i].mHalfSize[ax] < all[i].mHalfSize[thin]))
-                thin = ax;
-        if (thin != 3u) {
-            Ogre::Vector3 smn = mn, smx = mx;
-            for (size_t ax = 0; ax < 3u; ++ax) {
-                if (ax == thin) continue;
-                smn[ax] = std::max(smn[ax], patchMin[ax]);
-                smx[ax] = std::min(smx[ax], patchMax[ax]);
-                if (smn[ax] > smx[ax]) {                  // no overlap: a point at the patch
-                    const float c = std::min(std::max(all[i].mCenter[ax], patchMin[ax]), patchMax[ax]);
-                    smn[ax] = smx[ax] = c;
-                }
-            }
-            // CONTINUOUS AT THE RAMP ENTRANCE (round-2 review F2). Clipping a
-            // slab the instant its weight leaves 1 would be a cliff of exactly
-            // the kind the trim was rewritten to remove: a floor sitting near
-            // kOutlierSoftStart would snap between WHOLE and FOOTPRINT when one
-            // prop is added, and that snap is a GI brightness jump plus a full
-            // re-voxelise. So the clip has its own ramp over the FIRST QUARTER
-            // of the trim's — geometric, like every other blend here — and by
-            // the time an item is a quarter of the way to "pure scenery" it is
-            // the footprint, which is where every real ground plane already is
-            // (the 100 m default ground in an 18 m room sits at 0.62 of the
-            // trim ramp, and on a bare 100 m ground under one 2 m crate at
-            // 0.41). The width is a MEASURED choice, not a taste: at a quarter
-            // the ramp a 50 m ground under that same crate sat at 0.16, i.e.
-            // inside the blend, and answered 5.53 m where the 100 m and 200 m
-            // grounds both answered 2.23 — the slab size leaking back in
-            // through the blend, which is the very thing the patch removes. A
-            // tenth puts every one of them past the blend and leaves the
-            // transition continuous, which is what it is for.
-            static const float kSlabClipRamp = 0.1f;
-            const float k = std::min(ramp[i] / kSlabClipRamp, 1.0f);
-            const float kb = k * k * (3.0f - 2.0f * k);           // smoothstep
-            const auto blended = blendBoxes(mn, mx, smn, smx, kb);
-            out.push_back(Ogre::Aabb::newFromExtents(blended.first, blended.second));
-            continue;
-        }
-        // The trimmed box...
-        Ogre::Vector3 tmn = mn, tmx = mx;
-        tmn.makeCeil(regionMin);  tmx.makeFloor(regionMax);
-        for (size_t ax = 0; ax < 3u; ++ax)
-            if (tmn[ax] > tmx[ax]) {                 // wholly outside the region
-                const float c = all[i].mCenter[ax];  // ...keep it as a point there
-                tmn[ax] = tmx[ax] = std::min(std::max(c, regionMin[ax]), regionMax[ax]);
-            }
-        // ...morphed back towards the whole one by w. The SIZE is interpolated
-        // GEOMETRICALLY, not linearly, and that is not decoration: this
-        // interpolates between a 2-unit box and a 200-unit one, and a linear
-        // blend spends most of its travel near the large end (at w = 0.02 a
-        // linear blend of 200 still measures 4 units of ground, i.e. twice the
-        // content). Geometrically the RATIO moves smoothly instead, which is
-        // exactly the quantity "no order-of-magnitude collapse" is about —
-        // measured on the ground-plus-N-cubes table, the same step went from
-        // 6.5x to 1.1x. Centres move linearly: they are bounded by the region
-        // either way, and a geometric mean of a coordinate is meaningless.
-        Ogre::Vector3 fmn, fmx;
-        for (size_t ax = 0; ax < 3u; ++ax) {
-            const float tc = 0.5f * (tmn[ax] + tmx[ax]), th = 0.5f * (tmx[ax] - tmn[ax]);
-            const float fc = all[i].mCenter[ax],         fh = all[i].mHalfSize[ax];
-            const float c = tc + (fc - tc) * w[i];
-            const float eps = 1e-4f;
-            const float h = std::exp(std::log(std::max(th, eps)) * (1.0f - w[i]) +
-                                     std::log(std::max(fh, eps)) * w[i]);
-            fmn[ax] = c - h; fmx[ax] = c + h;
-        }
-        out.push_back(Ogre::Aabb::newFromExtents(fmn, fmx));
-    }
-    return adopt(out);
-}
-
 // THE GEOMETRY SIGNATURE (audit D4; ENGINE-UPGRADE-U4 stage 3: ORDER-FREE AND
 // INCREMENTAL). Each GI item contributes one term — FNV-1a over its id and its
 // world box quantised to a 64th of its OWN size — and the signature is their SUM
@@ -2729,272 +2172,6 @@ void PhotonComponent::computeGiGeometrySignature() const {
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - tSig).count();
 }
 
-void PhotonComponent::noteProbeFitVolume(const Ogre::Aabb &fitted, bool automatic) {
-    mProbeFitVolume = fitted;
-    // THE FLOOR ONLY REMEMBERS A REAL POPULATION, and this qualifier is the
-    // difference between a useful hysteresis and a broken heuristic.
-    //
-    // A scene with ONE GI item has nothing to be an outlier against, so
-    // giItemBounds keeps it whole and the volume is that object — for the
-    // DEFAULT EDITOR SCENE that object is the ground, and the volume is a
-    // thousand units across. Recording that as "what is already lit" would
-    // protect the ground for the rest of the session: every cube the user then
-    // added would be lit inside a 1000-unit voxel volume, which is the state
-    // the trimming exists to prevent (caught by scripting.e2e.gi_bounds, which
-    // measured exactly that: extent 1088 where it expects < 30).
-    //
-    // So the floor guarantees the narrower, honest thing: ONCE A SCENE HAS
-    // CONTENT, adding more content can never collapse its lit volume. The very
-    // first object to appear in an empty-but-for-scenery scene legitimately
-    // re-centres the volume onto it, and that is the heuristic working.
-    mProbeFitVolumeValid = automatic && mGiLastItemCount >= 2u;
-    // THE MEMO IS NOT TOUCHED HERE, and that is the load-bearing half: every
-    // re-solve is a teardown followed by a build, and the teardown comes
-    // through this function with `automatic` false (the zero volume at the top
-    // of rebuildGi). Dropping the memo there made the "unchanged content" test
-    // fail on every re-solve — measured on a Showroom 2 open, which fits the
-    // SAME 16-item signature seven times — so the floor read its own output
-    // again and the volume grew 48.10 -> 56.62. The memo is keyed on the
-    // content and nothing else, because nothing else changes the answer.
-}
-
-bool PhotonComponent::probeRegionPinned() const {
-    const Vec3 &a = mGi.testProbeRegionMin, &b = mGi.testProbeRegionMax;
-    return a.x != b.x || a.y != b.y || a.z != b.z;
-}
-
-// THE CEILING ON THE AUTOMATIC PROBE REGION, kProbeGridFitMax (SMOKE_FIX S14 /
-// LIGHTING_PIPELINE_AUDIT L4.1; renamed by D4-PHOTON-TIERS). A PLACEMENT
-// HEURISTIC PENDING A9 — never a lighting volume.
-//
-// WHAT IT IS FOR: a scene that is one kilometre-wide ground plane has nothing to
-// trim (one item is no population), so without a ceiling its probe grid spreads
-// eighteen probes 346 m apart, nine of them under a solid floor. The ceiling
-// holds the region to a 64 m window, IN METRES and not per cell, so a tier
-// switch never moves where the probes stand. The window is CENTRED ON THE
-// CONTENT (giContentCentre: the mean of the centres of the items that fit inside
-// the ceiling, i.e. everything that is not scenery), then slid to stay inside
-// the union. It never touches a suite's pinned region.
-//
-// WHAT IT IS NOT: the camera-centred probe window A9 owes (walk out of this window
-// and there are no probes, only the cones and the sky).
-bool PhotonComponent::giContentCentre(float maxEdge, Ogre::Vector3 &centre) const {
-    Ogre::Vector3 sum(0.0f);
-    size_t n = 0;
-    for (const auto &kv : mScene.nodeRecords()) {
-        const Ogre::Item *item = kv.second.item;
-        if (!item || !(item->getVisibilityFlags() & kGiGeometryBit) || (item->getVisibilityFlags() & kMovableBit)) continue;
-        if (kv.second.probeGridExcluded) continue;
-        ++mGiAabbReads;
-        Ogre::Item *it = const_cast<Ogre::Item *>(item);   // (cached after the scene graph, as giItemBounds)
-        const Ogre::Aabb a = mScene.boxesCurrent() ? it->getWorldAabb() : it->getWorldAabbUpdated();
-        const Ogre::Vector3 size = a.getSize();
-        if (std::max(std::max(size.x, size.y), size.z) > maxEdge) continue;   // scenery
-        sum += a.mCenter;
-        ++n;
-    }
-    if (!n) return false;
-    centre = sum / float(n);
-    return true;
-}
-
-void PhotonComponent::clampProbeRegion(Ogre::Vector3 &mn, Ogre::Vector3 &mx) const {
-    // A constant, and `testProbeGridFitMax` a suite's lever over it (negative =
-    // this value). Nothing a user can reach varies it.
-    static const float kProbeGridFitMax = 64.0f;
-    const float maxEdge = mGi.testProbeGridFitMax < 0.0f ? kProbeGridFitMax
-                                                       : mGi.testProbeGridFitMax;
-    if (!(maxEdge > 0.0f)) return;
-    const Ogre::Vector3 size = mx - mn;
-    if (size.x <= maxEdge && size.y <= maxEdge && size.z <= maxEdge) return;
-
-    Ogre::Vector3 centre = (mn + mx) * 0.5f;
-    Ogre::Vector3 content;
-    if (giContentCentre(maxEdge, content)) centre = content;
-
-    const float half = maxEdge * 0.5f;
-    for (size_t ax = 0; ax < 3u; ++ax) {
-        if (mx[ax] - mn[ax] <= maxEdge) continue;
-        float lo = centre[ax] - half, hi = centre[ax] + half;
-        if (lo < mn[ax]) { lo = mn[ax]; hi = lo + maxEdge; }   // slide, never shrink
-        if (hi > mx[ax]) { hi = mx[ax]; lo = hi - maxEdge; }
-        mn[ax] = std::max(lo, mn[ax]);
-        mx[ax] = std::min(hi, mx[ax]);
-    }
-}
-
-bool PhotonComponent::computeProbeRegion(Ogre::Vector3 &mn, Ogre::Vector3 &mx) const {
-    const Vec3 &a = mGi.testProbeRegionMin, &b = mGi.testProbeRegionMax;
-    if (probeRegionPinned()) {
-        mn = Ogre::Vector3(std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z));
-        mx = Ogre::Vector3(std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z));
-        return true;
-    }
-    const std::vector<Ogre::Aabb> items = giItemBounds();
-    if (items.empty()) return false;
-    mn = Ogre::Vector3(1e30f); mx = Ogre::Vector3(-1e30f);
-    for (const Ogre::Aabb &aabb : items) {
-        mn.makeFloor(aabb.getMinimum());
-        mx.makeCeil(aabb.getMaximum());
-    }
-    clampProbeRegion(mn, mx);
-    // THE MARGIN IS ONE CELL AT THE TIER'S FINEST DENSITY (P1a's one-cell slack):
-    // the region's extent over the resolution of the tier's innermost cascade
-    // (giQualityFacts — 64 at Low and Medium, 128 at High and Epic, the densities
-    // the deleted single volume used, so no placement moved with it). A surface
-    // lying exactly on the union's face stays inside the region. It is small on
-    // purpose — an over-inflated region moves the probe's parallax hit far enough
-    // from the cone hit that `getPccVctBlendWeight` hands the pixel to the cone
-    // and the probe reflection vanishes (gi.pcc_bounds: the old 10 % margin killed
-    // the reflection between 1.0 and 1.3 units).
-    const float kProbeRegionMarginDivisions =
-        float(std::max(giQualityFacts(mGi.quality).cascades[0].resolution, 1));
-    const Ogre::Vector3 size = mx - mn;
-    Ogre::Vector3 margin = size / kProbeRegionMarginDivisions;
-    // Degenerate axes (a single ground plane is flat in Y) get a real one from
-    // the scene's own scale rather than a magic constant.
-    const float maxExtent = std::max(std::max(size.x, size.y), size.z);
-    const float floorMargin = std::max(maxExtent / kProbeRegionMarginDivisions, 1e-3f);
-    for (size_t a = 0; a < 3u; ++a) margin[a] = std::max(margin[a], floorMargin);
-    mn -= margin; mx += margin;
-    return true;
-}
-
-// THE ONE SHAPE READING LEFT IN THIS FILE (ENGINE-4 item 5's ground clip).
-//
-// An item is a SLAB for an axis when it is at least this many times broader on
-// BOTH other axes than it is thick on this one. Self-relative, so it is
-// scale-free and population-free: nothing about the rest of the scene can make
-// a floor stop being a floor, and nothing here reads a position, a count or a
-// world origin. Its ONE caller is `giItemBounds`, which clips an oversized slab
-// to the content it supports — a statement about ONE item's own shape, not
-// about the layout of a scene and not about any enclosure.
-//
-// 2.0 IS MEASURED, not chosen. The two populations it has to separate, taken
-// from the shapes the suites and the shipped samples actually contain:
-//   floors and walls    gi.pcc_bounds' THICK room — a 1.4 m wall over a 5 m
-//                       storey — is the slimmest real one at 3.57; the thin
-//                       rooms are 12.5, a ground plane is hundreds;
-//   everything else     a column or pillar is 1.00 whatever its size (square
-//                       cross-section, by definition), an imported car 1.36,
-//                       a sofa ~1.1.
-// So the honest split is the geometric middle of 1.36 and 3.57, and it costs
-// 1.8x of margin on the slab side and 1.5x on the other.
-//
-// (THE ROOM-MEASURING PROBE RULE THAT USED TO LIVE HERE IS GONE — lane R5-ROOM,
-// 2026-09-15, owner+lead joint decision "no room in any definition", PHOTON_SPEC
-// §13. `computeProbeRegion` read the LAYOUT of a scene's items — facing slabs,
-// covering faces, an enclosed-axis count — to decide both where the probe grid
-// lived and whether it was built at all. No lighting decision may test for a
-// room, an enclosure, a wall or an axis count: the replacement is what each
-// probe SEES, measured from its own captured depth, and it is in `buildPcc`.)
-static const float kSlabAspect = 2.0f;
-static bool giIsSlab(const Ogre::Aabb &a, size_t ax) {
-    const size_t o1 = (ax + 1u) % 3u, o2 = (ax + 2u) % 3u;
-    const float thin  = std::max(a.mHalfSize[ax], 1e-5f);   // a plane has zero
-    const float broad = std::min(a.mHalfSize[o1], a.mHalfSize[o2]);
-    return broad > 0.0f && broad >= kSlabAspect * thin;
-}
-
-// THE PARALLAX SHAPE CANNOT BE BIGGER THAN THE SPACE THE PROBES LIVE IN
-// (FIX WAVE defect A2, 2026-09-07).
-//
-// `PccPerPixelGridPlacement::buildEnd` shrink-fits every probe from ONE 1x1
-// AVERAGED depth value per cube face: `0.5 * fDist / fApproxDist`, where
-// fApproxDist is measured to the region box (OgrePccPerPixelGridPlacement.cpp,
-// processProbeDepth). Averaging one ratio over a 90-degree face is only well
-// behaved when the face sees a wall. Put anything between the probe and the
-// wall — the Grand Showroom's columns, a partition, a parked car — and the
-// average is pulled towards the NEAR object on some faces and towards the
-// FAR wall on others, and the reconstructed box comes out far larger than the
-// room: measured on the shipped Showroom, shapes reaching +-23.68 units in a
-// room spanning +-12.25.
-//
-// Downstream that is not a soft error. `getPccVctBlendWeight` compares the hit
-// the oversized parallax box reconstructs against the VCT cone hit, finds them
-// further apart than the trust window, and hands the pixel to cone tracing —
-// which in an interior is black. The artifact is hard-edged and quantized to
-// the Forward+ cluster grid, because the trust test flips per cluster cell,
-// which is exactly how the owner saw it: black rectangles crawling over the
-// metal as the camera moves.
-//
-// A parallax box larger than the probe REGION is never right — the region IS
-// the space the grid was placed in, i.e. the scene's own fitted box, and a
-// reflection reprojected onto a box bigger than everything the renderer knows
-// about is reprojecting onto nothing. So every fitted shape is clamped into it,
-// per axis. This does not fight the shrink-fit: a shape that fits inside the
-// region is untouched, which is the case for every probe in a plain empty room.
-//
-// IT RUNS AFTER THE DEPTH RULE HAS ALREADY READ THE FIT (R5-ROOM), and that
-// order is load-bearing in both directions: this clamp is what makes an
-// unshrunk box harmless, and it is also what makes an unshrunk box
-// indistinguishable from a shrunk one — so the rule that decides which probes
-// are worth keeping reads the placement's own ratios BEFORE this runs.
-//
-// Ogre's own bookkeeping is respected rather than poked around: the shape is
-// re-published through `CubemapProbe::set`, keeping the probe's camera
-// position, influence AREA, inner region and orientation exactly as the
-// placement left them. It also raises `mDirty`, so the clamped probes
-// re-capture on the next frame, which is what we want anyway.
-//
-// AND THE RE-PUBLISH SAYS SO (lane SKY-FALLBACK-1, second read). `set` used to
-// re-apply its own 1.005 padding to anything it was handed, so this function
-// divided both boxes by a copy of that constant on the way in — a private
-// number copied out of the pin, and a divide-then-multiply round trip that is
-// not even bit-exact. fork 618d95cca (was 0049) gave `set` a `bValuesAlreadyPadded`
-// argument for exactly this: these ARE the probe's own boxes, padding included,
-// so they are handed back as they are and the constant is gone.
-void PhotonComponent::clampProbeShapesToRegion(const Ogre::Aabb &region) {
-    if (!mPcc) return;
-    // The clamp target is the region grown slightly. Clamping to the region
-    // EXACTLY puts a box face on the floor plane the region was pulled in to,
-    // and a parallax ray that leaves a surface lying in its own box face
-    // reprojects at ~zero distance: measured on the Grand Showroom, an exact
-    // clamp stippled the polished floor (min luminance 0.320 -> 0.260 with
-    // visible scan-line noise). Upstream pads its own fit by 1% for the same
-    // reason (OgrePccPerPixelGridPlacement.cpp "// Padding").
-    static const float kClampPad = 1.05f;
-    const Ogre::Aabb padded(region.mCenter, region.mHalfSize * kClampPad);
-    const Ogre::Vector3 rmn = padded.getMinimum(), rmx = padded.getMaximum();
-    const Ogre::CubemapProbeVec &probes = mPcc->getProbes();
-    mProbesClampedToRegion = 0;
-    for (size_t i = 0; i < probes.size(); ++i) {
-        Ogre::CubemapProbe *p = probes[i];
-        const Ogre::Aabb shape = p->getProbeShape();
-        Ogre::Vector3 smn = shape.getMinimum(), smx = shape.getMaximum();
-        Ogre::Vector3 cmn = smn, cmx = smx;
-        cmn.makeCeil(rmn); cmx.makeFloor(rmx);
-        // Degenerate only if the fit ran off the region entirely on some axis.
-        // Keep a real box there rather than an inverted one: the probe's own
-        // camera position is inside the region by construction, so collapsing
-        // onto it is the honest fallback.
-        const Ogre::Vector3 cam = p->getProbeCameraPos();
-        bool changed = false, degenerate = false;
-        for (size_t ax = 0; ax < 3u; ++ax) {
-            if (!(cmn[ax] < cmx[ax])) {
-                const float c = std::min(std::max(cam[ax], rmn[ax]), rmx[ax]);
-                const float h = std::max((rmx[ax] - rmn[ax]) * 0.01f, 1e-3f);
-                cmn[ax] = std::max(c - h, rmn[ax]); cmx[ax] = std::min(c + h, rmx[ax]);
-                degenerate = true;
-            }
-            if (cmn[ax] != smn[ax] || cmx[ax] != smx[ax]) changed = true;
-        }
-        if (!changed) continue;
-        // COUNTED, not just logged (2026-09-07). Every clamp here is a probe
-        // whose depth-readback shrink-fit came back with a box outside the
-        // space the grid was fitted to — i.e. one 1x1 averaged sample per cube
-        // face that meant nothing, which is what a room with anything standing
-        // in it produces. giStatus reports the count so "the fit is degenerate
-        // in this scene" is a number the author can see, instead of a fact
-        // buried behind an environment variable.
-        ++mProbesClampedToRegion;
-        const Ogre::Aabb area = p->getArea();
-        const Ogre::Aabb clamped = Ogre::Aabb::newFromExtents(cmn, cmx);
-        p->set(cam, area, p->getAreaInnerRegion(), p->getOrientation(), clamped,
-               /*bValuesAlreadyPadded*/ true);   // fork 618d95cca (was 0049)
-    }
-}
-
 void PhotonComponent::invalidateGiCaches(const Ogre::Aabb *where, bool geometryVoxelsChanged, GiRegionKind kind) {
     // INSIDE A STRUCTURE EDIT (beginStructureEdit) the cache invalidation and the staged build's rewind are
     // collected and applied once at its end; the changed BOX is noted now, per edit (the cascades each
@@ -3029,8 +2206,6 @@ void PhotonComponent::invalidateGiCachesListed(const Ogre::Aabb &listed) {
 // consumers clear when they spend them, the promoted movers, the boxes the cascades owe (merged
 // in walk order, as the walk used to merge them itself), the AABB reads it reports.
 void PhotonComponent::absorbWalk(const WalkRecord &w) {
-    if (w.probeOnlyChanged) mProbeOnlyChanged = true;
-    if (w.itemsAppeared) mGiItemsAppeared = true;
     mGiAabbReads += w.aabbReads;
     mDragMovers.insert(mDragMovers.end(), w.promoted.begin(), w.promoted.end());
     for (const Ogre::Aabb &box : w.cascadeDirty) {
@@ -3059,7 +2234,7 @@ void PhotonComponent::applyGiInvalidation(bool restartStagedBuild) {
     // The depth-relevant edits the scan cannot see (material parameters, new
     // vertex data) flag their items themselves (noteShadowShapeChanged,
     // updateMeshVertices).
-    if (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid)
+    if (mGi.mode == GiMode::Vct)
         mGiCachesDirty = true;   // VCT never dereferences stale keys: the flush
                                  // rebuilds the whole arm from scratch — or,
                                  // under a cascade chain, marks the cascades the
@@ -3359,7 +2534,7 @@ void PhotonComponent::endDragGesture() {
 bool PhotonComponent::refreshCascadesFast(bool explicitAsk) {
     if (mVctCascades.empty() || !mVctCascades[0].built || !mVctCascades[0].lighting)
         return false;
-    if (mGi.mode != GiMode::Vct && mGi.mode != GiMode::VctPccHybrid) return false;
+    if (mGi.mode != GiMode::Vct) return false;
     // A CHAIN IS NOT A WHOLE ARM WHEN THE REST OF IT IS STILL OWED (fix round
     // item 1's belt). This path keeps a LIVE arm cheap, and a scene that wants an
     // irradiance field and has none is not one. Refusing forces the caller's
@@ -3534,9 +2709,6 @@ bool PhotonComponent::giBuildOwesWork() const { return mGiBuildStage != GiBuildS
 void PhotonComponent::restartStagedProbeBuild() {
     if (mGiBuildStage == GiBuildStage::Idle) return;
     mScene.countProbeBuildRestart();
-    // A grid `buildPccFit` created and `buildPccFinish` never bound is an
-    // orphan the moment we rewind past it (item 2).
-    destroyProbeGrid();
     mGiBuildStage = GiBuildStage::ProbeScout;
     mGiCachesDirty = true;      // the cascades still owe their marks
 }
@@ -3558,19 +2730,6 @@ bool PhotonComponent::stepStagedGiBuild() {
             // (`restartStagedProbeBuild`) walks straight on to the field. The grid's stages go with its bodies (O5).
             mGiBuildStage = GiBuildStage::Field;
             return false;
-        case GiBuildStage::ProbeFit:
-            buildPccFit();
-            // `buildPccFit` deletes the grid when every candidate photographed
-            // nothing (the sky is then the reflection), and there is nothing
-            // left for stage 3 to finish.
-            mGiBuildStage = mPcc ? GiBuildStage::ProbeFinish : GiBuildStage::Field;
-            if (!mPcc) mScene.applyReflectionToAll();
-            return false;
-        case GiBuildStage::ProbeFinish:
-            buildPccFinish();
-            mScene.applyReflectionToAll();
-            mGiBuildStage = GiBuildStage::Field;
-            return false;
         case GiBuildStage::Field: {
             const auto tField = std::chrono::steady_clock::now();
             buildIrradianceField();
@@ -3586,42 +2745,8 @@ bool PhotonComponent::stepStagedGiBuild() {
         return true;
     // A STAGE THAT THREW LEAVES THE MACHINE IDLE WITH AN UNFINISHED ARM, and
     // that is the one state `refreshCascadesFast`'s belt below exists for: the
-    // next flush sees a hybrid with no grid, refuses the cheap path and builds
-    // from scratch.
-    } JAH_CATCH(mError, (destroyProbeGrid(), mGiBuildStage = GiBuildStage::Idle,
-                         mGiCachesDirty = true, true));
-}
-
-void PhotonComponent::noteProbeCollection() {
-    if (!mEngine || !mEngine->armRegistry().on(ArmId::GiPccPlacementLights) || !mSceneMgr) return;
-    ++mPlanLog.pccCollections;
-    mPlanLog.pccCollectLights = unsigned(mSceneMgr->getGlobalLightList().lights.size());
-}
-
-PhotonComponent::PlacementNote::PlacementNote(PhotonComponent &pc, const Ogre::ParallaxCorrectedCubemapAuto *p)
-    : c(pc), pcc(p), on(pc.mEngine && pc.mEngine->armRegistry().on(ArmId::GiPccPlacementLights)),
-      before(pc.mSceneMgr ? pc.mSceneMgr->getGlobalLightList().lights.size() : 0u) {}
-
-void PhotonComponent::notePccPlacement(size_t lightsBefore, const Ogre::ParallaxCorrectedCubemapAuto *pcc) {
-    // What a frame that placed probes AFTER its updateSceneGraph draws with: the light list the scene graph built (a
-    // placement's updateAllDirtyProbes leaves it as it found it — fork) and every placed probe's node where it was
-    // set (CubemapProbe::syncInternalProbe makes it current at once — fork). Root-parented nodes: derived = local.
-    PlanLog &l = mPlanLog;
-    const size_t after = mSceneMgr->getGlobalLightList().lights.size();
-    ++l.pccStages;
-    if (lightsBefore) ++l.pccStagesLit;   // inside a frame, after its scene graph built the list
-    if (after != lightsBefore) ++l.pccLightChanges;
-    l.pccLightsBefore = unsigned(lightsBefore);
-    l.pccLightsAfter = unsigned(after);
-    if (!pcc) pcc = mPcc;
-    if (!pcc) return;
-    for (const Ogre::CubemapProbe *probe : pcc->getProbes()) {
-        const Ogre::SceneNode *node = probe ? probe->getInternalCubemapProbeSceneNode() : nullptr;
-        if (!node) continue;
-        ++l.pccProbes;
-        const float d = (node->_getDerivedPosition() - node->getPosition()).length();
-        l.pccProbeOffsetMax = std::max(l.pccProbeOffsetMax, d);
-    }
+    // next flush refuses the cheap path and builds from scratch.
+    } JAH_CATCH(mError, (mGiBuildStage = GiBuildStage::Idle, mGiCachesDirty = true, true));
 }
 
 void PhotonComponent::applyPendingGi() {
@@ -3665,7 +2790,7 @@ void PhotonComponent::applyPendingGiDeferrable() {
     GiRegion region(RegionKind::Graphics);   // Photon's compute work is made inside the GI region
     // THE NEXT GI STEP'S GRAPHICS INPUTS (ENGINE-UPGRADE-ASYNC-3 stage 1): the conversions, the
     // partitions and the rows the Compute region of the next frame reads — prepared here, in order.
-    if (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid) {
+    if (mGi.mode == GiMode::Vct) {
         [this]() { JAH_TRY { prepareGiInputs(); } JAH_CATCH(mError, ); }();   // JAH_CATCH returns
     }
     Ogre::HlmsManager *hm = mRoot->getHlmsManager();
@@ -3733,7 +2858,7 @@ void PhotonComponent::applyPendingGiFlush() {
         ~StageFlag() { f = false; }
     } stageFlag(mGiStageBuild, stage);
     JAH_TRY {
-        if (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid) {
+        if (mGi.mode == GiMode::Vct) {
             // A STRUCTURAL CHANGE UNDER THE CHAIN IS NOT A CHAIN REBUILD (G1).
             // A spawn, a hide, a delete, a mobility flip and a preset apply all
             // arrive here through `invalidateGiCaches`, and all of them used to
@@ -3849,31 +2974,9 @@ void PhotonComponent::applyForwardClustered(float minDistance, float maxDistance
     // was re-armed here until IR was deleted — PHOTON_SPEC E2 (4). Nothing rides
     // the Forward+ object today; this note is the rule for the next thing that
     // does.)
-    mSceneMgr->setForwardClustered(true, 16, 8, 24, 96, kDecalsPerCell, mCubemapProbeSlots,
+    mSceneMgr->setForwardClustered(true, 16, 8, 24, 96, kDecalsPerCell, kCubemapProbeSlotsDefault,
                                    minDistance, maxDistance);
     mFwdPlusMin = minDistance; mFwdPlusMax = maxDistance;
-}
-
-bool PhotonComponent::ensureCubemapProbeSlots(size_t probeCount) {
-    // Quantised, so a grid edit that does not cross a step costs nothing, and
-    // capped, because the buffer is uploaded every frame.
-    Ogre::uint32 want = kCubemapProbeSlotsDefault;
-    while (want < probeCount && want < kCubemapProbeSlotsMax) want *= 2u;
-    if (probeCount > kCubemapProbeSlotsMax) {
-        // Honest about the one case this cannot cover: a user-chosen grid past
-        // the ceiling can still overflow a cell, and the symptom is the black
-        // rectangles this budget exists to remove. Said out loud rather than
-        // discovered again.
-        Ogre::LogManager::getSingleton().logMessage(
-            "Jahshaka GI: " + std::to_string(probeCount) + " probes exceed the Forward+ per-cell "
-            "cubemap budget of " + std::to_string(kCubemapProbeSlotsMax) +
-            "; cells that see more than that will drop probes (dark patches on reflective "
-            "surfaces). Use a smaller probe grid.");
-    }
-    if (want <= mCubemapProbeSlots) return false;   // monotonic: never pay the recompile twice
-    mCubemapProbeSlots = want;
-    applyForwardClustered(mFwdPlusMin, mFwdPlusMax);
-    return true;
 }
 
 // THE FORWARD+ LIGHT CENSUS (fix 8 / F-F2) — and an honest statement of what it
@@ -3921,7 +3024,7 @@ void PhotonComponent::noteGiCamera(const Ogre::Vector3 &camPos, bool driverStere
     // dirty flush rather than mutated: `resolveCascadeTable` reads this.
     if (driverStereo != mGiDriverStereo) {
         mGiDriverStereo = driverStereo;
-        if (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid) {
+        if (mGi.mode == GiMode::Vct) {
             mGiChainShapeDirty = true;
             mGiCachesDirty = true;
         }
@@ -3936,7 +3039,7 @@ void PhotonComponent::noteGiCamera(const Ogre::Vector3 &camPos, bool driverStere
     // frame's tracking updates, once per frame, inside applyPendingGi's
     // try/catch.
     if (firstCamera && mGiCascadeAwaitingCamera &&
-        (mGi.mode == GiMode::Vct || mGi.mode == GiMode::VctPccHybrid))
+        (mGi.mode == GiMode::Vct))
         mGiCachesDirty = true;
 }
 
@@ -4254,234 +3357,6 @@ bool PhotonComponent::takeGiBrickMask(int cascade, GiBrickMask &out) {
     return out.available;
 }
 
-// THE PROBE UPDATE BUDGET (FIX WAVE B2) — what replaced P5a's "keep the nearest
-// N probes live for ever".
-//
-// The budget is a RATE: `GiParams::updateBudget` probe re-captures per frame,
-// spent on the probes that need them most. Three things make that work, and all
-// three are corrections to the shipped dynamic-probe design:
-//
-//  1. mDirty ONLY, never setStatic. Upstream's collect rule is
-//     `( areaLS.contains( trackedPos ) && !mStatic ) || mDirty`
-//     (OgreParallaxCorrectedCubemapAuto.cpp:328-346), so raising the PUBLIC
-//     mDirty field is sufficient on its own — the same field
-//     updateAllDirtyProbes uses, cleared by updateRender after the capture.
-//     Flipping mStatic was not: `setStatic` runs `switchInternalProbeStaticValue`,
-//     which destroys and recreates the probe's INTERNAL scene node in the other
-//     memory manager (F9). Probes therefore stay static for their whole lives
-//     and nothing reparents anything.
-//
-//  2. mNumIterations = 1 on EVERY probe (set once, in buildPcc). In automatic
-//     mode it is not an iteration count: above 1 a dirty probe renders in
-//     `updateExpensiveCollectedDirtyProbes`, which wraps EACH probe in its own
-//     `_beginFrameOnce`/`_endFrameOnce`; at 1 it renders inline in `updateRender`
-//     with the frame's other workspaces. A budgeted probe wants the second.
-//
-//  3. A STALE SET, so the budget is a guarantee and not a heuristic — and so a
-//     still scene costs NOTHING (ENGINE_CACHE_POLICY_SPEC P1, 2026-09-12). Every
-//     probe carries "stale: owes a capture". Inputs mark it (staleProbeGrid,
-//     with a reason — the invalidation table, spec §3: a GI rebuild or re-solve,
-//     geometry moving or appearing, a light or material or sky or ambient or fog
-//     change, time-varying content); the budget spends itself on stale probes
-//     only, and with nothing stale it spends nothing. So every probe re-captures
-//     within ceil(probes / budget) frames OF A CHANGE, whatever the priority
-//     prefers — the property gi.budget pins — and the priority (staleness x
-//     proximity x covers-a-moved-AABB) only decides the ORDER of the catch-up:
-//     the probes the viewer is looking at and the ones a moving object is
-//     inside come first.
-//
-//     WHAT IT REPLACED: the sweep used to REFILL itself whenever it emptied, so
-//     one probe re-captured every frame of a still scene, for ever — 131 draws
-//     and 19.3 ms a frame on the Showroom (spec §1), for a picture that could
-//     not change. That refill was also, silently, the only thing that ever
-//     brought reflections round after a material, sky or light-colour edit —
-//     nothing invalidated a probe on any of them — which is why the refill and
-//     the missing invalidations (P7) went out together.
-//
-//     v1 STALES THE WHOLE GRID per input, a mover included: indoors every
-//     parallax shape contains everything (the A2 clamp), so area or shape
-//     locality would discriminate nothing; v2 can add it for open fields.
-//
-// Called once per scene per frame, from the AUTHORITATIVE view only (F7): the
-// engine picks one on-screen view per scene in renderOneFrame, because two views
-// sharing a scene used to drive the tracker twice a frame with two different
-// camera positions — which is both double the probe work and a priority that
-// depends on view order.
-void PhotonComponent::updateProbeBudget(const Ogre::Vector3 &camPos) {
-    const Ogre::CubemapProbeVec &probes = mPcc->getProbes();
-    const size_t n = probes.size();
-    if (mProbeSlots.size() != n) mProbeSlots.assign(n, ProbeSlot());
-    const int budget = std::max(0, mGi.updateBudget);
-    mProbeUpdatesPerFrame = std::min(budget, int(n));
-    if (!n || !budget) return;          // paused: nothing dirtied, nothing scanned
-
-    if (mScene.ensureGiWalk(walkInputs())) absorbWalk(mScene.giWalk());
-
-    // THE INPUTS THIS PASS CAN SEE FOR ITSELF (the rest arrive through the
-    // setters: setLight, setPbrMaterial, setSky, attach/detach/visibility ...).
-    // Geometry the probes capture that moved or arrived since the last scan —
-    // GI geometry and unlit geometry alike — is out of date in every probe
-    // that can see it, which in v1 is all of them.
-    // WHAT MOVED THIS FRAME, CAPTURED BEFORE THE FLAGS ARE CLEARED (DRAG-1
-    // round 2, F3). `mGiMovedBoxes` holds GI geometry only; a PROBE-ONLY item —
-    // unlit geometry the probe faces capture but the voxels do not, an image
-    // plane, a backdrop card — reports through `mProbeOnlyChanged` instead, and
-    // it stales the grid exactly the same way. Reading the boxes alone made a
-    // dragged image plane look like a STILL scene to the gesture rule below, so
-    // it spent a capture on every frame of the drag, which is the whole defect.
-    const bool movedThisFrame = !mScene.giWalk().movedBoxes.empty() || mProbeOnlyChanged;
-    if (movedThisFrame || mGiItemsAppeared)
-        staleProbeGrid(GiStaleReason::Moved);
-    // (An ARRIVAL is not motion and does not arm the gesture: a thing that
-    // appears once is an event the probes should answer. It is still deferred
-    // while a gesture is running — it arrived into one — and the ceiling below
-    // bounds how long that can last.)
-    mGiItemsAppeared = mProbeOnlyChanged = false;
-
-    // ---- THE MOTION DEFERRAL (DRAG-1, REFLECT F3) -------------------------
-    // A PHOTOGRAPH OF A MOVING BOX IS OUT OF DATE BEFORE IT IS DISPLAYED, and
-    // this frame's move stales it again on the next frame: during a drag the
-    // budget bought one 512-square six-face HDR capture per frame — each with
-    // `shadows JahshakaProbeShadowNode recalculate` on every face, so both of
-    // the Mirror Room's point lamps re-rendered their probe-kind cubes six
-    // times over — and every one of those captures was invalidated by the
-    // frame after it. The work is not merely wasted: it is the bulk of the
-    // measured 5-6 fps while the teapot is dragged.
-    //
-    // So the SPEND waits for the content to hold still. What does NOT wait is
-    // the RECORD: `staleProbeGrid` above has already marked every slot, and
-    // `framesSinceUpdate` keeps counting below, so the sweep guarantee keeps
-    // its shape — every stale probe is re-captured within ceil(probes/budget)
-    // frames OF THE CONTENT COMING TO REST, instead of within that many frames
-    // of a move that has not finished happening. The picture the user is left
-    // looking at when the drag ends is the same picture; only the frames
-    // during the drag differ, and during the drag the probes were showing a
-    // photograph of somewhere the object no longer is either way.
-    //
-    // THIS IS THE SHIPPED POLICY, NOT A NEW ONE. The probes are the STATIC
-    // environment layer — the comment above says so for time-varying content
-    // (a posing rig, a particle system, a clock-driven material): SSR, the
-    // planar mirrors and the ray arm are what show a moving thing live. A box
-    // that is still moving is exactly that case.
-    //
-    // WHAT IS NOT DEFERRED: staleness from any other input
-    // (`mProbeStaleBeyondMotion` — a light, a material, the sky, an explicit
-    // refresh). A lamp switched on during a drag reaches the probes in the
-    // frame it is switched on.
-    // A SINGLE MOVE IS NOT A GESTURE. A scripted setPosition, a nudge or a
-    // paste has to reach the probes in the frame it happens: nothing can know
-    // at the first move whether a second is coming, and one capture is the
-    // honest price of finding out. So the deferral arms on the SECOND move,
-    // and lifts after kProbeMotionSettleFrames frames with none — a drag costs
-    // exactly that one wasted photograph instead of one a frame.
-    //
-    // "SECOND" IS WITHIN THE SETTLE WINDOW AND NOT ON THE NEXT FRAME, and that
-    // is measured rather than cautious: the editor renders about TWO frames per
-    // document edit during a drag (SMOKE-41: 170 monitor frames for 90 scripted
-    // steps), so the moved boxes arrive on alternate frames and a rule that
-    // wanted two CONSECUTIVE moving frames never fired at all — 59 captures
-    // over a 60-frame drag, i.e. exactly the behaviour it was replacing.
-    if (!movedThisFrame) {
-        if (++mProbeMotionQuietFrames >= kProbeMotionSettleFrames) {
-            mProbeDragActive = false;
-            mProbeMotionRun = 0;
-            mProbeDeferredRun = 0;      // a new gesture starts its ceiling fresh
-        }
-    } else {
-        if (mProbeMotionRun) mProbeDragActive = true;   // a second move, still inside the window
-        mProbeMotionRun = 1;
-        mProbeMotionQuietFrames = 0;
-    }
-    bool deferring = mProbeDragActive && !mProbeStaleBeyondMotion;
-    if (deferring) {
-        // ...WITH A CEILING (DRAG-1 round 2, F4). A drag ends and a keyframed
-        // object in play does not: without this, a motion that never stops is
-        // one endless gesture and the probes would show the pre-motion room for
-        // as long as it lasts. One capture every kProbeDeferredCaptureEvery
-        // frames keeps a long motion live at a bounded price — see the constant
-        // for the arithmetic.
-        if (++mProbeDeferredRun >= kProbeDeferredCaptureEvery) {
-            mProbeDeferredRun = 0;
-            deferring = false;
-        }
-    }
-    if (deferring) {
-        // The queue still ages while it waits, so the order the settle spends
-        // in is the order the wait earned.
-        for (ProbeSlot &sl : mProbeSlots) ++sl.framesSinceUpdate;
-        ++mProbeCapturesDeferred;
-        return;
-    }
-    // TIME-VARYING CONTENT IS FROZEN (REALTIME_REFLECTIONS_SPEC O4 = A, lead
-    // decision 2026-09-12): a posing rig, a particle system, a clock-driven
-    // material or a live texture stales nothing by itself. SSR and planar
-    // reflections show it live; the probes are the static-environment layer.
-
-    // THE CATCH-UP RATE (spec D2) IS THE BUDGET (option A, the shipped answer:
-    // no hitch, progressive — a 32-probe grid catches up in about half a second
-    // at 60 Hz). Option B, a separate faster rate while probes are stale, was a
-    // dead constant at 0 with a branch nobody could reach; raising the rate now
-    // means raising the tier's budget, which is the same number the status
-    // reports (clean-2 lane, 2026-09-13).
-
-    // How much a probe covering something that just moved may jump the queue.
-    // It cannot break the sweep guarantee (it only reorders within one), so the
-    // value is about responsiveness, not correctness.
-    static const float kMovedBoost = 8.0f;
-    const float diag = std::max(mGiProbeRegion.getSize().length(), 1e-3f);
-
-    std::vector<std::pair<float, size_t>> ranked;   // (-score, index): sorts ascending
-    ranked.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-        ++mProbeSlots[i].framesSinceUpdate;
-        if (!mProbeSlots[i].sweepPending) continue;
-        const float d = (probes[i]->getArea().mCenter - camPos).length();
-        const float proximity = 1.0f / (1.0f + d / diag);
-        // The probe's AREA, not its SHAPE. The shape is the parallax box, and
-        // since A2 clamps every one of those into the probe region they all
-        // contain everything — a "covers what moved" test against them would be
-        // true for every probe and would discriminate nothing (measured: the
-        // budget-1 sweep picked a probe on the far side of the room while the
-        // mover sat in front of the mirror). The AREA is the probe's share of
-        // the region, which is exactly "the space this probe is responsible
-        // for", and it is per probe.
-        bool covers = false;
-        for (const Ogre::Aabb &b : mScene.giWalk().movedBoxes)
-            if (probes[i]->getArea().intersects(b)) { covers = true; break; }
-        const float score = float(mProbeSlots[i].framesSinceUpdate) * proximity *
-                            (covers ? kMovedBoost : 1.0f);
-        ranked.emplace_back(-score, i);
-    }
-    const size_t take = std::min(size_t(budget), ranked.size());
-    std::partial_sort(ranked.begin(), ranked.begin() + std::ptrdiff_t(take), ranked.end());
-    // The non-motion debt is paid once the sweep it armed has drained: this
-    // frame spends `take` of `ranked.size()` pending slots, so the last of them
-    // is the frame the flag goes down (and a new non-motion input raises it
-    // again through staleProbeGrid).
-    if (take >= ranked.size()) mProbeStaleBeyondMotion = false;
-    for (size_t k = 0; k < take; ++k) {
-        const size_t i = ranked[k].second;
-        probes[i]->mDirty = true;
-        mProbeSlots[i].sweepPending = false;
-        mProbeSlots[i].framesSinceUpdate = 0;
-        // The slot keeps its reason until the capture is COUNTED
-        // (latchProbeCaptures), which is where the monitor reads it.
-        if (monitor::live())
-            mProbeDirtiedThisFrame.emplace_back(unsigned(i), mProbeSlots[i].staleReason);
-    }
-
-    // (THE DYNAMIC-PROBE RESERVATION LIVED HERE and is DELETED, lane R2.) It
-    // spent up to `GiParams::dynamicProbes` extra captures per frame on the
-    // probes a MOVING object was inside, so that its reflection followed it
-    // frame by frame. Movers are no longer in a probe capture at all
-    // (kMovableBit): the reflection of a moving thing is the per-frame layers'
-    // job — SSR and the planar mirrors — and re-photographing the room because
-    // something walked through it is exactly the cost this program removes
-    // (measured on the alive scene at Epic, where the column was the last
-    // ~3 ms of per-frame probe work). What is left is the sweep above: a
-    // guarantee about every STALE probe, spent at the tier's budget.
-}
-
 // THE MOVEMENT TERM OF THE GI SCHEDULER (FIX WAVE B3; the scheduler's since U0 3c).
 //
 // A quantized hash of every GI item's world AABB, deliberately STATELESS so that
@@ -4580,7 +3455,7 @@ bool PhotonComponent::rebuildVct() {
     // one build and filed a zero-length `gi.rebuild` event in every capture.
     // The teardown still happens — an arm from before must not stay bound.
     if (!mGiCamPosKnown) {
-        mGiLitVolume = mGiProbeRegion = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
+        mGiLitVolume = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
         teardownVct();
         mGiCascadeAwaitingCamera = true;
         return false;                    // nothing was built; see the return contract
@@ -4637,7 +3512,7 @@ bool PhotonComponent::rebuildVct() {
     monitor::EventScope giEvent(MonitorEventKind::GiRebuild, monitor::reasonOf(mLastStaleReason),
                                 "gi.rebuild", "vct");
     // Every early return below leaves "nothing built" showing in giStatus.
-    mGiLitVolume = mGiProbeRegion = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
+    mGiLitVolume = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
     // ALWAYS from scratch - the arm's SHAPE (resolution, cascades, probe grid) is
     // decided here. (The reason this used to give - a voxeliser holding raw Item*
     // and a per-voxeliser material cache - is gone: the feed is the GPU scene and
@@ -7725,730 +6600,6 @@ void PhotonComponent::teardownExtraCascades() {
     mVctCascades.clear();
 }
 
-// THE PLACEMENT'S FIVE PHASES, FILED AS CACHE ROWS (OPEN_COVER_SPEC A(4)).
-// `CacheKind::Probe / "placement"` used to carry a unit count and ms -1 — "the
-// time is already inside the pass records" — which is true of a probe CAPTURE
-// that a compositor pass renders and false of everything else this call does:
-// the scout, upstream's placement fit, the keep/drop readback and the grid's
-// re-create at the real resolution are UI-thread work no pass record can see.
-// Measured on Grand Showroom 2 they are the largest single item in the whole
-// arm, so they get rows with real milliseconds and the capture keeps its -1.
-static void notePlacementPhases(double msScout, double msPlace, double msDrop,
-                                double msRecreate, double msCapture,
-                                unsigned candidates, unsigned kept)
-{
-    if (!monitor::live()) return;
-    monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement.scout",
-                           1u, float(msScout));
-    monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement.fit",
-                           candidates, float(msPlace));
-    monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement.keepDrop",
-                           candidates, float(msDrop));
-    if (msRecreate > 0.0)
-        monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement.recreate",
-                               kept, float(msRecreate));
-    if (msCapture > 0.0)
-        monitor::noteCacheWork(CacheKind::Probe, WorkReason::Build, 0, "placement.capture",
-                               kept, float(msCapture));
-}
-
-// THE PROBE GRID, GONE — out of this scene's binding (and off any host the last
-// pass left it on), then deleted, with every reading that described it put back
-// to "none".
-//
-// TWO CALLERS, and the second is why it is a function (fix round item 2): the
-// "every candidate photographed nothing" path, which always had this code, and
-// `restartStagedProbeBuild`, where a grid that `buildPccFit` CREATED and
-// `buildPccFinish` never bound would otherwise be orphaned — still registered
-// with Root and the CompositorManager2 as a listener by its own `setEnabled`,
-// still holding three 32 px textures, reported by `giStatus().probeCount` with
-// `pccBound` false, and re-captured at 32 px by the budget every frame once
-// something marked it stale.
-void PhotonComponent::destroyProbeGrid() {
-    if (!mPcc) return;
-    forgetGiArms(mRoot->getHlmsManager(), nullptr, nullptr, mPcc);
-    if (mScene.unbindGiPcc(mPcc)) {
-        // This scene's datablocks may take their own sky cube back now.
-        mScene.applyReflectionToAll();
-    }
-    delete mPcc; mPcc = nullptr;
-    mProbeSlots.clear();
-    mProbeUpdatesPerFrame = 0;
-    mPccCaptureSize = 0;
-    mPccHdr = mPccShadowed = false;
-}
-
-// THE PROBE GRID, WHOLE — the three stages back to back, which is the order and
-// the code the single function always ran. Every caller but the streaming flush
-// (OPEN_COVER_SPEC §2 A) uses this, so a complete frame builds the grid exactly
-// as it did before the split.
-void PhotonComponent::buildPcc(const Ogre::Aabb &litVolume) {
-    buildPccScout(litVolume);
-    if (!mPccStageOk) return;
-    buildPccFit();
-    buildPccFinish();
-}
-
-// Milliseconds since the last phase split, and restarts the clock. A member
-// rather than a lambda because the three stages run in three different frames
-// when the build is staged.
-double PhotonComponent::pccPhaseSplit() {
-    const auto now = std::chrono::steady_clock::now();
-    const double ms = std::chrono::duration<double, std::milli>(now - mPccPhaseClock).count();
-    mPccPhaseClock = now;
-    return ms;
-}
-
-// STAGE 1 OF THE PROBE GRID: WHERE IT GOES (OPEN_COVER_SPEC §2 A). One
-// photograph of the space from the middle of the scene's own box, and the
-// knobs the other two stages read. 69-84 ms measured. Leaves mPccStageOk
-// false when the grid cannot be built at all — this stage's only refusal.
-void PhotonComponent::buildPccScout(const Ogre::Aabb &litVolume) {
-    mPccStageOk = false;
-    ++mProbePlacements;
-    mGiStagedVolume = litVolume;
-    for (double &v : mPccPhaseMs) v = 0.0;
-    // BY VALUE, and it has to be: the caller passes `mGiProbeRegion` itself and
-    // this function assigns that member below, so a reference would alias — the
-    // volume every measurement here is relative to would silently become the
-    // answer halfway through (it did: every probe of a pinned room read as
-    // having seen nothing, because its span was divided by the region instead
-    // of by the volume).
-    const Ogre::Aabb aabb = litVolume;
-    // THE PLACEMENT'S PHASES, TIMED (OPEN_COVER_SPEC A(4); lane OPEN-COVER-2a).
-    // `probe placement` reported ONE number and the bundle reported -1, so the
-    // 770 ms this call costs on Grand Showroom 2 could not be attributed to any
-    // of its five phases. Each is a monitor CacheScope of its own — the same
-    // instrument the cascades already carry — so a capture names the phase.
-    mPccPhaseClock = std::chrono::steady_clock::now();
-    // The probe GRID is (re)placed here: every probe workspace in the scene is
-    // destroyed and rebuilt, which is why the monitor re-syncs its listeners
-    // every frame rather than once.
-    if (monitor::live())
-        monitor::noteEvent(MonitorEventKind::ProbeGridBuild, monitor::reasonOf(mLastStaleReason),
-                           "gi.probeGrid");
-    Ogre::CompositorManager2 *cm = mRoot->getCompositorManager2();
-    mPccHdr = mPccShadowed = false;
-    mPccCaptureSize = 0;
-    mProbesDropped = 0;
-    mProbesOverBudget = 0;
-
-    // The slots name probes that are about to be (re)created; the first
-    // updateProbeBudget after the build re-sizes and re-fills them.
-    mProbeSlots.clear();
-    mProbeUpdatesPerFrame = 0;
-    // Our own probe workspace (media/Hlms/Jahshaka/JahshakaPcc.compositor):
-    // per-face scene render + PCC depth compression + IBL specular mips — the
-    // sample's LocalCubemapsProbeWorkspace, with the sample's shadow node behind
-    // a quality gate (P3b) rather than always-on.
-    if (!cm->hasWorkspaceDefinition("JahshakaPccProbeWorkspace")) {
-        Ogre::LogManager::getSingleton().logMessage(
-            "Jahshaka GI: PCC probe workspace missing; hybrid renders as plain VCT");
-        return;
-    }
-    // SHADOWED CAPTURES (REFLECTIONS_ADOPTION_SPEC.md P3b). Two ways this can be
-    // asked for and refused, and neither may take the hybrid down with it: the
-    // shadowed workspace definition could be missing (an old staged media tree),
-    // and the shadow NODE definition could be missing (a headless engine never
-    // builds it — OgreEngine::createShadowNode runs only on the pixels path).
-    // Ogre resolves the pass's shadow node at workspace instantiation and THROWS
-    // when it is absent, so both are checked here, before the instantiation, and
-    // the answer is recorded for giStatus rather than logged and forgotten.
-    //
-    // The node the shadowed workspace names is the PROBE node (OgreView::
-    // kProbeShadowNodeName — the main layout at a quarter of the resolution,
-    // four focused maps at most, an R/2 scratch cube), NOT the view's: Ogre
-    // instantiates a shadow node per workspace and this workspace is
-    // instantiated once per probe, which at the full atlas cost 80 MB per
-    // probe (the numbers are at the constant's declaration).
-    const bool wantShadows =
-        resolveToggle(mGi.probeShadows, giQualityFacts(mGi.quality).probeShadowsDefault);
-    mPccWorkspaceName = "JahshakaPccProbeWorkspace";
-    if (wantShadows) {
-        if (cm->hasWorkspaceDefinition("JahshakaPccProbeWorkspaceShadows") &&
-            cm->hasShadowNodeDefinition(OgreView::kProbeShadowNodeName)) {
-            mPccWorkspaceName = "JahshakaPccProbeWorkspaceShadows";
-            mPccShadowed = true;
-        } else {
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka GI: shadowed probe captures requested but no shadow node is "
-                "defined; capturing unshadowed");
-        }
-    }
-    if (!mGiCamera) mGiCamera = mSceneMgr->createCamera(processUniqueName("giPccCamera"));
-    mGiCamera->setPosition(aabb.mCenter);
-
-    const auto clampProbes = [](int n) { return Ogre::uint32(std::min(std::max(n, 1), 8)); };
-    mPccNumProbes[0] = clampProbes(mGi.pccProbesX);
-    mPccNumProbes[1] = clampProbes(mGi.pccProbesY);
-    mPccNumProbes[2] = clampProbes(mGi.pccProbesZ);
-
-    // ---- WHERE THE PROBES LIVE: ONE PHOTOGRAPH (lane R5-ROOM, 2026-09-15) --
-    //
-    // The probes are about to be spread through a box, and WHICH box decides
-    // the picture. `aabb` is the scene's fitted LIT VOLUME — the content's union
-    // plus a voxel of margin — and that is a box around the GEOMETRY, not
-    // around the space inside it. The two differ by a lot in ordinary scenes,
-    // because a room's floor and ceiling slabs overhang its walls and every
-    // scene stands on a ground. Handing the volume to the placement is
-    // measurably wrong, twice over:
-    //   * gi.probe_inputs' room — an 8 x 5 x 8 interior on a 17.6 m floor, so
-    //     the volume is +-9.07 — puts all four probes of a 2x1x2 grid at +-4.54,
-    //     i.e. INSIDE the wall slabs, each photographing the inside of a wall.
-    //     No probe's fitted shape then covers the middle of the room and the
-    //     mirror there renders BLACK (measured: r 0.004 against 1.000).
-    //   * gi.pcc_bounds' columned room renders 467 of its 1344 metal pixels as
-    //     hard black holes with the region at the volume (+-8.66), 467 at 0.96x
-    //     of it and ZERO at 0.924x — i.e. at the +-8.0 interior. Eight per cent
-    //     of slack brings back the artifact clampProbeShapesToRegion documents.
-    //
-    // THE RULE THAT USED TO COMPUTE THE TIGHT BOX HERE is deleted, not patched:
-    // it measured the scene for a ROOM — facing slabs, covering faces, an
-    // enclosed-axis count — and no lighting decision may do that any more
-    // (PHOTON_SPEC §13, owner+lead joint decision 2026-09-14). So the space is
-    // PHOTOGRAPHED instead, by ONE probe at the centre of the scene's own box,
-    // captured once at 32 px: its six averaged depth values are exactly "how
-    // far is the nearest surface in each direction", `PccPerPixelGridPlacement`
-    // fits its shape from them, and that shape — clamped into the volume — is
-    // where the grid goes. It reads no wall, counts no axis, and knows nothing
-    // about rooms; a room translated across the world measures identically
-    // (gi.probe_open cases 7 and 8).
-    //
-    // TWO THINGS ABOUT THE READING, both measured rather than assumed:
-    //
-    // 1. IT IS TAKEN AS SYMMETRIC ABOUT THE VIEWPOINT — the FURTHER of the two
-    //    readings on each axis sets both faces. A single viewpoint is truncated
-    //    by whatever stands in front of it, and taking its raw box reproduced
-    //    defect A1 exactly (the Mirror Room's free-standing panel: the region
-    //    stopped at the panel's face, the parallax boxes lost the room and the
-    //    mirror went black — measured on gi.pcc_bounds' A1 case and on the
-    //    partitioned hall of gi.probe_open case 10, whose whole -X half was
-    //    lost). The near side of a photograph can only be wrong SHORT — an
-    //    occluder — while the far side saw past it, so the far reading is the
-    //    one that bounds the space. It cannot over-reach: the volume clamps it.
-    //
-    // 2. A GRID OF VIEWPOINTS IS NOT BETTER, it is worse, and three ways of
-    //    combining one were built and measured before this was written. Each
-    //    probe's reading is LOCAL to it, so they cannot be pooled into a
-    //    boundary: the UNION of 27 scout boxes is dragged out by the viewpoints
-    //    standing outside the space (that same room read +-7.30 instead of
-    //    +-3.80, because a probe on the floor's overhang sees floor in the lower
-    //    half of every horizontal face); the MINIMUM is dragged across the scene
-    //    by the ones beyond the far wall (their "+X boundary" sits behind the
-    //    opposite wall); and the MEDIAN mixes readings that are not of the same
-    //    boundary at all (measured: a -X median of +2.02 for a room spanning
-    //    +-3.8). One viewpoint, from the middle, is the honest reading.
-    //
-    // The cost is six 32 px renders — the fit consumes ONE 1x1 AVERAGED TEXEL
-    // per face, so resolution buys nothing above that — measured at 5-10 ms on
-    // this box against 20-150 ms for the real placement, and paid for several
-    // times over by the closing re-capture the placement no longer does (see
-    // buildEnd below). A centre that opens inside something, or a scene with
-    // nothing near it, gives a degenerate or unchanged box and the volume is
-    // kept, which is the honest answer in both cases.
-    Ogre::Aabb region = aabb;
-    {
-        Ogre::ParallaxCorrectedCubemapAuto scoutPcc(
-            Ogre::Id::generateNewId<Ogre::ParallaxCorrectedCubemapAuto>(), mRoot, mSceneMgr,
-            cm->getWorkspaceDefinition("JahshakaPccProbeWorkspace"));
-        Ogre::PccPerPixelGridPlacement scout;
-        scout.setParallaxCorrectedCubemapAuto(&scoutPcc);
-        PlacementNote placementNote(*this, &scoutPcc);   // the guard over the Scout's own PCC (decision 16.3)
-        Ogre::uint32 one[3] = { 1u, 1u, 1u };
-        scout.setNumProbes(one);
-        scout.setFullRegion(aabb);
-        scout.setOverlap(Ogre::Vector3::UNIT_SCALE);
-        scout.setSnapDeviationError(Ogre::Vector3::ZERO);
-        scout.setSnapSides(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
-        const float scoutDiag = aabb.getSize().length();
-        scout.buildStart(kProbeScoutResolution, mGiCamera, Ogre::PFG_RGBA8_UNORM_SRGB,
-                         std::max(0.02f, scoutDiag * 0.001f), std::max(1.0f, scoutDiag * 2.0f));
-        scout.buildEnd(false);
-        if (!scoutPcc.getProbes().empty()) {
-            const Ogre::Aabb saw = scoutPcc.getProbes()[0]->getProbeShape();
-            const Ogre::Vector3 c = aabb.mCenter;
-            Ogre::Vector3 mn = saw.getMinimum(), mx = saw.getMaximum();
-            // Symmetric about the viewpoint, per axis — point 1 above.
-            for (size_t ax = 0; ax < 3u; ++ax) {
-                const float h = std::max(c[ax] - mn[ax], mx[ax] - c[ax]);
-                mn[ax] = c[ax] - h; mx[ax] = c[ax] + h;
-            }
-            mn.makeCeil(aabb.getMinimum());
-            mx.makeFloor(aabb.getMaximum());
-            const Ogre::Vector3 size = mx - mn, whole = aabb.getSize();
-            bool usable = true;
-            for (size_t ax = 0; ax < 3u; ++ax)
-                if (!(size[ax] > 0.05f * std::max(whole[ax], 1e-4f))) usable = false;
-            if (usable) region = Ogre::Aabb::newFromExtents(mn, mx);
-        }
-        scoutPcc.destroyAllProbes();
-    }
-    mPccPhaseMs[0] = pccPhaseSplit();
-    mGiProbeRegion = region;
-    mGiCamera->setPosition(region.mCenter);
-    // Quality -> probe face resolution (the probe render + memory knob), and
-    // the per-scene override that now sits beside it in the World panel
-    // (owner, 2026-09-13 Q4: "yes halve it but add it to the world settings").
-    //
-    // HIGH WAS 512, WAS HALVED TO 256 ON 2026-09-13, AND IS 512 AGAIN (owner,
-    // 2026-09-15, ledger §324, after the rig measured both ends of the trade on
-    // the Mirror Room's chrome sphere). A probe costs 6 faces x size^2 x mips,
-    // so the size is the grid's biggest memory lever: at High/HDR one probe is
-    // 4.0 MiB at 256 and 16.0 MiB at 512 (REFLECTION_PROBE_AUDIT §4.2's table).
-    // What the halving lost was NOT only "detail the specular mip chain blurs
-    // away": mip 0 is what a near-mirror reads, and a chrome sphere in a room
-    // reads it over most of its disc. The rig's measurement of the restore, on
-    // that sphere: +85 % strong reflection edges for +152 MB of VRAM and
-    // +2.5 ms of still-frame GPU (spikes/smoke-2026-09-15/reportB). 1024 was
-    // measured too and refused: +131 % for +1.3 GB and 12.5 ms.
-    //
-    // WHY IT LIVES HERE AND NOT IN STUDIO'S TIER TABLE (lane SSR-2): the tier
-    // table's probeSize column is 0 = "follow this dial" in every row, and a
-    // scene stores the RESOLVED value it was given. Writing 512 into the High
-    // and Epic rows instead would move only scenes authored after the change —
-    // every document already saved carries 0, would keep rendering at 256, and
-    // would additionally read as "Custom" in the World panel because its 0 no
-    // longer matches the tier's 512 (worldmodes::photonDeviations). The dial is
-    // the one place that reaches every scene at once, and it is where Low's 128
-    // and Medium's 256 already live.
-    //
-    // High AND Epic share the 512 row (giQualityFacts), which is exactly the
-    // pair the decision names.
-    //
-    // 0 = follow the dial; anything else is the author's, clamped to a sane
-    // power of two because Ogre sizes the IBL mip chain from it.
-    // From the ONE tier table (`giQualityFacts`), like the cascade chain and
-    // the voxel resolution: 128 at Low, 256 at Medium, 512 at High and Epic.
-    Ogre::uint32 probeRes = giQualityFacts(mGi.quality).probeFaceSize;
-    if (mGi.probeCaptureSize > 0) {
-        unsigned want = unsigned(std::min(std::max(mGi.probeCaptureSize, 64), 1024));
-        unsigned pot = 64u;
-        while ((pot << 1u) <= want) pot <<= 1u;
-        probeRes = pot;
-    }
-    // The REQUEST. What the grid ends up with is read off the bind texture
-    // after it is built (below) — the two are the same number and this line is
-    // the provisional one, so a failure to build reports 0 rather than a size
-    // nothing has.
-    mPccCaptureSize = 0;
-    // HDR PROBES (P3a). The main chain renders PFG_RGBA16_FLOAT (OgreChain.cpp),
-    // so an LDR probe target clamps every value above 1.0 at CAPTURE time — i.e.
-    // before the IBL convolution spreads a highlight across the mip chain, which
-    // is exactly the moment the extra range is worth having. Everything
-    // downstream is format-generic: the DepthCompressor writes its packed depth
-    // into alpha (never sRGB-encoded either way, and more precise as float), and
-    // buildEnd reads it back through TextureBox::getColourAt with the bind
-    // texture's own format. The cost is 2x the probe VRAM, hence the High gate.
-    mPccHdr = resolveToggle(mGi.probeHdr, giQualityFacts(mGi.quality).probeHdrDefault);
-    mPccProbeFormat = mPccHdr ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM_SRGB;
-    const float diag = region.getSize().length();
-    // ...REMEMBERED, because a shadow-atlas rebuild re-creates the probe
-    // workspaces (and so their cameras) without re-placing the grid (G2).
-    mProbeCamNear = std::max(0.02f, diag * 0.001f);
-    mProbeCamFar  = std::max(1.0f, diag * 2.0f);
-    mPccProbeRes = probeRes;
-    mPccStageOk = true;
-}
-
-// STAGE 2 OF THE PROBE GRID: THE PLACEMENT AND THE JUDGEMENT. Upstream's
-// PccPerPixelGridPlacement over every candidate at the scout resolution, then
-// the per-probe keep/drop. 186-316 ms measured, the largest single stage.
-void PhotonComponent::buildPccFit() {
-    PlacementNote placementNote(*this, nullptr);   // the guard (gi.pccPlacementLights): the Fit's buildStart update
-    if (!mPccStageOk) return;
-    Ogre::CompositorManager2 *cm = mRoot->getCompositorManager2();
-    const Ogre::Aabb aabb = mGiStagedVolume;
-    const Ogre::Aabb region = mGiProbeRegion;
-    mPccPhaseClock = std::chrono::steady_clock::now();
-
-    mPcc = new Ogre::ParallaxCorrectedCubemapAuto(
-        Ogre::Id::generateNewId<Ogre::ParallaxCorrectedCubemapAuto>(),
-        mRoot, mSceneMgr, cm->getWorkspaceDefinition(mPccWorkspaceName.c_str()));
-    // THE ENGINE COLLECTS THIS PCC'S DIRTY PROBES (U4 decision 14.3): once a frame after its probe budget, in the
-    // frame's `engine.plan` (OgreScene::collectDirtyProbes) — Ogre's frameStarted collection would run before the
-    // budget dirtied the frame's probes.
-    mPcc->setCollectsExternally(true);
-
-    Ogre::PccPerPixelGridPlacement placement;
-    placement.setParallaxCorrectedCubemapAuto(mPcc);
-    placement.setNumProbes(mPccNumProbes);
-    placement.setFullRegion(region);
-    // PLACEMENT KNOBS (P3c). All three were previously left at the pin's ctor
-    // defaults — overlap 1.5 by inheritance rather than by choice, and the snap
-    // tolerances never touched at all. They are now OURS and set explicitly, so
-    // an upstream default change shows up as a diff instead of as moved probes.
-    // The overlap default is 1.25 (upstream's own sample's value): fewer probe
-    // volumes over each point, which is cheaper on the Forward+ cubemap slots.
-    // Its old workaround value is worth naming — before fork 4d5fbef16 (was 0017), MORE
-    // overlapping probes meant a DARKER reflection (the count division), so a
-    // large overlap was quietly paying for itself in the wrong currency. With
-    // 0017 the choice is purely about blend smoothness.
-    placement.setOverlap(Ogre::Vector3(std::max(0.01f, mGi.probeOverlap)));
-    placement.setSnapDeviationError(Ogre::Vector3(std::max(0.0f, mGi.probeSnapDeviation)));
-    placement.setSnapSides(Ogre::Vector3(std::max(0.0f, mGi.probeSnapSidesMin)),
-                           Ogre::Vector3(std::max(0.0f, mGi.probeSnapSidesMax)));
-
-    const auto tPlace = std::chrono::steady_clock::now();
-    // THE PLACEMENT RUNS AT THE SCOUT'S RESOLUTION (lane SKY-FALLBACK-1; the
-    // debt R5-ROOM recorded). Everything buildStart/buildEnd consume is ONE
-    // 1x1 AVERAGED TEXEL per cube face — the fit's six reaches and fork 618d95cca (was 0047)'s
-    // six ratios are read from the smallest mip — so a placement capture at the
-    // real probe resolution renders 256 or 512 px faces to average them down to
-    // one texel each, for every CANDIDATE, including the ones about to be
-    // dropped. In an open scene that is every probe but a handful. The scout a
-    // few lines above has run at 32 px since R5-ROOM for exactly this reason
-    // and its box agrees with the full-resolution one; this is the same
-    // argument applied to the placement itself.
-    //
-    // AND THE GRID IS RE-CREATED BELOW AT THE REAL RESOLUTION, which is NOT
-    // optional: `buildStart` calls `setEnabled(true, resolution, resolution,
-    // maxNumProbes, format)` and that creates mRenderTarget, mIblTarget AND
-    // mBindTexture — the cube array the SHADER samples — at whatever resolution
-    // it was handed. Placing at 32 px and stopping there leaves every reflection
-    // in the scene at 32 px, at every tier, silently. The re-create is also what
-    // frees the array slices a dropped probe was holding: `destroyProbe` deletes
-    // the object, but the array was sized at `getMaxNumProbes()` here, so the
-    // dropped candidates' slices stayed allocated for the life of the grid.
-    placement.buildStart(kProbeScoutResolution, mGiCamera, mPccProbeFormat,
-                         mProbeCamNear, mProbeCamFar);
-    // buildEnd's CLOSING RE-CAPTURE IS DEFERRED, not skipped (fork 618d95cca (was 0047)'s flag;
-    // second read, 2026-09-15). Upstream ends the fit by re-rendering every
-    // probe, and that render is NOT redundant: `processProbeDepth` re-publishes
-    // each probe through `CubemapProbe::set`, which raises mDirty
-    // unconditionally, and the packed depth in a probe's alpha was encoded
-    // against the FULL REGION while the shader decodes it against the probe's
-    // FITTED SHAPE (Cubemap_piece_all.any) — so the closing capture is exactly
-    // the re-encode, and without it the Auto would also collect every
-    // still-dirty probe in frameStarted and render ALL of them, unbudgeted, in
-    // the next frame. What IS wasted is doing it before the probes this build
-    // is about to throw away have been thrown away, and before their shapes
-    // have been clamped. So it happens below instead, over the survivors, once.
-    placement.buildEnd(false);   // reads probe depth back and re-fits probe shapes
-    mPccPhaseMs[1] = pccPhaseSplit();
-    // ---- WHICH OF THESE PROBES IS WORTH BUILDING (lane R5-ROOM; PHOTON-5) --
-    //
-    // The unit is the PROBE, and the instrument is the probe itself: no
-    // lighting decision may test for a room, an enclosure, a wall or an axis
-    // count (PHOTON_SPEC §13, owner+lead joint decision 2026-09-14). The
-    // placement has just read one averaged depth value per cube face and the
-    // fork hands those six numbers back (kProbeDepthSaturation's note). The
-    // KEEP is the count of faces under the ceiling (kProbeFacesOfGeometry);
-    // the RANK the budget below needs is the box the six measure: on each axis
-    // it reaches
-    //     (H - cam) * ratio(+face) + (H + cam) * ratio(-face)
-    // with H the region's half size and cam the probe's camera in the region's
-    // frame, and the three over the extents of THE VOLUME THE RENDERER LIT,
-    // multiplied, are its volume ratio — the smaller, the more of the world
-    // near it the probe photographed.
-    //
-    // It is per probe, positionless, scale-free, and costs no capture of its
-    // own: the measurement is a by-product of the placement that already ran.
-    // It is read BEFORE `clampProbeShapesToRegion`, and that ordering is the
-    // whole measurement — the A2 clamp pins an unshrunk box back to exactly the
-    // region, and upstream's padding and its two snaps do the same for anything
-    // near it, so the fitted SHAPE cannot tell "saw a wall just inside the
-    // region" from "saw nothing and was snapped back to it". The ratios can.
-    {
-        const Ogre::FastArray<float> &ratios = placement.getProbeDepthRatios();
-        const Ogre::CubemapProbeVec &built = mPcc->getProbes();
-        const Ogre::Vector3 H = region.mHalfSize, W = aabb.getSize();
-        std::vector<Ogre::CubemapProbe *> drop;
-        // The survivors with their volume ratio: the budget below keeps the ones
-        // that saw the MOST (the smallest ratio) when they cannot all fit.
-        std::vector<std::pair<float, Ogre::CubemapProbe *>> keptBy;
-        for (size_t i = 0; i < built.size(); ++i) {
-            if ((i + 1u) * 6u > ratios.size()) break;      // no reading: keep it
-            const float *r = &ratios[i * 6u];
-            const Ogre::Vector3 cam = built[i]->getProbeCameraPos() - region.mCenter;
-            float spanVol = 1.0f;
-            float span[3];
-            for (size_t ax = 0; ax < 3u; ++ax) {
-                // CubemapSide order is PX, NX, PY, NY, PZ, NZ — the positive
-                // face of axis `ax` is 2*ax, the negative 2*ax+1.
-                const float reach = (H[ax] - cam[ax]) * r[ax * 2u] +
-                                    (H[ax] + cam[ax]) * r[ax * 2u + 1u];
-                span[ax] = reach / std::max(W[ax], 1e-6f);
-                spanVol *= span[ax];
-            }
-            // THE KEEP: geometry in at least two directions.
-            int facesOfGeometry = 0;
-            for (size_t f = 0; f < 6u; ++f)
-                if (r[f] < kProbeDepthSaturation) ++facesOfGeometry;
-            const bool keep = facesOfGeometry >= kProbeFacesOfGeometry;
-            if (!keep) drop.push_back(built[i]);
-            else       keptBy.push_back({ spanVol, built[i] });
-        }
-        mProbesDropped = int(drop.size());
-        // THE VRAM BUDGET (PCC-BUDGET-1). The WHOLE grid — array, shadow targets,
-        // cubes — must fit the tier's budget (GiQualityFacts::probeGridBudgetBytes),
-        // so the count is DERIVED from it at this grid's face size, format and
-        // shadowing (giProbeGridBudgetCount). A scene whose placement keeps more
-        // keeps the probes whose faces measured the smallest box (the volume ratio)
-        // and the rest are cut here, before stage 3 sizes the array — with a log
-        // line, not a toast: nothing a user can fix, a budget the tier states.
-        mProbesOverBudget = 0;
-        {
-            const GiQualityFacts facts = giQualityFacts(mGi.quality);
-            const unsigned cap = giProbeGridBudgetCount(facts.probeGridBudgetBytes, mPccProbeRes,
-                                                        mPccHdr, probeShadowBytes());
-            if (keptBy.size() > cap) {
-                std::stable_sort(keptBy.begin(), keptBy.end(),
-                                 [](const std::pair<float, Ogre::CubemapProbe *> &a,
-                                    const std::pair<float, Ogre::CubemapProbe *> &b) {
-                                     return a.first < b.first;
-                                 });
-                for (size_t i = cap; i < keptBy.size(); ++i) drop.push_back(keptBy[i].second);
-                mProbesOverBudget = int(keptBy.size() - cap);
-                Ogre::LogManager::getSingleton().logMessage(
-                    "Jahshaka GI: the probe grid's VRAM budget (" +
-                    std::to_string(facts.probeGridBudgetBytes >> 20) + " MiB at " +
-                    std::to_string(mPccProbeRes) + " px" + (mPccHdr ? " HDR" : "") +
-                    (mPccShadowed ? ", shadowed" : "") + ") holds " + std::to_string(cap) +
-                    " probes: " + std::to_string(mProbesOverBudget) + " of " +
-                    std::to_string(keptBy.size()) +
-                    " that photographed geometry in two directions were cut, ranked by the box "
-                    "their faces measured (the largest first)");
-            }
-        }
-        for (Ogre::CubemapProbe *p : drop) mPcc->destroyProbe(p);
-        if (mPcc->getProbes().empty()) {
-            // NOTHING TO PHOTOGRAPH. No grid, and the sky cubemap goes back onto
-            // every datablock — `reflectionTexFor` hands it back the moment no
-            // grid is bound (OgreMaterials.cpp), and the caller runs
-            // applyReflectionToAll right after this. Cheaper and sharper than a
-            // grid of photographs of the sky, which is the owner's rule
-            // (2026-09-13 Q3) measured per probe instead of per scene.
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka GI: no probe grid — all " + std::to_string(mProbesDropped) +
-                " probes photographed geometry in fewer than two directions, so reflections "
-                "come from the sky and cone tracing");
-            mPccPhaseMs[2] = pccPhaseSplit();
-            notePlacementPhases(mPccPhaseMs[0], mPccPhaseMs[1], mPccPhaseMs[2], 0.0, 0.0,
-                                unsigned(mProbesDropped), 0u);
-            destroyProbeGrid();
-            return;
-        }
-        if (mProbesDropped)
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka GI: " + std::to_string(mProbesDropped) + " of " +
-                std::to_string(mProbesDropped + int(mPcc->getProbes().size())) +
-                " probes saw nothing inside the lit volume and were dropped");
-    }
-    // THE SURVIVORS ARE QUIET UNTIL STAGE 3 BINDS THEM (fix round item 3).
-    //
-    // `buildEnd` re-publishes every probe through `CubemapProbe::set`, which
-    // raises `mDirty` unconditionally, and a probe is born with upstream's
-    // `mNumIterations` of 8. When the three stages ran back to back that state
-    // lived for microseconds; STAGED, it survives to the end of the frame, and
-    // `ParallaxCorrectedCubemapAuto::frameStarted` then collects every dirty
-    // probe and renders all of them — 32 probes x 6 faces of full scene passes
-    // — at the SCOUT's 32 px, for a grid that stage 3 is about to re-create at
-    // the tier's size and capture properly. Pure waste, inside the "fit"
-    // number.
-    //
-    // Cleared here rather than paused: `latchProbeCaptures` writes `mPaused`
-    // every frame from "is anyone looking at this scene", so a pause set here
-    // would be undone before the frame ends. Stage 3's own `set()` raises
-    // `mDirty` again for the one capture that is not waste.
-    for (Ogre::CubemapProbe *p : mPcc->getProbes()) {
-        p->mNumIterations = 1u;
-        p->mDirty = false;
-    }
-    // ...AND THE SURVIVORS' SHAPES ARE CLAMPED, and then the grid is RE-CREATED
-    // at the kept count and the REAL resolution (lane SKY-FALLBACK-1, second
-    // read). Both halves of that sentence are load-bearing:
-    //
-    //   * THE RESOLUTION. `PccPerPixelGridPlacement::buildStart` calls
-    //     `mPcc->setEnabled(true, resolution, resolution, maxNumProbes, format)`
-    //     and `ParallaxCorrectedCubemapAuto::setEnabled` creates mRenderTarget,
-    //     mIblTarget AND mBindTexture — the cube array the SHADER samples — at
-    //     that size. Placing at the scout's 32 px without re-creating therefore
-    //     leaves every probe reflection in the scene at 32 px, silently, at
-    //     every tier: a defect this lane shipped for one round and the second
-    //     read caught. The placement wants 32 px (it consumes one 1x1 averaged
-    //     texel per face); the PICTURE wants the tier's size; so the grid is
-    //     built twice, small then right.
-    //   * THE COUNT. `setEnabled` sizes the array at `getMaxNumProbes()`, the
-    //     CANDIDATE count, and `destroyProbe` frees only the object — so an
-    //     open scene keeping 2 of 18 held 18 slices for the life of the grid
-    //     (~300 MB at High/HDR 512). Re-creating at the kept count is what
-    //     releases them.
-    //
-    // setEnabled(false) keeps the CubemapProbe objects and their published
-    // geometry — it destroys their workspaces, releases their array slices and
-    // drops the three textures — so the survivors are re-armed in place:
-    // initWorkspace re-acquires a slice in the new, smaller array and set()
-    // re-publishes the same camera, area and shape into the internal probe the
-    // acquisition just re-created.
-    //
-    // AND THE RE-PUBLISH IS EXACT, which needed fork 618d95cca (was 0049) (SOURCE):
-    // `CubemapProbe::set` applied its 1.005 padding on EVERY call, so handing a
-    // probe back its own boxes grew them half a percent — measured here as the
-    // probe union leaving the region (gi.pcc_bounds' A2 invariant) and
-    // gi.budget's paused re-capture reading (g-r) +0.259 where it reads +0.380.
-    // The patch adds `bValuesAlreadyPadded`, which every existing caller
-    // defaults to false; this is the one caller that passes true, because these
-    // are the probe's OWN boxes coming back. The clamp therefore still runs
-    // BEFORE this block, exactly where it always did, and the geometry the
-    // shader sees is bit-for-bit what it was.
-    mPccPhaseMs[2] = pccPhaseSplit();
-}
-
-// STAGE 3 OF THE PROBE GRID: THE GRID THE SHADER SAMPLES. The survivors'
-// shapes clamped, the grid re-created at the real resolution, and one closing
-// capture each. 288 ms measured on a 32-probe grid at 512 px.
-void PhotonComponent::buildPccFinish() {
-    PlacementNote placementNote(*this, nullptr);   // the guard (gi.pccPlacementLights): the Finish's update
-    if (!mPccStageOk || !mPcc) return;
-    const Ogre::Aabb region = mGiProbeRegion;
-    const Ogre::uint32 probeRes = mPccProbeRes;
-    const Ogre::PixelFormatGpu probeFormat = mPccProbeFormat;
-    const float diag = region.getSize().length();
-    mPccPhaseClock = std::chrono::steady_clock::now();
-    clampProbeShapesToRegion(region);
-    {
-        const Ogre::CubemapProbeVec &kept = mPcc->getProbes();
-        const Ogre::uint32 keptCount = Ogre::uint32(kept.size());
-        mPcc->setEnabled(false, probeRes, probeRes, keptCount, probeFormat);
-        mPcc->setEnabled(true, probeRes, probeRes, keptCount, probeFormat);
-        for (Ogre::CubemapProbe *p : kept) {
-            const Ogre::Vector3 cam    = p->getProbeCameraPos();
-            const Ogre::Aabb    area   = p->getArea();
-            const Ogre::Vector3 inner  = p->getAreaInnerRegion();
-            const Ogre::Matrix3 orient = p->getOrientation();
-            const Ogre::Aabb    shape  = p->getProbeShape();
-            p->initWorkspace(mProbeCamNear, mProbeCamFar);
-            p->set(cam, area, inner, orient, shape, /*bValuesAlreadyPadded*/ true);
-        }
-    }
-    // THE CAPTURE SIZE IS READ FROM THE TEXTURE, never from the local that asked
-    // for it (second read): the local said 512 while the array was 32 for a
-    // round, and every probe assertion in the suites is a hue check that cannot
-    // see the difference. gi.probe_open asserts this against the tier's size.
-    mPccCaptureSize = mPcc->getBindTexture() ? int(mPcc->getBindTexture()->getWidth())
-                                             : int(probeRes);
-    mPccPhaseMs[3] = pccPhaseSplit();
-    mPcc->updateAllDirtyProbes();
-    mPccPhaseMs[4] = pccPhaseSplit();
-    notePlacementPhases(mPccPhaseMs[0], mPccPhaseMs[1], mPccPhaseMs[2], mPccPhaseMs[3],
-                        mPccPhaseMs[4],
-                        unsigned(mProbesDropped + int(mPcc->getProbes().size())),
-                        unsigned(mPcc->getProbes().size()));
-    // EVERY probe renders in the INLINE stage from now on (B2 point 2). Set once,
-    // here, rather than flipped as probes come and go: in automatic mode this
-    // selects a render stage, not an amount of work, and the budget already
-    // decides how many probes render at all.
-    for (Ogre::CubemapProbe *p : mPcc->getProbes()) p->mNumIterations = 1u;
-    // ONE CAPTURE PER CANDIDATE AT THE SCOUT'S 32 px, PLUS ONE PER SURVIVOR AT
-    // THE REAL RESOLUTION (lane SKY-FALLBACK-1; it was two per CANDIDATE at the
-    // real resolution). Counted as captures either way so a rebuild frame
-    // reports what it cost (GiStatus::probeCapturesLastFrame) — but they are not
-    // the same size: a scout face is 1/64 of a 256 px one and 1/256 of a 512 px
-    // one by pixel count, so the placement's share of a rebuild is now
-    // negligible beside the survivors' one real capture each.
-    mPlacementCapturesThisFrame += int(mProbesDropped + int(mPcc->getProbes().size()) +
-                                       int(mPcc->getProbes().size()));
-    // ...and every probe is STALE all the same: the placement captured before
-    // the grid was bound to HlmsPbs and before this build's irradiance field
-    // existed, so those captures show neither probe reflections nor the DDGI
-    // bounce. The budget re-captures each once, over the next frames.
-    mProbeSlots.assign(mPcc->getProbes().size(), ProbeSlot());
-    staleProbeGrid(GiStaleReason::Rebuild);
-    // THE FORWARD+ PER-CELL PROBE BUDGET MUST HOLD THIS GRID
-    // (EnginePrivate.h kCubemapProbeSlotsDefault has the measurement and the
-    // upstream anchor). Done HERE, right after the probes exist and before the
-    // first frame that shades through them, because a cell that overflows
-    // silently drops probes and paints black rectangles on every reflective
-    // surface it covers.
-    ensureCubemapProbeSlots(mPcc->getProbes().size());
-
-    // The hybrid blend: reflections whose PCC-vs-VCT parallax error is below
-    // minDistance come from the probes (near geometry, sharp), above maxDistance
-    // from cone tracing (far, soft), faded in between. Scaled to the PROBE
-    // REGION now that the region and the lit volume are two different boxes:
-    // what the shader measures (getPccVctBlendWeight -> distToVct) is a
-    // disagreement between two answers about the space the probes cover, so
-    // that space is the right thing to scale it by — not a voxel volume that
-    // may be padded out well past it.
-    //
-    // MEASURED LIMIT, left as a finding rather than tuned away: when the LIT
-    // VOLUME is padded to roughly twice the room (a user typing very generous
-    // bounds rows — the auto path cannot produce it any more), the VCT cone hit
-    // drifts 16+ voxels from the probe's parallax hit and this blend correctly
-    // concludes the two disagree, so probe reflections fade out even though the
-    // probes themselves are placed perfectly. Widening the window to ~32 voxels
-    // restores them, but that is the hybrid abandoning its own judgement, so it
-    // is NOT the default. gi.pcc_bounds' header records the numbers.
-    float minDist = std::max(0.25f, diag * 0.05f);
-    // ...AND THE TEST IS INVERTED WHEN THE PROBES ARE LIVE (P5a). This is the
-    // finding of the dynamic-probe half, and it is not a tuning choice — the
-    // feature does not work at all without it.
-    //
-    // The blend above asks "do the probe and the voxel volume agree about where
-    // this reflection lands?", and hands the pixel to VCT when they do not. That
-    // question assumes both halves are equally current, which is true for a
-    // STATIC grid: both were built from the same scene at the same moment. A
-    // DYNAMIC probe breaks the assumption on purpose. It re-captures the scene
-    // every frame; the voxel volume is only re-voxelized by a full re-solve. So
-    // the instant an object MOVES — which is the only reason to turn dynamic
-    // probes on — the probe knows and the voxels do not, the two disagree
-    // exactly where the movement is, and the disagreement is settled in favour
-    // of the half that is out of date. In a sealed room VCT's specular answer is
-    // black, so the mirror does not merely lag: it goes BLACK precisely where the
-    // moving object should appear.
-    //
-    // MEASURED IN-LANE (gi.dynamic_probes' room; a green slab sliding across the
-    // red wall the mirror reflects; four live probes; the probe grid, the shapes
-    // and the geometry all identical, ONLY this window changing):
-    //     window x1 (shipped static value)   mirror r 0.000 g 0.000   <- black
-    //     window x2, x3, x4, x8, x20         mirror r 0.059 g 1.000   <- the slab
-    // and with the probes STATIC the same slide leaves the mirror at r 1.000
-    // g 0.059, i.e. showing the wall the slab is now covering. The three
-    // readings are the whole argument: static is stale, dynamic-with-the-old-
-    // window is broken, dynamic-with-this-window is right.
-    //
-    // So when any probe is live the window becomes the probe region's own
-    // diagonal, which makes the test always pass INSIDE the region: a probe that
-    // covers the pixel wins, and VCT keeps everything the probes do not cover
-    // (probeFade is 0 there, so nothing changes outside). The rule reads as one
-    // sentence — "the fresher of the two answers wins, and with dynamic probes
-    // on that is always the probe" — which is exactly the judgement the static
-    // case makes in the other direction. Note the sweep above found NO gradient
-    // between x2 and x20: the disagreement is either inside the window or it is
-    // not, so there is no honest number to tune between them and the principled
-    // extreme is the one to take.
-    //
-    // WHAT IT COSTS, stated rather than hidden: rough surfaces inside the region
-    // take their environment from the probes instead of from cone tracing
-    // whenever the budget is live, which is every hybrid scene that has not
-    // paused GI (measured on the same room's floor pixel: 0.000 ->
-    // 0.059/1.000/0.059 when the inversion first came on). The mirror-sharp
-    // pixels do not move.
-    //
-    // THE REFINEMENT THIS IS NOT (recorded, not built — it needs upstream): the
-    // honest version of this rule is PER PROBE, since only the recently
-    // re-captured probes are fresher than the voxels. `pccVctMinDistance` is a
-    // single pass constant, and making it per-probe means a new field in the
-    // probe const buffer plus the shader that reads it — an upstream change on
-    // both sides, which §9 of the spec makes a stop-and-report rather than a
-    // lane decision.
-    //
-    // WHAT THE FIX WAVE CHANGED HERE (B1/B2): the gate used to be the retired
-    // `dynamicProbes > 0` knob, which defaulted to 0, so this inversion was
-    // opt-in and almost nobody saw it. The realtime budget model defaults to 1,
-    // so it is now the SHIPPED look for every hybrid scene that has not paused
-    // GI — and that is stated loudly here, in the panel's tooltip and in the
-    // spec rather than discovered later. The freshness gap it papers over is
-    // narrowed by the probe cache's invalidations (a change re-captures the
-    // probes that can see it, and the lights are re-injected on the cheap
-    // cadence), and the principled per-probe fix is still upstream's to make.
-    if (mGi.updateBudget > 0) minDist = std::max(minDist, diag);
-    mScene.bindGiPcc(mPcc, minDist, minDist * 2.0f);
-    // ...and THIS scene's datablocks drop their manual cubemap now: its passes
-    // make texEnvProbeMap a cube array from here on (OgreSky.cpp, THE ENV-PROBE SLOT HAS ONE OCCUPANT).
-    mScene.applyReflectionToAll();
-}
-
 // ===========================================================================
 // DDGI — PhotonIrradianceField (photon/voxel/) as the diffuse GI layer (GI_UNIFIED_SPEC.md
 // §4 P1; the P0 spike that gates it: spikes/ddgi-vulkan/FINDINGS.md).
@@ -8481,13 +6632,9 @@ void PhotonComponent::buildPccFinish() {
 // converged data, so a light drag never flashes the room black.
 // ===========================================================================
 
-unsigned long long PhotonComponent::probeShadowBytes() const {
-    return mPccShadowed && mEngine ? mEngine->probeShadowNodeBytes() : 0ull;
-}
-
 bool PhotonComponent::ddgiWanted() const {
     // Fed by PhotonVoxelLighting: there is nothing to build without a voxel volume.
-    if (mGi.mode != GiMode::Vct && mGi.mode != GiMode::VctPccHybrid) return false;
+    if (mGi.mode != GiMode::Vct) return false;
     // Auto = the tier's (GiQualityFacts::fieldDefault), resolved here like every
     // other Auto toggle (D4-PHOTON-TIERS deleted the "Auto is OFF so old scenes
     // render as they did" arm).
@@ -8718,7 +6865,7 @@ void PhotonComponent::teardownIrradianceField() {
     if (mPhotonIfd == mIfd) mPhotonIfd = nullptr;
     JAH_TRY {
         mScene.bindGiIfd(nullptr);
-        forgetGiArms(mRoot->getHlmsManager(), nullptr, mIfd, nullptr);
+        forgetGiArms(mRoot->getHlmsManager(), nullptr, mIfd);
         delete mIfd;
     } JAH_CATCH(mError, );
     mIfd = nullptr;
@@ -9060,8 +7207,7 @@ void PhotonComponent::teardownVct() {
     // is about to stop existing, so the stages it still owed describe nothing.
     // STOPPED, not rewound — the caller is tearing the whole arm down and the
     // build that follows starts from the beginning anyway. Every stage is whole,
-    // so there is never half a GPU resource to unwind; the grid this function
-    // deletes below is the same one a rewind would have deleted.
+    // so there is never half a GPU resource to unwind.
     mGiBuildStage = GiBuildStage::Idle;
     // THE DDGI FIELD DIES FIRST (spike §8, verified across all four shapes: GI
     // off under a bound field, a refresh under one, a rebuild over a refreshed
@@ -9070,14 +7216,7 @@ void PhotonComponent::teardownVct() {
     // generation workspace lives in the SceneManager — so it must be gone
     // before either. Unbinding it from HlmsPbs is part of the same call.
     teardownIrradianceField();
-    mGiLitVolume = mGiProbeRegion = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
-    mPccHdr = mPccShadowed = false;
-    mProbeSlots.clear();
-    mProbeUpdatesPerFrame = 0;
-    mProbesClampedToRegion = 0;
-    mPccCaptureSize = 0;
-    mProbesDropped = 0;
-    mProbesOverBudget = 0;
+    mGiLitVolume = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
     // A CHAIN THAT NO LONGER EXISTS OWES NO CASCADE ANYTHING (G1): whatever the
     // dirty path recorded is answered by the build that follows, and carrying it
     // across would mark every cascade of the NEXT chain pending on its first
@@ -9100,13 +7239,10 @@ void PhotonComponent::teardownVct() {
     // THIS SCENE'S PASSES STOP READING ITS ARMS, and any PBS-family host the
     // last pass left them on lets go before the deletes below.
     mScene.bindGiVct(nullptr);
-    mScene.bindGiPcc(nullptr, 1.0f, 2.0f);   // the dists stay what the last grid bound
 
-    forgetGiArms(mRoot->getHlmsManager(), mVctLighting, nullptr, mPcc);
+    forgetGiArms(mRoot->getHlmsManager(), mVctLighting, nullptr);
     // Reverse dependency order, all while the SceneManager is still alive:
-    // PCC (probe workspaces + cubemap textures) -> PhotonVoxelLighting (reads the
-    // voxelizer's textures) -> PhotonVoxelizer (drops its MeshPtr refs).
-    delete mPcc;          mPcc = nullptr;
+    // PhotonVoxelLighting (reads the voxelizer's textures) -> PhotonVoxelizer (drops its MeshPtr refs).
     delete mVctLighting;  mVctLighting = nullptr;
     delete mVctVoxelizer; mVctVoxelizer = nullptr;
     // The Photon chain's cascades 1..N-1 (cascade 0 was the two pointers above,
@@ -9126,14 +7262,13 @@ void PhotonComponent::teardownVct() {
     // on them being exactly that. They are cleared in teardownGi (GI off, or
     // the scene dying), which is the only point at which "this scene's history"
     // really starts again.
-    if (mGiCamera) { mSceneMgr->destroyCamera(mGiCamera); mGiCamera = nullptr; }
     // ...and back ON now that the slot is free again (the mirror of the call in
     // rebuildVct); the roughness-to-LOD map follows (applyReflectionToAll marks it).
     mScene.applyReflectionToAll();
 }
 
 void PhotonComponent::teardownGi() {
-    mGiLitVolume = mGiProbeRegion = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
+    mGiLitVolume = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
     teardownVct();
     // ...and only here: the scene's GI history starts again (B9).
     mGiCascadeAwaitingCamera = false;   // no arm is wanted at all now (F5)
@@ -9142,78 +7277,6 @@ void PhotonComponent::teardownGi() {
     mCascadeDirtyMajority = 0;
     mCascadeFailureLogged = false;
     releaseRegionBuffer();   // the list's GPU buffer (the next close makes it again)
-}
-
-// ---------------------------------------------------------------------------
-// The shadow-atlas rebuild's GI half (SHADOW_TOOLING_SPEC.md risk R3)
-// ---------------------------------------------------------------------------
-// A shadow-node DEFINITION cannot be deleted while anything instantiates it,
-// and the shadowed probe captures do: each PCC probe workspace names
-// JahshakaProbeShadowNode, so the probe arm holds live CompositorShadowNodes
-// exactly like a view's workspace does. Before this
-// existed, changing the shadow resolution with hybrid GI at high quality left
-// those instances pointing at freed definition memory and the next frame died
-// inside Hlms::preparePassHashBase — reproduced as a SEGV by tests/shadow's r3
-// mode. It could only ever fire on a Shadow Quality change; the derived map
-// count (which grows when a lamp is added) would have made it routine.
-//
-// IT USED TO BE THE WHOLE VCT ARM, and that was the defect (PHOTON_SPEC G2 /
-// audit C finding 2). `teardownVct()` + `rebuildVct()` re-voxelised the volume
-// and re-PLACED every probe — thirty-two probes photographed twice,
-// synchronously — because a shadow atlas GREW: on the 3rd, 5th and 9th casting
-// lamp, and on the one-way first-lamp clear flip. Under Photon's cascade chain
-// it was the entire chain as well, N voxelisers from scratch in one frame, for
-// a change that says nothing whatever about where the geometry is.
-//
-// What actually holds the dying shadow-node DEFINITION is the WORKSPACES, one
-// per PCC probe. Those are what must go, and they are all that goes. The
-// voxels, the cascade chain, the probe shapes, the placement's depth fit and
-// the field's converged atlases all survive; the
-// probes' CONTENTS are staled instead, so the ordinary per-frame budget
-// re-captures them a few at a time rather than the placement capturing the
-// whole grid inline.
-bool PhotonComponent::dropGiForShadowRebuild() {
-    // THE SURFACE CACHE IS KEPT (PHOTON-7 stage 5, 5-2): its capture holds no shadow node (the sun term is traced,
-    // ATOM-S3-CARDCAP), and its residency is the readers' demand - a function of what the rays read, not of the camera
-    // where the cache filled - so the drop that re-derived a first-come set is deleted with the first-come set.
-    // The shadowed PCC probes hold live CompositorShadowNodes on the probe
-    // definition, one workspace each.
-    if (!mPcc || !mPccShadowed) return false;
-    JAH_TRY {
-        for (Ogre::CubemapProbe *p : mPcc->getProbes()) p->destroyWorkspace();
-    } JAH_CATCH(mError, false);
-    return true;
-}
-
-void PhotonComponent::recreateGiAfterShadowRebuild() {
-    JAH_TRY {
-        if (mPcc && mPccShadowed) {
-            // The same near/far the placement gave them (buildPcc remembers
-            // them), and the same workspace definition — `initWorkspace` with no
-            // override takes the PCC's own, which is the shadowed one this arm
-            // was built with.
-            for (Ogre::CubemapProbe *p : mPcc->getProbes())
-                p->initWorkspace(mProbeCamNear, mProbeCamFar);
-            // THROUGH THE BUDGET, NOT INLINE. The probes' cubemaps went back to
-            // the pool with their workspaces, so every one of them is empty and
-            // must be re-photographed — but re-photographing them HERE is the
-            // 32-probe, 192-face frame the placement used to pay for. Staled,
-            // the per-frame budget spends them a few at a time and no frame
-            // costs more than an ordinary one (ENGINE_CACHE_POLICY_SPEC P6).
-            mProbeSlots.assign(mPcc->getProbes().size(), ProbeSlot());
-            staleProbeGrid(GiStaleReason::Rebuild);
-            // A PAUSED BUDGET has nothing to spend, and a probe with no picture
-            // at all is worse than a slightly old one — so there, and only
-            // there, the captures happen now, exactly as they did before.
-            if (mGi.updateBudget <= 0) {
-                for (Ogre::CubemapProbe *p : mPcc->getProbes()) p->mDirty = true;
-                for (ProbeSlot &sl : mProbeSlots) sl.sweepPending = false;
-                PlacementNote placementNote(*this, nullptr);   // the guard (gi.pccPlacementLights)
-                mPcc->updateAllDirtyProbes();
-                mPlacementCapturesThisFrame += int(mPcc->getProbes().size());
-            }
-        }
-    } JAH_CATCH(mError, );
 }
 
 // THE CARDS' FRAME (the surface cache is Photon's; the scene's facts come through

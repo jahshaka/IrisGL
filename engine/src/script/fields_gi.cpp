@@ -22,17 +22,8 @@ const Table<GiParams::GiCascadeDesc> &Record<GiParams::GiCascadeDesc>::table()
 const Table<GiParams> &Record<GiParams>::table()
 {
     using G = GiParams;
-    static const Table<G> t({JAH_FIELD(G, mode), JAH_FIELD(G, quality),
-                             JAH_FIELD(G, testProbeRegionMin).in("m"),
-                             JAH_FIELD(G, testProbeRegionMax).in("m"),
-                             JAH_FIELD(G, testProbeGridFitMax).in("m"), JAH_FIELD(G, bounces),
-                             JAH_FIELD(G, pccProbesX).range(1, 8), JAH_FIELD(G, pccProbesY).range(1, 8),
-                             JAH_FIELD(G, pccProbesZ).range(1, 8), JAH_FIELD(G, probeHdr),
-                             JAH_FIELD(G, probeShadows), JAH_FIELD(G, probeCaptureSize).range(0, 1024).in("px"),
-                             JAH_FIELD(G, probeOverlap).atLeast(0.01), JAH_FIELD(G, probeSnapDeviation).atLeast(0),
-                             JAH_FIELD(G, probeSnapSidesMin).atLeast(0),
-                             JAH_FIELD(G, probeSnapSidesMax).atLeast(0),
-                             JAH_FIELD(G, updateBudget).atLeast(0).in("probes/frame"), JAH_FIELD(G, ddgi),
+    static const Table<G> t({JAH_FIELD(G, mode), JAH_FIELD(G, quality), JAH_FIELD(G, bounces),
+                             JAH_FIELD(G, updateBudget).atLeast(0), JAH_FIELD(G, ddgi),
                              JAH_FIELD(G, cascadeCount).range(0, kGiTierMaxCascades), JAH_FIELD(G, cascadeSet),
                              JAH_FIELD(G, cascadeInstanceCap).atLeast(0),
                              JAH_FIELD(G, cascadeVoxelLod), JAH_FIELD(G, dragMoverChannel),

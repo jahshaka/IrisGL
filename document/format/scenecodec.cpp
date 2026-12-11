@@ -149,13 +149,6 @@ Value encodeScene(const ScenePtr &scene, const std::unordered_set<std::string> *
     s.emplace_back("looks", normalizeLookStack(scene->looks));
     s.emplace_back("planarReflectionResolution", Value(scene->planarReflectionResolution));
     s.emplace_back("giUpdateBudget", Value(scene->giUpdateBudget));
-    s.emplace_back("giPccGrid", vec3ToValue(scene->giPccGrid));
-    s.emplace_back("giProbeHdr", Value(probeTriStates().nameOf(scene->giProbeHdr)));
-    s.emplace_back("giProbeShadows", Value(probeTriStates().nameOf(scene->giProbeShadows)));
-    s.emplace_back("giProbeOverlap", f(scene->giProbeOverlap));
-    s.emplace_back("giProbeSnapDeviation", f(scene->giProbeSnapDeviation));
-    s.emplace_back("giProbeSnapSidesMin", f(scene->giProbeSnapSidesMin));
-    s.emplace_back("giProbeSnapSidesMax", f(scene->giProbeSnapSidesMax));
     s.emplace_back("giCascadeInstanceCap", Value(scene->giCascadeInstanceCap));
     s.emplace_back("giCardBudgetTexels", Value(scene->giCardBudgetTexels));
     s.emplace_back("giDragMoverChannel", Value(scene->giDragMoverChannel));
@@ -262,14 +255,6 @@ ScenePtr decodeScene(const Value &member, DecodeReport &report, std::string &why
         scene->planarReflectionResolution = pres <= 0 ? 0 : iris::bound(256, pres, 2048);
     }
     scene->giUpdateBudget = clampI(s, "giUpdateBudget", scene->giUpdateBudget, 0, 512);
-    vec3FromValue(s["giPccGrid"], scene->giPccGrid);
-    if (s["giProbeHdr"].kind() == Kind::String) probeTriStates().valueOf(s["giProbeHdr"].asString(), scene->giProbeHdr);
-    if (s["giProbeShadows"].kind() == Kind::String)
-        probeTriStates().valueOf(s["giProbeShadows"].asString(), scene->giProbeShadows);
-    scene->giProbeOverlap = clampF(s, "giProbeOverlap", scene->giProbeOverlap, 0.01, 8.0);
-    scene->giProbeSnapDeviation = std::max(0.0f, num(s, "giProbeSnapDeviation", scene->giProbeSnapDeviation));
-    scene->giProbeSnapSidesMin = std::max(0.0f, num(s, "giProbeSnapSidesMin", scene->giProbeSnapSidesMin));
-    scene->giProbeSnapSidesMax = std::max(0.0f, num(s, "giProbeSnapSidesMax", scene->giProbeSnapSidesMax));
     scene->giCascadeInstanceCap = clampI(s, "giCascadeInstanceCap", scene->giCascadeInstanceCap, 0, 1 << 20);
     scene->giCardBudgetTexels = clampI(s, "giCardBudgetTexels", scene->giCardBudgetTexels, 0, 1 << 26);
     scene->giDragMoverChannel = clampI(s, "giDragMoverChannel", scene->giDragMoverChannel, 0, 1);

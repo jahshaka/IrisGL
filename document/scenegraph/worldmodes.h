@@ -254,14 +254,14 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 //   tier    technique             voxels             ddgi  DDGI grid  bounces  budget
 //   Low     VCT, 2 cascades       64^3               ON    8192 fit   1        (dial)
 //   Medium  VCT, 4 cascades       64^3               ON    8192 fit   1        (dial)
-//   High    the hybrid            128^3 near, 64^3   ON    8192 fit   1        (dial)
-//   Epic    the hybrid            128^3 near, 64^3   ON    8192 fit   1        (dial)
+//   High    VCT                   128^3 near, 64^3   ON    8192 fit   1        (dial)
+//   Epic    VCT                   128^3 near, 64^3   ON    8192 fit   1        (dial)
 //
-// The hybrid is "VCT + rays" (techniqueLabel): the rays are the reflection at
-// EVERY tier and no tier builds a reflection-probe grid (OLDWAYS-O4).
+// No tier builds a reflection-probe grid (OLDWAYS-O4; its hybrid technique went
+// with the grid's bodies, OLDWAYS-O5): the traced rays are the reflection.
 //
-// Derived columns (not rows): the cascade chain and probe faces/HDR/shadows
-// follow `giQuality` (giQualityFacts / buildPcc); the DDGI grid is the
+// Derived columns (not rows): the cascade chain follows `giQuality`
+// (giQualityFacts); the DDGI grid is the
 // engine's fixed 8192-probe aspect fit (kIfdTotalProbes). The bounce column is ON at every tier: the voxel store
 // converges the series by feedback (PHOTON-7 stage 4), so a count of bounces no longer exists.
 //
@@ -310,10 +310,6 @@ IRIS_DOCUMENT_API int photonDdgi(PhotonTier t);
 /// fieldDefault as it is, so the headset resolves the same.
 IRIS_DOCUMENT_API bool photonFieldAuto(const iris::ScenePtr &scene);
 IRIS_DOCUMENT_API int photonBounces(PhotonTier t);
-/// The probe capture size column (pixels per cube face; 0 = follow the engine's
-/// quality dial). Every tier is 0 today — the column exists so a scene can pin
-/// one, which is the owner's 2026-09-13 Q4 decision.
-IRIS_DOCUMENT_API int photonProbeSize(PhotonTier t);
 /// THE GATHER COLUMN (PHOTON-GATHER-1d): the screen-probe gather at this tier —
 /// the probe stride, the octahedral resolution, the adaptive cap — as a
 /// PROJECTION of the engine's tier table (`giQualityFacts(...).gather`, the
@@ -332,13 +328,11 @@ IRIS_DOCUMENT_API jahshaka::engine::GiGatherFacts photonVrGather(PhotonTier t);
 /// The numbers come from TWO tables and nowhere else: this file's kPhotonTable
 /// (which technique, which quality, how many bounces, the field, the chain) and
 /// the ENGINE's own `jahshaka::engine::giQualityFacts` (what a quality dial
-/// physically is: the cascade chain and its cells, the probe face size, the
-/// HDR/shadow defaults). Nothing here is
+/// physically is: the cascade chain and its cells). Nothing here is
 /// prose about the renderer that a human has to keep in step.
 ///
 /// `photonTierSentence` is one tier in one sentence ("Low: two camera cascades,
-/// 5 m at 64 cubed (0.16 m cells) ... the irradiance field on, 1 bounce, no
-/// reflection probes."); `photonTierSummary` is all four, for a tooltip that
+/// 5 m at 64 cubed (0.16 m cells) ... the irradiance field on, the light bounces, ..."); `photonTierSummary` is all four, for a tooltip that
 /// describes the dial rather than a setting.
 IRIS_DOCUMENT_API std::string photonTierSentence(PhotonTier t);
 IRIS_DOCUMENT_API std::string photonTierSummary();
@@ -361,9 +355,6 @@ IRIS_DOCUMENT_API const std::vector<OffscreenPicture> &offscreenPictures();
 /// distinct resolutions when the chain is on ("64", "64 and 128"), which is
 /// what the quality dial buys.
 IRIS_DOCUMENT_API std::string photonTierVoxelPhrase(PhotonTier t);
-/// The probe cube-face size a tier resolves to, in pixels (the engine's own
-/// quality dial; 0 is never returned).
-IRIS_DOCUMENT_API int photonTierProbeFaceSize(PhotonTier t);
 
 /// THE SSR ROW'S MEANING (D4-PHOTON-TIERS; OLDWAYS-O4): true where the scene's reflections are TRACED - Photon
 /// on, at EVERY tier (the rays are the reflection everywhere and no tier builds a reflection-probe grid). There
@@ -372,11 +363,8 @@ IRIS_DOCUMENT_API int photonTierProbeFaceSize(PhotonTier t);
 /// other value is fed as the tier's trace resolution (GiQualityFacts::reflectTrace). False with no scene.
 IRIS_DOCUMENT_API bool reflectionsTraced(const iris::ScenePtr &scene);
 /// THE TECHNIQUE'S NAME — one source for the World rows, the GI panel and the
-/// docs: 0 "Off", 1 "VCT", 2 "VCT + rays".
+/// docs: 0 "Off", 1 "VCT".
 IRIS_DOCUMENT_API std::string techniqueLabel(int technique);
-/// The one sentence the probe-grid knobs' refusal gives (world.gi's verb, the GI panel's greyed rows): no tier
-/// builds a grid.
-IRIS_DOCUMENT_API std::string probeGridByRaysReason();
 
 /// Applies a Photon state: records the tier, writes each Photon-tiered row's
 /// tier value into its backing field EXCEPT rows the user pinned, and writes

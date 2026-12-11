@@ -974,10 +974,6 @@ private:
         // Arming a reflector derives a world plane and registers a PBS
         // receiver; it is not the kind of call to repeat 60 times a second.
         int planarReflector = -1;
-        // Probe-grid placement exclusion (REFLECTIONS_ADOPTION_SPEC.md P1a.2),
-        // same push-on-change discipline: the engine invalidates its GI caches
-        // when the flag really changes. -1 = never pushed.
-        int probeGridExcluded = -1;
         // MOBILITY (REALTIME_REFLECTIONS_SPEC §3.3, lanes R1/R2): the last
         // RESOLVED answer pushed to the engine, same push-on-change discipline.
         // -1 = never pushed. A flip is a channel change the engine spends on the
@@ -2008,17 +2004,16 @@ private:
     // The GI volume overlay: one node per box, rebuilt only when the reported
     // bounds actually move (a GI rebuild is rare; this sync runs every frame).
     bool mGiVolumeVisible = false;
-    jahshaka::engine::NodeId mGiVolLitNode = 0, mGiVolProbeNode = 0;
-    jahshaka::engine::MeshId mGiVolLitMesh = 0, mGiVolProbeMesh = 0;
-    jahshaka::engine::MaterialId mGiVolLitMaterial = 0, mGiVolProbeMaterial = 0;
-    jahshaka::engine::Vec3 mGiVolLitMin, mGiVolLitMax, mGiVolProbeMin, mGiVolProbeMax;
+    jahshaka::engine::NodeId mGiVolLitNode = 0;
+    jahshaka::engine::MeshId mGiVolLitMesh = 0;
+    jahshaka::engine::MaterialId mGiVolLitMaterial = 0;
+    jahshaka::engine::Vec3 mGiVolLitMin, mGiVolLitMax;
     bool mGiVolBuilt = false;
     /// The visibility last PUSHED to each GI volume box, -1 = never
     /// (MIRROR_SCALE lane). An engine setNodeVisible is a subtree walk, and
     /// both boxes were re-hidden every frame in every scene that never shows
     /// them — which is every scene, until somebody opens the GI overlay.
     int mGiVolLitVisible = -1;
-    int mGiVolProbeVisible = -1;
     // The VR proxies (phase 4): the wearer's LEFT and RIGHT hands, and no head
     // marker (setVrProxies' note). Same shape as the GI boxes above — created
     // on first use, latched visibility, and nothing at all until a session asks

@@ -437,15 +437,6 @@ public:
     // and still receives its GI bounce.
     std::uint32_t lightMask = 0xFFFFFFFFu;
 
-    // PROBE-GRID EXCLUSION (REFLECTIONS_ADOPTION_SPEC.md P1a.2; renamed by
-    // D4-PHOTON-TIERS): "this object must not decide WHERE the reflection-probe
-    // grid is placed" on a machine that does not trace its reflections. It
-    // still voxelizes, bounces light and is photographed; it is only kept out of
-    // the probe grid's placement fit (a placement heuristic pending A9, never a
-    // lighting volume). The ground plane is the case it exists for: 200 units of
-    // it under a 2-unit scene spreads the grid over empty air.
-    bool probeGridExcluded = false;
-
 	mutable std::string guid;
 
     friend class Renderer;
@@ -780,15 +771,6 @@ public:
 
     bool getPlanarReflector() const {
         return planarReflector;
-    }
-
-    void setProbeGridExcluded(bool val) {
-        probeGridExcluded = val;
-        notifyChanged(NodeChange::Flags);
-    }
-
-    bool getProbeGridExcluded() const {
-        return probeGridExcluded;
     }
 
     /// SCENE_STATIC (SPECS/SCENEGRAPH_SPEC.md §6): "this node and everything

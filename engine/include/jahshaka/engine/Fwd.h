@@ -190,7 +190,6 @@ struct PublishedEngineFrame;
 struct CompositorPassInfo;
 struct CompositorNodeInfo;
 struct CompositorWorkspaceInfo;
-struct ProbeInfo;
 struct SnapshotLight;
 struct EngineSnapshot;
 struct GpuSceneEntry;

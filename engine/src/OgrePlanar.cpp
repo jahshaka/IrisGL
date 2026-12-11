@@ -420,7 +420,7 @@ void OgreScene::teardownPlanar() {
         // does not unbind itself: out of this scene's record, and off every host
         // the last pass or hash left it on.
         mGiBinding.planar = nullptr;
-        forgetGiArms(mRoot->getHlmsManager(), nullptr, nullptr, nullptr, mPlanar);
+        forgetGiArms(mRoot->getHlmsManager(), nullptr, nullptr, mPlanar);
         delete mPlanar;   // destroys its cameras through mSceneMgr: must precede it
         mPlanar = nullptr;
         planar::destroyWorkspace(mRoot->getCompositorManager2(), mPlanarWorkspaceDef, mPlanarNodeDefs);

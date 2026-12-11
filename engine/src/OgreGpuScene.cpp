@@ -1932,15 +1932,6 @@ inspect::SceneEcho::GiPlan OgreScene::giPlan() const {
     g.signatureMicros = l.signatureMicros;
     g.boxesMicros = l.boxesMicros;
     g.pickMicros = l.pickMicros;
-    g.pccStages = l.pccStages;
-    g.pccStagesLit = l.pccStagesLit;
-    g.pccLightChanges = l.pccLightChanges;
-    g.pccLightsBefore = l.pccLightsBefore;
-    g.pccLightsAfter = l.pccLightsAfter;
-    g.pccProbes = l.pccProbes;
-    g.pccProbeOffsetMax = l.pccProbeOffsetMax;
-    g.pccCollections = l.pccCollections;
-    g.pccCollectLights = l.pccCollectLights;
     return g;
 }
 

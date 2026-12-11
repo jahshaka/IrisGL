@@ -152,8 +152,7 @@ enum class SkyType : int
 enum class GiMode : int
 {
 	OFF = 0,
-	VCT,
-	VCT_PCC_HYBRID
+	VCT
 };
 
 /// The Photon tier's engine row (jahshaka::engine::GiQuality): Epic is a row
@@ -537,47 +536,14 @@ public:
     /// per-project choice and not a tier row. The engine's own documentation
     /// for it, with the costs on both sides, is GiParams::dragMoverChannel.
     int giDragMoverChannel = 1;
-    /// THE GI UPDATE BUDGET (FIX WAVE B1, 2026-09-07) — probe re-captures the
-    /// renderer may spend per frame, and the single "is GI live?" switch.
-    ///
-    /// It replaces two fields that were asking the same question from opposite
-    /// ends: `giAutoRefresh` (a bool: may the mirror re-solve when the scene
-    /// changes?) and the old `giDynamicProbes` (an int: how many probes stay
-    /// live?).
-    /// Their combination had four states and only two of them meant anything.
-    ///
-    ///   0 = PAUSED. No probe re-captures and nothing auto-re-solves; GI shows
-    ///       whatever it last built until world.refreshGi() asks for more. This
-    ///       is exactly the old `giAutoRefresh = false`.
-    ///   1 = the default, and a realtime editor: one probe's six faces per
-    ///       frame (~2.1 ms Debug at Medium), so a grid of 18 probes is fully
-    ///       refreshed in 18 frames and the probes covering whatever just moved
-    ///       go first.
-    ///   N = spend more per frame for less latency; the cost is linear.
-    ///
-    /// world.settings' `autoRefresh` reports `budget > 0`.
+    /// THE GI UPDATE BUDGET (FIX WAVE B1, 2026-09-07) — the single "is GI live?"
+    /// switch (engine GiParams::updateBudget): 0 = PAUSED (nothing auto-re-solves;
+    /// GI shows whatever it last built until world.refreshGi() asks for more),
+    /// 1 = the default, a realtime editor. world.settings' `autoRefresh` reports
+    /// `budget > 0`.
     int giUpdateBudget = 1;
-    iris::Vec3 giPccGrid;       // hybrid: reflection-probe counts per world axis (1..8 each)
-    // Hybrid probe-capture knobs (REFLECTIONS_ADOPTION_SPEC.md P3). Integrator
-    // knobs, not quality-dial rows: they reach the engine through world.gi only
-    // (SPEC §6 — "the panel stays the quality dial"). The two toggles are
-    // TRI-STATE ints matching jahshaka::engine::GiToggle — -1 auto (derived
-    // from giQuality), 0 off, 1 on — so a scene can pin either without pinning
-    // the whole quality tier.
-    int giProbeHdr = -1;          // HDR probe captures (RGBA16F); auto = High only
-    int giProbeShadows = -1;      // shadowed probe captures; auto = High only
-    float giProbeOverlap = 1.25f; // probe influence overlap (upstream's sample value)
-    /// PROBE CAPTURE SIZE in pixels per cube face, 0 = follow the quality dial
-    /// (128 Low, 256 Medium and High). The hybrid's single biggest VRAM lever:
-    /// a probe costs 6 faces x size^2 x mips, so halving it quarters the grid
-    /// (REFLECTION_PROBE_AUDIT §4.2). A Photon-tiered row, like the technique
-    /// and quality above — setting it in the World panel PINS it.
-    int giProbeCaptureSize = 0;
-    float giProbeSnapDeviation = 0.05f;  // shrink-fit snap-back tolerances: the pin's
-    float giProbeSnapSidesMin = 0.25f;   // own ctor defaults, made explicit and ours
-    float giProbeSnapSidesMax = 0.25f;
     /// DDGI — the irradiance-field diffuse layer (GI_UNIFIED_SPEC.md §4 P1).
-    /// TRI-STATE, like giProbeHdr/giProbeShadows and for the same reason: -1
+    /// TRI-STATE: -1
     /// auto, 0 off, 1 on. The Photon tier (GI_UNIFIED_SPEC P2) RESOLVES it
     /// document-side and writes a concrete 0/1 through, exactly like giMode and
     /// giQuality (services/worldmodes.h — a backing field is always the

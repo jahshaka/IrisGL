@@ -296,9 +296,7 @@ enum class FramePace {
 /// capture running and without reaching into the engine's private types.
 enum class GiArmStage : unsigned char {
     None,
-    ProbeScout,    ///< one photograph of the space, to place the grid in
-    ProbeFit,      ///< the placement over every candidate, then keep/drop
-    ProbeFinish,   ///< clamp, re-create at the real resolution, the closing capture
+    ProbeScout,    ///< the rewind's one step: walks on to Field
     Field          ///< the irradiance field and the volume bookkeeping
 };
 
@@ -359,7 +357,6 @@ struct MonitorRecord {
     // ---- counters (all for THIS frame) ----
     unsigned    draws = 0, batches = 0, instances = 0;
     unsigned long long triangles = 0;
-    unsigned    probeCaptures = 0;      ///< probe cube faces captured
     /// Photon cascade re-voxelisations in THIS frame. The scheduler's contract
     /// is "at most one per frame", and this is what makes that assertable from
     /// a bundle without parsing the `vct.cascadeN` rows out of cacheWork.

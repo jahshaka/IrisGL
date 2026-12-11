@@ -50,17 +50,6 @@ struct CompositorWorkspaceInfo {
     std::vector<CompositorNodeInfo> nodes;
 };
 
-/// One reflection probe, as placed.
-struct ProbeInfo {
-    unsigned index = 0;
-    Vec3     centre, halfSize;
-    /// The probe's parallax SHAPE (what the shader reprojects onto).
-    Vec3     shapeMin, shapeMax;
-    bool     dirty = false;      ///< scheduled to re-capture
-    bool     isStatic = false;   ///< placed as a static (never-swept) probe
-    unsigned resolution = 0;
-};
-
 /// One light, as the engine holds it — with whether the lamp-map cache has it.
 struct SnapshotLight {
     NodeId      node = 0;
@@ -110,7 +99,6 @@ struct EngineSnapshot {
     unsigned textureCount = 0;
     unsigned texturesTruncated = 0;
     std::vector<SnapshotLight> lights;
-    std::vector<ProbeInfo>     probes;
     std::vector<CompositorWorkspaceInfo> workspaces;
 };
 
