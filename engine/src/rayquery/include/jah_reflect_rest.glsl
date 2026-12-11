@@ -20,23 +20,24 @@
 // loses of the running mean and of the moment is carried into the next fold, so neither drifts however many samples it
 // takes (round to nearest drops an increment under half a unit in the last place, and drops it UNEVENLY: 0.71 codes dark
 // at 512 samples, P1).
-// THE STOP (the lead's levers (i) + (ii), the share rule): the accumulator goes on PER TEXEL until ITS OWN standard error
-// (jahRestErrorD: the denoiser space's, the space the filter combines its taps in) is within ITS SHARE for
-// kReflectStopFrames frames, across a window of kReflectStopSamples samples, while the view's stop windows are open
-// (knobs2.z: no reader's work owed, the gather held). A pixel p's displayed SE is sqrt( sum w_i^2 SE_i^2 ) / W_p carried
-// to display codes by its slope (jahDisplayCodes), over the filter's taps (W_p = the centre's 1 + sum w_i; Q_p = sum of
-// the squared weights of those whose answer has a variance): it is under ONE CODE when every such tap's SE is under W_p /
-// sqrt( Q_p ) codes. A texel feeds several pixels, so its share is the MIN over the pixels that read it (the filter's
-// atomic min, binding 51). Then the texel STOPS tracing (R1), and the view holds when every texel has stopped. A texel
-// whose count reaches its 16-bit field is CAPPED - stopped, counted (the hit list's word 3,
-// RayQueryStatus::reflectRestCapped) as the defect reading it is.
+// THE STOP (the settle rebuild's law 5, sub-step C): the accumulator goes on PER TEXEL, and while the view's stop
+// windows are open (knobs2.z: every lower stage settled - no reader's work owed, the gather held; closed, the
+// accumulator goes on and the texel's window closes) the texel is SETTLED when its standard error (law 3, jahRestErrorD,
+// SE^2 = var x 2 / ( 3 W ) x ( 1 + 1 / ( 2 v ) )) is within ITS BAR - max( one display code at its own value, 1 % of
+// its mean: jahRestBarD) - held over a window of kReflectStopSamples samples, with v at least TWICE the window's first
+// sample (the samples before the window then weigh at most v0 ( v0 + 1 ) / ( v ( v + 1 ) ) <= 1 / 4 of the mean);
+// OR it is CAPPED at kReflectRestCap samples since its stop window opened (counted every frame, RayQueryStatus::
+// reflectRestCapped; its SE at the cap, over its bar, published: reflectRestCappedSe). Then the texel STOPS tracing
+// (R1) - it takes no sample, so it cannot move by a code - and the view holds when every texel has stopped.
+// THE BOUND IN FRAMES: a converging texel takes at least one sample a frame (its batch: up to k, the first that needs a
+// record ends it), so every texel has stopped kReflectRestCap frames after the windows opened, plus the active count's
+// read-back (kFramesInFlight frames late): T <= T_open + 1,024 + 3 frames (OgreRayQuery.cpp's hold reads it).
 #ifndef JAH_REFLECT_REST_GLSL
 #define JAH_REFLECT_REST_GLSL
 
-const uint kReflectStopFrames = 8u;
 /// THE STOP's SAMPLES (PHOTON-7 8B, B2's (e) attribution - a LAW CONSTANT): a texel stops only when its standard error
-/// has stayed within its share across a window of at least kReflectStopSamples SAMPLES as well as kReflectStopFrames
-/// frames. A stop's confidence is the samples', not the frames': counted in frames, the same lobe stopped at v = 68 at 4
+/// has stayed within its bar across a window of at least kReflectStopSamples SAMPLES. A stop's confidence is the
+/// samples', not the frames': counted in frames, the same lobe stopped at v = 68 at 4
 /// samples a frame (32 in its window) and ran on to v = 1,296 at 64 a frame, where one bright sample in ~100 lifted its
 /// mean 34 % - the held pictures 9 codes apart (rtreflect.lamp_step_held (e)). S = ln( 1 / delta ) / p, the samples that
 /// see an event of probability p with confidence 1 - delta: delta 0.05, p 0.01 (the measured tail) -> S = 300.
@@ -48,8 +49,11 @@ const float kReflectStopSamples = 300.0;
 /// window: at one bright sample in ~100, each 150-sample half holds ~1.5 tail events, a Poisson count, and their
 /// difference (Skellam) trips the test at K 2 and still at K 4 - the glass's ~660-860 texels restarted their windows and
 /// never stopped (held from 828 with the test off). A light still rising must fool S = 300 samples in a row instead.
-/// The state's v field's ceiling (16 bits, jah_reflect_state.glsl): a texel that reaches it is CAPPED.
-const uint kReflectRestVCap = 65535u;
+/// THE CAP (law 5, S_cap): the samples a texel takes after its stop window opened before it stops as it stands, CAPPED.
+/// 1,024 meets the 1 % bar for sigma / mean <= 0.277 (n_eff = 3 v / 4 = 768: 0.277 / sqrt( 768 ) = 1 %); above it the
+/// residual is read by the published SE. (The state's v field's own ceiling, kJahStateMaxV, caps too: the trace folds
+/// nothing past it.)
+const uint kReflectRestCap = 1024u;
 /// THE REST'S SAMPLE SEQUENCE (commit 8): a rest sample's index is the rest sequence's base (knobs.z at rest) plus the
 /// sample's own number v - per SAMPLE, never per frame, so the k samples of a frame's batch and a dropped record's retry
 /// are each the sequence's next, and a held answer is a function of the scene and the eye.
@@ -166,6 +170,16 @@ float jahDisplayCodes( float L, float seL )
 	// d code / dx = (d code / d ln x) / x, at the table's foot for a value under it
 	const float perX = x > xMin ? jahDisplayLogSlope( log( x ) ) / x : JAH_DISPLAY_LUT( 0 ) / xMin;
 	return perX * JAH_DENOISE_EXPOSURE * max( seL, 0.0 );
+}
+/// THE STOP's BAR (law 5), in the DENOISER space's luma (jahRestErrorD's): ONE DISPLAY CODE at the mean's own value, or
+/// 1 % of the mean's linear luma, whichever is larger - both carried from linear luma by the denoiser space's slope at
+/// the mean (dL / dL_D: an SE_D of 1 / ( codes per unit SE_D ) is one code; 0.01 L / slope is 1 % of L).
+float jahRestBarD( vec3 meanLin )
+{
+	const vec3 m = clamp( meanLin, vec3( 0.0 ), vec3( kMaxRadiance ) );
+	const float L = jahDenoiseLuma( m );
+	const float slope = jahDenoiseSlopeAt( jahDenoiseLuma( jahToDenoise( m ) ) );
+	return max( 1.0 / max( jahDisplayCodes( L, slope ), 1e-12 ), 0.01 * L / slope );
 }
 #endif   // JAH_DISPLAY_LUT
 #endif   // JAH_REFLECT_DENOISE_GLSL

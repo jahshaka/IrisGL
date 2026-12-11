@@ -57,6 +57,7 @@ void main()
 	// any confidence c >= 0.345 (READ_A W3: the 6.2 field's 63.75 left 32 frames for c >= 0.49 only).
 	st.N = ( hasH ? Hn : 0.0 ) + v;
 	st.v = 0u;
-	st.stop = 0u;
+	st.stopped = false;
+	st.capped = false;
 	imageStore( statePrev, ivec3( tc, eye ), uvec4( jahStatePack( st ), 0u, 0u ) );
 }

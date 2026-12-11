@@ -1334,7 +1334,7 @@ constexpr ArmDef kArms[] = {
     { ArmId::ReflectPick, 0.0, 0.0, 16777216.0,
       "THE PICK (PHOTON-7 11-2, the reds' instrument; jahlab pick): 1 + x + 4096 y names a full-resolution pixel - its "
       "trace texel's sample (the direction, the hit, the traced and C2 parts, the NEE, the record) and rest terms (the "
-      "count, the stop, the standard error and its share) a frame, RayQueryStatus::reflectPick. 0 = off." },
+      "count, the stop window, the standard error and its bar) a frame, RayQueryStatus::reflectPick. 0 = off." },
     { ArmId::ColourPick, 0.0, 0.0, 16777216.0,
       "THE COLOUR PICK (BUGS-8; jahlab colourpick): 1 + x + 4096 y names a full-resolution pixel - every colour pass's "
       "fragment there records what built it (the pass-buffer lights, each Forward+ lamp's attenuation, the environment, "

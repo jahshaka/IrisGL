@@ -16,8 +16,10 @@
 //                         31.875 - above the moving MaxFrames 12, so the ceiling binds only a composed rest answer
 //                         (W3): its first moving frame takes min( N c + 1, 12 ) = 12 for any confidence c >= 0.345)
 //       [ 8:23] v         the rest samples the texel's rest mean holds - the rest SEQUENCE index (0 .. 65535)
-//       [24:27] stop      consecutive rest frames the rest mean's standard error stayed under a code (0 .. 15; the texel
-//                         has STOPPED at kReflectStopFrames)
+//       [24]    stopped   the texel's rest has STOPPED (jah_reflect_rest.glsl, the stop: law 5): it takes no sample
+//       [25]    capped    ...and it stopped at the cap (kReflectRestCap samples since its stop window opened), not by
+//                         its standard error - counted every frame (RayQueryStatus::reflectRestCapped)
+//       [26:27]           unused
 //       [28]    resume    this frame the texel RESUMES at rest (a moved instance crossed its ray)
 //       [29]    folded    this frame's VNDF draw was FOLDED above the drawn surface's geometric plane (READ_A W4): its
 //                         density is p( L ) + p( R L ), not the VNDF's - the resolve weighs it so (READ_B Q2)
@@ -34,7 +36,8 @@ struct JahReflectState
 	float hitT;
 	float N;
 	uint  v;
-	uint  stop;
+	bool  stopped;
+	bool  capped;
 	bool  resume;
 	bool  folded;
 	bool  centre;
@@ -43,7 +46,6 @@ struct JahReflectState
 
 const float kJahStateMaxN = 31.875;
 const uint  kJahStateMaxV = 65535u;
-const uint  kJahStateMaxStop = 15u;
 /// The largest distance the fp16 fields hold below their infinity.
 const float kJahStateMaxDist = 65000.0;
 
@@ -54,7 +56,8 @@ JahReflectState jahStateNone()
 	s.hitT = 0.0;
 	s.N = 0.0;
 	s.v = 0u;
-	s.stop = 0u;
+	s.stopped = false;
+	s.capped = false;
 	s.resume = false;
 	s.folded = false;
 	s.centre = false;
@@ -70,7 +73,8 @@ JahReflectState jahStateUnpack( uvec2 w )
 	s.hitT = d.y;
 	s.N = float( w.y & 0xFFu ) * 0.125;
 	s.v = ( w.y >> 8u ) & 0xFFFFu;
-	s.stop = ( w.y >> 24u ) & 0xFu;
+	s.stopped = ( w.y & ( 1u << 24u ) ) != 0u;
+	s.capped = ( w.y & ( 1u << 25u ) ) != 0u;
 	s.resume = ( w.y & ( 1u << 28u ) ) != 0u;
 	s.folded = ( w.y & ( 1u << 29u ) ) != 0u;
 	s.centre = ( w.y & ( 1u << 30u ) ) != 0u;
@@ -83,7 +87,7 @@ uvec2 jahStatePack( JahReflectState s )
 	uvec2 w;
 	w.x = packHalf2x16( vec2( clamp( s.surfDist, 0.0, kJahStateMaxDist ), clamp( s.hitT, 0.0, kJahStateMaxDist ) ) );
 	const uint n = uint( clamp( s.N, 0.0, kJahStateMaxN ) * 8.0 + 0.5 );
-	w.y = n | ( min( s.v, kJahStateMaxV ) << 8u ) | ( min( s.stop, kJahStateMaxStop ) << 24u ) |
+	w.y = n | ( min( s.v, kJahStateMaxV ) << 8u ) | ( s.stopped ? 1u << 24u : 0u ) | ( s.capped ? 1u << 25u : 0u ) |
 		  ( s.resume ? 1u << 28u : 0u ) | ( s.folded ? 1u << 29u : 0u ) | ( s.centre ? 1u << 30u : 0u ) |
 		  ( s.delta ? 1u << 31u : 0u );
 	return w;

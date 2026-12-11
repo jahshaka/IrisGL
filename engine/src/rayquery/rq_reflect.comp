@@ -1496,7 +1496,7 @@ int jahPickSlot( ivec2 tc )
 	const ivec2 px = ivec2( int( w & 4095u ), int( ( w >> 12u ) & 4095u ) );
 	return all( equal( px / scale, tc ) ) ? int( ( w >> 24u ) & 63u ) : -1;
 }
-void jahPickSample( ivec2 tc, JahReflectSample s, uint vNow, uint restStop, bool atRest )
+void jahPickSample( ivec2 tc, JahReflectSample s, uint vNow, bool restStopped, bool atRest )
 {
 	const int slot = jahPickSlot( tc );
 	if( slot < 0 )
@@ -1527,7 +1527,7 @@ void jahPickSample( ivec2 tc, JahReflectSample s, uint vNow, uint restStop, bool
 	jahPick[b + 19u] = floatBitsToUint( s.recGain );
 	jahPick[b + 20u] = floatBitsToUint( s.recDelta.x );
 	jahPick[b + 21u] = vNow;
-	jahPick[b + 22u] = restStop;
+	jahPick[b + 22u] = restStopped ? 1u : 0u;
 	jahPick[b + 23u] = s.recPrim;
 	jahPick[b + 24u] = s.c2Slot;
 	jahPick[b + 25u] = floatBitsToUint( s.c2T );
@@ -1543,10 +1543,10 @@ void jahPickSample( ivec2 tc, JahReflectSample s, uint vNow, uint restStop, bool
 // and the frame's sample `s` - a record, no sample, the sample - or, for a batch that folded its whole count, none.
 void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf, bool ownMoving, float lobeAlpha,
 					EyeImage thisEye, bool atRest, bool restInPlace, bool restBatch, uint batchRays,
-					JahReflectState inPlace, uint restStop, float throwT, JahRestStats rs, uint vNow,
+					JahReflectState inPlace, bool restStopped, float throwT, JahRestStats rs, uint vNow,
 					uint folds, uint consumed, float restT, JahReflectSample s )
 {
-	jahPickSample( tc, s, vNow, restStop, atRest );   // THE PICK (the reds' instrument; nothing unless the arm names tc)
+	jahPickSample( tc, s, vNow, restStopped, atRest );   // THE PICK (the reds' instrument; nothing unless the arm names tc)
 	bool resume;
 	resume = s.resume;
 	const bool centre = s.centre, vndf = s.vndf, folded = s.folded;
@@ -1579,7 +1579,8 @@ void reflectFinish( ivec2 tc, float dist, vec3 world, vec3 origin, vec3 prevSurf
 	st.hitT = restInPlace ? restT : throwT;
 	st.N = restInPlace ? inPlace.N : 0.0;
 	st.v = restInPlace ? vNow : 0u;
-	st.stop = restInPlace && !resume ? restStop : 0u;
+	st.stopped = restInPlace && !resume && restStopped;
+	st.capped = st.stopped && inPlace.capped;
 	st.resume = atRest && resume;
 	st.centre = centre;
 	st.folded = folded;
@@ -1849,7 +1850,7 @@ void main()
 	// pass ran first: G2). From k = 2 the ping-pong does not flip: the frozen history H is the half this pass reads, the
 	// rest mean M the half it writes - in place: this pass folds its batch into it (below), the temporal pass a frame's
 	// sample. A texel whose rest has
-	// STOPPED (its rest mean's standard error under a code for kReflectStopFrames frames: its state's stop count)
+	// STOPPED (settled or capped by the stop's law 5, jah_reflect_rest.glsl: its state's flag)
 	// traces nothing - unless a moved instance crossed its lobe's mean segment this frame (G6): then it RESUMES.
 	const float restK = p.knobs2.x;
 	const bool atRest = restK >= 0.5;
@@ -1857,14 +1858,14 @@ void main()
 	// THE TEXEL'S STATE IN PLACE at rest (its rest half: the counts, the stop, the mean length so far).
 	const JahReflectState inPlace = restInPlace ? jahStateUnpack( imageLoad( stateCur, ivec3( tc, gEye ) ).xy )
 												: jahStateNone();
-	const uint restStop = restInPlace ? inPlace.stop : 0u;
+	const bool restStopped = restInPlace && inPlace.stopped;
 	// THE TILE PASS LISTS each texel still converging (the stop's own state, as the trace reads it) into this frame's
 	// half, and leaves it to the compact pass when last frame's count was within L. The slot is always inside the half
 	// (it holds the grid; `stored` is the invariant, kept), and only a STORED texel leaves the tile pass. On a compact
 	// frame the texel opening a group raises the indirect dispatch to cover it - a group of gl_NumSubgroups slots below
 	// L (the warp mode's), a group of the workgroup's lanes at any slot (the dense mode's): the groups end at the larger,
 	// max( ceil( min( count, L ) / gl_NumSubgroups ), ceil( count / 64 ) ), whatever order the atomics took (atomicMax).
-	if( !kCompactPass && live && p.compact.w > 0.5 && restInPlace && inPlace.v >= 1u && restStop < kReflectStopFrames )
+	if( !kCompactPass && live && p.compact.w > 0.5 && restInPlace && inPlace.v >= 1u && !restStopped )
 	{
 		const uint at = atomicAdd( compactWords[compactHalf], 1u );
 		const bool stored = at < compactCap;
@@ -1881,7 +1882,7 @@ void main()
 		}
 	}
 	bool resume = false;
-	if( live && restStop >= kReflectStopFrames )
+	if( live && restStopped )
 	{
 		const float meanT = inPlace.hitT;
 		const vec3 meanL = reflect( -V, worldN );
@@ -1890,10 +1891,9 @@ void main()
 										   restHitChanged( origin + meanL * meanT, meanR ) );
 		if( !real )
 		{
-			// No sample - and the texel's state is left as it is. A CAPPED texel (its count at the field's ceiling: it
-			// stopped by the cap, not by its standard error) is counted every frame into the hit list's fourth word -
-			// RayQueryStatus::reflectRestCapped, the defect reading (commit 8).
-			if( inPlace.v >= kReflectRestVCap && JAH_HIT_ON )
+			// No sample - and the texel's state is left as it is. A CAPPED texel (it stopped by the cap, not by its
+			// standard error) is counted every frame into the hit list's fourth word - RayQueryStatus::reflectRestCapped.
+			if( inPlace.capped && JAH_HIT_ON )
 				atomicAdd( jahHitBuf[3], 1u );
 			imageStore( reflectSample, ivec3( tc, gEye ), jahRoundHalf( vec4( 0.0 ) ) );
 			photonHit( tc, kPhotonRest );
@@ -2011,19 +2011,14 @@ void main()
 	float restT = restInPlace ? inPlace.hitT : throwT;   // the rest's mean length
 	uint folds = 0u;
 	JahRestStats rs;
-	const float restN = max( p.stereo.w, 1.0 );
 	// (the space the rest folds in, for the write-back's fold of the record runs: one invocation writes it)
 	if( JAH_HIT_ON && all( equal( gl_GlobalInvocationID, uvec3( 0u ) ) ) )
 	{
 		jahHitBuf[5] = floatBitsToUint( gExposure );
-		// THE REST'S SAMPLE LAW's two words (PHOTON-7 11-1c; the final read's M1): zeroed on every frame up to the rest's
-		// 2N, where the temporal pass fills word 9 (the largest need) and from where it raises word 8 (the largest v at a
-		// stop); they hold across the rest (the host's copy of every later frame reads them)
-		if( restK <= 2.0 * restN + 0.5 )
-		{
+		// THE CAPPED TEXELS' LARGEST SE over their bar (word 8, the temporal pass's): zeroed on every frame off rest and
+		// on the rest's first; it holds across the rest (the host's copy of every later frame reads it)
+		if( restK <= 1.5 )
 			jahHitBuf[8] = 0u;
-			jahHitBuf[9] = 0u;
-		}
 	}
 	// THE ACCUMULATOR (jah_reflect_rest.glsl): seeded from the frozen moving history at v = 0, windowed by its count
 	const float restNmov = ownState.N;
@@ -2176,7 +2171,7 @@ void main()
 						const uint qBits = subgroupShuffle( bits, min( ahead + i, gl_SubgroupSize - 1u ) );
 						if( i < mySlots && i < endAt && !batchEnded )
 						{
-							if( consumedHere >= kReflectRestVCap )
+							if( consumedHere >= kJahStateMaxV )
 								endAt = i;
 							else if( ( qBits & 2u ) == 0u )
 								++consumedHere;
@@ -2271,7 +2266,7 @@ void main()
 					const float qT = subgroupShuffle( s.sampleT, q );
 					if( ( qBits & 1u ) != 0u && qOwner == gl_SubgroupInvocationID && !batchEnded )
 					{
-						if( ( qBits & 2u ) != 0u || vNow >= kReflectRestVCap )
+						if( ( qBits & 2u ) != 0u || vNow >= kJahStateMaxV )
 							batchEnded = true;
 						else
 						{
@@ -2302,7 +2297,7 @@ void main()
 				s.photonSource = lastBits >> 5u;
 			}
 			reflectFinish( tc, dist, world, origin, prevSurf, ownMoving, lobeAlpha, thisEye, atRest, restInPlace,
-						   restBatch, batchRays, inPlace, restStop, throwT, rs, vNow, folds, folds + runUsed, restT,
+						   restBatch, batchRays, inPlace, restStopped, throwT, rs, vNow, folds, folds + runUsed, restT,
 						   s );
 			phase = 2u;
 		}

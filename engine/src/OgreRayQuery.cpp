@@ -315,7 +315,7 @@ constexpr unsigned kReflectRestTailDivisor = 8u;
 /// Bindings in rq_reflect.comp's set 0: the trace's fifteen, then the card
 /// read's four (jah_rq_card_bindings.glsl at JAH_CARD_BINDING_BASE 15 — the
 /// card table, the instance table, the Depth and Radiance layers).
-constexpr unsigned kReflectBindings = 64u;
+constexpr unsigned kReflectBindings = 62u;
 constexpr unsigned kReflectCardBinding = 15u;
 /// ...then the hit's geometric normal (PHOTON-CARDS-2 fix round): the per-slot
 /// geometry-row table the TLAS writer fills (19) and the GPU scene's geometry
@@ -377,12 +377,10 @@ constexpr unsigned kReflectScreenBinding = kReflectReferenceBinding + 1u;   // t
 /// the tonemapper scaled the last frame by) - the denoiser space is Lumen's on pre-exposed colour
 /// (jah_reflect_denoise.glsl) - or a stand-in where the multiplier is a constant (ReflectParams::denoiser).
 constexpr unsigned kReflectExposureBinding = kReflectScreenBinding + 3u;
-/// ...and THE REST'S STOP SHARE (51, PHOTON-7 stage 6; jah_reflect_rest.glsl's stop): a trace texel's share of the
-/// one-code display budget - the MIN over the pixels that read it of each one's (r32ui, a positive float's bits, by
-/// the filter's atomic min at rest; all ones = no pixel measured it) - read and reset by the next frame's temporal
-/// pass, which stops the texel when its own standard error is within it. A STATISTIC read for the stop, never colour
-/// fed back.
-constexpr unsigned kReflectShareBinding = kReflectExposureBinding + 1u;
+/// ...and THE STOP WINDOW (51; rq_reflect_temporal.comp restWindow, jah_reflect_rest.glsl's stop - law 5): r32ui a trace
+/// texel and eye - the rest sample count at which the view's stop windows opened for the texel and the one at which its
+/// standard error came within its bar, each plus one (0: closed / not within).
+constexpr unsigned kReflectWindowBinding = kReflectExposureBinding + 1u;
 /// ...and THE REST'S COMPACT LIST (52, PHOTON-7 stage 6, the lead's compact path): a header (the halves' counts, the
 /// compact pass's indirect dispatch, the hit list's record count after the tile pass: kCompactList*) and two halves of
 /// texel indices, each as long as the trace grid - the tile pass lists, in the half of this frame, each texel still
@@ -390,7 +388,7 @@ constexpr unsigned kReflectShareBinding = kReflectExposureBinding + 1u;
 /// texel. A half holds every texel the tile pass can list (DETERMINISM-1: a 16,384-texel half overflowed when the
 /// converging count rose 8,827 -> 83,695 in a frame, and the texels past it were traced by neither pass, which ones by
 /// the atomics' order).
-constexpr unsigned kReflectCompactBinding = kReflectShareBinding + 1u;
+constexpr unsigned kReflectCompactBinding = kReflectWindowBinding + 1u;
 /// ...and THE MOVING SE INSTRUMENT (53, PHOTON-7 stage 6, the lag law's row): a float a trace texel - the temporal pass'
 /// standard error of the texel's moving mean in DISPLAY CODES (its luma variance over its frames, carried through the
 /// denoiser space's slope to the display table) - copied beside the state by the history readback (the arm
@@ -416,14 +414,8 @@ constexpr unsigned kColourPickSlots = 256u, kColourPickWords = 128u;
 /// crosses one of its segments, or a light region or a changed brick lies at one of its hits (rq_reflect.comp).
 constexpr unsigned kReflectRegionsBinding = kReflectPickBinding + 1u;
 constexpr unsigned kReflectBricksBinding = kReflectRegionsBinding + 1u;
-/// ...and THE STOP WINDOW (62, PHOTON-7 8B, B2's (e); rq_reflect_temporal.comp restWindow): r32ui a trace texel and eye -
-/// the rest sample count at which the texel's standard error first came within its share, plus one (0: none open).
-constexpr unsigned kReflectWindowBinding = kReflectBricksBinding + GatherRestInputs::kCascades;
-/// ...and THE COMPOSED SCENE (63, PHOTON-7-9A stage 2; ChainDesc::composedTexture): frame t-1's linear composite - the
-/// displayed pixel's colour at rest - read by the filter for the rest's stop share, judged at the pixel the user sees
-/// (rq_reflect_filter.comp); kept across frames on a ray chain, and read before the frame's first writer clears it.
-constexpr unsigned kReflectComposedBinding = kReflectWindowBinding + 1u;
-static_assert(kReflectBindings == kReflectComposedBinding + 1u, "the composed scene is the reflection set's last binding");
+static_assert(kReflectBindings == kReflectBricksBinding + GatherRestInputs::kCascades,
+              "the brick masks are the reflection set's last bindings");
 /// THE COMPACT PATH'S BOUND L (the lead's ruling): 16,384 texels - at or below this count last frame the rest's tail runs
 /// one warp a texel, its samples dealt over that warp's lanes, so the busiest warp is one texel's (clustered edge
 /// texels made it ceil( m k / 32 ) rounds, the dispatch's critical path on a near-idle GPU). The path's ENTRY bound,
@@ -1410,9 +1402,7 @@ private:
         /// THE REST'S REFERENCE (R1 (f)'s arm "reflect.restReference"): rgba32f, the texel's raw rest samples' mean and
         /// count; the trace's size under the arm, 1 x 1 otherwise (`referenceFull`).
         ReflectImage reference;
-        /// THE REST'S STOP SHARE (binding 51): r32ui a trace texel, a float's bits.
-        ReflectImage share;
-        /// THE STOP WINDOW (binding 62, B2's (e)): r32ui a trace texel (rq_reflect_temporal.comp restWindow).
+        /// THE STOP WINDOW (binding 51, the stop's law 5): r32ui a trace texel (rq_reflect_temporal.comp restWindow).
         ReflectImage window;
         /// THE REST'S COMPACT LIST (binding 52, kReflectCompactBinding): [0..1] the halves' counts, then the halves; the
         /// half this frame lists into flips each traced frame.
@@ -1462,10 +1452,9 @@ private:
         /// THE REST (PHOTON-2 1e, fix F1; round 2: R1, G1-G6): consecutive recorded frames with the eye basis
         /// bit-identical, the reflection's rest key unchanged (reflectRestKey: the lighting writes and edits its rays
         /// read and the traced set - never a move) and the pass's own parameters unchanged (the NAMED key, commit 8). At
-        /// rest each texel's frozen moving history and its own rest mean live in the two halves, composed at every read
-        /// (jah_reflect_rest.glsl: the hand-over over 2N samples, then the mean); a texel traces the tier's rest count of
-        /// rays a frame and STOPS once its rest mean's standard error has stayed under a code for kReflectStopFrames
-        /// frames, and the view HOLDS - the trace and the temporal pass dispatch nothing, the filter composites - once a
+        /// rest each texel's frozen moving history and its accumulator live in the two halves (jah_reflect_rest.glsl: one
+        /// accumulator, seeded from the moving history); a texel traces the tier's rest count of rays a frame and STOPS
+        /// when the stop's law 5 settles or caps it, and the view HOLDS - the trace and the temporal pass dispatch nothing, the filter composites - once a
         /// rest frame's count of active texels read back zero (no frame count holds it: K_max deleted, commit 8). A
         /// MOVED INSTANCE, an edit, a relit card, a lamp, a changed brick break the rest per texel (the changed-region
         /// list: the texels whose segments or hits they reach resume - B2); a BREAK of the key composes every texel's
@@ -1490,6 +1479,9 @@ private:
         uint32_t recordedDraw = 0u;
         unsigned long long restSerialSeen = 0ull;   ///< the changed-region list's last close read (B2: once each)
         unsigned restListCrossings = 0u;   ///< rest frames the changed-region list or a live brick mask was handed to the trace (status; B2)
+        /// THE REST FRAME at which the view's stop windows last opened (knobs2.z; 0 = closed or moving):
+        /// RayQueryStatus::reflectRestOpenFrame, the stop's bound counts from it.
+        unsigned restOpenFrame = 0u;
         /// THE REST's N this view last recorded with (reflectRestLength): GiStatus::giAtRest waits for 2N rest frames
         /// (reflectRestPastHandOver; the settle rebuild's sub-step C makes giAtRest the arbiter's settled)
         unsigned restN = 0u;
@@ -2024,9 +2016,6 @@ private:
         unsigned eyes = 1u, eyeWidth = 0u, eyeHeight = 0u;
         /// The view's BUILT chain carries the Photon term view's attachment (OgreView::chainPhotonTerm, PHOTON-7-9A M4).
         bool photonTerm = false;
-        /// recordReflect bound the composed picture on the view's last traced frame (REFLECT-ESTIMATOR-1 0d: what the
-        /// M3 rule's one call DID, published as HitListView::composedRead)
-        bool composedRead = false;
         uint32_t readCapacity = 0u, firstCapacity = 0u;
         /// The largest demand of a retired frame that overflowed its list, not yet taken (takeHitOverflow).
         unsigned long long overflowDemand = 0ull;
@@ -2046,10 +2035,9 @@ private:
         /// THE NEE's CONE HIT RATE (PHOTON-7 11-1b, counter words 10-11; the lead's condition): the NEE rays and those
         /// whose first hit was the target drawn, summed over every retired frame read.
         unsigned long long neeRays = 0ull, neeHits = 0ull;
-        /// THE REST'S SAMPLE LAW's words (PHOTON-7 11-1c, the final read's M1; counter words 8-9, filled from rest frame 2N
-        /// and held across the rest): word 8 the largest v at a stop past 2N, word 9 the largest need at 2N - as the newest
-        /// retired frame that carried them read them, with that frame's rest tag.
-        uint32_t stopVMax = 0u, boundNeedMax = 0u, boundTag = 0u;
+        /// THE CAPPED TEXELS' LARGEST SE over their bar (counter word 8, a float's bits, held across the rest): as the
+        /// newest retired frame of a rest read it, with that frame's rest tag.
+        uint32_t cappedSe = 0u, cappedTag = 0u;
         /// Armed for the decode pass: the SceneManager whose draws are shown, and
         /// the camera whose auto aspect is held off for the pass (the decode's
         /// target is the list, not a picture — F7).
@@ -6821,7 +6809,7 @@ constexpr VkDescriptorType kReflectTypes[kReflectBindings] = {
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 48 ...the depth it was drawn at
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 49 ...the object motion
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 50 the exposure history (PHOTON-7 stage 6 commit 6)
-        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 51 the rest's stop share
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 51 the stop window (the settle rebuild's law 5)
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 52 the rest's compact list
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 53 the moving SE instrument
         kHitSetSlot,                                     // 54 (the hit set) voxelDirectBack[] (PHOTON-7 stage 7)
@@ -6832,8 +6820,6 @@ constexpr VkDescriptorType kReflectTypes[kReflectBindings] = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 59 ...1
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 60 ...2
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 61 ...3
-        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 62 the stop window (PHOTON-7 8B, B2's (e))
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 63 the composed scene, frame t-1 (PHOTON-7-9A stage 2)
     };
 static_assert(kReflectTypes[kReflectIdBinding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
               "the id image is sampled (the writer binds it as a sampler)");
@@ -7039,7 +7025,6 @@ bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, 
     retireImage(rv.sample);
     retireImage(rv.nee);
     retireImage(rv.reference);
-    retireImage(rv.share);
     retireImage(rv.window);
     rv.imagesReady = false;
     rv.havePrev = false;
@@ -7057,8 +7042,7 @@ bool RayQueryTier::ensureReflectImages(ReflectView &rv, unsigned w, unsigned h, 
     }
     if (!makeStorageImage(w, h, formats[0], rv.sample, err, layers)) return false;
     if (!makeStorageImage(w, h, formats[0], rv.nee, err, layers)) return false;
-    if (!makeStorageImage(w, h, VK_FORMAT_R32_UINT, rv.share, err, layers)) return false;   // the stop share: a float's bits, atomic min
-    if (!makeStorageImage(w, h, VK_FORMAT_R32_UINT, rv.window, err, layers)) return false;   // the stop window (B2's (e))
+    if (!makeStorageImage(w, h, VK_FORMAT_R32_UINT, rv.window, err, layers)) return false;   // the stop window (law 5)
     // (the arm toggled re-makes the whole set: a measuring arm, set before the session's measurement)
     if (!makeStorageImage(reference ? w : 1u, reference ? h : 1u, VK_FORMAT_R32G32B32A32_SFLOAT, rv.reference, err,
                           layers))
@@ -7081,10 +7065,10 @@ void RayQueryTier::clearReflectImages(ReflectView &rv, VkCommandBuffer cmd) {
     // clear waits for those stages and makes their writes available before it writes;
     // a freshly made image has no earlier access and the same barrier costs it nothing.
     // The old contents are discarded (UNDEFINED): they are cleared.
-    constexpr int kImages = 9;
+    constexpr int kImages = 8;
     VkImageMemoryBarrier toGeneral[kImages] = {};
     ReflectImage *imgs[kImages] = { &rv.hist[0], &rv.hist[1], &rv.state[0], &rv.state[1], &rv.sample, &rv.reference,
-                                    &rv.share, &rv.nee, &rv.window };
+                                    &rv.nee, &rv.window };
     for (int i = 0; i < kImages; ++i) {
         toGeneral[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         toGeneral[i].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -7131,7 +7115,6 @@ void RayQueryTier::dropReflect(ReflectView &rv) {
     retireImage(rv.sample);
     retireImage(rv.nee);
     retireImage(rv.reference);
-    retireImage(rv.share);
     retireImage(rv.window);
     retire(rv.compactList);
     retire(rv.histReadback);
@@ -7191,6 +7174,7 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         const ReflectView &rv = kv.second;
         st.reflectRestFrames = rv.restFrames;
         st.reflectHeld = rv.held;
+        st.reflectRestOpenFrame = rv.restOpenFrame;
         st.reflectRests = rv.restSession;
         st.reflectRestMoverFrames = rv.restListCrossings;
         st.reflectCameraCuts = std::max(st.reflectCameraCuts, rv.cameraCuts);
@@ -7206,13 +7190,10 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
         if (const auto h = mHits.find(kv.first); h != mHits.end()) {
             st.reflectNeeRays += h->second.neeRays;
             st.reflectNeeHits += h->second.neeHits;
-            // THE REST'S SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): the largest need at rest frame 2N and
-            // the largest v at a stop after it, this rest's (RayQueryStatus::reflectRestStopVMax has the law)
-            const uint32_t tag = h->second.boundTag;
-            if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu)) {
-                st.reflectRestNeedMax = h->second.boundNeedMax;
-                st.reflectRestStopVMax = h->second.stopVMax;
-            }
+            // THE CAPPED TEXELS' LARGEST SE over their bar, this rest's (RayQueryStatus::reflectRestCappedSe)
+            const uint32_t tag = h->second.cappedTag;
+            if (rv.restFrames > 0u && tag && (tag >> 20u) == (rv.restSession & 0xFFFu))
+                std::memcpy(&st.reflectRestCappedSe, &h->second.cappedSe, sizeof(float));
         }
     }
     // THE SHOT-VIEW FOLD (mForgottenReflects): the last destroyed view's rest, as the last shot's
@@ -7317,18 +7298,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // every getDefinedTexture miss). All three present and the picture the view's size, or the screen trace is off this
     // frame and the rays answer alone.
     const ChainDesc chainD = view->chainDesc();
-    // THE COMPOSED SCENE (63; ChainDesc::composedTexture): frame t-1's linear composite (after the AO apply and the
-    // distortion: the displayed pixel), kept across frames on a ray chain (OgreChain.cpp) and read before this frame's
-    // first writer clears it - the rest's stop share at the displayed pixel (rq_reflect_filter.comp). A texture of another
-    // size or shape this frame (a resize) is declined, and so is a LETTERBOXED chain's (reflectComposedRead: its prologue
-    // fills the target with the bars and the background before the filter reads it): the stand-in, the reflection term
-    // alone.
-    Ogre::TextureGpu *composedTex = nullptr;
-    if (reflectComposedRead(chainD.letterbox)) {
-        try {
-            composedTex = node->getDefinedTexture(Ogre::IdString(chainD.composedTexture()));
-        } catch (Ogre::Exception &) { composedTex = nullptr; }
-    }
     // THE SCREEN TRACE'S INPUTS (the hybrid: the screen first, then the rays - PHOTON-7-9A's one shape): the previous
     // picture IN PLACE (ChainDesc::screenTraceSource: the last linear stage before the camera-side passes, kept across
     // frames - no copy; the same texture as the composed scene where neither AO nor distortion runs), the depth it was
@@ -7444,10 +7413,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     if (photon && (photon->getWidth() != fullW || photon->getHeight() != fullH ||
                    photon->getNumSlices() != eyeLayers))
         photon = nullptr;
-    // THE COMPOSED SCENE (63): every eye's layer, or the flat array stand-in (its luma 0: the reflection term alone)
-    if (composedTex && (composedTex->getWidth() != fullW || composedTex->getHeight() != fullH ||
-                        composedTex->getNumSlices() != eyeLayers))
-        composedTex = nullptr;
     ReflectParams pp{};
     Ogre::TextureGpu *fogAerial = nullptr;             // PHOTON-I-1 fix 5: the media along the reflection
     scene->fogAlong(pp.fog, fogAerial);
@@ -7471,7 +7436,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         for (int i = 0; i < 3 && screenTrace; ++i) screenViews[i] = input(src[i], RayViewKind::Sampled);
     }
     const VkImageView exposureView = exposureTex ? input(exposureTex, RayViewKind::Sampled) : VK_NULL_HANDLE;
-    const VkImageView composedView = composedTex ? input(composedTex, RayViewKind::LayerSampled) : VK_NULL_HANDLE;
     if (!inputsMade("the reflection", inputViews, inputCount) ||
         !hitSetInputsMade(*this, "the reflection (its hit set)", hs))
         return;
@@ -7866,7 +7830,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         auto hit = mHits.find(key);
         if (hit != mHits.end()) restHits = &hit->second;
     }
-    if (restHits) restHits->composedRead = composedTex != nullptr;   // (0d: the binding as the trace takes it, below)
     bool hold = false, restBreak = false;
     {
         // THE NAMED KEY (commit 8, PREFLIGHT_R section 3: E12's whole-struct hash deleted - it took every member a
@@ -7945,6 +7908,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         const bool readersOwed = scene->photon().readersHoldOwed();
         const bool inputsOwed = readersOwed || (mGather && mGather->holds(key) && !mGather->heldFor(key));
         pp.knobs2[2] = inputsOwed ? 0.0f : 1.0f;
+        rv.restOpenFrame = rv.restFrames == 0u || inputsOwed ? 0u : rv.restOpenFrame ? rv.restOpenFrame : rv.restFrames;
         if (rv.restFrames > 0u && listed) {
             rv.restListFrame = rv.restFrames;   // the texels it reached resume: every count before it is stale
             rv.restAllStopped = false;
@@ -7980,8 +7944,8 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
                                                 restHits->restBatching);
             pp.rest[3] = float(allowance);
         }
-        // THE HOLD: every texel has stopped (its standard error under a code - a capped texel stops too, counted as the
-        // defect it is: RayQueryStatus::reflectRestCapped). No frame count holds a rest (K_max 512 deleted, commit 8).
+        // THE HOLD: every texel has stopped (settled by law 5 or capped, counted: RayQueryStatus::reflectRestCapped) - at
+        // most kReflectRestCap + 3 frames after the stop windows opened (reflectRestOpenFrame; jah_reflect_rest.glsl).
         // (under the reference arm no texel stops: the view holds after its 4,096 samples)
         // ...AND THE CACHE OWES THE READERS NOTHING (PHOTON-7 stage 10, (1) (ii): readersHoldOwed): the stop's one decision
         // taken, its work done, no relight's report in flight - the rest runs across a sub-quantum relight, so a hold
@@ -8150,25 +8114,12 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     exposureImg.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     w[kReflectExposureBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w[kReflectExposureBinding].pImageInfo = &exposureImg;
-    // THE REST'S STOP SHARE (51): the filter writes it, the temporal pass reads it.
-    VkDescriptorImageInfo shareImg{};
-    shareImg.imageView = rv.share.view;
-    shareImg.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    w[kReflectShareBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    w[kReflectShareBinding].pImageInfo = &shareImg;
-    // THE STOP WINDOW (62, B2's (e)): the temporal pass's
+    // THE STOP WINDOW (51, law 5): the temporal pass's
     VkDescriptorImageInfo windowImg{};
     windowImg.imageView = rv.window.view;
     windowImg.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     w[kReflectWindowBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     w[kReflectWindowBinding].pImageInfo = &windowImg;
-    // THE COMPOSED SCENE (63): every eye's layer, or the flat array stand-in (its luma 0: the reflection term alone)
-    VkDescriptorImageInfo composedImg{};
-    composedImg.sampler = mPointSampler;
-    composedImg.imageView = composedTex ? composedView : mDummyFlatArrayView;
-    composedImg.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    w[kReflectComposedBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    w[kReflectComposedBinding].pImageInfo = &composedImg;
     // THE REST'S COMPACT LIST (52): a half a trace grid (every texel the tile pass can list - it can never overflow),
     // re-made when the trace size changes. 8 bytes a trace texel: 4.15 MB at a 960 x 540 trace.
     {
@@ -8287,11 +8238,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
                                          Ogre::ResourceAccess::Read, computeStage);
         if (exposureTex)
             solver.resolveTransition(trans, exposureTex, Ogre::ResourceLayout::Texture,
-                                     Ogre::ResourceAccess::Read, computeStage);
-        // (THE COMPOSED SCENE, frame t-1's: the frame's first writer - the screen decode or the opaque pass - comes after
-        // the filter and takes it back to a target)
-        if (composedTex)
-            solver.resolveTransition(trans, composedTex, Ogre::ResourceLayout::Texture,
                                      Ogre::ResourceAccess::Read, computeStage);
         // THE HIT SET (the one order: hitSetTransitions), and the rest's brick masks
         hitSetTransitions(solver, trans, hs);
@@ -13086,10 +13032,9 @@ void RayQueryTier::readHitCounters(HitView &hv) {
             hv.restCapped = w[3];
             hv.restBatching = w[4];
             hv.restActiveTag = pd.restTag;
-            if (w[9] > 0u && pd.restTag != 0u) {
-                hv.stopVMax = w[8];
-                hv.boundNeedMax = w[9];
-                hv.boundTag = pd.restTag;
+            if (pd.restTag != 0u) {
+                hv.cappedSe = w[8];
+                hv.cappedTag = pd.restTag;
             }
             newest = pd.frame;
             any = true;
@@ -13488,7 +13433,6 @@ void RayQueryTier::hitStatsInto(const OgreScene *scene, RayQueryStatus &st) cons
         RayQueryStatus::HitListView v;
         v.eyes = hv.eyes;
         v.photonTerm = hv.photonTerm;
-        v.composedRead = hv.composedRead;
         v.eyeWidth = hv.eyeWidth;
         v.eyeHeight = hv.eyeHeight;
         v.firstCapacity = hv.firstCapacity;

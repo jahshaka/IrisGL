@@ -169,16 +169,14 @@ struct RayQueryStatus {
     /// late). Their ratio is the cone's efficiency (a thin or edge-on emitter's falls; under ~25 % its cone is owed the
     /// instance's oriented box).
     unsigned long long reflectNeeRays = 0ull, reflectNeeHits = 0ull;
-    /// THE REFLECTION'S REST SAMPLE LAW (PHOTON-7 stage 11, 11-1c; the final read's M1): at rest frame 2N (the hand-over
-    /// done) a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its standard
-    /// error e over v samples, the stop's bar its share); `reflectRestNeedMax` the largest v_need (over 65,535 PREDICTS a
-    /// capped texel). Its stop window opens at the crossing and closes after 300 samples AND 8 frames, at most 64 a frame,
-    /// so it stops at v <= v_need + max( 300 + 64, 8 x 64 ) = v_need + 512; `reflectRestStopVMax` the largest v at which a
-    /// texel stopped past 2N - the law: reflectRestStopVMax <= reflectRestNeedMax + 512 (the residual: v_need is the 2N
-    /// estimate of e - a heavy-tailed texel whose e rises after it owes more, the stop law's own delta). The FRAMES a hold
-    /// takes are the tail's ray budget's (the shared rate, the ramp, a batch ended at a record), never bounded here.
-    /// 0 until this rest's 2N has been read back.
-    unsigned reflectRestNeedMax = 0u, reflectRestStopVMax = 0u;
+    /// THE REFLECTION'S STOP (the settle rebuild's law 5, jah_reflect_rest.glsl): `reflectRestOpenFrame` the rest frame at
+    /// which the view's stop windows last OPENED (every lower stage settled: no reader's work owed, the gather held; 0 =
+    /// closed or moving) - every texel has stopped kReflectRestCap (1,024) frames after it, plus the read-back's 3
+    /// (a converging texel takes at least one sample a frame); `reflectRestCappedSe` the largest standard error OVER ITS
+    /// BAR (max( one display code, 1 % of the mean ) = 1) of a texel this rest CAPPED, at its cap - the residual the cap
+    /// left, published, never hidden (0: none capped, or none read back for this rest yet).
+    unsigned reflectRestOpenFrame = 0u;
+    float reflectRestCappedSe = 0.0f;
     /// True when the last top-level update was a REFIT rather than a full
     /// rebuild. The default is a rebuild (NVIDIA's own guidance for a TLAS;
     /// 0.5 ms at 8k instances buys the better tree); the refit is the
@@ -247,7 +245,6 @@ struct RayQueryStatus {
     struct HitListView {
         unsigned eyes = 1u;
         bool photonTerm = false;
-        bool composedRead = false;   ///< its last trace bound the composed picture (the M3 rule: never letterboxed; RE-1 0d)
         unsigned eyeWidth = 0u, eyeHeight = 0u;
         unsigned long long firstCapacity = 0ull;
         unsigned long long capacity = 0ull;
@@ -304,8 +301,8 @@ struct RayQueryStatus {
     unsigned reflectRestFrames = 0u;
     bool     reflectHeld = false;
     int      reflectRestActive = -1;
-    /// ...and of them the CAPPED texels (commit 8): stopped at their sample count's 16-bit ceiling rather than by their
-    /// standard error - the rest's defect reading (0 on a healthy rest; -1: none read, as reflectRestActive).
+    /// ...and the CAPPED texels: stopped at the cap (law 5: kReflectRestCap samples after their stop window opened) rather
+    /// than by their standard error, counted every frame they hold (-1: none read, as reflectRestActive).
     int      reflectRestCapped = -1;
     unsigned reflectRests = 0u;
     /// ...AND THE LAST SHOT's REST (the shot-view fold, PHOTON-7 stage 10-3): a screenshot's shot view's rest frames, held

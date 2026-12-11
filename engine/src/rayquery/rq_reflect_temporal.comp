@@ -35,10 +35,9 @@
 //   1/8 floor (the clamp and the confidence and MaxFrames 12 cover them - Lumen has none), and the moving hit's
 //   reflected-image history with its mover age (rq_reflect.comp).
 //
-// AT REST (PHOTON-2 fix F1, round 2): THE GATHER'S RULE, not a blend - a rest mean restarted at the first rest frame on
-// the rest frames' own samples (the resolve hands each texel's raw sample through), the answer handed over from the
-// frozen moving history over 2N samples (N = settleFramesOf( 12 ) = 19), then converging per texel until its standard
-// error stops it (main(), "AT REST"). A RESUMING texel takes the moving rule from its composed answer.
+// AT REST (the settle rebuild, sub-steps A and C): ONE ACCUMULATOR a texel, seeded from the moving history and
+// windowed (jah_reflect_rest.glsl), converging until the stop's law settles or caps it (main(), "AT REST"). A RESUMING
+// texel takes the moving rule from its accumulator.
 //
 // COMPILED AT BUILD TIME by glslangValidator at --target-env spirv1.4, like the trace and the filter beside it; the
 // same descriptor set and the same Params (declared through `denoiser`).
@@ -90,14 +89,10 @@ float gExposure = 1.0;
 /// (after the denoiser space: the rest's fold is a denoiser-space mean; its stop reads the display's code)
 #define JAH_DISPLAY_LUT( i ) p.display[( i ) >> 2][( i ) & 3]
 #include "jah_reflect_rest.glsl"
-/// THE REST'S STOP SHARE (jah_reflect_rest.glsl's stop): the filter's, last frame - the MIN over the pixels that read
-/// this texel of each one's share, a denoiser-space standard error (a float's bits; all ones = no pixel measured it).
-/// Read here, then reset to all ones for this frame's filter.
-layout( r32ui, set = 0, binding = 51 ) uniform uimage2DArray restShare;
-/// THE HIT LIST'S BUFFER (binding 28, the hit set's): its words 8-9 take THE REST's BOUND at rest frame 2N (PHOTON-7
-/// stage 11, 11-1c) - the samples the converging texels still need and the most one needs.
+/// THE HIT LIST'S BUFFER (binding 28, the hit set's): its word 8 takes this rest's largest SE over its bar of a texel at
+/// the frame it CAPPED (a float's bits, atomicMax: positive floats order as their bits; RayQueryStatus::
+/// reflectRestCappedSe).
 layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
-uint gShareRaw = 0xFFFFFFFFu;
 #include "jah_reflect_state.glsl"
 #include "jah_reflect_draw.glsl"
 
@@ -235,9 +230,10 @@ History historyOfPoint( vec3 point, EyeImage before, bool depthTest, float thres
 layout( std430, set = 0, binding = 53 ) buffer JahMovingSe { float movingSe[]; };
 // THE PICK (binding 56, rq_reflect.comp jahPickSlot): the picked texel's rest terms into its slot's words 32-47
 layout( std430, set = 0, binding = 56 ) buffer JahPick { uint jahPick[]; };
-/// THE STOP WINDOW (binding 62, B2's (e), jah_reflect_rest.glsl kReflectStopSamples): r32ui a trace texel - the rest
-/// sample count v at which the texel's standard error first came within its share, plus one; 0 = no window open.
-layout( r32ui, set = 0, binding = 62 ) uniform uimage2DArray restWindow;
+/// THE STOP WINDOW (binding 51, jah_reflect_rest.glsl's stop): r32ui a trace texel - [0:15] the rest sample count v at
+/// which the view's stop windows last OPENED for it (the cap counts from there), [16:31] the v at which its standard
+/// error came within its bar and has stayed (the window of kReflectStopSamples), each plus one; 0 = closed / not within.
+layout( r32ui, set = 0, binding = 51 ) uniform uimage2DArray restWindow;
 int jahPickSlotT( ivec2 tc )
 {
 	const uint w = floatBitsToUint( p.alpha.y );
@@ -284,12 +280,6 @@ void main()
 {
 	const ivec2 traceRes = ivec2( p.resolution.xy );
 	const ivec2 tc = ivec2( gl_GlobalInvocationID.xy );
-	// THE STOP SHARE, read and reset for this frame's filter (every texel, before any early return).
-	if( all( lessThan( tc, traceRes ) ) )
-	{
-		gShareRaw = imageLoad( restShare, ivec3( tc, int( gl_GlobalInvocationID.z ) ) ).x;
-		imageStore( restShare, ivec3( tc, int( gl_GlobalInvocationID.z ) ), uvec4( 0xFFFFFFFFu ) );
-	}
 	gEye = int( gl_GlobalInvocationID.z );
 	gExposure = exposureOf();
 	const ivec2 fullRes = ivec2( p.resolution.zw );
@@ -310,7 +300,7 @@ void main()
 	barrier();
 	if( any( greaterThanEqual( tc, traceRes ) ) )
 		return;
-	// THE STOP WINDOW (B2's (e)): a rest's own - closed on every frame off rest
+	// THE STOP WINDOW: a rest's own - closed on every frame off rest
 	uint window = imageLoad( restWindow, ivec3( tc, gEye ) ).x;
 	if( p.knobs2.x < 0.5 && window != 0u )
 	{
@@ -353,23 +343,21 @@ void main()
 	// (the rest's k rays a frame) into it in place, up to the first ray that needs a RECORD; this pass folds the frame's
 	// SAMPLE - that record's, or the one ray of a frame without a batch (the first rest frame, the reference arm) - by the
 	// same fold (G1: a frame with none adds none), and then, for every texel still converging, makes the frame's STOP
-	// test: its standard error within its share for kReflectStopFrames frames in a row, while the view's stop windows are
-	// open (knobs2.z), stops it - the trace skips it; the view holds when no texel is left (OgreRayQuery.cpp). The ANSWER
-	// is the accumulator. A RESUMING texel (G6: a moved instance crossed its ray) takes THE MOVING RULE this frame from it
-	// (the count it holds, the box's clamp and confidence - never one raw sample: G4) into both halves, its stop count
-	// cleared: its rest restarts from there. No firefly bound: the denoiser space bounds a sample's weight (every
-	// sample's luma in [0, 10)).
+	// test (law 5, jah_reflect_rest.glsl): settled or capped, it stops - the trace skips it; the view holds when no texel
+	// is left (OgreRayQuery.cpp). The ANSWER is the accumulator. A RESUMING texel (G6: a moved instance crossed its ray)
+	// takes THE MOVING RULE this frame from it (the count it holds, the box's clamp and confidence - never one raw sample:
+	// G4) into both halves, its stop cleared: its rest restarts from there. No firefly bound: the denoiser space bounds a
+	// sample's weight (every sample's luma in [0, 10)).
 	const float restK = p.knobs2.x;
 	History hs = historyNone(), hh = historyNone();
 	bool resumed = false;
 	if( restK >= 0.5 )
 	{
-		if( st.stop >= kReflectStopFrames && !st.resume )
+		if( st.stopped && !st.resume )
 			return;   // a stopped texel: its rest is held as it is
 		const vec4 s = imageLoad( reflectSample, ivec3( tc, gEye ) );
 		const bool hasSample = s.w > 0.0 && finite3( s.xyz );
 		const vec3 sample1 = hasSample ? clamp( s.xyz, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 );
-		const float N = max( p.stereo.w, 1.0 );
 		// H = the frozen moving history (its count N_mov: the frozen half's state); the accumulator in the rest half in
 		// place, its v rest samples the state's (the first rest frame: v = 0).
 		const float Hn = ownPrev.N;
@@ -404,7 +392,8 @@ void main()
 				hs.hitT = st.hitT;
 			}
 			resumed = true;
-			st.stop = 0u;
+			st.stopped = false;
+			st.capped = false;
 			st.v = 0u;
 		}
 		else
@@ -414,7 +403,7 @@ void main()
 			if( p.rest.x > 0.5 )
 				return;
 			float v = vPrev;
-			if( hasSample && st.v < kReflectRestVCap )
+			if( hasSample && st.v < kJahStateMaxV )
 			{
 				jahRestFold( rs, sample1, vPrev, Hn );
 				v = vPrev + 1.0;
@@ -426,52 +415,44 @@ void main()
 			}
 			if( !( v >= 1.0 ) )
 				return;   // no rest sample yet: the accumulator is its seed
-			// THE STOP (R1; jah_reflect_rest.glsl): the texel's OWN standard error (the denoiser space's) within its share -
-			// the strictest over the pixels that read it of each one's slice of the one-code display budget - counted
-			// over consecutive frames once kReflectStopFrames samples are in, while the view's stop windows are open. The
-			// filter measured the share last frame (restShare); where no pixel measured it (the first rest frame, a texel
-			// no pixel reads with a variance) the share is one code at its own value.
+			// THE STOP (law 5, jah_reflect_rest.glsl): the texel's OWN standard error (the denoiser space's) within its
+			// bar, held over kReflectStopSamples samples with v at least twice the window's first, while the view's stop
+			// windows are open - or capped kReflectRestCap samples after they opened (or at the v field's ceiling).
 			const vec3 answer = rs.M;
-			// (no pixel measured it: the whole code at its own value)
-			const float LD = jahDenoiseLuma( jahToDenoise( clamp( answer, vec3( 0.0 ), vec3( kMaxRadiance ) ) ) );
-			const float share = gShareRaw != 0xFFFFFFFFu
-									? uintBitsToFloat( gShareRaw )
-									: 1.0 / max( jahDisplayCodes( jahDenoiseLuma( answer ), jahDenoiseSlopeAt( LD ) ), 1e-12 );
+			const float bar = jahRestBarD( answer );
 			const float e = jahRestErrorD( rs, v, Hn );
-			// (and never before ONE FULL CYCLE of the hits' time-stratified area draw where the hit table holds an area
+			// THE VIEW's STOP WINDOWS (knobs2.z: every lower stage settled - no reader's work owed, the gather held):
+			// closed, the texel's window closes and its accumulator goes on (never under the reference arm)
+			const bool stopsOpen = p.knobs2.z > 0.5 && !reference;
+			// (and never within ONE FULL CYCLE of the hits' time-stratified area draw where the hit table holds an area
 			// light: p.alpha.w = its S samples, 0 without - 11-2 (2): a stop never judges a stream it has not seen whole)
-			const bool settled = v >= max( float( kReflectStopFrames ), p.alpha.w );
-			// THE VIEW's STOP WINDOWS (knobs2.z, the arbiter's rule before its struct: no reader's work owed, the gather
-			// held): closed, no texel counts toward its stop - its accumulator goes on
-			const bool stopsOpen = p.knobs2.z > 0.5;
-			// A CAPPED TEXEL (its count at the field's ceiling) stops as it stands - the defect the trace counts.
-			const bool capped = st.v >= kReflectRestVCap;
-			// THE STOP (B2's (e)): within the share for its last kReflectStopFrames frames AND across a window of
-			// kReflectStopSamples samples since it first came within it (jah_reflect_rest.glsl) - the window's samples stand
-			// across a frame out of the share (its frame count restarts); it closes while not settled or not open
+			const bool cycled = v >= p.alpha.w;
 			const uint windowWas = window;
-			const uint stopWas = st.stop;
-			if( capped )
-				st.stop = kReflectStopFrames;
-			else if( !( e <= share && settled && stopsOpen && !reference ) )
+			uint opened = window & 0xFFFFu, within = window >> 16u;
+			if( !stopsOpen )
 			{
-				st.stop = 0u;
-				if( !settled || !stopsOpen )
-					window = 0u;
+				opened = 0u;
+				within = 0u;
+			}
+			else if( opened == 0u )
+				opened = min( st.v, kJahStateMaxV - 1u ) + 1u;
+			st.capped = stopsOpen &&
+						( v - float( opened - 1u ) >= float( kReflectRestCap ) || st.v >= kJahStateMaxV );
+			if( st.capped )
+				st.stopped = true;
+			else if( stopsOpen && cycled && e <= bar )
+			{
+				if( within == 0u )
+					within = min( st.v, kJahStateMaxV - 1u ) + 1u;
+				const float v0 = float( within - 1u );
+				st.stopped = v - v0 >= kReflectStopSamples && v >= 2.0 * v0;
 			}
 			else
-			{
-				if( window == 0u )
-					window = uint( min( v, 65535.0 ) ) + 1u;
-				const bool enough = v - float( window - 1u ) >= kReflectStopSamples;
-				st.stop = min( st.stop + 1u, enough ? kReflectStopFrames : kReflectStopFrames - 1u );
-			}
-			// THE REST'S SAMPLE LAW's word (the final read's M1): the samples at which a texel STOPS, past rest frame 2N (the
-			// population word 9's need was taken over), their largest in word 10 of the rest - atomicMax, held across the
-			// rest's frames (the trace zeroes it up to 2N). A capped texel is not a stop by the law (it is counted apart).
-			if( JAH_HIT_ON && !capped && !reference && stopWas < kReflectStopFrames && st.stop >= kReflectStopFrames &&
-				uint( p.knobs2.x + 0.5 ) > 2u * uint( N + 0.5 ) )
-				atomicMax( jahHitBuf[8], uint( v ) );
+				within = 0u;
+			// THE CAPPED TEXEL's SE, published (law 5: counted, never hidden): over its bar, the largest of this rest's capped texels
+			if( JAH_HIT_ON && st.capped && bar > 0.0 && finite1( e / bar ) )
+				atomicMax( jahHitBuf[8], floatBitsToUint( e / bar ) );
+			window = opened | ( within << 16u );
 			if( window != windowWas )
 				imageStore( restWindow, ivec3( tc, gEye ), uvec4( window ) );
 			{
@@ -481,12 +462,12 @@ void main()
 					const uint b = uint( ps ) * 64u + 32u;
 					jahPick[b + 0u] = 1u;
 					jahPick[b + 1u] = floatBitsToUint( e );
-					jahPick[b + 2u] = floatBitsToUint( share );
+					jahPick[b + 2u] = floatBitsToUint( bar );
 					jahPick[b + 3u] = floatBitsToUint( v );
-					jahPick[b + 4u] = st.stop;
-					jahPick[b + 5u] = ( settled ? 1u : 0u ) | ( capped ? 2u : 0u ) | ( reference ? 4u : 0u ) |
-									  ( stopsOpen ? 8u : 0u );
-					jahPick[b + 6u] = floatBitsToUint( LD );
+					jahPick[b + 4u] = window;
+					jahPick[b + 5u] = ( st.stopped ? 1u : 0u ) | ( st.capped ? 2u : 0u ) | ( reference ? 4u : 0u ) |
+									  ( stopsOpen ? 8u : 0u ) | ( cycled ? 16u : 0u );
+					jahPick[b + 6u] = floatBitsToUint( jahDenoiseLuma( jahToDenoise( answer ) ) );
 					jahPick[b + 7u] = floatBitsToUint( answer.x );
 					jahPick[b + 8u] = floatBitsToUint( answer.y );
 					jahPick[b + 9u] = floatBitsToUint( answer.z );
@@ -497,21 +478,6 @@ void main()
 				}
 			}
 			imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( st ), 0u, 0u ) );
-			// THE REST'S NEED (PHOTON-7 stage 11, 11-1c; the final read's M1), at rest frame 2N - every texel's hand-over is
-			// done: a texel still converging needs v_need = v ( e / share )^2 samples to come within its share (its
-			// standard error over v is e: sigma^2 = e^2 v, and sigma^2 / v_need = share^2). Word 9 = the largest v_need
-			// (over kReflectRestVCap PREDICTS a capped texel); word 8 = the largest v at which one of them STOPS (above).
-			// THE LAW they make (RayQueryStatus::reflectRestStopVMax): every such texel stops at v <= v_need + 512 - its
-			// window opens at the crossing and closes after kReflectStopSamples samples AND kReflectStopFrames frames, at
-			// most 64 a frame (kReflectRestRaysCap): max( 300 + 64, 8 x 64 ). (The frames the hold takes are the tail's
-			// ray budget's, not a stop law: no frame bound is published.)
-			if( JAH_HIT_ON && uint( p.knobs2.x + 0.5 ) == 2u * uint( N + 0.5 ) && !capped && st.stop < kReflectStopFrames &&
-				!reference && share > 0.0 && finite1( e ) )
-			{
-				const float r = e / share;
-				const float need = min( ceil( v * r * r ), 16777216.0 );
-				atomicMax( jahHitBuf[9], uint( need ) );
-			}
 			return;
 		}
 	}

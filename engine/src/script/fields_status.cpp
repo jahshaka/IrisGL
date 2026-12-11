@@ -725,8 +725,8 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, reflectPortalTable),
         JAH_FIELD(RayQueryStatus, reflectNeeRays),
         JAH_FIELD(RayQueryStatus, reflectNeeHits),
-        JAH_FIELD(RayQueryStatus, reflectRestNeedMax),
-        JAH_FIELD(RayQueryStatus, reflectRestStopVMax),
+        JAH_FIELD(RayQueryStatus, reflectRestOpenFrame),
+        JAH_FIELD(RayQueryStatus, reflectRestCappedSe),
         JAH_FIELD(RayQueryStatus, lastWasRefit),
         JAH_FIELD(RayQueryStatus, hitRecords),
         JAH_FIELD(RayQueryStatus, hitDropped),
@@ -797,7 +797,6 @@ const Table<RayQueryStatus::HitListView> &Record<RayQueryStatus::HitListView>::t
     static const Table<RayQueryStatus::HitListView> t({
         JAH_FIELD(RayQueryStatus::HitListView, eyes),
         JAH_FIELD(RayQueryStatus::HitListView, photonTerm),
-        JAH_FIELD(RayQueryStatus::HitListView, composedRead),
         JAH_FIELD(RayQueryStatus::HitListView, eyeWidth),
         JAH_FIELD(RayQueryStatus::HitListView, eyeHeight),
         JAH_FIELD(RayQueryStatus::HitListView, firstCapacity),
