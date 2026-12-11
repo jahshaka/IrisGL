@@ -16,15 +16,12 @@
 //                           footprint [nearest, farthest hit], a mover's SUN shadow where the footprint's sun rays cross
 //                           its box (the list's toSun) - each bin widened by its cone and the cell's own extent;
 //                       (4) a changed brick (any change, either word: a converged store writes nothing) under a bin's footprint,
-//                           in the cascade the view's hit reads there (the camera's level, jah_rq_hit.glsl);
-//                       (5) the irradiance field is at work (its integration, empties, restarts - an edit's marks, the
-//                           brick moves' accumulation - or refinements owed) and a pixel of the cell read its fallback
-//                           since the camera stopped (the integrate's bit): what that fallback reads moves.
+//                           in the cascade the view's hit reads there (the camera's level, jah_rq_hit.glsl).
 //   JAH_RESUME_CLOCK    THE COMPONENTS, one workgroup: the active blocks (a block holds an active cell) that touch are
 //                       labelled one component (the least block index, propagated to a fixed point in shared
 //                       memory); a component's K is 0 when the view moved, a cell of it resumed, a cell of it is still
 //                       converging at K = 0, or it joins blocks of two clocks - else K + 1.
-//   JAH_RESUME_FINAL    one thread a cell: moving - every cell active, its distance store, field bit and convergence
+//   JAH_RESUME_FINAL    one thread a cell: moving - every cell active, its distance store and convergence
 //                       emptied; an active cell past its K = N holds (its last integrate was K = N: the rest mean).
 //   JAH_RESUME_RING     one thread a cell: its clock (its block's where the block is active, else the active block
 //                       within the ring's reach + 1 - one at most: a whole block separates two components) and its ring
@@ -70,9 +67,6 @@ layout( std140, set = 0, binding = 1 ) uniform RestParams
 	/// ...x the pyramid's first word, y its levels, z the first word of level l = brickLevelOffset[c][l]
 	uvec4 brickPyramid[kRestCascades];
 	uvec4 brickLevelOffset[kRestCascades][2];   // eight levels, four a uvec4
-	/// x 1 = the irradiance field owes work over itself (its build, a fresh pass, its empties, its refinements): a cell
-	/// whose rest read its fallback resumes
-	vec4 field;
 	/// THE BLOCKS (the components' grain): x B, cells a block side; y, z the blocks across and down; w their count
 	vec4 blocks;
 } r;
@@ -567,8 +561,6 @@ void main()
 	const uint regions = min( uint( r.lists.x ), 128u );
 	// ---- (1) THE OVERFLOW ------------------------------------------------------------------------------------------------
 	bool reached = r.lists.y > 0.5;
-	// ---- (5) THE FIELD AT WORK under a cell that read its fallback ---------------------------------------------------------
-	reached = reached || ( r.field.x > 0.5 && ( cellState[kCellWords * index] & kCellField ) != 0u );
 
 	// ---- (2) THE EYE COLUMN: the pyramid from the eye through the cell's rectangle to its farthest surface --------------
 	{

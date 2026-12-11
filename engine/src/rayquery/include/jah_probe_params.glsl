@@ -161,22 +161,6 @@ layout( set = 0, binding = JAH_PROBE_PARAMS_BINDING ) uniform ProbeParams
 	/// THE HIT'S OWN SURFACE (FAR-SUN-2, jah_rq_hit_direct.glsl): xy = the hit table's device
 	/// address (float bits; 0 = none), z = 1 the texture pool is bound, w = 1 the cloud layer
 	/// shades the sun; then the cloud shadow's map and sun (jah_cloud_shadow.glsl).
-	/// THE IRRADIANCE FIELD, THE FALLBACK OF THE PIXELS NO PROBE ANSWERS (PHOTON-7 stage 7, 7-2;
-	/// rq_probe_integrate.comp, jah_field_read.glsl): its render block as PhotonIrradianceField::
-	/// fillConstBufferData writes it for an IDENTITY view - three rows WORLD to grid, then ( Nx, Nx * Ny, -, - ), the
-	/// depth atlas ( the bordered tile, the width, 1 / width, 1 / height ) and the irradiance atlas the same - and
-	/// fieldWin: x the window's first slot packed x + 128 y + 16384 z, y / z the probe counts on Y and Z, w = 1 the
-	/// field is bound and composed (0: none bound).
-	vec4 fieldRow0;
-	vec4 fieldRow1;
-	vec4 fieldRow2;
-	vec4 fieldProbes;
-	vec4 fieldDepthAtlas;
-	vec4 fieldIrradAtlas;
-	vec4 fieldWin;
-	/// ...and the FIELD'S OWN FALLBACK where its confidence fades: the environment's diffuse - the scene's ambient SH
-	/// (world axes, jah_environment.glsl's C0 .. C8 in xyz, the pass buffer's signs applied by the host).
-	vec4 envSh[9];
 	/// THE ROUGH SPECULAR (PHOTON-7 stage 7, 7-3; rq_probe_integrate.comp's second output, the split sum on the probes),
 	/// in perceptual roughness: x = THE GATE's top - the view's traced reflection's cutoff less its feather, where the
 	/// probes' lobe is the environment term whole (< 0: no traced reflection, the lobe everywhere) - and y the gate's
@@ -344,15 +328,18 @@ vec3 jahProbeShEval9Raw( JahProbeRecord r, vec3 n )
 /// fraction of the view distance (an angular tolerance), and the normals' dot —
 /// each turned from a cut into a linear ramp, so a pixel on the probe's own
 /// plane weighs 1 and one at either tolerance weighs 0.
+/// ...its NORMAL half alone (the relaxed read's: rq_probe_integrate.comp, OLDWAYS-O1).
+float jahNormalWeight( vec3 probeN, vec3 nx )
+{
+	const float normalTol = p.plane.y;
+	return clamp( ( dot( probeN, nx ) - normalTol ) / max( 1.0 - normalTol, 1e-3 ), 0.0, 1.0 );
+}
 float jahPlaneWeight( vec3 probePos, vec3 probeN, vec3 x, vec3 nx, float dist )
 {
 	const float planeTol = max( p.plane.x, 1e-4 ) * max( dist, 1e-3 );
-	const float normalTol = p.plane.y;
 	const float offPlane = abs( dot( probeN, x - probePos ) );
 	const float wp = clamp( 1.0 - offPlane / planeTol, 0.0, 1.0 );
-	const float wn = clamp( ( dot( probeN, nx ) - normalTol ) / max( 1.0 - normalTol, 1e-3 ), 0.0,
-							1.0 );
-	return wp * wn;
+	return wp * jahNormalWeight( probeN, nx );
 }
 
 /// THE OCTAHEDRAL MAP, hemisphere form: the unit square onto the upper half of

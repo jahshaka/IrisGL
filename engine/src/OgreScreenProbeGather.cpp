@@ -104,9 +104,11 @@ constexpr unsigned kMaxViews = 8u;
 constexpr unsigned kFramesInFlight = 3u;
 
 /// The placement's six, and THE REST CLOCK (6, PHOTON-7 stage 8B, B1: the frame's sample index is the GPU's -
-/// jah_probe_rest.glsl).
-constexpr unsigned kPlaceBindings = 7u;
+/// jah_probe_rest.glsl), and THE PIXEL HISTORY last frame's integrate wrote (7, OLDWAYS-O1: the twin's pick reads each
+/// unanswered pixel's history count).
+constexpr unsigned kPlaceBindings = 8u;
 constexpr unsigned kPlaceClockBinding = 6u;
+constexpr unsigned kPlaceHistoryBinding = 7u;
 /// The trace's nine, then GA-1e's six: the card read's four (9-12, the
 /// reflection's jah_rq_card_bindings.glsl at base 9) and the geometric
 /// normal's two (13, 14); then the split voxel store's four arrays by name
@@ -172,62 +174,32 @@ static_assert(kTraceBindings == kHitSetBindings + 9u,
 /// ...and the cells' state (5, PHOTON-7 stage 8B, B1): a probe the trace skipped is not filtered.
 constexpr unsigned kFilterBindings = 6u;
 constexpr unsigned kFilterCellStateBinding = 5u;
-/// The integrate's eighteen: params, records, normals, depth, the irradiance, the
-/// history's two halves (one packed texel each, PHOTON-GA-VR), the rest mean,
-/// the photon view's overlay (PHOTON-VIEW-1), the frame's counter, the
-/// irradiance field's two atlases (10, 11: the fallback it composes, PHOTON-7 7-2),
-/// and THE ROUGH SPECULAR's six (12 - 17, 7-3): the prepass's shadow / roughness,
-/// the prefiltered maps, the output, the lobe's history pair and its rest mean; and THE HIT SET (18 - 50, PHOTON-7 10-3
-/// R3 (b), R4 (c1) and (iii): the unanswered share past the field's window gathered by the voxel chain's rays and,
-/// where the chain cannot answer, continued through the TLAS - its one writer, kIntegrateHitSlots); and THE SKY
-/// VISIBILITY (51, PHOTON-7 10-4 R11), after the hit set.
-constexpr unsigned kIntegrateHitFirst = 18u;
-constexpr unsigned kIntegrateSkyVisBinding = kIntegrateHitFirst + kHitSetBindings;
-/// ...and THE CELLS' REST (52, 53, PHOTON-7 stage 8B, B1): the clock (the rest law's K) and the cells' state (a held
+/// The integrate's own: params, records, normals, depth, the irradiance, the history's two halves (one packed texel
+/// each, PHOTON-GA-VR), the rest mean, the photon view's overlay (PHOTON-VIEW-1), the frame's counter, and THE ROUGH
+/// SPECULAR's six (10 - 15, 7-3): the prepass's shadow / roughness, the prefiltered maps, the output, the lobe's history
+/// pair and its rest mean; then THE SKY VISIBILITY (16, PHOTON-7 10-4 R11). It reads no world cache and traces no ray
+/// (OLDWAYS-O1: the irradiance field's fallback and the pixel's own rays left it - an unanswered pixel keeps its
+/// history).
+constexpr unsigned kIntegrateSkyVisBinding = 16u;
+/// ...and THE CELLS' REST (17, 18, PHOTON-7 stage 8B, B1): the clock (the rest law's K) and the cells' state (a held
 /// cell's pixels write their history through and nothing else).
 constexpr unsigned kIntegrateClockBinding = kIntegrateSkyVisBinding + 1u;
 constexpr unsigned kIntegrateCellStateBinding = kIntegrateClockBinding + 1u;
-/// ...and THE HISTORY's VALIDITY STREAK pair (55 last frame's, 56 this frame's; 8B, the lead's ruling) after it.
-/// ...and THE CELLS' DISTANCE STORE (54, 8B): the pixel's own rays - the field fallback's voxel and TLAS continuation - write
-/// their hits into its cell's bins as the trace's do, so a change they read resumes the cell (the resume's region test).
-constexpr unsigned kIntegrateCellStoreBinding = kIntegrateCellStateBinding + 1u;
-constexpr unsigned kIntegrateStreakPrevBinding = kIntegrateCellStoreBinding + 1u;
+/// ...and THE HISTORY's VALIDITY STREAK pair (19 last frame's, 20 this frame's; 8B, the lead's ruling) after it.
+constexpr unsigned kIntegrateStreakPrevBinding = kIntegrateCellStateBinding + 1u;
 constexpr unsigned kIntegrateStreakCurBinding = kIntegrateStreakPrevBinding + 1u;
-/// ...and THE ROUGH HISTORY's SURFACE pair (57 last frame's, 58 this frame's; ROUGH-LOBE-HISTORY-1 2A): the roughness byte
+/// ...and THE ROUGH HISTORY's SURFACE pair (21 last frame's, 22 this frame's; ROUGH-LOBE-HISTORY-1 2A): the roughness byte
 /// the lobe's history was made on, flipped with it.
 constexpr unsigned kIntegrateRoughSurfPrevBinding = kIntegrateStreakCurBinding + 1u;
 constexpr unsigned kIntegrateRoughSurfCurBinding = kIntegrateRoughSurfPrevBinding + 1u;
-/// ...and THE PREPASS's OWN ROUGHNESS (59, RLH1-S4): the material's alpha before the geometric specular AA widened it -
+/// ...and THE PREPASS's OWN ROUGHNESS (23, RLH1-S4): the material's alpha before the geometric specular AA widened it -
 /// the surface word's byte (jahOwnRough, JahOwnRough_piece_ps.any).
 constexpr unsigned kIntegrateOwnRoughBinding = kIntegrateRoughSurfCurBinding + 1u;
 constexpr unsigned kIntegrateBindings = kIntegrateOwnRoughBinding + 1u;
-/// THE HIT SET's PLACE IN THE INTEGRATE SET (rq_probe_integrate.comp's bindings): the TLAS, the volumes by kind, the sky,
-/// the card read's four and its view term's seven, the geometric normal's two, the record's four, the hit's surface two.
-constexpr HitSetSlots kIntegrateHitSlots = {
-    18u,
-    { 19u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u, 28u, 29u, 30u },
-    31u,
-    { 32u, 33u, 34u, 35u },
-    36u,
-    { 43u, 44u },
-    { 45u, 46u, 47u, 48u },
-    49u,
-    50u,
-};
-static_assert(36u + SurfaceCache::kViewLayers == 43u && kIntegrateSkyVisBinding == 51u && kIntegrateBindings == 60u,
-              "the integrate's hit set: the card read's view term fills 36 - 42, the set ends at 50, the sky "
-              "visibility at 51");
+static_assert(kIntegrateBindings == 24u, "the integrate set: rq_probe_integrate.comp's bindings 0 - 23");
 /// THE PACKED HISTORY TEXEL (PHOTON-GA-VR): rg32ui, 8 bytes a pixel for each half
 /// of the ping-pong — the shared-exponent mean and the geometry word.
 constexpr unsigned kHistoryTexelBytes = 8u;
-/// The integrate set's STORAGE IMAGES: the irradiance, the history's two halves, the rest mean and the photon overlay
-/// — bindings 4..8; then the frame's counter buffer (9, PHOTON-2 L8: the foliage rule's own accepts); and the rough
-/// specular's output, the lobe's history pair and its rest mean (14 - 17, 7-3); the sky visibility (51, 10-4 R11); and
-/// the rough history's surface pair (57, 58, ROUGH-LOBE-HISTORY-1 2A).
-constexpr unsigned kIntegrateStorageImages = 12u;
-static_assert(kIntegrateBindings == 15u + kIntegrateStorageImages + kHitSetBindings,
-              "the integrate set: four inputs, nine storage images, the counter, the field's two atlases, the "
-              "roughness and the prefiltered maps, the hit set, the rest's clock and cells, the own roughness");
 /// THE ROUGH SPECULAR'S LEVELS (PHOTON-7 stage 7, 7-3, the lead's ruling B; rq_probe_filter.comp's job 3): the probes'
 /// maps prefiltered at perceptual roughness 0.3, 0.5 and 0.7 (a lobe sharper than 0.3 reads the first level: the 8 x 8
 /// hemisphere resolves no sharper one), and DiffuseLerp's two ends (Lumen's) - from 0.6 the lobe hands over linearly
@@ -244,7 +216,7 @@ constexpr float kRoughSpecDiffuseAt = 0.8f;
 /// PHOTON-GATHER-1b grew it from three vec4s.
 constexpr unsigned kRecordBytes = 176u;
 /// THE WEIGHT FLOOR under which a pixel's plane-weighted probes are not an
-/// answer (w = 0: the fallback owns the pixel). A pixel whose ONLY agreeing probe
+/// answer (no sample: the pixel keeps its history, OLDWAYS-O1). A pixel whose ONLY agreeing probe
 /// is a corner cell's at a sixteenth of the bilinear weight still clears it; one
 /// whose probes all sit off its plane does not.
 constexpr float kWeightFloor = 1e-3f;
@@ -303,12 +275,6 @@ struct GatherParams {
     /// THE HIT'S OWN SURFACE (FAR-SUN-2, jah_rq_hit_direct.glsl): x, y = the hit table's
     /// address (float bits; 0 = none), z = 1 when the texture pool is bound, w = 1 when the
     /// cloud layer shades the sun; then the cloud shadow's map and sun (jah_cloud_shadow.glsl).
-    /// THE IRRADIANCE FIELD, the integrate's fallback (PHOTON-7 stage 7, 7-2; jah_probe_params.glsl): its render
-    /// block for an identity view (24 floats: three world-to-grid rows, the probe strides, the two atlases), the
-    /// window word and counts (w = 1: bound and composed), and the environment's SH (C0 .. C8 in xyz, world axes).
-    float field[24] = {};
-    float fieldWin[4] = {};
-    float envSh[9][4] = {};
     /// THE ROUGH SPECULAR (PHOTON-7 stage 7, 7-3; jah_probe_params.glsl): the gate's top and ramp, DiffuseLerp's two
     /// ends; the prefiltered levels (the first, the step, the count).
     float rough[4] = {};
@@ -332,7 +298,6 @@ struct RestParams {
     float brickOrigin[GatherRestInputs::kCascades][4] = {};
     uint32_t brickPyramid[GatherRestInputs::kCascades][4] = {};
     uint32_t brickLevelOffset[GatherRestInputs::kCascades][2][4] = {};
-    float field[4] = {};   ///< the irradiance field owes work over itself
     float blocks[4] = {};  ///< the blocks: their side in cells, across, down, their count
 };
 static_assert(sizeof(RestParams) % 16u == 0u, "the resume's block is whole vec4s (std140)");
@@ -349,8 +314,12 @@ constexpr size_t kRegionBlockBytes = (2u + 2u * kGiRegionCap) * 16u;
 constexpr unsigned kCellStateWords = 12u;   // jah_probe_rest.glsl kCellWords (B3: the hand-over's two words)
 constexpr unsigned kCellStoreWords = 130u;
 constexpr unsigned kClockWords = 8u;
-/// THE READ-BACK RING'S SLOT: the placement's and the integrate's four words, then the clock's eight.
-constexpr unsigned kReadbackSlotBytes = 24u + 4u * kClockWords;   // (+ word 4: the longest hand-over begun, B3; + word 5: the restarts, RLH1-S4)
+/// THE COUNTER's HEAD (rq_probe_place.comp's Counter, rq_probe_integrate.comp's GatherCounter): the demand (word 0), the
+/// integrate's six (1 the foliage rule, 2 - 3 the starved at the hold, 4 the longest hand-over begun, 5 the own-surface
+/// restarts, 6 the relaxed reads: OLDWAYS-O1); the placement's rows follow it.
+constexpr unsigned kCounterHeadBytes = 28u;
+/// THE READ-BACK RING'S SLOT: the counter's head, then the clock's eight.
+constexpr unsigned kReadbackSlotBytes = kCounterHeadBytes + 4u * kClockWords;
 /// THE BLOCKS' SIDE, the least (the ring's least reach 2: 2 (2 + 1) + 1) - the clock buffer is sized for it.
 constexpr unsigned kLeastBlockSide = 7u;
 VkDeviceSize clockWordsOf(unsigned gridW, unsigned gridH) {
@@ -489,6 +458,7 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 4 counter
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 5 indirect args
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 6 the rest clock (8B, B1)
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 7 last frame's pixel history (OLDWAYS-O1: the twin's pick)
         };
         if (!makeLayout(kPlaceBindings, t, nullptr, mPlaceLayout, "place")) return false;
     }
@@ -525,10 +495,8 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
         };
         if (!makeLayout(kFilterBindings, t, nullptr, mFilterLayout, "filter")) return false;
     }
-    {   // rq_probe_integrate.comp: its own eighteen, then the hit set (kIntegrateHitSlots) laid out by its one function
-        VkDescriptorSetLayoutBinding hb[kIntegrateBindings] = {};
-        hitSetLayout(kIntegrateHitSlots, hb);
-        const VkDescriptorType own[kIntegrateHitFirst] = {
+    {   // rq_probe_integrate.comp
+        VkDescriptorType t[kIntegrateBindings] = {
             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,           // 0 params
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 1 records
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 2 normals
@@ -539,35 +507,26 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 7 the rest mean (PHOTON-GATHER-1d)
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 8 the photon overlay (PHOTON-VIEW-1)
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 9 the frame's counter (word 1: L8)
-            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 10 the irradiance field's irradiance atlas (7-2)
-            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 11 ...and its depth atlas
-            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 12 the prepass's shadow / roughness (7-3)
-            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 13 the prefiltered maps (linear)
-            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 14 the rough specular
-            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 15 the lobe's last frame's history
-            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 16 ...this frame's
-            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 17 ...its rest mean
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 10 the prepass's shadow / roughness (7-3)
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 11 the prefiltered maps (linear)
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 12 the rough specular
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 13 the lobe's last frame's history
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 14 ...this frame's
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 15 ...its rest mean
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 16 the sky visibility (10-4 R11)
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 17 the cells' clock (8B)
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 18 the cells' state (8B)
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 19 the history's streak, last frame's (8B)
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 20 ...this frame's
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 21 the rough history's surface, last frame's (2A)
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 22 ...this frame's
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 23 the own roughness (RLH1-S4)
         };
-        VkDescriptorType t[kIntegrateBindings] = {};
-        unsigned counts[kIntegrateBindings] = {};
-        for (unsigned i = 0; i < kIntegrateBindings; ++i) {
-            t[i] = i < kIntegrateHitFirst ? own[i] : hb[i].descriptorType;
-            counts[i] = i < kIntegrateHitFirst ? 1u : ( hb[i].descriptorCount ? hb[i].descriptorCount : 1u );
-        }
-        t[kIntegrateSkyVisBinding] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;   // the sky visibility (51, 10-4 R11)
-        counts[kIntegrateSkyVisBinding] = 1u;
-        for (unsigned b : { kIntegrateStreakPrevBinding, kIntegrateStreakCurBinding,       // the history's streak (8B)
-                            kIntegrateRoughSurfPrevBinding, kIntegrateRoughSurfCurBinding }) {   // ...the rough's surface (2A)
-            t[b] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            counts[b] = 1u;
-        }
-        for (unsigned b : { kIntegrateClockBinding, kIntegrateCellStateBinding, kIntegrateCellStoreBinding }) {   // the cells' rest (8B)
-            t[b] = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            counts[b] = 1u;
-        }
-        t[kIntegrateOwnRoughBinding] = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;   // the own roughness (59, RLH1-S4)
-        counts[kIntegrateOwnRoughBinding] = 1u;
-        if (!makeLayout(kIntegrateBindings, t, counts, mIntegrateLayout, "integrate")) return false;
+        static_assert(kIntegrateSkyVisBinding == 16u && kIntegrateClockBinding == 17u &&
+                          kIntegrateStreakPrevBinding == 19u && kIntegrateRoughSurfPrevBinding == 21u &&
+                          kIntegrateOwnRoughBinding == 23u,
+                      "the integrate layout's table names its bindings in the shader's order");
+        if (!makeLayout(kIntegrateBindings, t, nullptr, mIntegrateLayout, "integrate")) return false;
     }
     {   // rq_probe_resume.comp (PHOTON-7 stage 8B, B1): one layout for its five jobs
         const VkDescriptorType t[kResumeBindings] = {
@@ -763,12 +722,12 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
         if (!mHost.gatherMakeImage(in.width, in.height, v.layers, VK_FORMAT_R32_UINT, v.roughSurf[k], v.roughSurfMemory[k],
                                    v.roughSurfView[k], err))
             return false;
-    // THE COUNTER: the demand (one word, read back), the integrate's five (words 1-5), and then each eye's row's count
-    // of the cells asking for a second probe — what the placement's select pass ranks
+    // THE COUNTER: its head (kCounterHeadBytes: the demand, read back, and the integrate's six), and then each eye's
+    // row's count of the cells asking for a second probe — what the placement's select pass ranks
     // in a fixed order (rq_probe_place.comp, PHOTON-VIEW-NOISE-1).
     v.placeRows = (in.stereo ? 2u : 1u) * v.gridH;   // one word per eye and grid row
     // (+ two words: each eye's adaptive slots counted out past the share - rq_probe_place.comp's select, 8B B1)
-    if (!mHost.gatherMakeBuffer(24u + 4ull * v.placeRows + 8u,
+    if (!mHost.gatherMakeBuffer(kCounterHeadBytes + 4ull * v.placeRows + 8u,
                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                     VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -1019,12 +978,16 @@ void ScreenProbeGather::readPending(View &v) {
             v.starvedRough = starved[1];
             // ...AND THE CELLS' REST of that frame (PHOTON-7 stage 8B, B1): its clock as the finalize and the ring left it
             uint32_t clock[kClockWords] = {};
-            std::memcpy(clock, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 24u, sizeof(clock));
+            std::memcpy(clock, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + kCounterHeadBytes,
+                        sizeof(clock));
             // ...and THE OWN-SURFACE RESTARTS of that frame (RLH1-S4: word 5)
             uint32_t restarts = 0u;
             std::memcpy(&restarts, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 20u,
                         sizeof(restarts));
             v.ownSurfaceRestarts += restarts;
+            // ...and THE RELAXED READS of that frame (OLDWAYS-O1: word 6)
+            std::memcpy(&v.relaxed, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 24u,
+                        sizeof(v.relaxed));
             uint32_t handoverM = 0u;   // (B3: the longest hand-over the frame began)
             std::memcpy(&handoverM, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 16u,
                         sizeof(handoverM));
@@ -1369,8 +1332,7 @@ unsigned ScreenProbeGather::restKnownOf(const View &v) {
 
 /// EVERY CELL HOLDS, as the host can say it: the view held whole, or the last retired clock counted no active cell and no
 /// input came since it (an input since may have resumed a cell: unknown until its own clock retires - not held meanwhile).
-bool ScreenProbeGather::everyCellHeldOf(const View &v, unsigned restN) {
-    (void)restN;
+bool ScreenProbeGather::everyCellHeldOf(const View &v) {
     if (v.heldLast) return true;
     if (!v.clockKnown || int32_t(v.lastInputFrame - v.clockFrame) > 0) return false;
     return v.cellsActive == 0u && v.cellsHeld > 0u;
@@ -1490,7 +1452,7 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
         // held at that frame's finalize (a resume would have put the clock back)
         const unsigned rest = restKnownOf(o);
         const unsigned restN = restLengthOf(o.tuningLast, o.historyFramesLast);
-        out.held = out.held && o.restableLast && everyCellHeldOf(o, restN);
+        out.held = out.held && o.restableLast && everyCellHeldOf(o);
         const unsigned n = settleFramesOf(o.historyFramesLast);
         out.settleFrames = std::max(out.settleFrames, n);
         out.historyFrames = std::max(out.historyFrames, o.historyFramesLast);
@@ -1506,6 +1468,7 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
         out.ownSurfaceRestarts = std::max(out.ownSurfaceRestarts, o.ownSurfaceRestarts);
         out.starvedDiffuse = std::max(out.starvedDiffuse, o.starvedDiffuse);
         out.starvedRough = std::max(out.starvedRough, o.starvedRough);
+        out.relaxed = std::max(out.relaxed, unsigned(o.relaxed));
         out.cameraCuts = std::max(out.cameraCuts, o.cameraCuts);
         const unsigned since = o.restartKey == restartKey ? o.sinceRestart : 0u;
         out.sinceRestart = std::min(out.sinceRestart, since);
@@ -1683,7 +1646,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         return;
     if (!in.width || !in.height) return;
     // THE GUARD (RayInputGuard.h, GATHER-HANG-1 stage 2): the frame's INPUT views - the prepass's four, the photon
-    // overlay, the field's two atlases, the hit set - are made BEFORE any state this frame advances (the view's age, its rest, its
+    // overlay, the trace's hit set - are made BEFORE any state this frame advances (the view's age, its rest, its
     // flip): a texture not resident or with no image refuses the dispatch, said once, counted, and the frame is
     // incomplete (PublishedFrame::Completeness bit 5). The cache answers the later lookups of the same views.
     // The views are kept and bound below (no second lookup); its own three targets are checked once they are made
@@ -1696,11 +1659,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     const VkImageView photonView =
         in.photonOverlay ? mHost.gatherView(in.photonOverlay, detail::RayViewKind::LayerStorage) : VK_NULL_HANDLE;
     if (in.photonOverlay && !mHost.gatherInputsMade("the probe gather (the photon overlay)", { photonView })) return;
-    const bool field = in.fieldIrradiance && in.fieldDepth;
-    const VkImageView fieldViews[2] = {
-        field ? mHost.gatherView(in.fieldIrradiance, detail::RayViewKind::Sampled) : VK_NULL_HANDLE,
-        field ? mHost.gatherView(in.fieldDepth, detail::RayViewKind::Sampled) : VK_NULL_HANDLE };
-    if (field && !mHost.gatherInputsMade("the probe gather (the field)", { fieldViews[0], fieldViews[1] })) return;
     if (!hitSetInputsMade(mHost, "the probe gather (its hit set)", in.hits)) return;
     const auto cpuStart = Clock::now();
 
@@ -1857,8 +1815,8 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     // ---- THE REST, PER SCREEN CELL (PHOTON-GATHER-1d; PHOTON-7 stage 8B, B1 - jah_probe_rest.glsl) -------------------
     // MOVING IS THE VIEW'S: the camera's basis (bit for bit - a tracked VR head is never at rest, and a still editor
     // camera always is), the estimator (an age of 0 is a restart) and the view's own chain parameters. Every other
-    // state is a CELL's: with the camera still, the frame's inputs (the changed-region list, the brick masks, the
-    // field's owed boxes: GatherInputs::rest) resume the cells they reach and put the view's ONE rest clock back to 0;
+    // state is a CELL's: with the camera still, the frame's inputs (the changed-region list, the brick masks:
+    // GatherInputs::rest) resume the cells they reach and put the view's ONE rest clock back to 0;
     // every other cell keeps its rest, and a cell past N holds its rest mean - never traced for itself, never
     // integrated, its history written through. The GPU decides (rq_probe_resume.comp); the host knows the clock a few
     // frames late (restKnownOf). THE VIEW HOLDS WHOLE - nothing dispatched - after N + 1 still frames with no input at
@@ -2009,13 +1967,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         const float derived = detail::photonRayReach(diagonal, in.farClip);
         pp.knobs[1] = in.tuning.rayLength > 0.0f ? in.tuning.rayLength : derived;
     }
-    // THE SAMPLE SEQUENCE'S ONLY INPUT, and the determinism arm that holds it.
-    // ...and AT REST the rest frame's own index (kRestSequenceBase + k), so the
-    // rest mean is the same samples whatever came before it (PHOTON-GATHER-1d).
-    // ...NOW THE GPU's (PHOTON-7 stage 8B, B1): the rest clock K is decided by the resume on the device, so the index is
-    // its (jah_probe_rest.glsl jahFrameIndex: kRestSequenceBase + the seed + K at rest, the moving counter otherwise, 0
-    // under the freeze - RestParams::seq); this knob is unread.
-    pp.knobs[2] = 0.0f;
+    // (knobs[2] is free: the sample sequence's index is the GPU's - jah_probe_rest.glsl jahFrameIndex, RestParams::seq)
     // THE RAY'S START: THE ORIGIN LAW (PHOTON-7 stage 6, READ_A W2, READ_B F3 - one law for every ray, Types.h
     // rayOriginDrawnFootprints / jah_ray_origin.glsl) - off the probe's DRAWN surface along its geometric normal by the
     // point's float bound plus the drawn surface's bound against level 0 in full-resolution footprints at the probe's
@@ -2128,17 +2080,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         pp.hit.cards[2] = 1.0f;
         pp.knobs6[0] = float(span);
     }
-    {
-        // THE IRRADIANCE FIELD, composed by the integrate (PHOTON-7 stage 7, 7-2; jah_probe_params.glsl): the block,
-        // the window and counts, w = 1 bound and composed
-        const bool field = in.fieldIrradiance && in.fieldDepth;
-        std::memcpy(pp.field, in.field, sizeof(pp.field));
-        pp.fieldWin[0] = in.fieldWin[0];
-        pp.fieldWin[1] = in.fieldWin[1];
-        pp.fieldWin[2] = in.fieldWin[2];
-        pp.fieldWin[3] = field ? 1.0f : 0.0f;
-        for (int k = 0; k < 9; ++k)
-            for (int c = 0; c < 3; ++c) pp.envSh[k][c] = in.envSh[k][c];
     // THE ROUGH SPECULAR (7-3): the gate against the view's traced reflection, DiffuseLerp's two ends, the levels
     pp.rough[0] = in.roughGateFull;
     pp.rough[1] = in.roughGateRamp;
@@ -2150,7 +2091,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     // THE QUADRATURE DOOR (a test door): the filtered map kept in the layer after the levels (only where the targets
     // were made with it), 2 = the brute-force read over it
     pp.roughLevels[3] = v.prefilteredLayers > kRoughSpecLevels ? float(std::min(in.roughQuadrature, 2u)) : 0.0f;
-    }
     pp.alpha[2] = mHost.gatherDecodeHitsArm() ? 1.0f : 0.0f;   // the arm "gather.decodeHits"
     // THE FAST UPDATE (PHOTON-7 stage 8B, B5; jah_probe_params.glsl): Lumen's two numbers (FractionOfLightingMovingFor-
     // FastUpdateMode 0.1, MaxFastUpdateModeAmount 0.9), the skin posed, and each cascade's brick mask (the trace's binding
@@ -2263,6 +2203,12 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         w[5].pBufferInfo = &argsInfo;
         w[kPlaceClockBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[kPlaceClockBinding].pBufferInfo = &clockInfo;
+        // (OLDWAYS-O1: the history the integrate reads this frame - last frame's half - for the twin's pick)
+        VkDescriptorImageInfo histLast{};
+        histLast.imageView = v.historyView[prev];
+        histLast.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        w[kPlaceHistoryBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w[kPlaceHistoryBinding].pImageInfo = &histLast;
         vkUpdateDescriptorSets(mHost.gatherDevice(), kPlaceBindings, w, 0, nullptr);
     }
 
@@ -2397,52 +2343,36 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         w[8].pImageInfo = &photon;
         w[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[9].pBufferInfo = &counterInfo;
-        // THE IRRADIANCE FIELD'S TWO ATLASES (10, 11; 7-2), bilinear and clamped as the pass reads them - or the flat
-        // stand-in where no field is bound (the shader reads none: fieldWin.w 0)
-        VkDescriptorImageInfo fieldImgs[2] = {};
-        for (unsigned k = 0; k < 2u; ++k) {
-            fieldImgs[k].sampler = mHost.gatherLinearSampler();
-            fieldImgs[k].imageView = field ? fieldViews[k] : dummyFlat;
-            fieldImgs[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            w[10 + k].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            w[10 + k].pImageInfo = &fieldImgs[k];
-        }
-        // THE ROUGH SPECULAR (12 - 17, 7-3): the roughness, the prefiltered maps through the linear sampler (in the
+        // THE ROUGH SPECULAR (10 - 15, 7-3): the roughness, the prefiltered maps through the linear sampler (in the
         // GENERAL layout its storage writes leave it in), the output's storage view, the lobe's history pair (this
         // frame's flip) and its rest mean
-        w[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[12].pImageInfo = &shadowRough;
+        w[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[10].pImageInfo = &shadowRough;
         VkDescriptorImageInfo filteredRead{};
         filteredRead.sampler = mHost.gatherLinearSampler();
         filteredRead.imageView = v.prefilteredView;
         filteredRead.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        w[13].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[13].pImageInfo = &filteredRead;
+        w[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[11].pImageInfo = &filteredRead;
         VkDescriptorImageInfo roughOut{};
         roughOut.imageView = roughSpecView;
         roughOut.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        w[14].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        w[14].pImageInfo = &roughOut;
+        w[12].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w[12].pImageInfo = &roughOut;
         VkDescriptorImageInfo roughHist[2] = {};
         const VkImageView roughHistViews[2] = { v.roughHistoryView[prev], v.roughHistoryView[cur] };
         for (unsigned k = 0; k < 2u; ++k) {
             roughHist[k].imageView = roughHistViews[k];
             roughHist[k].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            w[15 + k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            w[15 + k].pImageInfo = &roughHist[k];
+            w[13 + k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            w[13 + k].pImageInfo = &roughHist[k];
         }
         VkDescriptorImageInfo roughRest{};
         roughRest.imageView = v.roughRestView;
         roughRest.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        w[17].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        w[17].pImageInfo = &roughRest;
-        // THE HIT SET (18 - 50): its one writer, the trace's sources and its per-slot row copy for this frame in flight
-        HitSetWrite integrateHits;
-        std::string ihErr;
-        if (!integrateHits.write(mHost, v.integrateSets[ring], kIntegrateHitSlots, in.hits,
-                                 geomSlots ? v.geomRowOfSlot[ring] : VK_NULL_HANDLE, w, ihErr))
-            return;
-        // THE SKY VISIBILITY (51, 10-4 R11)
+        w[15].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w[15].pImageInfo = &roughRest;
+        // THE SKY VISIBILITY (16, 10-4 R11)
         VkDescriptorImageInfo skyOut{};
         skyOut.imageView = skyVisView;
         skyOut.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -2452,8 +2382,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         w[kIntegrateClockBinding].pBufferInfo = &clockInfo;
         w[kIntegrateCellStateBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[kIntegrateCellStateBinding].pBufferInfo = &cellStateInfo;
-        w[kIntegrateCellStoreBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        w[kIntegrateCellStoreBinding].pBufferInfo = &cellStoreInfo;
         VkDescriptorImageInfo streakInfo[2] = {};   // (8B: last frame's half, this frame's - the history's flip)
         streakInfo[0].imageView = v.streakView[prev];
         streakInfo[1].imageView = v.streakView[cur];
@@ -2550,7 +2478,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     // the rest's length - a rest door of 256 frames made the gate wait ~120 frames to start its rest (gi.gather_sliver)
     rp.lists[2] = float(settleFramesOf(historyFramesOf(in.tuning)));
     rp.lists[3] = float(liveMasks);
-    rp.field[0] = restStill && restIn.fieldBusy ? 1.0f : 0.0f;
     std::memcpy(v.restParamsMapped[ring], &rp, sizeof(rp));
     // (the test runs every still frame: a settling cell's convergence is read there, inputs or none)
     const bool restTests = restStill;
@@ -2627,11 +2554,6 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         // THE HIT SET (the one order: hitSetTransitions), and the rest's brick masks
         hitSetTransitions(solver, trans, in.hits);
         brickMaskTransitions(solver, trans, in.rest);
-        // THE IRRADIANCE FIELD'S ATLASES (7-2), sampled by the integrate (the field writes them at the frame's head)
-        if (in.fieldIrradiance && in.fieldDepth)
-            for (Ogre::TextureGpu *t : { in.fieldIrradiance, in.fieldDepth })
-                solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture,
-                                         Ogre::ResourceAccess::Read, computeStage);
         rs->executeResourceTransition(trans);
     }
 
@@ -2893,11 +2815,11 @@ void ScreenProbeGather::finish(const void *key) {
         VkBufferCopy region{};
         region.srcOffset = 4u;
         region.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 4u;
-        region.size = 20u;   // (words 1-5: the foliage rule, the two starved counts, the longest hand-over begun, the restarts)
+        region.size = kCounterHeadBytes - 4u;   // (words 1-6: the integrate's, kCounterHeadBytes)
         vkCmdCopyBuffer(cmd, v.counter, v.readback, 1, &region);
         // ...and THE CELLS' CLOCK as the finalize and the ring left it (PHOTON-7 stage 8B, B1: GatherStatus's cells)
         VkBufferCopy clockRegion{};
-        clockRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 24u;
+        clockRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + kCounterHeadBytes;
         clockRegion.size = kClockWords * 4u;
         vkCmdCopyBuffer(cmd, v.clock, v.readback, 1, &clockRegion);
         VkMemoryBarrier h{};

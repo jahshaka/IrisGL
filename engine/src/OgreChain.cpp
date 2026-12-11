@@ -2589,8 +2589,8 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // screen decode and the opaque pass shade from the four Photon screen products alone (the gather's diffuse and
         // its rough specular, the reflection, the sun contact) and the area lights' visibility - the world caches (the
         // voxel cascades, the irradiance field) are not theirs to bind (PhotonPassBinding::passReadsGi: no
-        // mJahReadsGi, nothing prepared): the gather IS the diffuse and the integrate composes the field where no
-        // probe answered (7-2). A BLENDED fragment has no screen product (no probe sits on it: the prepass holds
+        // mJahReadsGi, nothing prepared): the gather IS the diffuse (a pixel no probe answered keeps its own history,
+        // OLDWAYS-O1). A BLENDED fragment has no screen product (no probe sits on it: the prepass holds
         // opaque surfaces only), so the blended queues leave the opaque pass for their OWN pass right after it,
         // "Jahshaka blended", which reads the world caches as the refractives pass does (the field's irradiance and
         // the cone, Lumen's translucency reading its own volume) - the spec's "blended and refractive fragments" rule.

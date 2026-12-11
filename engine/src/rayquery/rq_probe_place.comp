@@ -21,11 +21,13 @@
 //      uniform probes around it, exactly the integrate's read (the PLANE: how
 //      far it lies off a probe's, as a fraction of its own view distance — an
 //      angular tolerance, so one number works at every depth — and the NORMAL) -
-//      and the least-supported pixel, where that falls under the integrate's
-//      floor, gets a probe of its own, appended to the list through an atomic
-//      counter and capped per frame. A flat wall appends nothing; a railing, a
-//      silhouette, a step or a 1-px sliver of another surface appends one per
-//      cell it crosses.
+//      and, where a pixel falls under the integrate's floor, the least-supported
+//      pixel AMONG THOSE OF LOWEST HISTORY COUNT gets a probe of its own (OLDWAYS-O1:
+//      an unanswered pixel takes no sample and keeps its history, so the twin goes
+//      where the history is shortest and every surface of the cell is served in
+//      turn), appended to the list through an atomic counter and capped per frame.
+//      A flat wall appends nothing; a railing, a silhouette, a step or a 1-px
+//      sliver of another surface appends one per cell it crosses.
 //
 // WHICH CELLS GET THEIR SECOND PROBE IS DECIDED IN A FIXED ORDER, NEVER BY AN ATOMIC
 // (PHOTON-VIEW-NOISE-1, 2026-10-03). The budget (`cap`, half the grid; the grid at Low)
@@ -62,15 +64,18 @@ layout( set = 0, binding = 1 ) uniform sampler2DArray gBufNormals;
 layout( set = 0, binding = 2 ) uniform sampler2DArray sceneDepth;
 layout( std430, set = 0, binding = 3 ) buffer Records { JahProbeRecord r[]; } records;
 /// `appended` = how many cells asked for a second probe this frame (the DEMAND, the
-/// budget aside); then each eye row's count of them (pass 1 adds, pass 2 ranks). Words 1-4 are the integrate's
+/// budget aside); then each eye row's count of them (pass 1 adds, pass 2 ranks). Words 1-6 are the integrate's
 /// (rq_probe_integrate.comp's GatherCounter: the foliage rule, the two starved counts, the longest hand-over begun, the
-/// own-surface restarts).
-layout( std430, set = 0, binding = 4 ) buffer Counter { uint appended; uint pad[5]; uint row[]; } counter;
+/// own-surface restarts, the relaxed reads).
+layout( std430, set = 0, binding = 4 ) buffer Counter { uint appended; uint pad[6]; uint row[]; } counter;
 layout( std430, set = 0, binding = 5 ) buffer Args { uint x; uint y; uint z; } args;
 /// THE REST CLOCK (PHOTON-7 stage 8B, B1): the frame's sample index is the GPU's (jah_probe_rest.glsl) - the jitter and
 /// the adaptive window follow the view's one rest clock, so every active cell's probes stand where its rest needs them.
 #define JAH_REST_CLOCK_BINDING 6
 #include "jah_probe_rest.glsl"
+/// THE PIXEL HISTORY as the integrate left it last frame (its packed texel; rq_probe_integrate.comp): the twin's pick
+/// reads each unanswered pixel's history COUNT (bits 22-25 of .y) at the pixel itself, in its eye's layer (OLDWAYS-O1).
+layout( rg32ui, set = 0, binding = 7 ) uniform readonly uimage2DArray historyLast;
 
 /// The surface a pixel drew, or `valid` false where it drew none (the sky, a
 /// pixel the prepass never touched); `geomN` = its GEOMETRIC normal (the ray
@@ -259,6 +264,43 @@ bool surfaceLite( vec2 pix, int eye, out vec3 world, out vec3 normal, out float 
 	return finite3( world ) && finite3( normal ) && finite1( dist );
 }
 
+/// A PIXEL's SUPPORT (Lumen's test; rq_probe_integrate.comp's bilinearTaps): the bilinear x plane weights of the
+/// uniform probes around it, read from the workgroup's 3 x 3; -1 where the pixel drew no surface (the sky).
+float pixelSupport( ivec2 lp, int eye, vec2 offset, float stride, ivec2 own, ivec2 gridEye )
+{
+	vec3 w, n;
+	float d;
+	if( !surfaceLite( vec2( lp ) + 0.5, eye, w, n, d ) )
+		return -1.0;   // the sky: no hemisphere, nothing to answer
+	vec2 g = ( vec2( lp ) + 0.5 ) / stride - 0.5;
+	if( p.plane.w < 0.5 )
+		g = ( vec2( lp ) + 0.5 - offset ) / stride;
+	const ivec2 c0 = ivec2( floor( g ) );
+	const vec2 f = g - vec2( c0 );
+	float support = 0.0;
+	for( int t = 0; t < 4; ++t )
+	{
+		const ivec2 o = ivec2( t & 1, t >> 1 );
+		const ivec2 c = clamp( c0 + o, ivec2( 0 ), gridEye - 1 ) - own + 1;   // in the 3 x 3
+		const int ni = clamp( c.y, 0, 2 ) * 3 + clamp( c.x, 0, 2 );
+		const float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y );
+		if( nbWorld[ni].w > 0.5 && wb > 0.0 )
+			support += wb * jahPlaneWeight( nbWorld[ni].xyz, nbNormal[ni], w, n, d );
+	}
+	return support;
+}
+
+/// THE PIXEL's HISTORY COUNT (the integrate's count-in-history, 0..15) at the pixel itself, last frame's - 0 where the
+/// view has no history yet (its first frame, a resize, a scene bind: the view's age) or the temporal lever is off.
+uint historyCountAt( ivec2 lp, int eye )
+{
+	if( p.knobs5.z < 0.5 || p.knobs5.x < 1.0 )
+		return 0u;
+	// (clamped to the eye's image as surfaceLite clamps: the last cell of a row can reach past the edge)
+	const ivec2 q = clamp( lp, ivec2( 0 ), ivec2( p.resolution.zw ) - 1 );
+	return ( imageLoad( historyLast, ivec3( q, eye ) ).y >> 22u ) & 15u;
+}
+
 void main()
 {
 	const ivec2 grid = ivec2( p.resolution.xy );
@@ -314,10 +356,14 @@ void main()
 	// A pixel's SUPPORT is exactly the integrate's bilinear four (rq_probe_integrate.comp's
 	// bilinearTaps: the bracket on the shifted grid, a cell off the grid clamped onto the border's,
 	// each weighed by jahPlaneWeight); under the integrate's own floor (knobs4.y) the four cannot
-	// answer it. ONE TWIN A CELL, at the unanswered pixel NEAREST THE CENTRE of the cell's
-	// unanswered pixels (ties: the first in the cell's scan order) - every unanswered pixel weighs
-	// nothing, so the worst is a tie, and the twin answers the region it stands in by its plane:
-	// at the region's centre its single value is the region's own, not its edge's.
+	// answer it. ONE TWIN A CELL, at the unanswered pixel of LOWEST HISTORY COUNT, then the LEAST
+	// SUPPORTED, then NEAREST THE CENTRE of the cell's unanswered pixels, then the first in the
+	// cell's scan order (OLDWAYS-O1, the design's section 1.1: an unanswered pixel takes no sample
+	// and its count holds, so the surface the twin last served rises and the next one is served -
+	// every surface of the cell in turn within the window's ceil(demand / share) frames). The
+	// counts and supports tie wherever no history leads (a first frame, a settled region): then
+	// the centre decides, and the twin answers the region it stands in by its plane - at the
+	// region's centre its single value is the region's own, not its edge's.
 	if( tid == 0u )
 	{
 		unCount = 0u;
@@ -331,28 +377,9 @@ void main()
 	for( uint k = tid, j = 0u; k < uint( s * s ); k += 64u, ++j )
 	{
 		const ivec2 q = ivec2( int( k ) % s, int( k ) / s );
-		const ivec2 lp = ivec2( cellOrigin ) + q;
-		vec3 w, n;
-		float d;
-		if( !surfaceLite( vec2( lp ) + 0.5, eye, w, n, d ) )
-			continue;   // the sky: no hemisphere, nothing to answer
-		vec2 g = ( vec2( lp ) + 0.5 ) / stride - 0.5;
-		if( p.plane.w < 0.5 )
-			g = ( vec2( lp ) + 0.5 - offset ) / stride;
-		const ivec2 c0 = ivec2( floor( g ) );
-		const vec2 f = g - vec2( c0 );
-		float support = 0.0;
-		for( int t = 0; t < 4; ++t )
-		{
-			const ivec2 o = ivec2( t & 1, t >> 1 );
-			const ivec2 c = clamp( c0 + o, ivec2( 0 ), gridEye - 1 ) - own + 1;   // in the 3 x 3
-			const int ni = clamp( c.y, 0, 2 ) * 3 + clamp( c.x, 0, 2 );
-			const float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y );
-			if( nbWorld[ni].w > 0.5 && wb > 0.0 )
-				support += wb * jahPlaneWeight( nbWorld[ni].xyz, nbNormal[ni], w, n, d );
-		}
-		if( support >= floorW )
-			continue;
+		const float support = pixelSupport( ivec2( cellOrigin ) + q, eye, offset, stride, own, gridEye );
+		if( support < 0.0 || support >= floorW )
+			continue;   // the sky (nothing to answer), or answered
 		if( j < 32u )
 			mine.x |= 1u << j;
 		else
@@ -377,11 +404,18 @@ void main()
 			continue;
 		const ivec2 q = ivec2( int( k ) % s, int( k ) / s );
 		const int dx = int( count ) * q.x - int( unSumX ), dy = int( count ) * q.y - int( unSumY );
-		// (the scaled distance fits: count <= 4096 and a pixel coordinate <= 63, so each term < 2^18)
+		// (the scaled distance fits: count <= 4096 and a pixel coordinate <= 63, so each term < 2^18 and the sum < 2^19)
 		const uint dist = uint( abs( dx ) ) + uint( abs( dy ) );   // L1: exact in integers
-		if( dist < myDist )
+		// THE PICK's KEY, one integer in its order (an exact compare, the same winner whatever the threads' timing): the
+		// history count (4 bits), the support as a fraction of the floor (8 bits; under the floor by the test above), the
+		// scaled centre distance (20 bits). The support is the first loop's, read again for the unanswered pixels only.
+		const ivec2 lp = ivec2( cellOrigin ) + q;
+		const float support = pixelSupport( lp, eye, offset, stride, own, gridEye );
+		const uint supportQ = uint( clamp( support / floorW, 0.0, 1.0 ) * 255.0 );
+		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | min( dist, 0xFFFFFu );
+		if( key < myDist )
 		{
-			myDist = dist;
+			myDist = key;
 			myPixel = k;
 		}
 	}
@@ -390,7 +424,7 @@ void main()
 	barrier();
 	if( tid != 0u )
 		return;
-	// THE REDUCTION, in one fixed order (the key: the distance, then the scan index - the same
+	// THE REDUCTION, in one fixed order (the key: count, support, distance; then the scan index - the same
 	// winner whatever the threads' timing)
 	uint dist = 0xFFFFFFFFu, pixel = 0xFFFFFFFFu;
 	for( uint t = 0u; t < 64u; ++t )

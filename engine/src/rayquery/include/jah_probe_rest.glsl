@@ -27,7 +27,7 @@
 const uint kCellHeld = 1u;      ///< the cell holds its rest picture
 const uint kCellRing = 2u;      ///< ...and is traced this frame for an active neighbour (never integrated)
 const uint kCellReached = 4u;   ///< an input reached it this frame (the instrument's bit; the resume's own)
-const uint kCellField = 8u;     ///< a pixel of it read the field's fallback since the camera stopped (the integrate's)
+// (bit 8 is free: the field's fallback it marked left the gather, OLDWAYS-O1)
 const uint kCellConverged = 16u;  ///< settling, its history caught up with its samples (the resume's)
 /// THE NO-POP HAND-OVER (PHOTON-7 stage 8B, B3): a HELD cell whose only input is a CACHE REFINEMENT (a Card region: a
 /// capture, a relight, an eviction) keeps its picture and RE-RESTS in the background on the same rest sequence

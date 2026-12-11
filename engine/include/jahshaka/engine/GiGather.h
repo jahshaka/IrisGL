@@ -168,9 +168,9 @@ struct GatherStatus {
     /// .comp's restart), summed over the gathered frames since the view began (a few frames late); gi.walk_rough.nm_starts.
     unsigned long long ownSurfaceRestarts = 0ull;
     /// THE STARVED PIXELS AT THE HOLD (PHOTON-7 stage 10-3; L8 R2): the pixels whose rest took no sample by the hold - the
-    /// diffuse's (the field's fallback answers them) and the rough specular's (the probe or the sky answers them) - the
-    /// latest views' last traced frame, the most any view counted. A one-pixel sliver is the typical one.
-    unsigned starvedDiffuse = 0u, starvedRough = 0u;
+    /// diffuse's (the relaxed read answers them: OLDWAYS-O1) and the rough specular's (the probe or the sky answers them) -
+    /// the latest views' last traced frame, the most any view counted. A one-pixel sliver is the typical one.
+    unsigned starvedDiffuse = 0u, starvedRough = 0u, relaxed = 0u;   ///< relaxed: the pixels that showed relaxedRead (OLDWAYS-O1)
     /// ...AND THE LAST SHOT's (the shot-view fold, PHOTON-7 stage 10-3): a screenshot's shot view is destroyed right after
     /// its readback, before its last traced frame's counters retire, so its own counts are read at its destruction (the
     /// device finished that frame: the readback waited) and kept here for the scene until its next shot. shotValid

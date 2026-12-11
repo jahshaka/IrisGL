@@ -18,17 +18,21 @@
 // distance to the PLANE (and by normal agreement) rather than by distance in
 // pixels is what keeps a bounce on the side of a silhouette it belongs to —
 // "leaks confined to the plane", the property the whole probe shape exists for.
-// A pixel whose weights sum below the floor (p.knobs4.y) gets NO answer and takes
-// the FALLBACK — the irradiance field's cage where one is bound, at its confidence
-// (where it fades, no sample: 10-3 R3) — composed HERE, after the
-// temporal mean (PHOTON-7 stage 7, 7-2: the opaque passes read only screen
-// products, L4; the field's reader is one text, jah_field_read.glsl).
+// A pixel whose weights sum below the floor (p.knobs4.y) after the silhouette steps
+// (below) gets NO answer, and AN UNANSWERED FRAME IS NO SAMPLE (OLDWAYS-O1, the design's
+// section 1): THE UNCOVERED PIXEL's ONE STORED ESTIMATE IS ITS OWN HISTORY - it holds,
+// its count unchanged; the probes serve it (its cell's twin goes to the pixel of lowest
+// history count, rq_probe_place.comp). A pixel with NO history and no answer (a
+// disocclusion's first frames) shows THE RELAXED READ of the same bilinear taps - the
+// plane term dropped (w = bilinear x normal, else bilinear), the SH at its own normal -
+// stored at count 0, so the first real sample replaces it whole and it is never
+// averaged; counted (GatherStatus::relaxed). No field, no per-pixel ray: one estimator.
 //
 // THE OUTPUT is `jahProbeIrradiance`: rgb = E/pi at the pixel's normal (what
-// `envColourD` is — the trace's header): the answered frames' mean at their share
-// plus the fallback's for the rest, and w = 1 - the pass that reads it binds no
-// world cache (7-5). With no field bound rgb is the answered mean and w its
-// coverage. A pixel gets exactly ONE diffuse-GI term in every regime.
+// `envColourD` is — the trace's header): the history's mean (or the relaxed read),
+// and w its coverage - 1 wherever the pixel holds an estimate, 0 where it holds none -
+// the pass that reads it binds no world cache (7-5). A pixel gets exactly ONE
+// diffuse-GI term in every regime.
 //
 // THE SECOND OUTPUT, `jahRoughSpec` (PHOTON-7 stage 7, 7-3; Lumen's rough
 // reflections, the lead's ruling B): THE SPLIT SUM ON THE PROBES. The filter
@@ -81,13 +85,9 @@
 // write theirs — one image would make that a race). PHOTON-GA-VR packed it from
 // two images of 12 bytes (rgba16f + r32ui): 24 -> 16 bytes a pixel for the pair,
 // one format for every view (a headset's 10.3 Mpx: 246 -> 164 MB).
-//   .x  the mean of (E/pi x coverage) — PREMULTIPLIED, so a pixel a probe
-//       answers on some frames and not others (the jittered probes, a plane
-//       test at its tolerance) holds the answered frames' mean irradiance at the
-//       FRACTION of frames that answered, and hands the rest to the fallback
-//       smoothly instead of flickering between the two estimators frame by
-//       frame; and a pixel no probe answers any more fades to the fallback at
-//       the history's own rate — as a SHARED-EXPONENT 9-9-9-5 word (the
+//   .x  the mean of (E/pi x coverage) — PREMULTIPLIED (an unanswered frame
+//       enters no sample, so every sample's coverage is 1 and the mean is the
+//       answered frames' mean) — as a SHARED-EXPONENT 9-9-9-5 word (the
 //       E5B9G9R9 layout, packed by hand because that format is not a storage
 //       format): 9 bits of mantissa against the brightest channel.
 //   .y  the surface's view distance (21 bits: a float's exponent and its top 13
@@ -125,11 +125,6 @@
 // step, which is exactly what a temporal mean is for (gi.gather_motion measures
 // the truck and the yaw).
 #extension GL_GOOGLE_include_directive : require
-#extension GL_EXT_ray_query : require
-#extension GL_EXT_control_flow_attributes : require
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_buffer_reference_uvec2 : require
-#include "jah_rq.glsl"   // the ray seam: every ray call by its names (DOORS-0)
 
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 
@@ -163,58 +158,47 @@ layout( rgba16f, set = 0, binding = 8 ) uniform writeonly image2DArray photonOve
 /// that reached the HOLD with no rest sample - the diffuse's and the rough specular's (PHOTON-7 stage 10-3: they answer
 /// NO SAMPLE there, below); word 4 the longest hand-over M begun this frame (B3, the door's); word 5 THE OWN-SURFACE
 /// RESTARTS (RLH1-S4, the lead's ruling 15: the pixels whose history the own-surface test started again this frame -
-/// GatherStatus::ownSurfaceRestarts; the placement's rows follow from word 6).
+/// GatherStatus::ownSurfaceRestarts); word 6 THE RELAXED READS (OLDWAYS-O1: the pixels that showed the relaxed read this
+/// frame, a pixel with no history and no answer and one at the hold with no rest sample - GatherStatus::relaxed); the
+/// placement's rows follow from word 7.
 layout( std430, set = 0, binding = 9 ) buffer GatherCounter { uint words[]; } gatherCounter;
-/// THE IRRADIANCE FIELD (PHOTON-7 stage 7, 7-2; bindings 10, 11): the fallback of the pixels no probe answers is the
-/// field's cage at its confidence - jah_field_read.glsl, the one text the PBS pixel's reader runs too; where it fades,
-/// no sample (10-3 R3) - composed into this texture AFTER the temporal mean (the history stays the gather's one
-/// estimator): out = the history's premultiplied mean + ( 1 - its coverage ) x the fallback, w = 1 (the shading pass
-/// binds no field, 7-5). p.fieldWin.w 0: no field bound - the coverage as w, no fallback.
-layout( set = 0, binding = 10 ) uniform sampler2D fieldIrradiance;
-layout( set = 0, binding = 11 ) uniform sampler2D fieldDepth;
-#define JAH_FIELD_IRRAD( uv ) textureLod( fieldIrradiance, uv, 0.0 )
-#define JAH_FIELD_DEPTH( uv ) textureLod( fieldDepth, uv, 0.0 ).xy
-/// THE ROUGH SPECULAR (PHOTON-7 stage 7, 7-3; bindings 12 - 14 - the header's second output): the prepass's shadow /
+/// THE ROUGH SPECULAR (PHOTON-7 stage 7, 7-3; bindings 10 - 12 - the header's second output): the prepass's shadow /
 /// roughness G-buffer (.y the GGX alpha, fork 16d8e29d4's packing over [0.001, 1]: rq_reflect.comp's decode), the
 /// filter's PREFILTERED maps (one layer a roughness level, bilinear inside each probe's block) and the output.
-layout( set = 0, binding = 12 ) uniform sampler2DArray gBufShadowRoughness;
-layout( set = 0, binding = 13 ) uniform sampler2DArray prefilteredAtlas;
-layout( rgba16f, set = 0, binding = 14 ) uniform image2DArray roughSpec;   // (read too: B3's hand-over steps it)
+layout( set = 0, binding = 10 ) uniform sampler2DArray gBufShadowRoughness;
+layout( set = 0, binding = 11 ) uniform sampler2DArray prefilteredAtlas;
+layout( rgba16f, set = 0, binding = 12 ) uniform image2DArray roughSpec;   // (read too: B3's hand-over steps it)
 /// ...the lobe's history pair (one shared-exponent word a pixel, at the diffuse history's texel) and its rest mean (a
 /// 1 x 1 stand-in under stereo, as the diffuse's).
-layout( r32ui, set = 0, binding = 15 ) uniform readonly uimage2DArray roughHistoryPrev;
-layout( r32ui, set = 0, binding = 16 ) uniform writeonly uimage2DArray roughHistoryCur;
-layout( rgba16f, set = 0, binding = 17 ) uniform image2DArray roughRest;
+layout( r32ui, set = 0, binding = 13 ) uniform readonly uimage2DArray roughHistoryPrev;
+layout( r32ui, set = 0, binding = 14 ) uniform writeonly uimage2DArray roughHistoryCur;
+layout( rgba16f, set = 0, binding = 15 ) uniform image2DArray roughRest;
 /// THE SKY VISIBILITY (PHOTON-7 10-4 R11, `jahSkyVis`): the pixel's measured sky share - its taps' probes' own (the
-/// filter's cosine-weighted miss share, the record's sh[6].w) under the diffuse's own weights; a pixel no probe answers
-/// keeps its last share, the sky's own pixels read 1. The colour passes' fog in-scatter reads it.
-layout( r8, set = 0, binding = 51 ) uniform writeonly image2DArray skyVis;
+/// filter's cosine-weighted miss share, the record's sh[6].w) under the diffuse's own weights, or the relaxed read's; a
+/// pixel nothing answers keeps its last share, the sky's own pixels read 1. The colour passes' fog in-scatter reads it.
+layout( r8, set = 0, binding = 16 ) uniform writeonly image2DArray skyVis;
 /// THE CELLS' REST (PHOTON-7 stage 8B, B1; jah_probe_rest.glsl): the clock - the rest law's k is the view's rest clock K
 /// (jahRestK, 0 settling), the bilinear's grid offset its frame index - and the cells' state: a HELD cell's pixels are
 /// never integrated (their rest mean is the picture), they write their two histories through the ping-pong.
-#define JAH_REST_CLOCK_BINDING 52
+#define JAH_REST_CLOCK_BINDING 17
 #include "jah_probe_rest.glsl"
-layout( std430, set = 0, binding = 53 ) buffer JahCellState { uint jahCellState[]; };
-/// THE CELLS' DISTANCE STORE (PHOTON-7 stage 8B; rq_probe_gather.comp's bins, jah_probe_rest.glsl): the pixel's own rays
-/// record their hits there too - a card, a brick or a lamp they read can change, and the resume's region test reaches a
-/// cell only through its bins (the integrate's rays had none: a relight they read resumed nothing).
-layout( std430, set = 0, binding = 54 ) buffer JahCellStore { uint jahCellStore[]; };
+layout( std430, set = 0, binding = 18 ) buffer JahCellState { uint jahCellState[]; };
 /// THE HISTORY's VALIDITY STREAK (PHOTON-7 stage 8B, the lead's ruling), last frame's and this frame's halves (the
 /// history's flip): the frames each pixel's history has been carried unbroken, / 255 (0: none) - an AGE, what the stillness
 /// door's "seen before the stop" reads; the history word's count is the blend's N (B5's fast update stores N'), never this.
-layout( r8, set = 0, binding = 55 ) uniform readonly image2DArray streakPrev;
-layout( r8, set = 0, binding = 56 ) uniform writeonly image2DArray streakCur;
-// ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 57 last frame's, 58 this frame's - the history's flip):
+layout( r8, set = 0, binding = 19 ) uniform readonly image2DArray streakPrev;
+layout( r8, set = 0, binding = 20 ) uniform writeonly image2DArray streakCur;
+// ...and THE ROUGH HISTORY's SURFACE pair (ROUGH-LOBE-HISTORY-1 2A: 21 last frame's, 22 this frame's - the history's flip):
 // THE SURFACE WORD the rough history was made on (stage 3; RLH1-S4; jah_probe_history.glsl): the material's OWN roughness
-// BYTE (binding 59) in bits 0-7, the shading normal's code in 8-23 and the widened byte in 24-31, written at every
+// BYTE (binding 23) in bits 0-7, the shading normal's code in 8-23 and the widened byte in 24-31, written at every
 // rough-history store, read only with a history (in the footprint of histAt, the eye's layer) - an exact integer (r32ui:
 // the rest law compares the word's bits)
-layout( r32ui, set = 0, binding = 57 ) uniform readonly uimage2DArray roughSurfPrev;
-layout( r32ui, set = 0, binding = 58 ) uniform writeonly uimage2DArray roughSurfCur;
+layout( r32ui, set = 0, binding = 21 ) uniform readonly uimage2DArray roughSurfPrev;
+layout( r32ui, set = 0, binding = 22 ) uniform writeonly uimage2DArray roughSurfCur;
 // ...and THE PREPASS's OWN ROUGHNESS (RLH1-S4, jahOwnRough, JahOwnRough_piece_ps.any): the material's GGX alpha in .y's
 // encoding at 8 bits, taken BEFORE the geometric specular AA widens it by the shading normal's screen derivatives - a
 // value of the surface, never of the view (the widened .y moves every frame on a normal map in motion)
-layout( set = 0, binding = 59 ) uniform sampler2DArray gBufOwnRough;
+layout( set = 0, binding = 23 ) uniform sampler2DArray gBufOwnRough;
 /// A PROBE's MOVING SHARE, this frame's and last (PHOTON-7 stage 8B, B5; the cell's word kCellMovingWord, written by
 /// rq_probe_gather.comp, shifted a frame by the resume's finalize): a uniform probe is its cell's bytes 0 and 2, an
 /// adaptive one - its cell in its record's normal.w, + 1 - bytes 1 and 3; in [0, 1]
@@ -225,11 +209,9 @@ vec2 probeMovingOf( uint pi )
 	const uint word = jahCellState[kCellWords * cell + kCellMovingWord] >> ( adaptive ? 8u : 0u );
 	return vec2( float( word & 0xFFu ), float( ( word >> 16u ) & 0xFFu ) ) * ( 1.0 / 255.0 );
 }
-/// THE DEMAND SPAN ON THE CLOCK (rq_probe_gather.comp's note): p.knobs6.x = the span
-/// (the pixel's cell's clock: its K and its sample index, set at main's head)
+/// THE PIXEL's CELL's CLOCK: its K and its sample index (set at main's head)
 float gRestK = 0.0;
 uint gFrameIndex = 0u;
-uint gCell = 0u;
 /// B3: the pixel's cell RE-RESTS IN THE BACKGROUND (kCellRefining): its outputs and histories hold, its rest mean fills
 bool gRefining = false;
 bool gRoughTarget = false;   // (B3: this pixel's lobe stored its hand-over target)
@@ -237,115 +219,8 @@ bool gRoughTarget = false;   // (B3: this pixel's lobe stored its hand-over targ
 float gSkyNow = -1.0;
 /// the display code of a radiance, per channel (the irradiance's curve L / (1 + L), 0..255)
 vec3 dispCodes( vec3 c ) { return 255.0 * max( c, vec3( 0.0 ) ) / ( 1.0 + max( c, vec3( 0.0 ) ) ); }
-/// A ray of the pixel's in its cell's bin of world directions: its hit distance from the pixel (the least and the most),
-/// or an escape
-void restStoreRay( vec3 d, bool hit, float t )
-{
-	const uint at = kRestStoreWords * gCell;
-	const uint bin = jahRestBin( d );
-	if( hit )
-	{
-		atomicMin( jahCellStore[at + bin], floatBitsToUint( max( t, 0.0 ) ) );
-		atomicMax( jahCellStore[at + 64u + bin], floatBitsToUint( max( t, 0.0 ) ) );
-	}
-	else
-		atomicOr( jahCellStore[at + 128u + ( bin >> 5u )], 1u << ( bin & 31u ) );
-}
-#define JAH_CARD_STAMP_GATE jahCardStampsOf( gCell, p.knobs6.x )
-// (the faces: from the rest span or moving - a still view's settling cell, K 0, marks none; p.young.w 1 = the view still)
-#define JAH_CARD_FACE_GATE ( p.young.w < 0.5 || jahRestKOf( gCell ) >= 0.5 )
-// (the environment's SH alone: no cube is read here)
-#define JAH_ENV_CUBE_ON false
-#define JAH_ENV_SAMPLE( d, l ) vec3( 0.0 )
-#define JAH_ENV_MIPS 1.0
-#define JAH_ENV_SH_C0 p.envSh[0].xyz
-#define JAH_ENV_SH_C1 p.envSh[1].xyz
-#define JAH_ENV_SH_C2 p.envSh[2].xyz
-#define JAH_ENV_SH_C3 p.envSh[3].xyz
-#define JAH_ENV_SH_C4 p.envSh[4].xyz
-#define JAH_ENV_SH_C5 p.envSh[5].xyz
-#define JAH_ENV_SH_C6 p.envSh[6].xyz
-#define JAH_ENV_SH_C7 p.envSh[7].xyz
-#define JAH_ENV_SH_C8 p.envSh[8].xyz
+// (jahEnvDominantDir alone, the lobe's direction: no cube and no environment SH are read here)
 #include "jah_environment.glsl"
-#include "jah_field_window.glsl"
-#include "jah_field_read.glsl"
-
-// THE VOXEL CHAIN AND THE TLAS (PHOTON-7 10-3 R3 (b), R4 (c1) and (iii); L9: the renderer follows the ray): where the
-// field's confidence fades, the share a probe did not answer is gathered by the world caches' rays - the chain's
-// occupancy rays (jah_voxel_ray.glsl, kJahPixelDiffuseRays cosine directions, jahRayDiffuse's set), and a ray the chain
-// cannot answer (a start no cascade holds, an escape inside the world's box) continues through the TLAS to the world's
-// exit, its hit read by the caches' one reader (jahHitRadianceStore: the card, the cascades where none answers) - never
-// the sky unoccluded, never nothing. THE HIT SET (bindings 18 - 50, OgreScreenProbeGather.cpp's kIntegrateHitSlots), its
-// uniforms the trace's (p.hit).
-layout( set = 0, binding = 18 ) uniform JahTlas tlas;
-layout( set = 0, binding = 19 ) uniform sampler3D voxelHalf[kMaxCascades];   // VOXEL-R13: the half store
-layout( set = 0, binding = 20 ) uniform sampler3D voxelX[kMaxCascades];
-layout( set = 0, binding = 21 ) uniform sampler3D voxelY[kMaxCascades];
-layout( set = 0, binding = 22 ) uniform sampler3D voxelZ[kMaxCascades];
-layout( set = 0, binding = 23 ) uniform sampler3D voxelCovP[kMaxCascades];
-layout( set = 0, binding = 24 ) uniform sampler3D voxelCovN[kMaxCascades];
-layout( set = 0, binding = 25 ) uniform sampler3D voxelPosP[kMaxCascades];
-layout( set = 0, binding = 26 ) uniform sampler3D voxelPosN[kMaxCascades];
-layout( set = 0, binding = 27 ) uniform sampler3D voxelHalfDirect[kMaxCascades];   // VOXEL-R13: its direct terms
-layout( set = 0, binding = 28 ) uniform sampler3D voxelDirX[kMaxCascades];   // the DIRECT directional chains (BISTRO-REST-1 form 3: the bounce read), x
-layout( set = 0, binding = 29 ) uniform sampler3D voxelDirY[kMaxCascades];   // ...y
-#define JAH_VOX_SAMPLE_DIRECT( c, u, l ) textureLod( voxelHalfDirect[c], u, l )
-layout( set = 0, binding = 30 ) uniform sampler3D voxelDirZ[kMaxCascades];   // ...z
-#define JAH_VOX_SAMPLE_DX( c, u, l ) textureLod( voxelDirX[c], u, l )
-#define JAH_VOX_SAMPLE_DY( c, u, l ) textureLod( voxelDirY[c], u, l )
-#define JAH_VOX_SAMPLE_DZ( c, u, l ) textureLod( voxelDirZ[c], u, l )
-layout( set = 0, binding = 31 ) uniform samplerCube skyCube;
-#define JAH_VOX_MAX_CASCADES 4   // a PREPROCESSOR integer (kMaxCascades): #if reads an identifier as 0
-#include "jah_rq_hit.glsl"
-#define JAH_CARD_BINDING_BASE 32
-#define JAH_CARD_VIEW_BINDING_BASE 36
-#include "jah_rq_card_bindings.glsl"
-#include "jah_rq_card.glsl"
-layout( std430, set = 0, binding = 43 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };
-layout( std430, set = 0, binding = 44 ) readonly buffer JahGeomRows { uvec4 jahGeomRows[]; };
-#define JAH_GEOM_ROW_OF( slot ) jahGeomRowOfSlot[slot]
-#define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
-#include "jah_rq_geom.glsl"
-layout( std430, set = 0, binding = 45 ) readonly buffer JahHitInstances { uvec4 jahHitInstances[]; };
-layout( rgba32ui, set = 0, binding = 46 ) uniform writeonly uimage2D jahHitIds;
-layout( r32ui, set = 0, binding = 47 ) uniform writeonly uimage2D jahHitDest;
-layout( std430, set = 0, binding = 48 ) buffer JahHitBuf { uint jahHitBuf[]; };
-#define JAH_HIT_INSTANCE( s, k ) jahHitInstances[( s ) * 10u + ( k )]
-#include "jah_rq_sun_ray.glsl"
-#include "jah_rq_hit_record.glsl"
-layout( set = 0, binding = 49 ) uniform sampler2DArray jahHitPool;
-layout( set = 0, binding = 50 ) uniform sampler2D jahHitCloud;
-#define JAH_HIT_LOBE_INTEGRAL
-#include "jah_rq_hit_radiance.glsl"
-vec4 jahCardLobe( float v, float r )
-{
-	vec4 ab = vec4( 0.0 );
-	const uvec2 t = JAH_HIT_TABLE;
-	if( ( t.x | t.y ) != 0u )
-	{
-		jahSpecularAlbedo( v, r, ab.x, ab.y );
-		jahSpecularAlbedoHemi( r, ab.z, ab.w );
-	}
-	return ab;
-}
-#include "jah_world_exit.glsl"
-// cascade c - 1's normalised space to cascade c's, from the two boxes (the chain's table, derived)
-#define JAH_VOX_FROM_PREV_SCALE( c ) vec4( JAH_VOX_INVSIZE( c ).xyz / JAH_VOX_INVSIZE( (c) - 1 ).xyz, 0.0 )
-#define JAH_VOX_FROM_PREV_OFFSET( c ) \
-	vec4( ( JAH_VOX_ORIGIN( (c) - 1 ).xyz - JAH_VOX_ORIGIN( c ).xyz ) * JAH_VOX_INVSIZE( c ).xyz, 0.0 )
-// THE WORLD's BOX (R4) in cascade 0's normalised space: an escape past its exit is the sky without a trace
-#define JAH_WORLD_LS_ON JAH_WORLD_ON
-#define JAH_WORLD_LS_MIN ( ( p.hit.worldMin.xyz - JAH_VOX_ORIGIN( 0 ).xyz ) * JAH_VOX_INVSIZE( 0 ).xyz )
-#define JAH_WORLD_LS_MAX ( ( p.hit.worldMax.xyz - JAH_VOX_ORIGIN( 0 ).xyz ) * JAH_VOX_INVSIZE( 0 ).xyz )
-#include "jah_ray_set.glsl"
-#include "jah_voxel_faces.glsl"   // (the occupancy ray's pane cells cross by the one face model: PHOTON-7 10-4 R7)
-#include "jah_voxel_ray.glsl"
-// the cone frame is built in WORLD space (jahConeBasisWorld): a direction reaches cascade 0's normalised space through
-// its box
-#define JAH_CONES_TO_LS( d ) normalize( ( d ) * JAH_VOX_INVSIZE( 0 ).xyz )
-#define JAH_CONES_TO_WORLD( d ) ( d )
-#include "jah_voxel_cones.glsl"
 
 #include "jah_reproject.glsl"
 // THE REST MEANS' STORE (PHOTON_2_SPEC R1: every fp16 running statistic is stored stochastically rounded)
@@ -356,7 +231,7 @@ vec4 jahCardLobe( float v, float r )
 /// THE ROUNDING'S NUMBER on [0,1): a pure function of (the pixel IN ITS EYE'S
 /// OWN IMAGE, the view's ADVANCING frame counter p.knobs6.z, which quantity) —
 /// the gather's own PCG. The counter is the view's, never the sample sequence's
-/// frame (p.knobs.z): a FROZEN frame index (every gather A/B's rule) would fix
+/// frame (jahFrameIndex): a FROZEN frame index (every gather A/B's rule) would fix
 /// the number per pixel and turn the rounding into a biased one, which stalls a
 /// long history a few quanta from a constant estimate (gi.far_blas' frozen A/B
 /// caught exactly that, 5,360 px). Deterministic run to run; two eyes at one
@@ -480,163 +355,6 @@ vec4 photonDisc( ivec2 pix, int lx, ivec2 cell, ivec2 cellOff, ivec2 gridEye, iv
 	return outC;
 }
 
-/// THE FALLBACK OF A PIXEL NO PROBE ANSWERS (7-2): the field's cage at the pixel's point and normal (grid space through
-/// the field's world-to-grid rows), at its confidence - and where the confidence fades (past the field's window)
-/// the voxel chain's rays answer (jahRayDiffuse: wall-tight by the ray, its sky earned by an escape). It added the
-/// environment's diffuse there, unoccluded - the sky through a wall past c0's window in any hall wider than it (PHOTON-7
-/// 10-3 R3; L9: a sky read with no visibility is light through a wall) - and for a moment nothing (light by omission
-/// on thin geometry: Bistro's curtains). The eye's direction for the sample point's bias: towards the camera, or the
-/// view's axis orthographic.
-/// THE UNANSWERED SHARE'S RAYS (R3 (b), R4 (c1) and (iii)): the cosine-weighted mean radiance over the pixel's hemisphere
-/// by kJahPixelDiffuseRays fixed directions (jahRayDiffuse's set and frame). Each walks the voxel chain first: a HIT reads
-/// the side facing it; an ESCAPE past the world's exit is the sky over the ray's bin; an escape INSIDE the world's box and
-/// a start NO CASCADE holds continue through the TLAS from the surface to the world's exit - a hit read by
-/// jahHitRadianceStore (a back face of a one-sided surface 0; nothing to shade it no sample), a miss the sky; an EXHAUSTED
-/// ray is no sample. The mean is over the rays that are.
-/// THIS THREAD's PIXEL as the depth holds it (main sets it): the texel, the eye, the raw depth - the TLAS rays' origin
-/// is the one law's (jah_ray_origin.glsl) at it.
-ivec2 gPixQ = ivec2( 0 );
-int gPixEye = 0;
-float gPixRaw = 0.0;
-int gnEye = 0;
-#define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
-#define JAH_GN_WORLD( q, raw ) jahWorldAt( jahEyeNow( gnEye ), ( vec2( q ) + 0.5 ) / p.resolution.zw, \
-										   jahViewDistance( raw ) )
-#include "jah_geometric_normal.glsl"
-#include "jah_ray_origin.glsl"
-
-float gRayT[kJahPixelDiffuseRays];   // (8B: the fallback's rays' distances for the cell's bins)
-vec3 fallbackRays( vec3 worldPos, vec3 worldNormal )
-{
-	const int n = kJahPixelDiffuseRays;
-	const vec3 surfLS = ( worldPos - JAH_VOX_ORIGIN( 0 ).xyz ) * JAH_VOX_INVSIZE( 0 ).xyz;
-	const vec3 nLS = jahConeBiasDir( normalize( worldNormal * JAH_VOX_INVSIZE( 0 ).xyz ) );
-	const float epsC0 = JAH_VOX_INVRES( 0 ).x;
-	const vec3 startLS = surfLS + nLS * epsC0;
-	const mat3 basis = jahConeBasisWorld( worldNormal );
-	const float binCos = 1.0 - 1.0 / float( n );
-	const float binTan = sqrt( max( 1.0 - binCos * binCos, 0.0 ) ) / binCos;
-	// THE TLAS RAYS' START IS THE ONE ORIGIN LAW (DOCS/traps/ENGINE.md; the 10-3 read's W1): the pixel lifted along the
-	// drawn surface's GEOMETRIC normal by its float bound, the depth point's own error and the drawn surface's bound
-	// against level 0 - the gather's probes' own rule (rq_probe_gather.comp), tMin 0. (It started one finest voxel cell
-	// off along the SHADED normal - the voxel rays' bias, centimetres: an occluder within it, under a sofa, was skipped.)
-	gnEye = gPixEye;
-	const JahEye pe = jahEyeNow( gPixEye );
-	const vec3 pc = JAH_GN_WORLD( gPixQ, gPixRaw );
-	const vec3 pv = pe.perspective < 0.5 ? -pe.fwd : normalize( pe.camPos - pc );
-	vec3 geomN = jahGeometricNormal( gPixQ, ivec2( p.resolution.zw ), gPixRaw, pc, worldNormal, pv );
-	if( !finite3( geomN ) )
-		geomN = worldNormal;
-	const bool persp = pe.perspective > 0.5;
-	const float pdist = jahViewDistance( gPixRaw );
-	const float pixelSize = length( pe.rayDown ) / p.resolution.w * ( persp ? pdist : 1.0 );
-	const float pointError = jahDepthPointError( gPixRaw, pdist, p.projParams.y, persp,
-												 persp ? ( worldPos - pe.camPos ) / max( pdist, 1e-6 ) : pe.fwd, pe.fwd,
-												 geomN, pixelSize, p.projParams.w );
-	const vec3 origin = jahViewRayOrigin( worldPos, geomN, jahViewDistanceOf( pe, worldPos ),
-										  finite1( pointError ) ? pointError : 0.0,
-										  JahViewDrawn( p.knobs2.y, pe.camPos, pe.rayDown, p.resolution.w, persp ) );
-	vec3 sum = vec3( 0.0 );
-	float taken = 0.0;
-	for( int i = 0; i < kJahPixelDiffuseRays; ++i )
-		gRayT[i] = -2.0;   // (no record: an exhausted ray)
-	// [[dont_unroll]] (PHOTON-7 8B): the loop holds the whole hit set (the voxel march, the TLAS continuation, the card read
-	// and its secondaries); unrolled n = 8 times it made this pipeline's cold driver compile 70 s, 120 s with the bins
-	[[dont_unroll]] for( int i = 0; i < n; ++i )
-	{
-		const vec3 d = normalize( basis * jahRayCosineDir( i, n ) );
-		const vec3 dLS = JAH_CONES_TO_LS( d );
-		const JahVoxelRayResult vr = jahVoxelRay( startLS, dLS, surfLS, nLS, epsC0, ivec4( 0 ), 0.0, 0.0, 0.0, true );
-		if( vr.exitReason == kJahRayHit )
-		{
-			// (its distance in metres: cascade 0's normalised units along dLS over the direction's scale)
-			gRayT[i] = vr.tC0 / max( length( d * JAH_VOX_INVSIZE( 0 ).xyz ), 1e-12 );
-			sum += vr.radiance;
-			taken += 1.0;
-			continue;
-		}
-		if( vr.exitReason == kJahRayExhausted )
-			continue;
-		if( vr.exitReason == kJahRayEscaped && jahEscapeIsExit( startLS, dLS, vr.tC0 ) )
-		{
-			gRayT[i] = -1.0;
-			sum += jahEnvCone( d, binTan );
-			taken += 1.0;
-			continue;
-		}
-		// THE TLAS ANSWERS what the chain cannot: from the surface to the world's exit
-		JahRq rq;
-		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, d,
-							   jahWorldExitT( origin, d, 1.0e4 ) );
-		bool cut;
-		JAH_RQ_PROCEED( rq, cut )
-		if( cut )
-		{
-			gRayT[i] = jahWorldExitT( origin, d, 1.0e4 );
-			taken += 1.0;   // a cut ray answers as a black hit at the ray's end (jah_rq_alpha.glsl THE BOUND)
-			continue;
-		}
-		if( jahRqType( rq, true ) != JAH_RQ_HIT_TRIANGLE )
-		{
-			gRayT[i] = -1.0;
-			sum += jahEnvCone( d, binTan );   // an exit: the sky
-			taken += 1.0;
-			continue;
-		}
-		const float tHit = jahRqT( rq, true );
-		gRayT[i] = tHit;
-		const uint slot = uint( jahRqCustomIndex( rq, true ) );
-		const uint prim = uint( jahRqPrimitive( rq, true ) );
-		const uint geomIdx = uint( jahRqGeometry( rq, true ) );
-		const vec2 bary = jahRqBary( rq, true );
-		const mat4x3 toWorld = jahRqObjectToWorld( rq, true );
-		vec3 hitN;
-		const bool known = jahHitGeometricNormal( slot, geomIdx, prim, toWorld, d, hitN );
-		jahHitSurf = JahHitSurface( slot, geomIdx, prim, bary, toWorld, tHit, false, known );
-		jahHitAreaSeq = uint( i ) * 83492791u;
-		bool ok = false;
-		uint source = 0u;
-		const vec3 radiance = jahHitRadianceStore( slot, origin + d * tHit, hitN, d,
-												   max( tHit * sqrt( 2.0 / float( n ) ), 1e-4 ), false, ok, source );
-		if( !ok || !finite3( radiance ) )
-			continue;   // nothing to shade it: no sample
-		sum += radiance;
-		taken += 1.0;
-	}
-	// THE RAYS INTO THE CELL's BINS (8B), after the loop: their hits, their escapes (-1), none for an exhausted one (-2).
-	// (A NAMED COST, the leftover list's: this pipeline's cold driver compile is 120 s with the bins' writes, 67-71 s
-	// without them - the whole hit set is inlined into this loop; paid once per shader change, at the warm or a first boot)
-	for( int i = 0; i < n; ++i )
-		if( gRayT[i] > -1.5 )
-			restStoreRay( normalize( basis * jahRayCosineDir( i, n ) ), gRayT[i] >= 0.0, gRayT[i] );
-	return taken > 0.0 ? sum * ( 1.0 / taken ) : vec3( 0.0 );
-}
-
-bool gJahFallbackMemo = false;   // one pixel a thread: its fallback is traced once, whichever composition asks
-vec3 gJahFallback = vec3( 0.0 );
-vec3 fieldFallback( vec3 worldPos, vec3 worldNormal, vec3 toEye )
-{
-	if( gJahFallbackMemo )
-		return gJahFallback;
-	const vec3 gridPos = vec3( dot( p.fieldRow0, vec4( worldPos, 1.0 ) ), dot( p.fieldRow1, vec4( worldPos, 1.0 ) ),
-							   dot( p.fieldRow2, vec4( worldPos, 1.0 ) ) );
-	const vec3 gridNormal = normalize( vec3( dot( p.fieldRow0.xyz, worldNormal ), dot( p.fieldRow1.xyz, worldNormal ),
-											 dot( p.fieldRow2.xyz, worldNormal ) ) );
-	const vec3 gridView = vec3( dot( p.fieldRow0.xyz, toEye ), dot( p.fieldRow1.xyz, toEye ),
-								dot( p.fieldRow2.xyz, toEye ) );
-	const uint packed = uint( p.fieldWin.x + 0.5 );
-	const JahFieldAnswer a = jahFieldRead( gridPos, gridNormal, gridView,
-										   vec3( p.fieldProbes.x, p.fieldWin.y, p.fieldWin.z ),
-										   uvec3( packed & 127u, ( packed >> 7u ) & 127u, ( packed >> 14u ) & 127u ),
-										   p.fieldProbes.xy, p.fieldDepthAtlas, p.fieldIrradAtlas );
-	vec3 r = a.irradiance;
-	if( a.confidence < 1.0 && JAH_VOX_COUNT > 0 )
-		r += fallbackRays( worldPos, worldNormal ) * ( 1.0 - a.confidence );
-	gJahFallbackMemo = true;
-	gJahFallback = r;
-	return r;
-}
-
 /// TAP t's PROBE AND WEIGHT (t < nTap <= 4) by literal-case switches (DYN-INDEX-1: a local array indexed by a
 /// non-constant is the driver's miscompile class; the lobes' loops stay rolled, their bodies are heavy).
 uint jahTapIdx( uint a[4], int t )
@@ -724,6 +442,65 @@ int bilinearTaps( ivec2 c0, vec2 f, ivec2 cell, uint index, ivec2 cellOff, ivec2
 		++n;
 	}
 	return n;
+}
+
+/// THE RELAXED READ (OLDWAYS-O1, the design's section 1.2): what a pixel with NO HISTORY that no probe answers shows (a
+/// disocclusion's first frames), and a pixel that reaches the hold with no rest sample (the lead's ruling: the rest mean
+/// stands in for its history) - read from THE SAME BILINEAR TAPS with the plane term dropped: each corner's uniform
+/// probe or its twin (the better) at its bracket weight x the normals' ramp (jahNormalWeight: the plane test's own
+/// normal half), and where those sum under the floor at its bracket weight alone; the SH at the PIXEL's own normal. Main
+/// stores it at count 0, so the first real sample replaces it whole and it is never averaged (history chooses how
+/// much, never what). Its one leak is a disocclusion sliver's frame or two, counted (GatherStatus::relaxed). Returns the
+/// weights' sum (under the floor: nothing answers); e = E/pi, sky = the taps' sky share under the same weights.
+float relaxedRead( ivec2 c0, vec2 f, ivec2 cellOff, ivec2 gridEye, ivec2 grid, vec3 pixelNormal, int bands,
+				   float floorW, out vec3 e, out float sky )
+{
+	e = vec3( 0.0 );
+	sky = 0.0;
+	float wsum = 0.0;
+	for( int pass = 0; pass < 2 && wsum < floorW; ++pass )
+	{
+		e = vec3( 0.0 );
+		sky = 0.0;
+		wsum = 0.0;
+		for( int k = 0; k < 4; ++k )
+		{
+			const ivec2 o = ivec2( k & 1, k >> 1 );
+			const ivec2 c = clamp( c0 + o, ivec2( 0 ), gridEye - 1 ) + cellOff;
+			const float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y );
+			if( wb <= 0.0 )
+				continue;
+			const uint probeIndex = uint( c.y * grid.x + c.x );
+			const float link = records.r[probeIndex].normalW.w;
+			float best = 0.0;
+			uint bestIdx = 0u;
+			for( int m = 0; m < 2; ++m )
+			{
+				if( m == 1 && link < 0.5 )
+					break;
+				const uint pi = m == 0 ? probeIndex : uint( link ) - 1u;
+				if( records.r[pi].posW.w < 0.5 || records.r[pi].irradiance.w < 0.5 )
+					continue;
+				const float w = wb * ( pass == 0 ? jahNormalWeight( records.r[pi].normalW.xyz, pixelNormal ) : 1.0 );
+				if( w > best )
+				{
+					best = w;
+					bestIdx = pi;
+				}
+			}
+			if( best <= 0.0 )
+				continue;
+			e += shEvalAt( bestIdx, pixelNormal, bands ) * best;
+			sky += records.r[bestIdx].sh[6].w * best;
+			wsum += best;
+		}
+	}
+	if( wsum >= floorW )
+	{
+		e = clamp( e / wsum, vec3( 0.0 ), vec3( kMaxRadiance ) );
+		sky = clamp( sky / wsum, 0.0, 1.0 );
+	}
+	return wsum;
 }
 
 /// THE LOBE FROM THE PREFILTERED PROBES (7-3; the header's second output): along the lobe's dominant direction d, each
@@ -943,7 +720,6 @@ void main()
 	// and the sky visibility this target holds since the rest's N-th frame, untouched - and their histories are written
 	// through (this frame's half becomes the held one) so the ping-pong reads them where it flips to.
 	gRestK = jahRestKOf( index );
-	gCell = index;
 	gFrameIndex = jahFrameIndexOf( index );
 	const uint cellSt = jahCellState[kCellWords * index];
 	gRefining = ( cellSt & kCellRefining ) != 0u;
@@ -1009,9 +785,6 @@ void main()
 									 p.viewAxisZ.xyz * normalVS.z );
 			pixelDist = jahViewDistance( rawDepth );
 			pixelWorld = jahWorldAt( thisEye, local, pixelDist );
-			gPixQ = min( ivec2( local * vec2( full ) ), full - 1 );
-			gPixEye = eye;
-			gPixRaw = rawDepth;
 			pixelValid = finite3( pixelWorld ) && finite3( pixelNormal ) && finite1( pixelDist );
 		}
 	}
@@ -1281,11 +1054,10 @@ void main()
 	//      strides' world footprint of the pixel's point, the normal set aside
 	//      and their SH read at the PIXEL's normal (the band-2 SH carries the
 	//      irradiance's variation with the normal; a probe a few centimetres
-	//      round the edge is a far closer estimate than the field's cage).
+	//      round the edge is a far closer estimate than none).
 	// (a pixel whose own probes are starved this frame does not go looking further: it takes no sample, below - when it
-	// HAS a history to keep; one with none takes the geometric no-answer path with its fallbacks: PHOTON-2 1b H2)
-	const bool noSample = starved && wsum < weightFloor && prevCount > 0u;
-	if( wsum < weightFloor && !noSample )
+	// HAS a history to keep; one with none takes the geometric no-answer path: PHOTON-2 1b H2)
+	if( wsum < weightFloor && !( starved && prevCount > 0u ) )
 	{
 		for( int dy = -2; dy <= 2; ++dy )
 			for( int dx = -2; dx <= 2; ++dx )
@@ -1350,20 +1122,38 @@ void main()
 				}
 		}
 	}
+	// THIS FRAME's ESTIMATE (OLDWAYS-O1): the probes' answer where they support the pixel - a SAMPLE; else NO SAMPLE for a
+	// pixel with a history (it holds, its count unchanged), and THE RELAXED READ for one with none (count 0, never
+	// averaged) or one at the hold with no rest sample (the lead's ruling; it is read here, used below)
+	const bool supported = wsum >= weightFloor;
+	const bool noSample = !supported && prevCount > 0u;
+	vec4 relaxed = vec4( 0.0 );   // (w 1: the relaxed read answered)
+	float relaxedSky = -1.0;
+	if( !supported && ( prevCount == 0u || gRestK >= p.knobs6.y ) )
+	{
+		vec3 e;
+		float sky;
+		if( relaxedRead( c0, f, cellOff, gridEye, grid, pixelNormal, bands, weightFloor, e, sky ) >= weightFloor )
+		{
+			relaxed = vec4( e, 1.0 );
+			relaxedSky = sky;
+		}
+	}
 	vec4 answer = vec4( 0.0 );
-	if( wsum >= weightFloor )
+	if( supported )
 		answer = vec4( clamp( sum / wsum, vec3( 0.0 ), vec3( kMaxRadiance ) ), 1.0 );
+	else if( prevCount == 0u )
+		answer = relaxed;
 	// (a pixel no probe answers this frame - a starved one, a silhouette - keeps the share it last measured: no flicker;
-	// the view's first frame has no last one - its image is new - and such a pixel reads the sky's share unmeasured, 1)
-	if( wsum >= weightFloor )
+	// one with no history takes the relaxed read's, and with nothing at all to read it keeps what it holds)
+	if( supported )
 		gSkyNow = clamp( skySum / wsum, 0.0, 1.0 );
-	else if( p.knobs5.x < 1.0 )
-		gSkyNow = 1.0;
+	else if( prevCount == 0u && relaxed.w > 0.5 )
+		gSkyNow = relaxedSky;
 	if( gSkyNow >= 0.0 && !gRefining )   // (B3: a refining cell's sky share is its hand-over's target, below)
 		imageStore( skyVis, at, vec4( gSkyNow ) );
-	// THE FIELD, COMPOSED (7-2): the eye's direction for its sample point's bias
-	const bool composeField = p.fieldWin.w > 0.5;
-	const vec3 toEyeField = toEyeOf( thisEye, pixelWorld );
+	// the eye's direction at the pixel (the rough lobe's view)
+	const vec3 toEyeHere = toEyeOf( thisEye, pixelWorld );
 	// THE ROUGH SPECULAR (7-3): a young pixel's diffuse read the wide neighbourhood - its lobe reads the bilinear taps
 	const bool lobeRead = ( p.rough.x < 0.0 || roughness > p.rough.x - max( p.rough.y, 1e-4 ) ) && roughness < p.rough.w;
 	if( lobeRead && !tapsRead )
@@ -1376,16 +1166,13 @@ void main()
 	{
 		// THE MEASUREMENT LEVER (the arm "gather.temporal"): this frame's
 		// estimate alone, and no history is read or written.
-		if( composeField )
-			answer = vec4( answer.xyz * answer.w +
-							   ( answer.w < 1.0 ? fieldFallback( pixelWorld, pixelNormal, toEyeField ) * ( 1.0 - answer.w )
-												: vec3( 0.0 ) ),
-						   1.0 );
+		if( !supported && relaxed.w > 0.5 )
+			atomicAdd( gatherCounter.words[6], 1u );
 		imageStore( probeIrradiance, at, jahRoundHalf( answer ) );
 		const vec3 diffuseNow = answer.xyz * answer.w;
 		vec3 noCarry;   // (no history here: nothing is carried)
 		imageStore( roughSpec, at,
-					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, pixelNormal, toEyeField, toEyeField, false, roughness, roughness, tapIdx,
+					jahRoundHalf( roughTexel( roughLobeNow( pixelNormal, pixelNormal, toEyeHere, toEyeHere, false, roughness, roughness, tapIdx,
 											  tapW, nTap, weightFloor, diffuseNow, noCarry ),
 								diffuseNow, roughness ) ) );
 		return;
@@ -1397,7 +1184,8 @@ void main()
 	// (count 0) takes this frame's estimate whole.
 	const float floorBlend = clamp( p.knobs5.y, 1.0 / float( kHistoryCountMax ), 1.0 );
 	// THE GI FREEZE (M1's measuring arm, stereo.w): a pixel with a history keeps it, no new sample enters.
-	// ...and A PIXEL WITH NO SAMPLE THIS FRAME (its probes starved by a full hit list, above) keeps it too.
+	// ...and A PIXEL WITH NO SAMPLE THIS FRAME (no probe supports it, OLDWAYS-O1; or its probes starved by a full hit
+	// list) keeps it too.
 	float blend = prevCount > 0u ? ( p.stereo.w > 0.5 || noSample ? 0.0 : max( 1.0 / ( float( prevCount ) + 1.0 ), floorBlend ) )
 								 : 1.0;
 	// ---- THE FAST UPDATE (PHOTON-7 stage 8B, B5): LUMEN's FastUpdateMode, LumenScreenProbeGatherTemporal.usf:486-497 ----
@@ -1415,8 +1203,10 @@ void main()
 	// history restarts its running mean from the new pose's few frames (1 / (N' + 2), 1 / (N' + 3), ...) instead of
 	// jumping back to the floor over a mean that still holds the old pose - the settle after the motion is the short
 	// history's, not the floor's.
-	uint countNext = noSample && prevCount > 0u ? prevCount : prevCount + 1u;
-	if( p.fast.w > 0.5 && blend > 0.0 && blend < 1.0 && wsum >= weightFloor )
+	// (a pixel with no sample keeps its count; one with no history and no answer - the relaxed read or nothing - is stored
+	// at count 0: the next real sample replaces it whole)
+	uint countNext = noSample ? prevCount : supported ? prevCount + 1u : 0u;
+	if( p.fast.w > 0.5 && blend > 0.0 && blend < 1.0 && supported )
 	{
 		const vec2 m = movingSum / wsum;
 		const vec2 amount = clamp( min( ( clamp( m / max( p.fast.x, 1e-6 ), 0.0, 1.0 ) - 0.2 ) / 0.8, vec2( p.fast.y ) ),
@@ -1433,6 +1223,9 @@ void main()
 	}
 	const vec4 sample1 = vec4( answer.xyz * answer.w, answer.w );
 	vec4 mean = mix( prev, sample1, blend );
+	// (the relaxed read shown this frame: a pixel with no history and no answer, or - below - one at the hold with no rest
+	// sample)
+	bool showsRelaxed = !supported && prevCount == 0u && relaxed.w > 0.5;
 	// ---- AT REST, THE REST MEAN (PHOTON-GATHER-1d) ------------------------------
 	// The history above is an EMA past its tenth frame, and an EMA never stops:
 	// its state is a function of EVERY frame it has seen, so two pictures of one
@@ -1464,13 +1257,13 @@ void main()
 	vec4 diffuseRest = vec4( 0.0, 0.0, 0.0, -1.0 );
 	if( restK >= 1.0 )
 	{
-		// NO SAMPLE THIS FRAME: the rest mean takes none, and is never SEEDED from the history (PHOTON-2 1b H2: the EMA is
-		// path-dependent and the held answer would keep its share) - a starved first rest frame stores "no rest sample
-		// yet" (w -1) and the rest mean starts at the pixel's first SAMPLED rest frame, whole. (Until then the answer is
-		// the history; the later samples weigh 1 / k of the rest frame - a starved frame is a full list's, rare.)
+		// NO SAMPLE THIS FRAME (no probe supports the pixel - the relaxed read is never a sample - or its probes starved):
+		// the rest mean takes none, and is never SEEDED from the history (PHOTON-2 1b H2: the EMA is path-dependent and
+		// the held answer would keep its share) - a first rest frame with no sample stores "no rest sample yet" (w -1) and
+		// the rest mean starts at the pixel's first SAMPLED rest frame, whole. (Until then the answer is the history.)
 		// ...and UNDER THE GI FREEZE (stereo.w, PHOTON-2 1b W4) a pixel with a history takes no rest sample either: it keeps
 		// its history (the rest mean holds none yet) or its rest mean as it is - no new sample enters anywhere.
-		restTakes = !noSample && !( p.stereo.w > 0.5 && prevCount > 0u );
+		restTakes = supported && !( p.stereo.w > 0.5 && prevCount > 0u );
 		const vec4 stored = restK < 1.5 ? vec4( 0.0, 0.0, 0.0, -1.0 ) : imageLoad( restMean, at );
 		const bool empty = stored.w < -0.5;
 		vec4 rest = !restTakes ? stored : empty ? sample1 : mix( stored, sample1, 1.0 / restK );
@@ -1478,19 +1271,27 @@ void main()
 		// drops it unevenly - the stage 7 read's F5; w, the count's sentinel, is exact)
 		if( restTakes ) rest.xyz = jahRestStoreMean( rest.xyz, pix, eye, restK );
 		imageStore( restMean, at, jahRoundHalf( rest ) );
-		// AT THE HOLD A PIXEL WITH NO REST SAMPLE IS NO SAMPLE (PHOTON-7 stage 10-3; L8 R2; L1): its pre-rest EMA is an
+		// AT THE HOLD A PIXEL WITH NO REST SAMPLE SHOWS THE RELAXED READ (PHOTON-7 stage 10-3; L8 R2; L1; OLDWAYS-O1, the
+		// lead's ruling: the design's rule 2 with the rest mean standing in for the history): its pre-rest EMA is an
 		// estimate of the PATH - which frames the view traced before its rest began, set by the scene's rest timing and so
 		// by another view's state - and the hold froze it (the resize history's row: 14,961 px; a one-pixel sliver, the
-		// self-test's fixture B's pillar top, 56 codes). Coverage 0: the field's fallback answers it, below. Before the
-		// hold the hand-over still reads the history (its weight reaches the rest mean at k = N).
+		// self-test's fixture B's pillar top, 56 codes); the relaxed read of the hold's own frame is a function of the
+		// pose. Stored in the history at count 0 (never averaged). Before the hold the hand-over still reads the history
+		// (its weight reaches the rest mean at k = N), or this frame's relaxed read where there is none.
 		const bool starved = rest.w < -0.5 && restK >= p.knobs6.y;
 		if( starved )
+		{
 			atomicAdd( gatherCounter.words[2], 1u );
-		const vec4 restAnswer = starved ? vec4( 0.0 ) : rest.w < -0.5 ? prev : rest;
+			countNext = 0u;
+			showsRelaxed = relaxed.w > 0.5;
+		}
+		const vec4 restAnswer = starved ? relaxed : rest.w < -0.5 ? ( prevCount > 0u ? prev : sample1 ) : rest;
 		diffuseRest = rest;
 		restHandover = clamp( ( restK - 1.0 ) / max( p.knobs6.y - 1.0, 1.0 ), 0.0, 1.0 );
 		mean = mix( mix( prev, restAnswer, blend ), restAnswer, restHandover );
 	}
+	if( showsRelaxed )
+		atomicAdd( gatherCounter.words[6], 1u );
 	// THE STREAK (8B): one more frame where the reprojected history was taken, 1 where it was not
 	imageStore( streakCur, at, vec4( prevCount > 0u
 										? min( round( imageLoad( streakPrev, ivec3( histAt, eye ) ).x * 255.0 ) + 1.0, 255.0 ) / 255.0
@@ -1504,34 +1305,20 @@ void main()
 					   packGeom( pixelDist, pixelFoliage, countNext, mean.w,
 								 roundingDither( ivec2( lx, pix.y ), 2u ) ),
 					   0u, 0u ) );
-	// The pixel's answer: the answered frames' mean irradiance at the fraction
-	// of frames that answered (the piece and the field's cage are both linear in
-	// the coverage, so a fraction hands that share to the fallback).
+	// The pixel's answer: the mean irradiance (its premultiplied mean over its coverage), w the coverage - 1 wherever
+	// the pixel holds an estimate, 0 where it holds none (the shading pass takes rgb x w).
 	vec4 outV = vec4( 0.0 );
 	if( mean.w > 1e-3 )
 		outV = vec4( clamp( mean.xyz / mean.w, vec3( 0.0 ), vec3( kMaxRadiance ) ), mean.w );
-	// THE FIELD, COMPOSED AFTER THE MEAN (7-2): the answered frames' irradiance at their share (the premultiplied mean,
-	// as the pass took it: rgb x w) plus the field's fallback for the rest; w 1
-	if( composeField )
-	{
-		const float cover = clamp( outV.w, 0.0, 1.0 );
-		outV = vec4( outV.xyz * cover +
-						 ( cover < 1.0 ? fieldFallback( pixelWorld, pixelNormal, toEyeField ) * ( 1.0 - cover ) : vec3( 0.0 ) ),
-					 1.0 );
-		// (THE CELL READS THE FIELD, PHOTON-7 stage 8B, B1: while the field's work is owed a held cell that read it
-		// resumes - its fallback moves with the field; its pixels mark it, the camera's move clears it)
-		if( cover < 1.0 && ( jahCellState[kCellWords * index] & kCellField ) == 0u )
-			atomicOr( jahCellState[kCellWords * index], kCellField );
-	}
 	// ---- THE ROUGH SPECULAR (7-3; the header's second output) -----------------
-	// This frame's lobe (its fallback the pixel's diffuse E/pi as the shading pass takes it: the composed answer)
+	// This frame's lobe (its fallback the pixel's diffuse E/pi as the shading pass takes it: the answer above)
 	// through the diffuse's own blend, and at
 	// rest the diffuse's rest law word for word; then the hand-over to the diffuse and the gate.
 	{
 		const vec3 diffuseOut = outV.xyz * outV.w;
 		// THE LOBE's FALLBACK DURING REST IS THE DIFFUSE's REST ANSWER (PHOTON-7 stage 10-3, carrier 3; L8 R2 at the seam,
 		// the lead's ruling): where no probe answers the lobe it takes the pixel's diffuse - and during rest that is the
-		// diffuse REST answer (its rest mean, composed with the field as the shading pass takes it), or NO SAMPLE where the
+		// diffuse REST answer (its rest mean, as the shading pass takes it), or NO SAMPLE where the
 		// diffuse has none yet; never the hand-over's composition (diffuseOut before the hold), which carries the pre-rest
 		// EMA - the path - into the rough rest mean, sample after sample.
 		vec3 lobeFallback = diffuseOut;
@@ -1545,14 +1332,6 @@ void main()
 				vec4 r = vec4( 0.0 );
 				if( diffuseRest.w > 1e-3 )
 					r = vec4( clamp( diffuseRest.xyz / diffuseRest.w, vec3( 0.0 ), vec3( kMaxRadiance ) ), diffuseRest.w );
-				if( composeField )
-				{
-					const float cover = clamp( r.w, 0.0, 1.0 );
-					r = vec4( r.xyz * cover +
-								  ( cover < 1.0 ? fieldFallback( pixelWorld, pixelNormal, toEyeField ) * ( 1.0 - cover )
-												: vec3( 0.0 ) ),
-							  1.0 );
-				}
 				lobeFallback = r.xyz * r.w;
 			}
 		}
@@ -1582,7 +1361,7 @@ void main()
 		const vec3 normalHist = ( surfHist & 0xFFFFu ) != ( ( wordNow >> 8u ) & 0xFFFFu ) ? jahFacingOf( surfHist & 0xFFFFu )
 																							: pixelNormal;
 		vec3 lobeDelta;
-		const vec3 lobe = roughLobeNow( pixelNormal, normalHist, toEyeField, toEyeOf( before, pixelWorld ),
+		const vec3 lobe = roughLobeNow( pixelNormal, normalHist, toEyeHere, toEyeOf( before, pixelWorld ),
 										prevCount > 0u && ( eyeViewMoved( thisEye, before ) || surfMoved ), roughness,
 										roughHist, tapIdx, tapW, nTap, weightFloor, lobeFallback, lobeDelta );
 		// (a lobe that fell back to a diffuse with no rest sample is no sample: the rough rest takes none this frame)
@@ -1660,13 +1439,11 @@ void main()
 	// HISTORY's answer at each pixel, summed in display codes (x 16, the irradiance's display curve L / (1 + L)) -
 	// rq_probe_resume.comp says a settling cell has converged when its history's answer has caught up with its samples'
 	// mean over the last N frames (within a code and their standard error) and that mean stopped moving
-	if( gRestK < 0.5 && !gRefining )
+	// (LIKE WITH LIKE, OLDWAYS-O1: only a pixel that took a SAMPLE this frame is counted - a pixel with no sample holds its
+	// history and a relaxed read is no sample, so neither has a sample to compare its history with)
+	if( gRestK < 0.5 && !gRefining && supported )
 	{
 		const vec3 luma = vec3( 0.2126, 0.7152, 0.0722 );
-		// (LIKE WITH LIKE: the sample and the history's mean BEFORE the field's composition - both the answered share's
-		// premultiplied irradiance; the composed answer carries the field's fallback for the unanswered share, which the
-		// sample never holds, so a cell with any field share never "caught up" and its clock stayed at 0 for ever:
-		// samples.cleanstart.World_Background's fidelity shot, 2040 cells active at K 0 through its 2002-frame cap)
 		const float Ls = max( dot( sample1.xyz, luma ), 0.0 ), La = max( dot( mean.xyz, luma ), 0.0 );
 		atomicAdd( jahCellState[kCellWords * index + 2u], uint( clamp( 255.0 * Ls / ( 1.0 + Ls ), 0.0, 255.0 ) * 16.0 + 0.5 ) );
 		atomicAdd( jahCellState[kCellWords * index + 3u], uint( clamp( 255.0 * La / ( 1.0 + La ), 0.0, 255.0 ) * 16.0 + 0.5 ) );

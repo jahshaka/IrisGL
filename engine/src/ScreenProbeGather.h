@@ -406,7 +406,7 @@ void brickMaskTransitions(Ogre::BarrierSolver &solver, Ogre::ResourceTransitionA
 
 /// THE GATHER'S RESUME INPUTS (PHOTON-7 stage 8B, B1; RayQueryTier::gatherFrame fills them, rq_probe_resume.comp reads
 /// them): the frame's CHANGED-REGION LIST (PhotonComponent's one buffer, closed before the render), each cascade's BRICK
-/// MASK where this frame's light work wrote it (in the frame: no read-back), and whether the irradiance field is at work.
+/// MASK where this frame's light work wrote it (in the frame: no read-back).
 struct GatherRestInputs {
     static constexpr unsigned kCascades = 4u;
     /// The list's buffer (null: none closed yet) and the close it holds (PhotonComponent::regionCloseSerial: a view
@@ -433,15 +433,12 @@ struct GatherRestInputs {
         float brickMetres = 0.0f;
         bool live = false;
     } bricks[kCascades];
-    /// THE FIELD AT WORK (PhotonComponent::fieldWideWorkOwed: its integration, empties, restarts or refinements): every
-    /// cell a pixel of which read the field's fallback since the camera stopped resumes.
-    bool fieldBusy = false;
     /// THE SCENE'S DRAW at this record (OgreScene::drawSerial): a view that missed one of its scene's lists re-rests whole.
     uint32_t drawSerial = 0u;
-    /// Anything at all this frame (a region, an overflow, a live mask, a field box): with none the cells' tests are
+    /// Anything at all this frame (a region, an overflow, a live mask): with none the cells' tests are
     /// skipped and a view past N + 1 such frames holds whole.
     bool any() const {
-        if (regionCount || overflow || restart || fieldBusy) return true;
+        if (regionCount || overflow || restart) return true;
         for (const Bricks &b : bricks)
             if (b.live) return true;
         return false;
@@ -499,17 +496,6 @@ struct GatherInputs {
     /// THE DEPTH-REBUILT POINT'S TERM (READ_B F5 (b), jah_ray_origin.glsl jahDepthPointError): the rasteriser's
     /// sub-pixel snap in pixels, found at the placement with the probe's depth; 0 = the term off (rays.originPoint 0).
     float pointSnapPx = float(1.4142135623730951 / 512.0);
-    /// THE IRRADIANCE FIELD, THE FALLBACK OF THE PIXELS NO PROBE ANSWERS (PHOTON-7 stage 7, 7-2): composed into the
-    /// gather's texture after its temporal mean (rq_probe_integrate.comp), so the texture's w is 1 (the pass that reads
-    /// it binds no field, 7-5). Its two atlases (null = no field: the pixels no probe answers keep no diffuse), its
-    /// render block for an identity view (PhotonIrradianceField::fillConstBufferData), the window word and the Y / Z
-    /// counts; and the environment's SH, the field's own fallback (world axes, C0 .. C8).
-    Ogre::TextureGpu *fieldIrradiance = nullptr;
-    Ogre::TextureGpu *fieldDepth = nullptr;
-    float field[24] = {};
-    float fieldWin[3] = {};
-    float envSh[9][3] = {};
-
     unsigned width = 0u, height = 0u;
 
     /// THE TIER TABLE'S GATHER ROW for this scene (GiParams.h `GiGatherFacts`,
@@ -748,6 +734,8 @@ private:
         /// PHOTON-7 stage 10-3: the pixels that reached the hold with no rest sample (NO SAMPLE there), the diffuse's and
         /// the rough specular's, the last traced frame's
         unsigned starvedDiffuse = 0u, starvedRough = 0u;
+        /// OLDWAYS-O1: the pixels that showed the relaxed read, the last traced frame's
+        uint32_t relaxed = 0u;
         /// ...and whether it HELD its last frame (GatherStatus::held)
         bool heldLast = false;
         /// THE SETTLE (the fix round's split): frames drawn since the history's
@@ -920,7 +908,7 @@ private:
     bool makePipelines(std::string &err);
     /// The rest clock K as the host knows it (statsInto, restDemandComplete; OgreScreenProbeGather.cpp says how).
     static unsigned restKnownOf(const View &v);
-    static bool everyCellHeldOf(const View &v, unsigned restN);
+    static bool everyCellHeldOf(const View &v);
     bool ensureTargets(View &v, const GatherInputs &in, unsigned stride, unsigned octRes,
                        unsigned adaptiveCap, std::string &err);
     void drop(View &v);
