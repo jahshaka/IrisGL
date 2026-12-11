@@ -1686,16 +1686,6 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
                             // follow the arms). Free when the view is Off and nothing is up.
                             s->syncPhotonView();
                         }
-                    // THE PROBE CACHE'S FRAME COUNTER (ENGINE_CACHE_POLICY_SPEC P1): after
-                    // the budget spent itself (updateGi) and any flush rebuilt (applyPendingGi),
-                    // and before the frame renders the dirty probes.
-
-                    for (auto &s : mScenes) s->latchProbeCaptures(drawnThisFrame(s.get()));
-                    // THE PCC'S DIRTY-PROBE COLLECTION, ONCE, AFTER THE PROBE BUDGET (decision 14.3; fork:
-                    // ParallaxCorrectedCubemapAuto::collectDirtyProbes): the engine declared at the PCC's build that it
-                    // collects, so Ogre's frameStarted no longer does — the probes the budget chose capture in THIS frame.
-                    // Every scene, as frameStarted ran for every PCC (a paused one collects nothing).
-                    for (auto &s : mScenes) s->collectDirtyProbes();
                     for (auto &v : mViews) {
                         v->syncPlanarListener();
                         v->syncGlobalsListener();

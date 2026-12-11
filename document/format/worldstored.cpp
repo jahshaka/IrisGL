@@ -42,8 +42,8 @@ WorldStored storedOf(const iris::ScenePtr &scene)
         case TierSpace::Photon:
             // on: a deviation from the Photon tier's column is the user's (a pin). OFF: the value is stored PLAINLY,
             // never a pin (the lead's ruling (B), 2026-11-30): readers see it with Photon off - world.get / world.photon
-            // report `quality` (worldapi.cpp:1241, :3863), the GI panel shows it (worldgipropertywidget.cpp:307),
-            // probeGridByRays reads it ungated (worldmodes.cpp:1539) - and setPhoton(off) writes giMode alone
+            // report `quality` (worldapi.cpp:1241, :3863), the GI panel shows it (worldgipropertywidget.cpp:307) -
+            // and setPhoton(off) writes giMode alone
             if (out.photonOn) deviates = value != r.tier[int(out.photonTier)];
             else store = true;
             break;

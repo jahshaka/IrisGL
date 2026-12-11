@@ -192,15 +192,9 @@ struct GiStatus {
     /// `probeCount 0` with this NON-ZERO is the open-scene answer (and the sky
     /// IBL is bound instead); `probeCount 0` with this ZERO while the mode is
     /// the hybrid is the silent-degradation failure gi.pcc_mirror exists to
-    /// catch — UNLESS `probeGridByRays` says the tier traces its reflections.
+    /// catch. NO TIER BUILDS A GRID since OLDWAYS-O4 (the rays are the reflection at every tier): 0 always, its
+    /// readouts go with the grid's bodies (O5).
     int    probesDropped = 0;
-    /// THE THIRD ANSWER (PHOTON-F12-PCC): the hybrid at a RAY tier builds no
-    /// grid at all — the tier's facts say its reflections are traced
-    /// (`GiQualityFacts::rayReflections`) and this scene traces on this machine
-    /// (`Scene::rayTracingResolved`). `probeCount` and `probesDropped` are then
-    /// both 0 by design, `pccBound` false, and nothing was placed, photographed
-    /// or captured (`probePlacements`, `probeCapturesTotal`).
-    bool   probeGridByRays = false;
     /// Probe-grid placements STARTED on this scene over its life (the scout,
     /// the first of the three stages) and probe captures RENDERED over its life
     /// (the placement's and the budget's) — cumulative, never reset. A ray tier

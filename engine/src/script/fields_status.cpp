@@ -141,7 +141,6 @@ const Table<GiStatus> &Record<GiStatus>::table()
         JAH_FIELD(GiStatus, probeShadows),
         JAH_FIELD(GiStatus, probeCaptureSize),
         JAH_FIELD(GiStatus, probesDropped),
-        JAH_FIELD(GiStatus, probeGridByRays),
         JAH_FIELD(GiStatus, probePlacements),
         JAH_FIELD(GiStatus, probeReplacements),
         JAH_FIELD(GiStatus, probeCapturesTotal),

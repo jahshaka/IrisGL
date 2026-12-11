@@ -1892,80 +1892,13 @@ void OgreScene::destroyReflection() {
 
 void OgreScene::applyReflectionToAll() { applyReflectionToAllImpl(); }
 
-// THE ENV-PROBE SLOT HAS ONE OCCUPANT (found the hard way, 2026-09-07, the
-// reflections P3/P6 lane; it is why `probeGridBound()` gates `reflectionTexFor`
-// rather than every site just reading mReflectionTex).
-//
-// The PBS pixel shader has exactly ONE env-probe texture, `texEnvProbeMap`. An
-// automatic ParallaxCorrectedCubemap — which is what the VCT+PCC hybrid builds —
-// fills it from the PASS with a cube ARRAY of probes. A datablock that also
-// carries its own PBSM_REFLECTION cubemap makes HlmsPbs's `canUseManualProbe`
-// true, which SUPPRESSES `use_parallax_correct_cubemaps` while the pass property
-// `hlms_enable_cubemaps_auto` stays set, and the generated shader then fails to
-// compile in three separate places (measured, in this order, each one revealed
-// by fixing the one before it):
-//   * `toProbeLocalSpace` / `localCorrect` — declared only under
-//     use_parallax_correct_cubemaps, called by the auto path;
-//   * `vctSpecPosVS` — declared and passed to computeVctProbe under the same
-//     property, read by the auto path's getPccVctBlendWeight;
-//   * `SampleEnvProbe` in CubemapGlobal — no OGRE_SampleLevelF16 overload takes
-//     a textureCubeArray.
-// The third one is the one that decides the fix: the manual cubemap is not
-// merely undeclared in that permutation, it is UNSAMPLEABLE, because the slot
-// holds an array. Upstream cannot serve both and no patch of ours would change
-// that; the two are mutually exclusive by construction in this pin.
-//
-// So while auto PCC is bound WE do not bind the IBL cubemap. That much is
-// unchanged and cannot change: the two are mutually exclusive in this pin.
-//
-// Before this, picking VCT+Probes on any scene with a sky produced a shader that
-// did not compile — i.e. objects that did not draw at all — and it was invisible
-// to every suite because no suite combined the two. `gi.pcc_mirror`'s sky case
-// is the fence; it goes black without this.
-//
-// WHAT CHANGED IS WHERE THE SKY WENT INSTEAD (lane SKY-FALLBACK-1,
-// fork 4d5fbef16+8f09c0cd4 (was 0048)). The old note said "nothing is lost visually: the probe
-// captures include the sky, so the probes ARE the environment". That was true
-// while a probe grid was an all-or-nothing scene-wide decision — a grid meant a
-// room, and in a room the probes are the environment. It stopped being true the
-// day the grid became a PER PROBE decision (lane R5-ROOM): a PARTIAL grid is
-// the normal case now, one crate in a new project keeps a handful of its
-// candidates, and every pixel that no surviving probe's box contains had NO
-// environment left at all. Measured as a bar: e2e_default_ground's grazing
-// specular margin fell from 5/255 to 3/255 the day that landed.
-//
-// So the sky has its OWN slot now, at the pass level, through the extra
-// pass texture HlmsPbs offers its Hlms listener
-// (FogHlmsListener::SkyEnvState / getNumExtraPassTextures / hlmsTypeChanged,
-// OgreFog.cpp; the composite is fork 4d5fbef16+8f09c0cd4 (was 0048), inside upstream's per-pixel
-// probe loop). It is bound for every colour pass of a scene whose grid has
-// taken the env slot, and the probe loop hands it every pixel no probe's box
-// contains. This function therefore still returns null under a PCC — the slot
-// still has one occupant — and the sky is no longer lost by it.
-//
-// rebuildVct/teardownVct call applyReflectionToAll() so both bindings follow the
-// hybrid up and down (the pass-level one is pushed from refreshSkyEnv,
-// which that call funnels through).
-//
-// THE RESIDUAL, recorded rather than fixed here: an AUTHORED reflection map on a
-// material is still unbound under a PCC, and the pass-level slot carries the
-// SKY, not that map. A material with its own environment therefore loses it
-// while a grid exists, exactly as before. Closing that needs a per-datablock
-// environment texture, which this pin does not have.
-//
-// THE QUESTION IS THIS SCENE'S (PHOTON-SCENE-SWITCH-1). `HlmsPbs` sets
-// `parallax_correct_cubemaps` — and therefore makes `texEnvProbeMap` a cube ARRAY
-// — for every pass that runs with a PCC bound (OgreHlmsPbs.cpp:1820-1828), and
-// since the binding became per pass (SceneGiBinding) only THIS scene's passes run
-// with this scene's grid. So the answer is "does this scene's binding hold a
-// grid": its datablocks drop their manual cube when it does, and no other
-// scene's are touched. (While the binding was process-wide the question was too,
-// and every grid transition walked every scene — a preview whose materials kept
-// their sky cube generated `SampleEnvProbe` against a cube array and drew
-// nothing: the avatar preview's black character, r3 g3 b4. gi.pcc_second_scene
-// guards both halves.) The scene keeps its sky either way: under a grid its own
-// sky cube reaches its materials through the pass-level slot below (the state is
-// per SceneManager — FogHlmsListener::SkyEnvState).
+// THE ENV-PROBE SLOT HAS ONE OCCUPANT (OLDWAYS-O4). The PBS pixel shader has exactly ONE env-probe texture,
+// `texEnvProbeMap`; `reflectionTexFor` names what it holds: a material's authored map, else the scene's sky cube.
+// No tier binds a reflection-probe grid any more (the rays are the reflection at every tier: the owner,
+// 2026-12-10), so the cube ARRAY an automatic ParallaxCorrectedCubemap put in that slot - and the manual-cube
+// exclusion it forced (a manual cube beside the array did not compile) - no longer arise. The pass-level sky slot
+// that served a grid's uncovered pixels (FogHlmsListener::SkyEnvState, OgreFog.cpp) goes with the grid's bodies
+// (OLDWAYS-O5). rebuildVct/teardownVct still call applyReflectionToAll(), which re-binds every datablock's slot.
 //
 // THE ROUGHNESS-TO-LOD MAP IS THE SCENE'S (PHOTON-SCENE-SWITCH-2).
 // `passBuf.envMapNumMipmaps` is ONE number per pass: the envSpecularRoughness
@@ -1978,8 +1911,7 @@ void OgreScene::applyReflectionToAll() { applyReflectionToAllImpl(); }
 // ssr_mirror bar that moved when it ran more often, were symptoms of the same
 // process-wide number.)
 //
-// Now each scene resolves its own: the bound grid's array when its passes bind
-// one, else the largest of its materials' bound reflection cubes (the sky's
+// Now each scene resolves its own: the largest of its materials' bound reflection cubes (the sky's
 // prefiltered cube, an authored map). Marked dirty wherever a slot's occupant can
 // change, resolved at the frame head, bound per pass with the rest of the record
 // (bindSceneGi -> resetIblSpecMipmap(n), which also takes HlmsPbs out of its
@@ -1989,14 +1921,11 @@ void OgreScene::resolveIblMipmaps() {
     mIblMipmapsDirty = false;
     unsigned mips = 1u;
     JAH_TRY {
-        if (mPhoton.pcc() && mGiBinding.pcc == mPhoton.pcc() && mPhoton.pcc()->getBindTexture()) {
-            mips = mPhoton.pcc()->getBindTexture()->getNumMipmaps();
-        } else {
-            for (const auto &kv : mMaterials) {
-                if (kv.second.unlit) continue;
-                if (Ogre::TextureGpu *bound = reflectionTexFor(kv.second))
-                    mips = std::max(mips, unsigned(bound->getNumMipmaps()));
-            }
+        // The slot's ONE occupant (no tier binds a probe grid, OLDWAYS-O4): the authored map or the sky's cube.
+        for (const auto &kv : mMaterials) {
+            if (kv.second.unlit) continue;
+            if (Ogre::TextureGpu *bound = reflectionTexFor(kv.second))
+                mips = std::max(mips, unsigned(bound->getNumMipmaps()));
         }
     } JAH_CATCH(mError, );
     mGiBinding.iblMipmaps = float(std::max(1u, std::min(255u, mips)));
