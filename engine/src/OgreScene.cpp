@@ -767,7 +767,8 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     back.stepSerial = mClock.newest;   // the scene's clock as the frame left it (ONE-FRAME-1)
     back.sceneSeconds = sceneSeconds();
     back.frameSceneSeconds = mClock.dt;
-    back.gi = giStatus();
+    back.gi = mPhoton.giStatus();
+    stepSettle(back.gi);   // THE ARBITER (giAtRest, settleStage): once a frame, here
     // THE SETTLE (USAGE-STATS-1 stage 3): stamp A, the start, moves to this frame when it broke the rest (a view's
     // gather restart or moved frame, the field's write: noteGiRestBroken) or the rest's true -> false edge; stamp B,
     // on the false -> true edge, banks the frames from the start. Per scene, folded over every view.

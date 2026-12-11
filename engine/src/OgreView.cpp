@@ -1381,6 +1381,7 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
         }
     }
     if (eyes == 1u) open[1] = open[0];
+    scene->noteSmoothedAa(open[0] || open[1]);   // THE SCREEN's REPORT to the arbiter (OgreScene::stepSettle, stage 3)
 }
 
 void OgreView::syncGlobalsListener() {
