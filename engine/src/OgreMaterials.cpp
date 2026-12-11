@@ -2381,10 +2381,15 @@ void OgreScene::bindTrackedTexturesInto(MaterialRec &rec, Ogre::HlmsDatablock *r
     st.everBound = true;
 }
 
-// OVERRIDE-ELSE-SKY (ADDENDUM A-5; OLDWAYS-O4: no tier binds a probe grid, so the slot has ONE occupant).
+// OVERRIDE-ELSE-GLOBAL-ELSE-NULL, all three gated by PCC (ADDENDUM A-5).
 // The ONE place that answers "what cubemap does this material's env-probe slot
-// hold" — every binding site goes through it.
+// hold" — every binding site goes through it, so a PCC-binding change cannot
+// leave an override behind.
 Ogre::TextureGpu *OgreScene::reflectionTexFor(const MaterialRec &rec) const {
+    // THIS scene's grid: the slot holds a cube ARRAY in this scene's passes while
+    // they bind a PCC, and a manual cube then generates a shader that cannot
+    // compile. The long argument is OgreSky.cpp's THE ENV-PROBE SLOT HAS ONE OCCUPANT.
+    if (probeGridBound()) return nullptr;
     const TextureId override_ = rec.boundTextures[size_t(PbrTextureSlot::Reflection)];
     if (override_) {
         auto it = mTextures.find(override_);

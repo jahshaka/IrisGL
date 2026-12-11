@@ -75,8 +75,8 @@ int planarBudgetOf(const iris::ScenePtr &s)
 /// and exists for an AUTHOR to pin a size per scene.
 /// THE ORDINALS MOVED WITH INSTANT RADIOSITY (PHOTON_SPEC §7 E2 (4)): the
 /// technique column is `iris::GiMode` and that enum is now Off 0 / VCT 1 /
-/// the hybrid 2 (techniqueLabel names it: VCT + rays; no tier builds a probe
-/// grid since OLDWAYS-O4). Low is a VOXEL tier now — two camera-centred cascades at
+/// the hybrid 2 (techniqueLabel names it: VCT + rays where the quality traces
+/// its reflections, VCT + probes where it does not). Low is a VOXEL tier now — two camera-centred cascades at
 /// 64^3 with the irradiance field on and no probes — which is cheaper on the
 /// frame than the CPU ray trace it replaces, sees every light instead of one,
 /// and is the same arm as the tiers above it.
@@ -140,7 +140,10 @@ bool ssaoRefusedByGi(const iris::ScenePtr &scene)
 /// every tier since SSAO-DOUBLE-1 — the GI carries the occlusion). Each row carries
 /// its own note; the before/after screenshots that justified it are in the
 /// wave's report.
-// ---- the tier phrases (STUDIO-CRUD-1 item 6) -------------------------------
+// ---- the machine-dependent reflection phrases (STUDIO-CRUD-1 item 6) -------
+// After PHOTON-F12-PCC a ray tier builds NO probe grid wherever the scene
+// traces, so every row that names a reflection source at High and Epic reads
+// its words from these, keyed on the engine's own rayReflections fact.
 
 /// The tiers whose technique column is `technique`, as a phrase
 /// ("High and Epic"), read from kPhotonTable.
@@ -381,13 +384,14 @@ std::vector<Row> buildRows()
                       { "half", "Half-Res Rays", 1 },
                       { "hq",   "Full-Res Rays", 2 } };
         r.tier[0] = 0; r.tier[1] = 0; r.tier[2] = 1; r.tier[3] = 2;
-        // WITH PHOTON ON THE RAYS ARE THE REFLECTION, AT EVERY TIER (D4-PHOTON-TIERS; OLDWAYS-O4): the row
+        // AT A RAY TIER THE RAYS ARE THE REFLECTION (D4-PHOTON-TIERS): the row
         // offers exactly two states — "Off", honoured at every tier (no trace, no
         // march), and "Traced" standing for every other value: the march's
         // quality means nothing there, the trace runs at the tier's own
-        // resolution (giQualityFacts reflectTrace; SceneMirror feeds it). Choosing Traced DROPS the pin (the
+        // resolution (giQualityFacts reflectTrace, this row's own High/Epic
+        // columns; SceneMirror feeds it). Choosing Traced DROPS the pin (the
         // tier decides again; applyComboItem) — the way back from Off without
-        // resetting every other pin. With Photon off the row is the screen march.
+        // resetting every other pin. Elsewhere the row is the screen march.
         r.comboItemsAt = [](const iris::ScenePtr &scene) {
             std::vector<ComboItem> items;
             if (reflectionsTraced(scene)) {
@@ -400,7 +404,7 @@ std::vector<Row> buildRows()
             }
             return items;
         };
-        r.cost = "The reflections. With Photon on, the RAYS are the reflection at every tier: this row reads Traced and the renderer traces at the tier's own resolution (Low, Medium and High one ray per 2x2 pixels, Epic every pixel) whatever it is set to - the screen march first, the traced rays behind it, the sky at an earned miss. Off is honoured at every tier: no trace and no march. With Photon off the row is the screen march alone, which reflects only what is ON SCREEN.";
+        r.cost = iris::text::cat("Reflections of things that MOVE — the one gap a baked capture structurally cannot fill, and the only reflection source that needs no capture at all. Costs a second traversal of the scene (a depth/normal/roughness prepass) on top of the ray march, so it never appears below High. Only reflects what is ON SCREEN: reflections fade out at the frame's edges and on rough surfaces, and fall back to the traced rays, then the voxel cone with the sky as its escape, wherever they do. At ", tiersWithTechnique(2), " the RAYS are the reflection: this row reads Traced and the renderer traces at the tier's own resolution (High one ray per 2x2 pixels, Epic every pixel) whatever it is set to.");
         r.available = true;
         r.get = [](const iris::ScenePtr &s) { return s->ssrMode; };
         r.set = [](const iris::ScenePtr &s, int v) { s->ssrMode = v; };
@@ -698,17 +702,22 @@ std::vector<Row> buildRows()
         r.group = "Global Illumination";
         r.type = RowType::Enum;
         r.tierSpace = TierSpace::Photon;
-        // The NAMES are techniqueLabel's (the hybrid is "VCT + rays": the rays are
-        // the reflection at every tier, OLDWAYS-O4).
-        r.options = { { "off",            techniqueLabel(0), 0 },
-                      { "vct",            techniqueLabel(1), 1 },
-                      { "vct_pcc_hybrid", techniqueLabel(2), 2 } };
+        // The NAMES are techniqueLabel's (the hybrid is "VCT + rays" where the
+        // scene's quality traces its reflections, "VCT + probes" where it does
+        // not); the stored label is the no-scene answer, and every surface
+        // reads optionLabel().
+        r.options = { { "off",            techniqueLabel(0, false), 0 },
+                      { "vct",            techniqueLabel(1, false), 1 },
+                      { "vct_pcc_hybrid", techniqueLabel(2, false), 2 } };
+        r.optionLabelAt = [](int value, const iris::ScenePtr &scene) {
+            return techniqueLabel(value, probeGridByRays(scene));
+        };
         // PHOTON columns (Low, Medium, High, Epic) — not world-mode ones —
         // read from kPhotonTable. Low and Medium are VCT and differ in the
         // voxel resolution; the top two are the hybrid and differ in the
         // giBounces row below, not here.
         photonColumns(r, 0);
-        r.cost = iris::text::cat("Which technique Photon uses. VCT re-voxelizes on geometry edits (editing latency, not frame time) and lights from everything. At every tier the traced rays are the sharp reflections (the screen march first, the sky behind them) and no reflection-probe grid is built. Normally the Photon quality tier picks this (", tiersWithTechnique(1), " ", techniqueLabel(1), ", ", tiersWithTechnique(2), " ", techniqueLabel(2), "); setting it here PINS it.");
+        r.cost = iris::text::cat("Which technique Photon uses. VCT re-voxelizes on geometry edits (editing latency, not frame time) and lights from everything. ", techniqueLabel(2, true), " is where the scene traces its reflections: the screen march and the traced rays are the sharp reflections, the voxel cone and the sky behind them, and no reflection-probe grid is built. Normally the Photon quality tier picks this (", tiersWithTechnique(1), " ", techniqueLabel(1, false), ", ", tiersWithTechnique(2), " ", techniqueLabel(2, true), "); setting it here PINS it.");
         r.get = [](const iris::ScenePtr &s) { return int(s->giMode); };
         r.set = [](const iris::ScenePtr &s, int v) { s->giMode = iris::GiMode(v); };
         out.push_back(r);
@@ -818,10 +827,20 @@ std::vector<Row> buildRows()
                       { "256",  "256 px",  256 },
                       { "512",  "512 px",  512 } };
         photonColumns(r, 4);
-        // NO TIER BUILDS A PROBE GRID (OLDWAYS-O4: the rays are the reflection at every tier); the row and its
-        // column go with the grid's bodies (OLDWAYS-O5).
-        r.cost = "The pixel size of ONE reflection-probe cube face. NO tier builds a reflection-probe grid: the traced "
-                 "rays are the reflection at every tier, so this row sizes nothing.";
+        // GENERATED: "Automatic" is the engine's quality dial and only two
+        // tiers build probes at all. The hand-written version claimed 256 "at
+        // every tier from Medium up" while High and Epic resolve 512, and
+        // Medium builds no probe grid to size (render audit A5).
+        {
+            const int high = int(jahshaka::engine::giQualityFacts(
+                                     jahshaka::engine::GiQuality::High).probeFaceSize);
+            r.cost = iris::text::cat("The pixel size of ONE reflection-probe cube face. A probe is six of them plus a mip chain, so the grid's video memory goes with the SQUARE of this: at 256 a probe is 4.0 MB in HDR and a 32-probe room 128 MB; at 512 it is 16.0 MB and 512 MB. Automatic follows the quality dial (", jahshaka::engine::giQualityFacts(jahshaka::engine::GiQuality::Low)
+                                .probeFaceSize, " px at Low, ", jahshaka::engine::giQualityFacts(jahshaka::engine::GiQuality::Medium)
+                                .probeFaceSize, " at Medium, ", high, " at High and Epic), but NO shipped tier builds a probe grid: ", tiersWithTechnique(1), " build", (std::count(tiersWithTechnique(1).begin(), tiersWithTechnique(1).end(), ' ') != 0)
+                                   ? std::string() : "s", " none, and at ", tiersWithTechnique(2), " the rays are the reflection. This row sizes a grid only where the technique is pinned to ", techniqueLabel(2, false), ".") +
+                     " The roughness blur the renderer convolves into these "
+                     "captures hides the difference on everything but a mirror.";
+        }
         r.get = [](const iris::ScenePtr &s) { return iris::bound(0, s->giProbeCaptureSize, 1024); };
         r.set = [](const iris::ScenePtr &s, int v) { s->giProbeCaptureSize = iris::bound(0, v, 1024); };
         out.push_back(r);
@@ -1441,25 +1460,44 @@ int photonTierProbeFaceSize(PhotonTier t)
     return pinned > 0 ? pinned : int(factsFor(t).probeFaceSize);
 }
 
-bool reflectionsTraced(const iris::ScenePtr &scene)
+namespace {
+/// THE ONE PREDICATE (STUDIO-CRUD-1 fix round): a quality column whose
+/// reflections the engine traces. probeGridByRays and reflectionsTraced ask it
+/// of a scene.
+bool raysAreTheReflection(int giQuality)
 {
-    return scene && scene->giMode != iris::GiMode::OFF;
+    return jahshaka::engine::giQualityFacts(
+               jahshaka::engine::GiQuality(iris::bound(0, giQuality, 3)))
+        .rayReflections;
+}
+}   // namespace
+
+bool probeGridByRays(const iris::ScenePtr &scene)
+{
+    return scene && raysAreTheReflection(int(scene->giQuality));
 }
 
-std::string techniqueLabel(int technique)
+bool reflectionsTraced(const iris::ScenePtr &scene)
+{
+    return scene && scene->giMode != iris::GiMode::OFF &&
+           raysAreTheReflection(int(scene->giQuality));
+}
+
+std::string techniqueLabel(int technique, bool raysResolve)
 {
     switch (technique) {
     case 0:  return "Off";
     case 1:  return "VCT";
-    default: return "VCT + rays";
+    default: return raysResolve ? "VCT + rays" : "VCT + probes";
     }
 }
 
 std::string probeGridByRaysReason()
 {
-    return "the rays are the reflection at every tier — no reflection-probe grid is built: "
-    "the screen march, the traced rays (a hit lit from its surface card or the decode) "
-    "and the sky at an earned miss are the reflection.";
+    return "the rays are the reflection here — at High and Epic no reflection-probe grid is built: "
+    "the screen march, the traced rays (a hit lit from its surface card, the decode or the voxels) "
+    "and the voxel cone with the sky as its escape are the reflection, and a planar mirror stays a "
+    "planar mirror. Pick Low or Medium for a probe grid.";
 }
 
 std::string photonTierSentence(PhotonTier t)
@@ -1493,8 +1531,20 @@ std::string photonTierSentence(PhotonTier t)
         out += " (in a headset too, per eye)";
     out += photonBounces(t) > 0 ? "; the light bounces, converged" : "; no bounce";
 
-    // THE REFLECTION: traced at every tier, and no tier builds a reflection-probe grid (OLDWAYS-O4).
-    out += "; the reflections are traced and no reflection-probe grid is built";
+    // The probe grid is the TECHNIQUE column, not the quality one: only the
+    // hybrid (ordinal 2) builds one — and never at a quality whose reflections
+    // are traced (PHOTON-F12-PCC: the rays are the reflection there).
+    if (photonTechnique(t) == 2) {
+        if (facts.rayReflections) {
+            out += "; the reflections are traced and no reflection-probe grid is built";
+        } else {
+            out += iris::text::cat("; a reflection-probe grid at ", photonTierProbeFaceSize(t), " px per cube face");
+            if (facts.probeHdrDefault) out += ", HDR";
+            if (facts.probeShadowsDefault) out += ", shadowed";
+        }
+    } else {
+        out += "; no reflection probes";
+    }
     return out + ".";
 }
 

@@ -97,8 +97,10 @@ struct Row {
     int      tier[4] = { 0, 0, 0, 0 };  ///< Low, Medium, High, Epic
     /// The row's tooltip text (the World panels and world.modeTable read it).
     std::string  cost;
-    /// An Enum row whose option NAMES depend on the SCENE. Null = the options'
-    /// own labels. Read through optionLabel().
+    /// An Enum row whose option NAMES depend on the SCENE (the technique:
+    /// ordinal 2 is "VCT + rays" where probeGridByRays(scene) holds, "VCT +
+    /// probes" where it does not — the ONE rule the GI section and world.gi
+    /// read too). Null = the options' own labels. Read through optionLabel().
     std::function<std::string(int value, const iris::ScenePtr &scene)> optionLabelAt;
     /// A row whose OFFERED entries depend on the scene (the SSR row at a ray
     /// tier offers "Off" and one disabled "Traced"). Null = one enabled entry
@@ -251,14 +253,16 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 // (D4-PHOTON-TIERS: High's resolutions plus four times the gather's probes),
 // and the bounce column is an ordinary document field (giBounces, a bool: the column's 0 off, 1 on - PHOTON-7 stage 4).
 //
-//   tier    technique             voxels             ddgi  DDGI grid  bounces  budget
-//   Low     VCT, 2 cascades       64^3               ON    8192 fit   1        (dial)
-//   Medium  VCT, 4 cascades       64^3               ON    8192 fit   1        (dial)
-//   High    the hybrid            128^3 near, 64^3   ON    8192 fit   1        (dial)
-//   Epic    the hybrid            128^3 near, 64^3   ON    8192 fit   1        (dial)
+//   tier    technique             voxels             ddgi  DDGI grid  bounces  probe faces/HDR/shadows  budget
+//   Low     VCT, 2 cascades       64^3               ON    8192 fit   1        — (no probes)            (dial)
+//   Medium  VCT, 4 cascades       64^3               ON    8192 fit   1        — (no probes)            (dial)
+//   High    the hybrid            128^3 near, 64^3   ON    8192 fit   1        512 / HDR / shadowed *   (dial)
+//   Epic    the hybrid            128^3 near, 64^3   ON    8192 fit   1        512 / HDR / shadowed *   (dial)
 //
-// The hybrid is "VCT + rays" (techniqueLabel): the rays are the reflection at
-// EVERY tier and no tier builds a reflection-probe grid (OLDWAYS-O4).
+// * The hybrid is "VCT + rays" at a quality that traces its reflections
+//   (High's rayReflections: the rays are the reflection and NO probe grid is
+//   built, PHOTON-F12-PCC) and "VCT + probes" where it does not
+//   (techniqueLabel); the probe columns apply only in the second case.
 //
 // Derived columns (not rows): the cascade chain and probe faces/HDR/shadows
 // follow `giQuality` (giQualityFacts / buildPcc); the DDGI grid is the
@@ -365,17 +369,28 @@ IRIS_DOCUMENT_API std::string photonTierVoxelPhrase(PhotonTier t);
 /// quality dial; 0 is never returned).
 IRIS_DOCUMENT_API int photonTierProbeFaceSize(PhotonTier t);
 
-/// THE SSR ROW'S MEANING (D4-PHOTON-TIERS; OLDWAYS-O4): true where the scene's reflections are TRACED - Photon
-/// on, at EVERY tier (the rays are the reflection everywhere and no tier builds a reflection-probe grid). There
+/// AT A RAY TIER THE PROBE GRID IS NOT BUILT (PHOTON-F12-PCC) — the engine's
+/// rule (`OgreScene::probeGridByRays`) read from the DOCUMENT: the scene's
+/// quality column says its reflections are traced (the engine's
+/// `giQualityFacts(...).rayReflections`: High, which Epic reads).
+/// Technique-free on purpose: it answers "would a grid be built here", which
+/// is what world.gi's probe keys and the World panel's probe rows ask. False
+/// with no scene.
+IRIS_DOCUMENT_API bool probeGridByRays(const iris::ScenePtr &scene);
+/// THE SSR ROW'S MEANING (D4-PHOTON-TIERS): true where the scene's reflections
+/// are TRACED — Photon on and a quality whose reflections the tier traces
+/// (giQualityFacts rayReflections: High, Epic). There the rays are the
+/// reflection wherever the row is on, and
 /// the row offers only "Off" and "Traced" (comboItems; choosing Traced drops the
 /// pin, applyComboItem): OFF IS HONOURED AT EVERY TIER (no trace, no march — SceneMirror feeds 0), and any
-/// other value is fed as the tier's trace resolution (GiQualityFacts::reflectTrace). False with no scene.
+/// other value is fed as the tier's trace resolution (GiQualityFacts::reflectTrace).
 IRIS_DOCUMENT_API bool reflectionsTraced(const iris::ScenePtr &scene);
 /// THE TECHNIQUE'S NAME — one source for the World rows, the GI panel and the
-/// docs: 0 "Off", 1 "VCT", 2 "VCT + rays".
-IRIS_DOCUMENT_API std::string techniqueLabel(int technique);
-/// The one sentence the probe-grid knobs' refusal gives (world.gi's verb, the GI panel's greyed rows): no tier
-/// builds a grid.
+/// docs: 0 "Off", 1 "VCT", 2 "VCT + rays" where `raysResolve`, else
+/// "VCT + probes".
+IRIS_DOCUMENT_API std::string techniqueLabel(int technique, bool raysResolve);
+/// The one sentence both surfaces give for it (the verb's refusal, the rows'
+/// tooltip).
 IRIS_DOCUMENT_API std::string probeGridByRaysReason();
 
 /// Applies a Photon state: records the tier, writes each Photon-tiered row's
