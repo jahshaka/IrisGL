@@ -394,19 +394,24 @@ void main()
 		else
 			mine.y |= 1u << ( j - 32u );
 	}
+	// AT REST THE PICK IS A FUNCTION OF (scene, rest index), NEVER OF A HISTORY (OLDWAYS-O1, the architect's addendum 2 (a)):
+	// while the cell's rest index K is 1 or more the history count leaves the key - last frame's count is the path, so a rest
+	// after motion and a rest after a fresh build would sample different subsets of the rest frames - and the draw keys on K.
+	const uint restK = uint( jahRestKOf( index ) );
 	uint myKey = 0xFFFFFFFFu, myPixel = 0xFFFFFFFFu;
 	for( uint k = tid, j = 0u; k < uint( s * s ); k += 64u, ++j )
 	{
 		if( ( ( j < 32u ? mine.x >> j : mine.y >> ( j - 32u ) ) & 1u ) == 0u )
 			continue;
 		// THE PICK's KEY, one integer in its order (an exact compare, the same winner whatever the threads' timing): the
-		// history count (4 bits), the support as a fraction of the floor (8 bits; under the floor by the test above, so at
+		// history count (4 bits; 0 at rest), the support as a fraction of the floor (8 bits; under the floor by the test above, so at
 		// most 254 and the key never 0xFFFFFFFF), the frame's draw (20 bits; distinct for every pixel of the cell). The
 		// support is the first loop's, read again for the unanswered pixels only.
 		const ivec2 lp = ivec2( cellOrigin ) + ivec2( int( k ) % s, int( k ) / s );
 		const float support = pixelSupport( lp, eye, offset, stride, own, gridEye );
 		const uint supportQ = uint( clamp( support / floorW, 0.0, 1.0 ) * 255.0 );
-		const uint key = ( historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) | twinDraw20( k, frame );
+		const uint key = ( restK >= 1u ? 0u : historyCountAt( lp, eye ) << 28u ) | ( supportQ << 20u ) |
+						 twinDraw20( k, restK >= 1u ? restK : frame );
 		if( key < myKey )
 		{
 			myKey = key;

@@ -698,15 +698,26 @@ vec4 roughTexel( vec3 lobe, vec3 diffuse, float roughness )
 /// THE COUNT RIDES w as -(1 + n) (exact in a half to n = 2047): -1 'empty', -2, -3, ... 'n samples'; a w over -0.5 is
 /// the hold's B3 target code (2 .. 7.5, written below and read by the hand-over) or an off-surface pixel's 0, untouched.
 /// The stored mean keeps its stochastic store, its draw seeded by the rest frame restK.
-bool restHasSample( float w ) { return w < -1.5 || w > -0.5; }
+/// A PIXEL WITH NO OWN SAMPLE HAS A REST MEAN TOO (the architect's addendum 2 (c)): the mean of its RELAXED READS over the
+/// rest frames 1..N, m of them, w = m / 32 in (0, 0.5] (exact in a half; m stops at 16, N's length at the default history:
+/// a longer rest - the reference's - weighs its later reads 1/16); never a sample: an own sample replaces it whole (restTake
+/// reads its count as 0). Frozen at N: past it no relaxed read is taken (main's), so nothing steps after the hold.
+bool restRelaxed( float w ) { return w > 0.0 && w < 0.75; }
+bool restHasSample( float w ) { return w < -1.5 || ( w > -0.5 && !restRelaxed( w ) ); }
 vec4 restTake( vec4 stored, vec3 s, ivec2 pix, int eye, float restK )
 {
 	const float n = ( stored.w < -1.5 ? -stored.w - 1.0 : 0.0 ) + 1.0;
 	const vec3 m = n < 1.5 ? s : stored.xyz + ( s - stored.xyz ) / n;
 	return vec4( jahRestStoreMean( m, pix, eye, restK ), -( 1.0 + n ) );
 }
-/// ...and the stored rest as an answer: rgb, w its coverage (1 for a mean of samples, each taken with coverage 1)
-vec4 restAnswerOf( vec4 rest ) { return vec4( rest.xyz, rest.w < -1.5 ? 1.0 : rest.w ); }
+vec4 restTakeRelaxed( vec4 stored, vec3 e, ivec2 pix, int eye, float restK )
+{
+	const float n = min( ( restRelaxed( stored.w ) ? round( stored.w * 32.0 ) : 0.0 ) + 1.0, 16.0 );
+	const vec3 m = n < 1.5 ? e : stored.xyz + ( e - stored.xyz ) / n;
+	return vec4( jahRestStoreMean( m, pix, eye, restK ), n / 32.0 );
+}
+/// ...and the stored rest as an answer: rgb, w its coverage (1 for a mean of samples or of relaxed reads, each coverage 1)
+vec4 restAnswerOf( vec4 rest ) { return vec4( rest.xyz, rest.w < -1.5 || restRelaxed( rest.w ) ? 1.0 : rest.w ); }
 
 void main()
 {
@@ -1141,12 +1152,13 @@ void main()
 	}
 	// THIS FRAME's ESTIMATE (OLDWAYS-O1): the probes' answer where they support the pixel - a SAMPLE; else NO SAMPLE for a
 	// pixel with a history (it holds, its count unchanged), and THE RELAXED READ for one with none (count 0, never
-	// averaged) or one at the hold with no rest sample (the lead's ruling; it is read here, used below)
+	// averaged) or, at rest, one with no rest sample: read on the rest frames 1..N only, into its rest mean (the architect's
+	// addendum 2 (c); used below) - past N nothing is read
 	const bool supported = wsum >= weightFloor;
 	const bool noSample = !supported && prevCount > 0u;
 	vec4 relaxed = vec4( 0.0 );   // (w 1: the relaxed read answered)
 	float relaxedSky = -1.0;
-	if( !supported && ( prevCount == 0u || gRestK >= p.knobs6.y ) )
+	if( !supported && ( gRestK < 0.5 ? prevCount == 0u : gRestK <= p.knobs6.y ) )
 	{
 		vec3 e;
 		float sky;
@@ -1284,24 +1296,34 @@ void main()
 		const vec4 stored = restK < 1.5 ? vec4( 0.0, 0.0, 0.0, -1.0 ) : imageLoad( restMean, at );
 		// (the mean of the pixel's own samples, restTake; stored through the half's stochastic rounding: round to nearest
 		// drops the increment under half an ulp, and drops it unevenly - the stage 7 read's F5; w, the count, is exact)
-		const vec4 rest = restTakes ? restTake( stored, sample1.xyz, pix, eye, restK ) : stored;
+		// (a pixel with no own sample takes this rest frame's relaxed read into the mean of its relaxed reads: restTakeRelaxed)
+		// (under the GI freeze - stereo.w, a measuring arm, not an eye - a pixel with a history takes none either)
+		const bool relaxedTakes = !supported && ( p.stereo.w < 0.5 || prevCount == 0u ) && !restHasSample( stored.w ) &&
+								  relaxed.w > 0.5;
+		const vec4 rest = restTakes		? restTake( stored, sample1.xyz, pix, eye, restK )
+						  : relaxedTakes ? restTakeRelaxed( stored, relaxed.xyz, pix, eye, restK )
+										 : stored;
 		imageStore( restMean, at, jahRoundHalf( rest ) );
-		// AT THE HOLD A PIXEL WITH NO REST SAMPLE SHOWS THE RELAXED READ (PHOTON-7 stage 10-3; L8 R2; L1; OLDWAYS-O1, the
-		// lead's ruling: the design's rule 2 with the rest mean standing in for the history): its pre-rest EMA is an
-		// estimate of the PATH - which frames the view traced before its rest began, set by the scene's rest timing and so
-		// by another view's state - and the hold froze it (the resize history's row: 14,961 px; a one-pixel sliver, the
-		// self-test's fixture B's pillar top, 56 codes); the relaxed read of the hold's own frame is a function of the
-		// pose. Stored in the history at count 0 (never averaged). Before the hold the hand-over still reads the history
-		// (its weight reaches the rest mean at k = N), or this frame's relaxed read where there is none.
+		// AT THE HOLD A PIXEL WITH NO REST SAMPLE SHOWS THE MEAN OF ITS RELAXED READS (PHOTON-7 stage 10-3; L8 R2; L1;
+		// OLDWAYS-O1, the lead's ruling and the architect's addendum 2 (c)): its pre-rest EMA is an estimate of the PATH -
+		// which frames the view traced before its rest began, set by the scene's rest timing and so by another view's state -
+		// and the hold froze it (the resize history's row: 14,961 px; a one-pixel sliver, the self-test's fixture B's pillar
+		// top, 56 codes); the mean of the relaxed reads of the rest frames 1..N is a function of (pose, rest index). It is
+		// shown through the SAME hand-over as every rest mean (its weight reaches 1 at k = N, so the hold steps nothing) and
+		// stored in the history at count 0 (never averaged). With neither an own sample nor a relaxed read the hand-over
+		// reads the history (or this frame's answer where there is none) and the hold shows no estimate.
 		const bool restHas = restHasSample( rest.w );
+		const bool restHasRelaxed = restRelaxed( rest.w );
 		const bool starved = !restHas && restK >= p.knobs6.y;
 		if( starved )
 		{
 			atomicAdd( gatherCounter.words[2], 1u );
 			countNext = 0u;
-			showsRelaxed = relaxed.w > 0.5;
+			showsRelaxed = restHasRelaxed;
 		}
-		const vec4 restAnswer = starved ? relaxed : !restHas ? ( prevCount > 0u ? prev : sample1 ) : restAnswerOf( rest );
+		const vec4 restAnswer = restHas || restHasRelaxed ? restAnswerOf( rest )
+							  : starved					  ? vec4( 0.0 )
+														  : ( prevCount > 0u ? prev : sample1 );
 		diffuseRest = restHas ? restAnswerOf( rest ) : vec4( 0.0, 0.0, 0.0, -1.0 );
 		restHandover = clamp( ( restK - 1.0 ) / max( p.knobs6.y - 1.0, 1.0 ), 0.0, 1.0 );
 		mean = mix( mix( prev, restAnswer, blend ), restAnswer, restHandover );
