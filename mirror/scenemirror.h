@@ -70,7 +70,7 @@ public:
     /// ONE VIEW OF THIS SCENE IN THE FRAME (ENGINE-UPGRADE-1 U0 3a): what sync() puts in the frame's input for it.
     struct FrameView {
         jahshaka::engine::View *view = nullptr;
-        /// THE WORLD VIEW: the scene's environment (shadows, fog, GI, planar, ray tracing, ...) and this view's world
+        /// THE WORLD VIEW: the scene's environment (shadows, fog, GI, ray tracing, ...) and this view's world
         /// post chain, the one a pip and the sun's exposure gain are graded against. One per frame.
         bool environment = false;
         /// The document's sky: the scene's sky and this view's background where the sky is a flat colour.

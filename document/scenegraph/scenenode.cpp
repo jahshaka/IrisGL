@@ -640,14 +640,6 @@ PropertyRows SceneNode::getProperties()
     boolProp->value = castShadow;
     props.add(std::move(boolProp));
 
-    // A TOP-LEVEL row beside Cast Shadow, not a buried Reflections section
-    // (PLANAR_REFLECTIONS_SPEC.md §7).
-    boolProp = std::make_unique<BoolProperty>();
-    boolProp->displayName = "Planar Reflector";
-    boolProp->name = "planarReflector";
-    boolProp->value = planarReflector;
-    props.add(std::move(boolProp));
-
     boolProp = std::make_unique<BoolProperty>();
     boolProp->displayName = "Pickable";
     boolProp->name = "pickable";
@@ -707,7 +699,6 @@ Value SceneNode::getPropertyValue(std::string_view valueName)
     if (valueName == "name")       return Value(getName());
     if (valueName == "visible")    return Value(isVisible());
     if (valueName == "castShadow") return Value(getShadowCastingEnabled());
-    if (valueName == "planarReflector") return Value(getPlanarReflector());
     if (valueName == "pickable")   return Value(isPickable());
     if (valueName == "scaleLock")  return Value(getScaleLock());
     // Signed, matching the row above: -1 is "all channels".
@@ -736,7 +727,6 @@ bool SceneNode::setPropertyValue(std::string_view valueName, const Value &value)
     // different operation from setting this node's own flag.
     if (valueName == "visible")    { if (!isBool) return false; setVisible(value.asBool());                 return true; }
     if (valueName == "castShadow") { if (!isBool) return false; setShadowCastingEnabled(value.asBool());    return true; }
-    if (valueName == "planarReflector") { if (!isBool) return false; setPlanarReflector(value.asBool());     return true; }
     if (valueName == "pickable")   { if (!isBool) return false; setPickable(value.asBool());                return true; }
     if (valueName == "scaleLock")  { if (!isBool) return false; setScaleLock(value.asBool());               return true; }
     // THE 32 BITS, whichever spelling the int carries: -1 (the signed row this

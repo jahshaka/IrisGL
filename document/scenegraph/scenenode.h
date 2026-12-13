@@ -408,10 +408,10 @@ public:
     // Default OFF, so no existing scene and no existing gesture changes.
     bool scaleLock = false;
 
-    // PLANAR REFLECTIONS (PLANAR_REFLECTIONS_SPEC.md §7 option A): this node's
-    // flat surface is a mirror plane. Deliberately a FLAG on an ordinary mesh
-    // node rather than a MirrorNode scene-node type — the plane, its size and
-    // its normal are all derived from the mesh's own bounds.
+    // THE AVATAR ROOM's RASTER FLOOR MIRROR, AND NOTHING ELSE (OLDWAYS-O7 part 1, 2026-12-14): a code-only flag set by
+    // the Avatar module's room (modules/avatar/avatarspace.cpp), pushed by SceneMirror to Ogre's planar pass. No file
+    // key, no Properties row, no verb: a mirror in a scene is its MATERIAL (roughness 0) and shows the traced
+    // reflection. Part 2 (the owner's answer on the avatar floor) deletes the flag with the engine's pass.
     bool planarReflector = false;
 
     // LIGHTING CHANNELS (light masks — "this light only affects these

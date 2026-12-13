@@ -30,26 +30,6 @@ namespace worldmodes {
 
 namespace {
 
-/// The planar-reflection budget per tier, shared by the row below and by the
-/// resolver beside it (which cannot call rows() — it runs while rows() is being
-/// built). Low, Medium, High, Epic.
-const int kPlanarTier[4] = { 0, 0, 1, 2 };
-
-/// The row's `get`. iris::Scene::planarReflectionBudget carries -1 for "never
-/// set, follow the mode" — the one negative value the field can hold — and the
-/// registry's contract is that a row's get() returns the RESOLVED value. Every
-/// path that applies a mode writes a concrete number through, so -1 only ever
-/// survives in a Custom-mode scene or one loaded from a document written before
-/// the feature existed; both resolve to "off", which is also exactly what
-/// SceneMirror does with a negative budget.
-int planarBudgetOf(const iris::ScenePtr &s)
-{
-    if (!s) return 0;
-    if (s->planarReflectionBudget >= 0) return s->planarReflectionBudget;
-    const int m = s->worldMode;
-    return (m >= 0 && m <= 3) ? kPlanarTier[m] : 0;
-}
-
 /// THE PHOTON TIER TABLE (worldmodes.h's comment is the readable form). Per
 /// tier: technique (GiMode ordinal), quality (GiQuality ordinal), ddgi (0/1),
 /// bounces (0/1: ON at every tier - PHOTON-7 stage 4: the voxel store converges the bounces by feedback, so there is no
@@ -118,14 +98,13 @@ bool ssaoRefusedByGi(const iris::ScenePtr &scene)
 /// Values and reasons come from POST_CHAIN_SPEC.md §9.3, with two documented
 /// departures: the anti-aliasing METHOD is no tier's (AA-PROFILES-1: the author's per output, the
 /// tier writes only its quality, kAaQuality), and screen-space reflections are DECLARED but not
-/// yet served, the same contract shape planar reflections used before its lane
-/// landed. A row that silently does nothing is worse than a row that says so.
+/// yet served. A row that silently does nothing is worse than a row that says so.
 ///
 /// EPIC WAS RETUNED (fps audit F6, perf wave 2026-09-06). Three rows moved and
 /// the reason is the same in all three: they were the tier's per-pixel and
 /// per-frame heavyweights and none of them was carrying its cost in visible
 /// quality — full-res 64-tap SSAO -> half res, a 4096 shadow atlas -> 2048,
-/// PCF 6x6 -> 4x4. HDR, bloom, SMAA Ultra, VCT GI and the planar budget are
+/// PCF 6x6 -> 4x4. HDR, bloom, SMAA Ultra and VCT GI are
 /// UNTOUCHED: Epic is still the tier that turns everything on (SSAO aside: off at
 /// every tier since SSAO-DOUBLE-1 — the GI carries the occlusion). Each row carries
 /// its own note; the before/after screenshots that justified it are in the
@@ -597,10 +576,8 @@ std::vector<Row> buildRows()
                                 "steps (2, 4, 8, 16) to fit the scene's shadow-casting point and "
                                 "spot lights, and never shrinks it again in one session. Each "
                                 "focused map costs R x R of the atlas (at 2048: ~17 MB), so the "
-                                "view's atlas runs ~56 MB at 2 lamps, ~88 at 4 and ~160 at 8 — "
-                                "and every planar mirror keeps its own half-resolution copy "
-                                "(~38 MB at 8). A point lamp's map is six "
-                                "cube-face renders plus a copy, but only in a frame where "
+                                "view's atlas runs ~56 MB at 2 lamps, ~88 at 4 and ~160 at 8. "
+                                "A point lamp's map is six "                                "cube-face renders plus a copy, but only in a frame where "
                                 "something in its reach changed: a still scene re-renders none "
                                 "of them. Empty maps cost no shaders. Lights beyond the budget "
                                 "still light the scene; they simply cast no shadow.";
@@ -738,7 +715,7 @@ std::vector<Row> buildRows()
                                 "— cone-traced bounce blows out corners because a cone cannot tell "
                                 "a wall from empty space. Turning it on turns the voxel-cone "
                                 "diffuse OFF (it replaces that term rather than adding to it); "
-                                "reflections, probes and planar are untouched. It needs a voxel "
+                                "reflections and probes are untouched. It needs a voxel "
                                 "volume to be fed from, and EVERY Photon tier builds one — "
                                 "including Low, whose two camera cascades exist for exactly this "
                                 "— so every tier turns it on. (It said \"Low cannot\" here for "
@@ -803,40 +780,8 @@ std::vector<Row> buildRows()
     // analytic sky was CPU-BAKED at, and there is no bake: the sky is a shader.
     // Nothing replaced it — a tier row has to buy something, and this one now
     // buys nothing.
-
-    // ---- Reflections -------------------------------------------------------
-    // This row was declared here with `available = false` before the engine
-    // could serve it; the planar lane filled in get/set and flipped the flag,
-    // and not one consumer of this file changed. That is what the contract-row
-    // idea was for.
-    //
-    // Epic is 2, not the 4 this row was drafted with. Each active plane is a
-    // FULL extra scene render inside the editor's per-frame loop, which shares
-    // the machine with Qt, the scripting host and the MCP server: four planes
-    // means five scene renders and an editor that stops feeling interactive on
-    // any scene heavier than a sample. Two mirrors facing the camera at once is
-    // already an unusual composition, so the visible payoff of 3 and 4 is small.
-    // The verb and this row still ACCEPT up to 8 for anyone who wants it, and
-    // an artist can force which mirror wins; only the preset is conservative.
-    {
-        Row r;
-        r.id = "planarBudget";
-        r.label = "Planar Reflections";
-        r.group = "Reflections";
-        r.type = RowType::Int;
-        r.minValue = 0; r.maxValue = 8;
-        r.tier[0] = kPlanarTier[0]; r.tier[1] = kPlanarTier[1];
-        r.tier[2] = kPlanarTier[2]; r.tier[3] = kPlanarTier[3];
-        r.cost = "How many mirror planes may re-render the scene. One extra full "
-                                "scene render per plane — the most expensive row in the table. "
-                                "CHANGING IT REBUILDS SHADERS: the count is baked into the PBR "
-                                "shader, not passed as a uniform, so expect a pause on the next "
-                                "frame. Planes are placed per object (Properties > Planar "
-                                "Reflector); this is only the cap on how many of them render.";
-        r.get = [](const iris::ScenePtr &s) { return planarBudgetOf(s); };
-        r.set = [](const iris::ScenePtr &s, int v) { s->planarReflectionBudget = v; };
-        out.push_back(r);
-    }
+    // THE PLANAR MIRROR's ROW IS GONE (OLDWAYS-O7, 2026-12-14): a mirror is its material (roughness 0) and shows the
+    // traced reflection per eye at every tier; no budget, no mark.
 
     return out;
 }

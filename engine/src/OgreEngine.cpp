@@ -66,7 +66,6 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Shaders.h"
@@ -3498,8 +3497,6 @@ void OgreEngine::drainFrameInput(FrameInput &handed, bool any, bool budgeted) {
                 if (g != *last.gi) { sc->setGlobalIllumination(g); last.gi = g; ++applied; giPushed = true; }
             }
         }
-        applyIfChanged(part.planar, last.planar, applied,
-                       [&](const PlanarReflectionParams &v) { sc->setPlanarReflections(v); });
         applyIfChanged(part.sky, last.sky, applied, [&](const SkyDesc &v) { sc->setSky(v); });
         applyIfChanged(part.shaderTime, last.shaderTime, applied, [&](float v) { sc->setShaderTime(v); });
         applyIfChanged(part.grid, last.grid, applied, [&](const GridDesc &v) { static_cast<Scene *>(sc)->setGrid(v); });

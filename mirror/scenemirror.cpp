@@ -58,7 +58,6 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Particles.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Skeleton.h"
@@ -7935,46 +7934,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         scene.gi = gi;
         scene.giRefreshSerial = mSource->giRefreshSerial;
         scene.materialPreview = mSource->materialPreviewActive();
-    }
-    // Planar reflections (PLANAR_REFLECTIONS_SPEC.md §6). Same discipline as GI:
-    // the engine's setter is idempotent, but a CHANGE rebuilds render targets
-    // and recompiles PBR shaders, so it is pushed every frame only because
-    // pushing an unchanged value is free.
-    {
-        PlanarReflectionParams pr;
-        // A negative budget is "never set" (a Custom-mode scene, or a document
-        // written before the feature): off. Every path that applies a world mode
-        // writes a concrete number here first — this file is IrisGL and cannot
-        // see the mode table, which is exactly why the invariant exists.
-        pr.budget = mSource->planarReflectionBudget < 0 ? 0
-                                                        : qBound(0, mSource->planarReflectionBudget, 8);
-        // Resolution follows the budget unless the scene pins it.
-        // This IS the mode table's reflection row, expressed where the mirror
-        // can reach it: Epic's budget of 2 gets 1024 + shadows, High's 1 gets
-        // 512 and no shadows. Two extra world-mode rows would say the same
-        // thing and give the user two more dials to get wrong.
-        const int autoRes = pr.budget >= 2 ? 1024 : 512;
-        pr.resolution = mSource->planarReflectionResolution > 0
-                            ? unsigned(qBound(256, mSource->planarReflectionResolution, 2048))
-                            : unsigned(autoRes);
-        // A MIRROR'S SHADOWS FOLLOW THE SCENE'S - always on (PHOTON-7 10-4 fix round: a mirror without its shadow
-        // maps showed every light through every wall; the option is deleted)
-        pr.shadows = true;
-        // Glossy floors need the mip chain (the shader samples at
-        // roughness * numMips); without it every reflector is a perfect mirror.
-        pr.mipmaps = true;
-        // AND THE MIRROR'S TARGET FOLLOWS THE CHAIN'S (DRAG-1, RENDER_AUDIT
-        // ON-3): the same scene, the same radiances, and no tonemapper inside
-        // the mirror's own workspace — so an 8-bit target clipped every value
-        // above 1.0 and quantised the dark end into visible steps. The document
-        // flag is the one the post chain already reads.
-        pr.hdr = mSource->hdrEnabled;
-        pr.accurateLighting = true;
-        // The reflection's clear colour is the view's, so a mirror showing
-        // "nothing" shows the same nothing the viewport does.
-        // (THIS frame's background when the sky sets one — the record's — else the view's own.)
-        pr.background = part.background ? *part.background : view->pushedBackground();
-        scene.planar = pr;
     }
     // THE GI VOLUME OVERLAY GOES LAST, and it belongs HERE rather than in
     // sync() (LIGHTING_FIX fix 9): it draws what `Scene::giStatus()` reports,

@@ -26,9 +26,8 @@ For more information see the LICENSE file
 // tier values, the backing field it writes, and a one-line "what this costs"
 // string. The World panel section and the world.* verbs are GENERATED from this
 // table; neither of them knows any row by name. A row the engine cannot serve
-// yet declares itself `available = false` and renders disabled — which is how
-// the planar-reflection lane plugs its budget in later without touching a
-// single consumer of this file.
+// yet declares itself `available = false` and renders disabled, without touching
+// a single consumer of this file.
 //
 // STORAGE IS WRITE-THROUGH. The per-scene fields that already existed
 // (shadowResolution, shadowFilterTier, giMode, giQuality, ...)
@@ -269,8 +268,8 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 // extra probe re-captures per frame for the probes a MOVING object was inside;
 // R0 set it to 0 in every tier after the alive-scene baseline measured it, and
 // R2 deleted the feature outright, because a moving object is no longer in a
-// probe capture at all (it is reflected every frame by SSR and the planar
-// mirrors instead). Scenes saved with the old key simply ignore it.
+// probe capture at all (it is reflected every frame by the traced reflection
+// instead). Scenes saved with the old key simply ignore it.
 //
 // The GI UPDATE BUDGET is deliberately NOT in the table: it is a "how fast may
 // this keep up" control, not a "how much machinery" one, and it stays a visible

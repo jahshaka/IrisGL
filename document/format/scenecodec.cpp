@@ -147,7 +147,6 @@ Value encodeScene(const ScenePtr &scene, const std::unordered_set<std::string> *
     s.emplace_back("ssrMarch", Value(ssrMarches().nameOf(scene->ssrMarch)));
     s.emplace_back("distortionStrength", f(scene->distortionStrength));
     s.emplace_back("looks", normalizeLookStack(scene->looks));
-    s.emplace_back("planarReflectionResolution", Value(scene->planarReflectionResolution));
     s.emplace_back("giUpdateBudget", Value(scene->giUpdateBudget));
     s.emplace_back("giCascadeInstanceCap", Value(scene->giCascadeInstanceCap));
     s.emplace_back("giCardBudgetTexels", Value(scene->giCardBudgetTexels));
@@ -250,10 +249,6 @@ ScenePtr decodeScene(const Value &member, DecodeReport &report, std::string &why
     if (s["ssrMarch"].kind() == Kind::String) ssrMarches().valueOf(s["ssrMarch"].asString(), scene->ssrMarch);
     scene->distortionStrength = clampF(s, "distortionStrength", scene->distortionStrength, 0.0, 8.0);
     scene->looks = normalizeLookStack(arrayOr(s, "looks"));
-    {
-        const int pres = intOr(s, "planarReflectionResolution", scene->planarReflectionResolution);
-        scene->planarReflectionResolution = pres <= 0 ? 0 : iris::bound(256, pres, 2048);
-    }
     scene->giUpdateBudget = clampI(s, "giUpdateBudget", scene->giUpdateBudget, 0, 512);
     scene->giCascadeInstanceCap = clampI(s, "giCascadeInstanceCap", scene->giCascadeInstanceCap, 0, 1 << 20);
     scene->giCardBudgetTexels = clampI(s, "giCardBudgetTexels", scene->giCardBudgetTexels, 0, 1 << 26);
