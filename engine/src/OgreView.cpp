@@ -1940,8 +1940,7 @@ bool OgreView::readPixels(Image &out) {
             for (Ogre::uint32 y = 0; y < h; ++y) {
                 Ogre::uint8 *o = &out.rgba[(static_cast<size_t>(y) * W + size_t(k) * w) * 4u];
                 std::memcpy(o, box.at(0, y, 0), w * 4u);
-                // the presented frame is opaque (mapTicket's rule): the composite's alpha - a blended surface's, the
-                // walk's coverage mark (REDS-C8 ruling 22') - never reaches a picture
+                // the presented frame is opaque (mapTicket's rule): the composite's alpha never reaches a picture
                 for (Ogre::uint32 x = 0; x < w; ++x) o[x * 4u + 3u] = 255u;
             }
             t->unmap();

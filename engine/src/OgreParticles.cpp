@@ -201,17 +201,6 @@ void fillInterpStages(const float *srcTimes, const T *srcValues, unsigned count,
     }
 }
 
-/// THE COVERAGE MARK (REDS-C8, the lead's ruling 22'): a scene particle or billboard draws INTO the composite (RQ 15, the
-/// opaque or the blended pass), so it marks the pixels it covers in the composite's alpha - dst.a <- dst.a x (1 - src.a),
-/// the colour's blend untouched. Its one reader, the reflection's shown-pixel walk, is deleted (the settle rebuild's
-/// sub-step B); the mark stays until its removal is measured on the five (no read has proven the composite's alpha
-/// unread). (No picture carries the mark: OgreView::readPixels and the frame capture are opaque.)
-void markCoverage(Ogre::HlmsBlendblock &blend) {
-    blend.mSeparateBlend = true;
-    blend.mSourceBlendFactorAlpha = Ogre::SBF_ZERO;
-    blend.mDestBlendFactorAlpha = Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
-}
-
 }  // namespace
 
 bool OgreScene::createBillboardSet(NodeId id, TextureId texId, bool additiveBlend,
@@ -253,7 +242,6 @@ bool OgreScene::createBillboardSet(NodeId id, TextureId texId, bool additiveBlen
         } else {
             blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
         }
-        if (!overlay) markCoverage(blend);   // (a scene set draws inside the composite: THE COVERAGE MARK)
         auto *db = static_cast<Ogre::HlmsUnlitDatablock *>(hlmsUnlit->createDatablock(
             Ogre::IdString(dbName), dbName, macro, blend, Ogre::HlmsParamVec()));
         db->setUseColour(true);
@@ -530,7 +518,6 @@ std::string OgreScene::ensureParticleDatablock(Node &n, const ParticleSystemDesc
         blend.mAlphaToCoverage = alphaHash ? Ogre::HlmsBlendblock::A2cEnabledMsaaOnly
                                            : Ogre::HlmsBlendblock::A2cDisabled;
     }
-    if (!d.distortion) markCoverage(blend);   // (the distortion field is not the scene: its own RG/A meaning)
     db->setMacroblock(macro);
     db->setBlendblock(blend);
     db->setAlphaHashing(alphaHash);

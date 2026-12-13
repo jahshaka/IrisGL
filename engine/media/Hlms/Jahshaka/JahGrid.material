@@ -63,8 +63,7 @@ material Jahshaka/Grid
 			depth_check on
 			depth_write off
 			cull_hardware none
-			// (REDS-C8 ruling 23: a blended surface keeps the composite's alpha - only coverage marks write it)
-			separate_scene_blend src_alpha one_minus_src_alpha zero one
+			scene_blend alpha_blend
 
 			vertex_program_ref Jahshaka/Grid_vs
 			{

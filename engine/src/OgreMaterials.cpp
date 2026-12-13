@@ -52,16 +52,6 @@ Ogre::Hlms *OgreScene::hlmsFor(const MaterialRec &m) const {
     return mRoot->getHlmsManager()->getHlms(pbs ? Ogre::HLMS_PBS : Ogre::HLMS_UNLIT);
 }
 
-/// A BLENDED SURFACE KEEPS THE COMPOSITE's ALPHA (REDS-C8, the lead's ruling 23): its blendblock's separate alpha factors
-/// are (ZERO, ONE) - dst.a stays as it was - so the composite's alpha carries ONLY the coverage mark of a scene particle
-/// or billboard (OgreParticles.cpp markCoverage, whose note says why both stay after their reader's deletion). The
-/// colour's blend is untouched.
-static void keepComposedAlpha(Ogre::HlmsBlendblock &b) {
-    b.mSeparateBlend = true;
-    b.mSourceBlendFactorAlpha = Ogre::SBF_ZERO;
-    b.mDestBlendFactorAlpha = Ogre::SBF_ONE;
-}
-
 void OgreScene::setRefractionsActive(bool active) {
     if (active == mRefractionsActive) return;
     mRefractionsActive = active;
@@ -72,12 +62,11 @@ void OgreScene::setRefractionsActive(bool active) {
             auto *db = static_cast<Ogre::HlmsPbsDatablock *>(
                 hlmsPbs->getDatablock(Ogre::IdString(kv.second.datablockName)));
             if (!db) continue;
-            // (the block first, ours - applyPbr's rule: Ogre's factors, the alpha kept - then the mode, the block left)
+            // (the block first, ours - applyPbr's rule: Ogre's factors - then the mode, the block left)
             Ogre::HlmsBlendblock want = *db->getBlendblock();
             want.mSourceBlendFactor = Ogre::SBF_ONE;
             want.mDestBlendFactor = active ? Ogre::SBF_ZERO : Ogre::SBF_ONE_MINUS_SOURCE_ALPHA;
             want.setForceTransparentRenderOrder(active);
-            keepComposedAlpha(want);
             if (want != *db->getBlendblock()) db->setBlendblock(want);
             db->setTransparency(db->getTransparency(),
                                 active ? Ogre::HlmsPbsDatablock::Refractive
@@ -265,8 +254,7 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
     // factors are ours - Ogre's own for Fade (SRC_ALPHA / ONE_MINUS_SRC_ALPHA), Transparent (ONE / ONE_MINUS_SRC_ALPHA)
     // and Refractive (ONE / ZERO, the transparent render order: OgreHlmsPbsDatablock.cpp setTransparency), SRC_ALPHA / ONE
     // for Additive (Fade puts alpha in .a and the source factor scales the contribution by it), SBT_MODULATE, REPLACE
-    // for Opaque / Cutout - with a blended surface's ALPHA KEPT (keepComposedAlpha), and setTransparency below is told
-    // to leave it (changeBlendblock false): one swap and one flush, only when the block changes. Set first, so Ogre's
+    // for Opaque / Cutout - and setTransparency below is told to leave it (changeBlendblock false): one swap and one flush, only when the block changes. Set first, so Ogre's
     // check of an enabled transparency finds the block transparent already.
     {
         Ogre::HlmsBlendblock want = *db->getBlendblock();   // (its other fields - the A2C below - kept)
@@ -294,7 +282,6 @@ void OgreScene::applyPbr(Ogre::HlmsPbsDatablock *db, const PbrParams &p,
             break;
         }
         want.setForceTransparentRenderOrder(refracts);
-        if (isBlendedMode(p.alphaMode)) keepComposedAlpha(want);
         if (want != *db->getBlendblock()) db->setBlendblock(want);
     }
     switch (p.alphaMode) {
@@ -508,8 +495,6 @@ void OgreScene::applyUnlit(Ogre::HlmsUnlitDatablock *db, const PbrParams &p, Fac
         } else {
             want.setBlendType(Ogre::SBT_REPLACE);
         }
-        if (blended || p.alphaMode == PbrAlphaMode::Additive || p.alphaMode == PbrAlphaMode::Modulate)
-            keepComposedAlpha(want);   // (ruling 23)
         const Ogre::HlmsBlendblock &cur = *db->getBlendblock();
         if (want.mSourceBlendFactor != cur.mSourceBlendFactor ||
             want.mDestBlendFactor != cur.mDestBlendFactor ||
@@ -2531,10 +2516,7 @@ MaterialId OgreScene::createUnlitMaterial(const Colour &c, bool depthTest, bool 
         macro.mCullMode = Ogre::CULL_NONE;
         if (wireframe) macro.mPolygonMode = Ogre::PM_WIREFRAME;
         Ogre::HlmsBlendblock blend;
-        if (rec.blended) {
-            blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
-            keepComposedAlpha(blend);   // (ruling 23)
-        }
+        if (rec.blended) blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
         auto *db = static_cast<Ogre::HlmsUnlitDatablock *>(hlmsUnlit->createDatablock(
             Ogre::IdString(rec.datablockName), rec.datablockName, macro, blend, Ogre::HlmsParamVec()));
         db->setUseColour(true);
@@ -2646,10 +2628,7 @@ bool OgreScene::setUnlitMaterial(MaterialId id, const Colour &c) {
         const bool wantBlend = c.a < kUnlitOpaqueAlpha;
         if (wantBlend != it->second.blended) {
             Ogre::HlmsBlendblock blend;
-            if (wantBlend) {
-                blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
-                keepComposedAlpha(blend);   // (ruling 23)
-            }
+            if (wantBlend) blend.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
             db->setBlendblock(blend);
             if (it->second.onTop) {
                 Ogre::HlmsMacroblock macro = *db->getMacroblock();
