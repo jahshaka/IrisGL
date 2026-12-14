@@ -52,7 +52,8 @@ struct ReferenceInstanceIn {
 
 /// A LIGHT as its Ogre::Light holds it, in world space (OgreScene::setLight writes these): the colours, the power scale
 /// (intensity x pi), the attenuation's range and source radius, the spot's FULL inner and outer angles in radians and its
-/// falloff, the direction it shines.
+/// falloff, the direction it shines; an area light's rectangle as HlmsPbs places it (OgreHlmsPbs.cpp fillBuffers: the
+/// node's x and y axes x the derived rect size / 2) and whether it emits from both faces.
 struct ReferenceLightIn {
     LightType type = LightType::Point;
     float position[3] = {0.0f, 0.0f, 0.0f};
@@ -63,6 +64,8 @@ struct ReferenceLightIn {
     float range = 10.0f;
     float sourceRadius = 0.1f;
     float spotInner = 0.0f, spotOuter = 0.0f, spotFalloff = 1.0f;
+    float rectHalfX[3] = {0.5f, 0.0f, 0.0f}, rectHalfY[3] = {0.0f, 0.5f, 0.0f};
+    bool doubleSided = false;
     bool castShadows = true;
     bool profile = false;   ///< an IES profile is assigned
     uint32_t lightMask = 0xFFFFFFFFu;
@@ -121,17 +124,22 @@ struct ReferenceMaterialRow {
 };
 static_assert(sizeof(ReferenceMaterialRow) == 96, "six vec4");
 
-/// ONE LIGHT ROW, four vec4. `intensity` is the light's diffuse colour x its power scale: the radiant intensity of a
+/// ONE LIGHT ROW, six vec4. `intensity` is the light's diffuse colour x its power scale: the radiant intensity of a
 /// point or spot light (HlmsPbs lights a facing Lambert surface of albedo a at d to a / pi x intensity / d^2), the
-/// irradiance a directional light gives a facing surface. `spot` = HlmsPbs's own packing (OgreHlmsPbs.cpp fillBuffers):
-/// (1 / (cos(inner / 2) - cos(outer / 2)), cos(outer / 2), falloff); zero for the other types.
+/// irradiance a directional light gives a facing surface, pi x the radiance of an area light's face (its LTC loop lights
+/// a Lambert surface to a / pi x intensity x the face's form factor: AreaLights_LTC_piece_ps.any DoAreaLtcLights).
+/// `spot` = HlmsPbs's own packing (OgreHlmsPbs.cpp fillBuffers): (1 / (cos(inner / 2) - cos(outer / 2)),
+/// cos(outer / 2), falloff); zero for the other types. `rectHalfX` / `rectHalfY`: an area light's half axes, world space;
+/// `doubleSided` 1 when it emits from both faces (else along `direction` alone).
 struct ReferenceLightRow {
     float position[3] = {}; uint32_t type = 0;   ///< LightType's value
     float direction[3] = {}; float range = 0.0f; ///< the direction the light shines
     float intensity[3] = {}; float sourceRadius = 0.0f;
-    float spot[3] = {}; float unused = 0.0f;
+    float spot[3] = {}; float doubleSided = 0.0f;
+    float rectHalfX[3] = {}; float unused0 = 0.0f;
+    float rectHalfY[3] = {}; float unused1 = 0.0f;
 };
-static_assert(sizeof(ReferenceLightRow) == 64, "four vec4");
+static_assert(sizeof(ReferenceLightRow) == 96, "six vec4");
 
 /// A SLOT's WORD: its material row in the low 30 bits (a scene's materials are Ogre datablocks, counted far below
 /// 2^30) and its resolved face cull above them; kReferenceNoRow for a slot no drawn instance holds.
@@ -174,7 +182,8 @@ struct ReferenceBatch {
 namespace detail {
 class RayQueryTier;
 class OgreScene;
-/// rq_reference.comp's PixelSums a pixel: five vec4 terms and two uvec4 of counts (28 words)
+/// rq_reference.comp's PixelSums a pixel: five vec4 terms and two uvec4 of counts (28 words: the counts' last but one
+/// the vertices inside a lamp's sphere)
 constexpr unsigned kReferenceWordsPerPixel = 28u;
 bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatch &batch, std::vector<uint32_t> &sums,
                        std::string &err);

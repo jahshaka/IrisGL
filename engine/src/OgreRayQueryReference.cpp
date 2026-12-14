@@ -101,6 +101,17 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
         l.spotInner = L->getSpotlightInnerAngle().valueRadians();
         l.spotOuter = L->getSpotlightOuterAngle().valueRadians();
         l.spotFalloff = L->getSpotlightFalloff();
+        if (l.type == LightType::Area) {
+            // the rectangle as HlmsPbs places it (OgreHlmsPbs.cpp fillBuffers: the node's x and y axes x the derived
+            // rect size / 2, Light::getDerivedRectSize's scale), at the graph-updated pose
+            Ogre::Node *pn = L->getParentNode();
+            const Ogre::Quaternion o = pn->_getDerivedOrientationUpdated();
+            const Ogre::Vector3 sc = pn->_getDerivedScaleUpdated();
+            const Ogre::Vector3 hx = o.xAxis() * (0.5f * L->getRectSize().x * sc.x);
+            const Ogre::Vector3 hy = o.yAxis() * (0.5f * L->getRectSize().y * sc.y);
+            for (int k = 0; k < 3; ++k) { l.rectHalfX[k] = hx[k]; l.rectHalfY[k] = hy[k]; }
+            l.doubleSided = L->getDoubleSided();
+        }
         l.castShadows = L->getCastShadows();
         l.profile = !it->second.lightProfilePath.empty();
         l.lightMask = L->getLightMask();
@@ -152,6 +163,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     rb.camera[0] = q.camera[0];
     rb.camera[1] = q.camera[1];
     std::vector<uint32_t> words;
+    unsigned long long insideLamps = 0;   // path vertices inside a lamp's sphere (above 0 refuses: InsideLamp)
     const double invS = 1.0 / double(q.samplesPerBatch);
     for (unsigned b = 0; b < q.batches; ++b) {
         rb.batch = b;
@@ -177,16 +189,19 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                 sum[kTerms][i * 3u + c] += whole[c];
                 sum2[kTerms][i * 3u + c] += whole[c] * whole[c];
             }
-            const uint32_t *info = &w[kTerms * 4u];   // (first slot, impure, cut, non-finite), (strays, sky escapes)
+            // (first slot, impure, cut, non-finite), (strays, sky escapes, vertices inside a lamp)
+            const uint32_t *info = &w[kTerms * 4u];
             if (b == 0u) firstSlot[i] = info[0];
             if (info[1] != 0u || info[0] != firstSlot[i]) impure[i] = 1u;
             a.cutPaths += info[2];
             a.nonFinite += info[3];
             a.strays += info[4];
             a.skyEscapes += info[5];
+            insideLamps += info[6];
         }
     }
     if (a.skyEscapes) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::SkyNotConstant, 0u});
+    if (insideLamps) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::InsideLamp, 0u});
     if (a.cutPaths) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::PathsCut, 0u});
     if (a.nonFinite) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::NonFiniteSample, 0u});
     if (a.strays) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::StrayHit, 0u});

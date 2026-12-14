@@ -1821,6 +1821,13 @@ constexpr ArmDef kArms[] = {
       "kRayReflectFeather - the trace's gate and the gather's lobe gate read it. 0 = the gather's lobe alone wherever a "
       "surface is rougher than the feather; 1 = the trace on every surface (the rays' own reference). Was the World row "
       "reflectionRoughnessCutoff (rough_spec, rough_lag, nee_pair, c2_pair). Shipped = the constant." },
+    { ArmId::ReferenceLampStrategy, 0.0, 0.0, 2.0,
+      "A TEST DOOR (PHOTON-REBUILD S0 a4, engine.reference_lamp_mis / engine.reference_rect_mis): how the REFERENCE "
+      "(Scene::reference, rq_reference.comp) finds a SIZED lamp's light (a point or spot lamp's sphere, an area light's "
+      "rectangle) - 0 both strategies combined by the balance heuristic (the reference's own); 1 next-event estimation "
+      "alone; 2 the BRDF draw's hits alone. Each is unbiased for the same quantity: the row proves they agree and that the "
+      "combination's variance is within the heuristic's bound. Read at each batch. 0 = shipped.",
+      true },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");
