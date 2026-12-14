@@ -66,6 +66,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ReferenceTables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVrSession.cpp
     # PHOTON'S VOXEL GI, OURS (OWN-GI-1): the voxel cascades, their voxeliser and
     # material store, the irradiance field and the two debug drawables — an owned
