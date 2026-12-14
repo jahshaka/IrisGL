@@ -2173,6 +2173,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(CardForce, "cards.force") /* one card FORCED resident (+(node x 64 + card)) or absent (-(node x 64 + card)); card 63 = every card of the node: L1's test door (PHOTON-7 stage 10) */ \
     X(GiForeignDetect, "gi.foreignDetect") /* NONDET-1: the brick mask readings judged against a relative change of N codes a frame (0 = off); GiStatus::CascadeStatus::foreign* */ \
     X(GiTruthRays, "gi.truthRays") /* the cards' indirect gather and the voxel sides' gather at N rays (0 = the tier's; the high-sample truth, PHOTON-7 stage 10 (8)) */ \
+    X(GiCardsUnpaced, "gi.cardsUnpaced") /* the cards' gather plan NOT stopped at the budget T: every stale card a frame (a test door: a row's setup and the truth door, RELIGHT-B) */ \
     X(RayBuildHold, "rays.buildHold") /* a ray pipeline build counts as in flight for N frames after its launch: a late build (a test door, gi.card_build_late) */ \
     X(RayBuildHoldIds, "rays.buildHoldIds") /* the builds rays.buildHold holds, a bit per AheadId (0 = every build; a test door, gi.card_build_late) */ \
     X(RayBuildFail, "rays.buildFail") /* the ray builds named (a bit per AheadId) FAIL on their workers (a test door, gi.card_build_late) */ \

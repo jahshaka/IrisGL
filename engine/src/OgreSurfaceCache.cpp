@@ -2254,7 +2254,8 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     // 1. THE INDIRECT LIST (the march; it recomputes the direct half too): this frame's captures first, then the
     //    stalest, under the INDIRECT budget T in TRACE CALLS (RELIGHT-B: GiQualityFacts::cardIndirectTraces) - each card
     //    charged indirectCharge, the list stopped before the card that would pass T; a frame's first card always passes
-    //    (a card over T alone would never move: the grain is a whole card until the bands, sub-step C).
+    //    (a card over T alone would never move: the grain is a whole card until the bands, sub-step C). UNPACED (the
+    //    test door gi.cardsUnpaced: a row's setup, the truth door) the list is not stopped at T.
     {
         std::vector<unsigned> want;
         for (unsigned idx : mBatch)
@@ -2269,7 +2270,7 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         unsigned long long spent = 0ull;
         for (unsigned idx : want) {
             const unsigned long long cost = indirectCharge(mCards[idx], mIndirectRays);
-            if (spent && spent + cost > mIndirectBudgetTraces) break;
+            if (mPaced && spent && spent + cost > mIndirectBudgetTraces) break;
             if (mRelight.size() >= kMaxRelights) break;
             mRelight.push_back(idx);
             mRelightMode.push_back(1u);
@@ -4393,6 +4394,7 @@ void SurfaceCache::update(const CardSceneView &view) {
     mLightBudget = view.lightBudgetTexels;
     mAreaStrata = std::max(1u, view.areaStrata);
     mIndirectBudgetTraces = view.indirectBudgetTraces;
+    mPaced = view.paced;
     mItemSlots = view.itemSlots;
     mDemandCount = view.demandCount;
     // THE READERS' REST INDICES this frame (the head's .z / .w): a reader's rest frames as of its last record count the
@@ -4628,6 +4630,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.lightsInRange = mLightsInRange;
     out.lightsDropped = mLightsDropped;
     out.indirectBudgetTraces = mIndirectBudgetTraces;
+    out.paced = mPaced;
     out.indirectLastFrame = mIndirectLastFrame;
     out.indirectTexelsLastFrame = mIndirectTexelsLastFrame;
     out.indirectTracesLastFrame = mIndirectTracesLastFrame;

@@ -1755,7 +1755,15 @@ constexpr ArmDef kArms[] = {
       "A MEASURING DOOR (PHOTON-7 stage 10, (8)'s truth): the cards' indirect gather (rq_card_gather.comp) and the voxel "
       "sides' gather (rq_voxel_sides.comp) at N fixed cosine rays a texel / side instead of the tier's - the same "
       "estimators' high-sample limit, the truth a card and a voxel answer are held against. Read at the GI's build. "
-      "0 = shipped." },
+      "A REFERENCE, never paced: it needs gi.cardsUnpaced 1 set first (refused otherwise: no row meets a half-paced "
+      "truth; RELIGHT-B). 0 = shipped." },
+    { ArmId::GiCardsUnpaced, 0.0, 0.0, 1.0,
+      "A TEST DOOR (RELIGHT-B; the relight budget's design, addendum 2): 1 = the cards' gather plan is NOT stopped at "
+      "the tier's budget T (GiQualityFacts::cardIndirectTraces) - every stale card is gathered the frame it is listed. "
+      "The budget changes WHEN the cards converge, never WHAT to: a value row's SETUP runs unpaced where the paced "
+      "follow would pass its 60 s, and the truth door always does. CardCacheStatus::paced publishes it; a run "
+      "unpaced quotes no budget verdict. 0 = shipped (paced).",
+      true },
     { ArmId::RayBuildHold, 0.0, 0.0, 100000.0,
       "A TEST DOOR (COLD-BOOT-1 item 3, gi.card_build_late): while set to N, a ray pipeline build launched at frame f counts "
       "as IN FLIGHT until frame f + N, finished or not - a consumer in a scene that compiles in the background takes its "
@@ -1846,6 +1854,15 @@ bool ArmRegistry::set(const std::string &name, double value, std::string &err) {
         if (!(value >= kArms[i].lo && value <= kArms[i].hi)) {   // a NaN fails too
             err = "arm " + name + ": " + std::to_string(value) + " is outside [" +
                   std::to_string(kArms[i].lo) + ", " + std::to_string(kArms[i].hi) + "]";
+            return false;
+        }
+        // THE TRUTH DOOR IS A REFERENCE, NEVER PACED (RELIGHT-B; the design's addendum 2): a raised ray count needs the
+        // pace off first, and the pace comes back on only after the door closes
+        const unsigned truth = unsigned(ArmId::GiTruthRays), unpaced = unsigned(ArmId::GiCardsUnpaced);
+        if ((i == truth && value != 0.0 && mPending[unpaced] == 0.0) ||
+            (i == unpaced && value == 0.0 && mPending[truth] != 0.0)) {
+            err = "arm gi.truthRays needs gi.cardsUnpaced 1: set gi.cardsUnpaced 1 before the door opens, clear it after "
+                  "the door closes (the truth is a reference, never paced)";
             return false;
         }
         mPending[i] = value;

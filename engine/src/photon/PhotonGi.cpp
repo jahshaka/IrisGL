@@ -7335,6 +7335,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // from) and its budget.
     view.vct = mVctLighting;
     view.indirectBudgetTraces = facts.cardIndirectTraces;
+    view.paced = !(mEngine && mEngine->armRegistry().on(ArmId::GiCardsUnpaced));   // the test door (RELIGHT-B)
     view.indirectRays = facts.cardIndirectRays;
     if (mEngine && mEngine->armRegistry().on(ArmId::GiTruthRays))   // THE TRUTH DOOR (gi.card_truth): the estimators' high-sample limit
         view.indirectRays = unsigned(std::max(1.0, mEngine->armRegistry().value(ArmId::GiTruthRays)));

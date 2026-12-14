@@ -344,6 +344,7 @@ struct CardCacheStatus {
     /// resident set's indirect (one per burst), and whether the last relight had a chain to march at all.
     unsigned indirectBudgetTraces = 0u, indirectLastFrame = 0u, indirectTexelsLastFrame = 0u;
     unsigned long long indirectTracesLastFrame = 0ull, indirectCardTracesLastFrame = 0ull, indirectResidentTraces = 0ull;
+    bool paced = true;   // the plan stopped at T (false only under the test door gi.cardsUnpaced: no budget verdict)
     unsigned long long indirectRelights = 0ull;
     unsigned long long invalidIndirect = 0ull;
     /// THE INDIRECT HALF'S STALE SET (PHOTON-7 stage 5, 5-1): the cards the GPU's accumulation listed (the light they

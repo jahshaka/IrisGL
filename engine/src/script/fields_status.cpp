@@ -489,6 +489,7 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, indirectTracesLastFrame),
         JAH_FIELD(CardCacheStatus, indirectCardTracesLastFrame),
         JAH_FIELD(CardCacheStatus, indirectResidentTraces),
+        JAH_FIELD(CardCacheStatus, paced),
         JAH_FIELD(CardCacheStatus, indirectRelights),
         JAH_FIELD(CardCacheStatus, invalidIndirect),
         JAH_FIELD(CardCacheStatus, indirectReported),
