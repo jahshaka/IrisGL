@@ -368,9 +368,12 @@ float jahCardPickTexel = 0.0;
 /// 2026-12-10 derivation and ADDENDUM 3 point 2): a hit shaded at the hit (jah_rq_hit_radiance.glsl jahHitStoreRead) takes
 /// its direct light from its own shadow rays and of the card only the INDIRECT layer - the diffuse half (the layer where the
 /// channel has a diffuse albedo, jahCardStoreTerms) times the coupled lobe's view factor, LINEAR IN kD (so re-modulated by
-/// the hit's kD over `jahCardPickKd`, the Albedo layer the relight used), and the lobe's share toward V where the reader
+/// the hit's albedo over `jahCardPickAlbedo`, the albedo the relight used), and the lobe's share toward V where the reader
 /// does not trace it (jahCardReadView's lobeToward: the texel's F0 and roughness - the design's named limit).
-vec3 jahCardPickKd = vec3( 0.0 );
+/// `jahCardPickAlbedo` IS THE DIFFUSE REFLECTANCE rho, jahHitMaterial's unit: the Albedo layer holds Ogre's kD = rho / pi
+/// (the capture's pixelData.diffuse; OgreHlmsPbsDatablock.cpp setDiffuse), so the hand-out is it x pi - the ratio of two
+/// albedos is then unit-free (the layer as kD read the bounce pi x too bright: spikes/mirror-m2/unit/).
+vec3 jahCardPickAlbedo = vec3( 0.0 );
 vec3 jahCardPickBounceD = vec3( 0.0 );
 vec3 jahCardPickBounceS = vec3( 0.0 );
 
@@ -446,7 +449,7 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 		const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
 		const vec3 esBar = jahCardEs( lobeAB.zw, specF0, spec.w ), esV = jahCardEs( lobeAB.xy, specF0, spec.w );
 		const bvec3 hasDiffuse = greaterThan( albedo.xyz, vec3( 0.0 ) );
-		jahCardPickKd = albedo.xyz;
+		jahCardPickAlbedo = albedo.xyz * 3.141592654;
 		jahCardPickBounceD = mix( vec3( 0.0 ), stored, hasDiffuse ) *
 							 jahCoupledDiffuse( vec3( 1.0 ), vec3( 1.0 ) - esV, vec3( 1.0 ) - esBar );
 		jahCardPickBounceS = !cut && alpha > kJahCardNearMirrorAlpha && spec.w > 0.0

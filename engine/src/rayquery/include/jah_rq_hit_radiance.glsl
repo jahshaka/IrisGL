@@ -93,7 +93,8 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 	// the texel has averaged away - the checker's kD and a lamp's shadow edge stored at the texel's size, the blocks a
 	// mirror shows. There the hit is SHADED AT THE HIT by the voxel path's ONE RULE (FAR-SUN-2, below): its direct light from
 	// its own material and its own shadow rays (jahHitDirect), its emissive, and of the card only THE BOUNCE - the indirect
-	// layer, linear in kD (jah_card_view.glsl jahCardStoreTerms), so re-modulated by kD_hit / kD_card (a channel the texel
+	// layer, linear in kD (jah_card_view.glsl jahCardStoreTerms), so re-modulated by rho_hit / rho_card, both the diffuse
+	// reflectance (jahHitMaterial's albedo; jahCardPickAlbedo, the layer's kD x pi) (a channel the texel
 	// holds no kD in: ratio 1, nothing lit to scale), and the lobe's share toward V (jahCardPickBounceS). At WEIGHT p,
 	// jahHitDecodeShare's ramp (jah_decode_share.glsl: 0 at footprint >= the texel, 1 at half a texel), times the arm
 	// reflect.decodeShare's scale (1 shipped): ( 1 - p ) card + p shaded - p = 0 reads the card bit for bit. No clamp (a clamp
@@ -134,7 +135,7 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 		const vec3 r = lit + jahHitBounceToward( jahVoxelBounceOut, albedo, roughness, metal, clamp( dot( N, V ), 0.0, 1.0 ) );
 		return finite3( r ) ? clamp( r, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : store;
 	}
-	const vec3 ratio = mix( vec3( 1.0 ), albedo / max( jahCardPickKd, vec3( 1e-30 ) ), greaterThan( jahCardPickKd, vec3( 0.0 ) ) );
+	const vec3 ratio = mix( vec3( 1.0 ), albedo / max( jahCardPickAlbedo, vec3( 1e-30 ) ), greaterThan( jahCardPickAlbedo, vec3( 0.0 ) ) );
 	const vec3 r = card * ( 1.0 - atHit ) + ( lit + jahCardPickBounceD * ratio + jahCardPickBounceS ) * atHit;
 	if( !finite3( r ) )
 		return card;
