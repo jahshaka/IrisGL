@@ -2312,3 +2312,8 @@ void OgreScene::setShadowReceiverCull(bool on)
 // JAH_ESTIMATE( pixel.sun_visibility, shadow_maps ) covers Hlms/Common/Any/ShadowCaster_piece_ps.any, Hlms/Common/Any/ShadowCaster_piece_vs.any, Hlms/Pbs/Any/ShadowMapping_piece_all.any
 // JAH_ESTIMATE( pixel.sun_visibility, shadow_maps ) covers Hlms/Pbs/Any/ShadowMapping_piece_ps.any, Hlms/Pbs/Any/ShadowMapping_piece_vs.any
 // JAH_ESTIMATE( pixel.lamp_visibility, shadow_maps ) covers Hlms/Pbs/Any/ShadowMapping_piece_ps.any
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the FORK's staged material and compute media (2.0/scripts/materials/Common, HDR, Tutorial_SSAO, Tutorial_SMAA, Compute/Tools, Compute/Algorithms/IBL, copied from irisgl/thirdparty/ogre-next/Samples/Media by engine/CMakeLists.txt) this file hosts, by their staged paths, marked here because their own bytes are staged.
+// JAH_ESTIMATE( pixel.lamp_visibility, shadow_maps ) covers 2.0/scripts/materials/Common/GLSL/CubeToDpsm_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: filters: the Gaussian blurs of the ESM log-space filter and of a mip chain - ESM is not the engine's filter, OgreShadow.cpp:732-736 sets PCF ) covers 2.0/scripts/materials/Common/GLSL/EsmGaussianBlurLogFilter_cs.glsl, 2.0/scripts/materials/Common/GLSL/GaussianBlurBase_cs.glsl, 2.0/scripts/materials/Common/GLSL/GaussianBlurLogFilterBase_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: filters: the Gaussian blurs of the ESM log-space filter and of a mip chain - ESM is not the engine's filter, OgreShadow.cpp:732-736 sets PCF ) covers 2.0/scripts/materials/Common/GLSL/GaussianBlurLogFilter_ps.glsl, 2.0/scripts/materials/Common/GLSL/MipmapsGaussianBlur_cs.glsl
