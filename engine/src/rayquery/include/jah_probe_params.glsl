@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: parameters: declarations only )
 // THE SCREEN-PROBE GATHER'S PARAMETERS — one uniform block, four jobs
 // (GATHER-1a, 2026-09-21; the filter PHOTON-GATHER-1b).
 //

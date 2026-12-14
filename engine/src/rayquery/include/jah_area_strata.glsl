@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( pixel.area_visibility, area_vis ) the stratified area-light visibility
+// JAH_ESTIMATE( card.direct, card_light ) the cards' area lamps by the same strata
 // THE AREA LIGHT'S STRATIFIED VISIBILITY - one text for every reader that shadows an area light by rays (PHOTON-7
 // stage 7, 7-A, extracted from the cards' lamps mode, stage 5's 5-3 law): the cards (rq_card_movers.comp), the pixel's
 // trace (rq_area_vis.comp) and, after the photon-7r merge, the hits (7-H).

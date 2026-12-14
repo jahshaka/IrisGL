@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: a constant: the atlas texel's no-sample distance )
 // THE PROBE ATLAS TEXEL'S "NO SAMPLE" DISTANCE - one constant for the gather's jobs and the hit write-back
 // (rq_hit_composite.comp), which writes a gather record's texel too.
 #ifndef JAH_ATLAS_SAMPLE_GLSL

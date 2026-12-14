@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: geometry )
 // THE GEOMETRIC NORMAL AT A PIXEL (PHOTON-7 stage 6, the ray origin's direction; READ_A finding 1, READ_B finding 3) -
 // one text for every ray job that leaves a surface a depth image shows (the reflection's trace, the sun contact, the
 // gather's probes at their placement, the card sun on its card's Depth layer): the direction jah_ray_origin.glsl lifts

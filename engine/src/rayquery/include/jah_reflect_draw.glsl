@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.specular, reflection ) its draw
 // THE REFLECTION'S DRAW (PHOTON-7 stage 6, commit 6) - one text for the trace that draws a texel's direction, the
 // resolve that re-derives a neighbour's (from its per-pixel seed: no direction is stored) and the passes that weigh a
 // texel by its chance of the centre ray. Pure functions; nothing here reads a binding.

@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: a posed point's last position: motion )
 // A POSED ITEM'S POINT, LAST FRAME (REFLECT-MOVERS-2; shared since REFLECT-EDGE-2 by
 // the reflection trace and the march's velocity job, so the two cannot disagree
 // about where a character's surface was).

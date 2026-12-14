@@ -2493,3 +2493,13 @@ namespace Ogre
         }
     }
 }  // namespace Ogre
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) covers src/rayquery/include/jah_voxel_halves.glsl, src/rayquery/include/jah_ray_set.glsl, src/rayquery/include/jah_voxel_faces.glsl - the cascades' halves, levels, directional composite, feedback, occupancy ray and injection
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) covers src/rayquery/include/jah_voxel_ray.glsl, src/rayquery/include/jah_inject_visibility.glsl, src/rayquery/include/jah_voxel_cones.glsl - the cascades' halves, levels, directional composite, feedback, occupancy ray and injection
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) covers Photon/Voxel/AnisotropicMipVctStep0_cs.glsl, Photon/Voxel/AnisotropicMipVctStep0_piece_cs.any, Photon/Voxel/AnisotropicMipVctStep1_cs.glsl - the cascades' halves, levels, directional composite, feedback, occupancy ray and injection
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) covers Photon/Voxel/AnisotropicMipVctStep1_piece_cs.any, Photon/Voxel/JahDirectionalComposite_piece_cs.any, Photon/Voxel/PhotonBrickFeedback_cs.glsl - the cascades' halves, levels, directional composite, feedback, occupancy ray and injection
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) covers Photon/Voxel/PhotonMipDown_cs.glsl - the cascades' halves, levels, directional composite, feedback, occupancy ray and injection
+// JAH_ESTIMATE( card.indirect, card_gather ) covers src/rayquery/include/jah_ray_set.glsl, src/rayquery/include/jah_voxel_faces.glsl, src/rayquery/include/jah_voxel_ray.glsl - the occupancy ray the cards gather by
+// JAH_ESTIMATE( pixel.diffuse, vct_diffuse ) covers src/rayquery/include/jah_voxel_cones.glsl - the ray diffuse where no field answers
+// JAH_ESTIMATE( hit.radiance, voxel_read ) covers src/rayquery/include/jah_voxel_sample.glsl - one voxel radiance read

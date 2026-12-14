@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( card.indirect, card_gather ) the world gathers' trip
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) the same trip
 // THE WORLD CACHES' GATHER TRIP (GATHER-TRUTH-1 stage 4): the ONE loop body both gathers take - rq_voxel_sides.comp's
 // jahSideGatherTlas and rq_card_gather.comp's texel loop: the n fixed cosine rays (jah_ray_set.glsl), then M fixed draws
 // toward the emitter table's targets by their tight spheres (jahNeePick, kJahNeeKindGather), every trip weighted by the

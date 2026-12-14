@@ -4551,3 +4551,16 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
 
 }   // namespace chain
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahBloomDown_ps.glsl, Hlms/Jahshaka/JahBloomResolve_ps.glsl, Hlms/Jahshaka/JahBloomUp_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahDisplayEncode_ps.glsl, Hlms/Jahshaka/JahDistortion_ps.glsl, Hlms/Jahshaka/JahDither.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahLookDesaturate_ps.glsl, Hlms/Jahshaka/JahLookGlassWarp_ps.glsl, Hlms/Jahshaka/JahLookOldMovie_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahLookPosterize_ps.glsl, Hlms/Jahshaka/JahLookRadialBlur_ps.glsl, Hlms/Jahshaka/JahLookSharpen_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahSmaaHistoryCopy_ps.glsl, Hlms/Jahshaka/JahSmaaSmooth_ps.glsl, Hlms/Jahshaka/JahSrgb.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahToneColour.glsl, Hlms/Jahshaka/JahHdrMeterBuild_cs.glsl, Hlms/Jahshaka/JahHdrMeterClear_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahHdrMeterResolve_cs.glsl, Hlms/Jahshaka/JahScreen.glsl, Hlms/Jahshaka/JahPhotonView_piece_ps.any
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahPhotonView_ps.glsl, Hlms/Jahshaka/JahColourPick_piece_ps.any, Hlms/Jahshaka/JahGrid_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the picture's post, display, debug and editor passes: they map, show or pick light already estimated ) covers Hlms/Jahshaka/JahGrid_vs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the G-buffer's extra targets and the skin cache: geometry and material inputs ) covers Hlms/Jahshaka/JahGBufClass_piece_ps.any, Hlms/Jahshaka/JahOwnRough_piece_ps.any, Hlms/Jahshaka/JahSsrHistoryDepth_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the G-buffer's extra targets and the skin cache: geometry and material inputs ) covers Hlms/Jahshaka/JahSkinCache_cs.glsl

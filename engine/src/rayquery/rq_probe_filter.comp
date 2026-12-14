@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.diffuse, screen_probes ) its filter in probe space and the SH
 // THE SCREEN-PROBE GATHER, JOB 3 OF 4: THE FILTER IN PROBE SPACE, AND THE SH
 // (PHOTON-GATHER-1b items 2 and 3; SPECS/photon/C2_GATHER_FILTERED_DEFAULT_ON_
 // DESIGN.md sections 1.2 and 1.3).

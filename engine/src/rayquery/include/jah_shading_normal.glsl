@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: geometry )
 // THE HIT's SHADING NORMAL, ITS ARITHMETIC (FLAT-MIRROR-1 stage 3: the facets). A ray's hit carried its triangle's
 // GEOMETRIC normal into the hit's own specular (C2) and the near-mirror continuation, so a smooth mesh seen in a
 // reflection showed its triangles - each a flat mirror of its own. The surface the mesh describes is the one its VERTEX

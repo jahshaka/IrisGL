@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom shadow casters' depth: geometry )
 // ENGINE-POLISH-ATOM-1 stage 3 — THE CASTER CUT'S MASKED FRAGMENT STAGE for a directional or spot map
 // (OgreAtomCasterPass.cpp's masked pipelines; compiled with JAH_MASKED). Depth only, as the opaque ranges are: the
 // one thing this stage does is DISCARD where the cut-out's mask is clear (jah_alpha_mask.glsl, at the pyramid level

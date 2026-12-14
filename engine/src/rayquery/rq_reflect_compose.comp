@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.specular, reflection ) the break's compose of its rest
 // PHOTON-2 round 2, G2 — THE BREAK'S COMPOSE: on the first frame that leaves a rest (a camera move, a write), before
 // the trace, every texel's ANSWER - its accumulator (jah_reflect_rest.glsl: at v = 0 its seed, the frozen moving
 // history H) - is written into the half the trace is about to read. The trace reprojects its history from ONE half, at

@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: geometry )
 // A RAY'S HIT, AS A SURFACE — its GEOMETRIC normal, rebuilt from the triangle
 // the ray committed to (PHOTON-CARDS-2 fix round, audit F3).
 //

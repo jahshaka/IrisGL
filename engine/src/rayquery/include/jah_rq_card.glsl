@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( hit.radiance, card_read ) a ray's hit read from the cards
 // A RAY'S HIT READ FROM THE SURFACE CACHE — the one copy (PHOTON-CARDS-2 part
 // B, SC-1d). `SurfaceCache::readAt` (OgreSurfaceCache.cpp) is the same
 // algorithm on the CPU and stays as the TEST reference: gi.card_read_parity

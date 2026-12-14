@@ -5095,3 +5095,9 @@ Ogre::CompositorWorkspace *surfaceCacheWorkspace(const SurfaceCache *cache) {
 
 }   // namespace engine
 }   // namespace jahshaka
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the cards' capture targets, albedo, normal and emission: card_light's input ) covers Hlms/Jahshaka/JahCardCapture_piece_ps.any
+// JAH_ESTIMATE( card.direct, card_light ) covers src/rayquery/include/jah_card_sunvis.glsl, src/rayquery/include/jah_card_view.glsl - the cards' sun visibility texel and the view term
+// JAH_ESTIMATE( hit.radiance, card_read ) covers src/rayquery/include/jah_card_view.glsl - the view term restored at every ray's read
+// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: an fp16 store rounded to nearest ) covers src/rayquery/include/jah_half_round.glsl

@@ -636,3 +636,7 @@ Ogre::uint32 JahAtmosphere::bindConstBuffers(Ogre::CommandBuffer *commandBuffer,
 void JahAtmosphere::_update(Ogre::SceneManager *, Ogre::Camera *) {}
 
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the sky's own radiance, a light SOURCE, not a transport estimate ) covers src/rayquery/include/jah_atmosphere.glsl, Hlms/Jahshaka/JahAtmoAerial_cs.glsl, Hlms/Jahshaka/JahAtmoMultiScatter_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the sky's own radiance, a light SOURCE, not a transport estimate ) covers Hlms/Jahshaka/JahAtmoSkyView_cs.glsl, Hlms/Jahshaka/JahAtmoTransmittance_cs.glsl, Hlms/Jahshaka/JahAtmosphereSky_ps.glsl

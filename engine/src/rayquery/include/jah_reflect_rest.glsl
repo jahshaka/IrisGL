@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.specular, reflection_rest ) its rest per texel
 // THE REFLECTION'S REST, PER TEXEL (the settle rebuild, SPECS/team/architect/DECISION-settle-rebuild.md section 1, sub-step
 // A) - one text for the trace, the temporal pass, the write-back, the filter and the break's compose pass.
 //

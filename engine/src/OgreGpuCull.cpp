@@ -689,3 +689,9 @@ bool OgreScene::runGpuCull(const GpuCullRequest &req, Ogre::TextureGpu *hzb, boo
 }  // namespace detail
 }  // namespace engine
 }  // namespace jahshaka
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: culling and the level choice: geometry ) covers Hlms/Jahshaka/JahClusterCut.glsl, Hlms/Jahshaka/JahCullCompact_cs.glsl, Hlms/Jahshaka/JahCullCutLate_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: culling and the level choice: geometry ) covers Hlms/Jahshaka/JahCullCut_cs.glsl, Hlms/Jahshaka/JahCullDraws_cs.glsl, Hlms/Jahshaka/JahCullEmit_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: culling and the level choice: geometry ) covers Hlms/Jahshaka/JahCullTest_cs.glsl, Hlms/Jahshaka/JahHzbBuild_cs.glsl, Hlms/Jahshaka/JahHzbTest.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: culling and the level choice: geometry ) covers Hlms/Jahshaka/JahLevelRule_piece_cs.any, Hlms/Jahshaka/JahReceiverGrid_cs.glsl

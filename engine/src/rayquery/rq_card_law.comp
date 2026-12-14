@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, no frame runs it ) (gi.card_law's GPU half)
 // gi.card_law's GPU half (BISTRO-REST-1, the lead's ruling (3)): A CARD TEXEL's STORED TERMS, ITS READ AND ITS MOVE - the
 // shipped functions (jah_card_view.glsl: jahCardStoreTerms, the relight's; jahCardReadView, every ray job's card read;
 // jahCardMoveReport, the relight's move) over a fixture texel set by the host. A test-only job: nothing in a frame

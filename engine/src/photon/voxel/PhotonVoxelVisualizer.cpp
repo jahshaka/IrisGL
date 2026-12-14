@@ -182,3 +182,8 @@ namespace Ogre
                      "PhotonVoxelVisualizer::getRenderOperation" );
     }
 }  // namespace Ogre
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxels' debug visualizer ) covers Photon/Voxel/Visualizer/VoxelVisualizer_ps.glsl, Photon/Voxel/Visualizer/VoxelVisualizer_ps.hlsl, Photon/Voxel/Visualizer/VoxelVisualizer_ps.metal
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxels' debug visualizer ) covers Photon/Voxel/Visualizer/VoxelVisualizer_vs.any, Photon/Voxel/Visualizer/VoxelVisualizer_vs.glsl, Photon/Voxel/Visualizer/VoxelVisualizer_vs.hlsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxels' debug visualizer ) covers Photon/Voxel/Visualizer/VoxelVisualizer_vs.metal

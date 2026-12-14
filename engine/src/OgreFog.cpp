@@ -1415,3 +1415,11 @@ HeightFogStatus OgreScene::heightFogStatus() const {
 }
 
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_ESTIMATE( pixel.lamp_visibility, lamp_ray ) covers src/rayquery/include/jah_lamp_ray.glsl - the lamp ray's text
+// JAH_NOT_ESTIMATE( not an estimator of light: the seam, number tests, geometry and encodings, staged in the lamp library ) covers src/rayquery/include/jah_rq.glsl, src/rayquery/include/jah_rq_finite.glsl, src/rayquery/include/jah_geom_rows.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the seam, number tests, geometry and encodings, staged in the lamp library ) covers src/rayquery/include/jah_alpha_mask.glsl, src/rayquery/include/jah_oct_dir.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: geometry ) covers Hlms/Jahshaka/JahGeomRows_piece_all.any
+// JAH_NOT_ESTIMATE( not an estimator of light: the fog law, the media along a ray - its quantity is the lead's to rule, the final read's flag ) covers src/rayquery/include/jah_height_fog.glsl, src/rayquery/include/jah_fog_along.glsl, Hlms/Jahshaka/JahHeightFogSky_ps.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the sky's own radiance as an escaping ray sees it, a light SOURCE ) covers src/rayquery/include/jah_environment.glsl

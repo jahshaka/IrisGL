@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom id pass: visibility ids, geometry )
 // ATOM S3-DRAW — THE ID PASS'S FRAGMENT STAGE: the AtomId words, nothing else. No
 // material, no texture — except a CUT-OUT's mask (JAH_MASKED, ENGINE-POLISH-ATOM-1
 // stage 3: the masked ranges' pipelines): its fragment is discarded where the

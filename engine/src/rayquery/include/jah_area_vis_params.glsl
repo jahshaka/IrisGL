@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: parameters: declarations only )
 // THE PIXEL'S AREA LIGHT VISIBILITY'S PARAMETERS (PHOTON-7 stage 7, 7-A) - one block for its two jobs (the ray
 // tier's rq_area_vis.comp / rq_area_vis_resolve.comp, a uniform block; a read-only storage block where the includer
 // defines JAH_AREA_VIS_PARAMS_BLOCK first), mirrored member for member by AreaVisShared.h's AreaVisParams. Every member a vec4

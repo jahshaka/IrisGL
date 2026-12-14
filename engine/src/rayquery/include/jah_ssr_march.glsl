@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( hit.radiance, screen_trace ) the screen trace's core
 // THE SCREEN TRACE'S CORE (PHOTON-7 stage 6, THE ONE ESTIMATOR) - one text for its two hosts, pure functions.
 //
 // The reflection's screen trace walks a reflected ray through the DEPTH BUFFER: its range on screen solved exactly,

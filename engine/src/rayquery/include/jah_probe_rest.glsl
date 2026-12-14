@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( pixel.diffuse, probe_rest ) the gather's rest per cell
+// JAH_ESTIMATE( pixel.specular, rough_rest ) the same
 // THE GATHER'S REST PER SCREEN CELL (PHOTON-7 stage 8B, B1; SPECS/PHOTON_7_SPEC.md 8B, the lead's rulings §3500, §3502).
 //
 // MOVING is the VIEW's (the camera, a restart of the estimator): every cell settles. With the camera still each cell is

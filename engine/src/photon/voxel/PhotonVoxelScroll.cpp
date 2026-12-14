@@ -405,3 +405,6 @@ namespace Ogre
         OgreProfileGpuEnd( "Photon scroll commit" );
     }
 }  // namespace Ogre
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: stored texels moved as a cascade scrolls ) covers Photon/Voxel/PhotonScrollCopy_cs.glsl, Photon/Voxel/PhotonScrollShift_cs.glsl

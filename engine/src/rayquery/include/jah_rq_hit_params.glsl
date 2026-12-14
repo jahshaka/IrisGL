@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: parameters: declarations only )
 // THE HIT SET'S UNIFORMS (PHOTON-7 stage 10, 10-2; the lead's ruling: one text, the bindings' rule) - what every ray job
 // that reads its hits through jahHitRadianceStore hands its shader beside the hit set's bindings (ScreenProbeGather.h
 // HitSetParams, filled by the one function hitSetParams): the cascades, the environment, the surface cache's counts,

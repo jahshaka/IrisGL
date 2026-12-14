@@ -791,3 +791,7 @@ bool OgreScene::atomCutProbe(AtomCutProbe &out) {
 }  // namespace detail
 }  // namespace engine
 }  // namespace jahshaka
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom's density and depth bookkeeping and its debug view: geometry ) covers Hlms/Jahshaka/JahAtomDensityClear_cs.glsl, Hlms/Jahshaka/JahAtomDensityCount_cs.glsl, Hlms/Jahshaka/JahAtomDensityDrawn_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom's density and depth bookkeeping and its debug view: geometry ) covers Hlms/Jahshaka/JahAtomDensityResolve_cs.glsl, Hlms/Jahshaka/JahAtomDepthMerge_ps.glsl, Hlms/Jahshaka/JahAtomView_ps.glsl

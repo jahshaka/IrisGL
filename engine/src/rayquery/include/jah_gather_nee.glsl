@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( card.indirect, card_gather ) the world gathers' NEE
+// JAH_ESTIMATE( far.radiance, voxel_cascades ) the same NEE
 // THE GATHER's NEE: ITS FIXED DRAWS AND ITS WEIGHT (GATHER-TRUTH-1 stage 4; CODING_RULES section 2, the owner and the lead
 // 2026-11-30: with fixed draw sets the NEE + BRDF combination is SELF-NORMALISED). One plain-GLSL text for the two world
 // cache gathers (jah_gather_trip.glsl includes it: rq_voxel_sides.comp, rq_card_gather.comp), for the reflection's cone

@@ -1409,3 +1409,7 @@ bool AtomDecodeRenderable::getCastsShadows() const { return false; }
 }  // namespace detail
 }  // namespace engine
 }  // namespace jahshaka
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_ESTIMATE( pixel.lamp_visibility, lamp_ray ) covers Hlms/Atom/Any/800.Atom_piece_ps.any - the decode traces each world lamp from its point (jahLampRayView)
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom Hlms's templates and the id decode: declarations and geometry, its light is the pieces' ) covers Hlms/Atom/GLSL/PixelShader_ps.glsl, Hlms/Atom/GLSL/VertexShader_vs.glsl, src/rayquery/include/jah_atom_id.glsl

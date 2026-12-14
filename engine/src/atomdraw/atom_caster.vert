@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom shadow casters' depth: geometry )
 // ATOM-SHADOWS-1 — THE CASTER CUT'S VERTEX STAGE (OgreAtomCasterPass.cpp records it).
 //
 // A shadow map's Atom casters are drawn from the LIGHT'S OWN CLUSTER CUT: the cull's

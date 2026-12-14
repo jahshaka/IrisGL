@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom id pass: visibility ids, geometry )
 // ATOM S3-DRAW — THE ID PASS'S VERTEX STAGE (OgreAtomIdPass.cpp records it).
 //
 // No vertex attributes: every vertex is PULLED through the GPU scene's tables, the

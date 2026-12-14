@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.diffuse, probe_rest ) the gather's resume per cell
 // THE SCREEN-PROBE GATHER'S RESUME, PER CELL (PHOTON-7 stage 8B, B1; jah_probe_rest.glsl says what a cell's state is).
 //
 // The view's frame runs, before the placement, five small jobs (OgreScreenProbeGather.cpp record):

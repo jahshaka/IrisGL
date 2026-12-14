@@ -4746,3 +4746,6 @@ bool vrSessionHaptic(VrSession *s, int hand, float amplitude01, float seconds,
 #endif  // JAH_VR
 
 }}}   // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the headset's mask, mirror and quad: display ) covers Hlms/Jahshaka/JahVrHiddenArea_vs.glsl, Hlms/Jahshaka/JahVrMirror_ps.glsl, Hlms/Jahshaka/JahVrScreenQuad_vs.glsl

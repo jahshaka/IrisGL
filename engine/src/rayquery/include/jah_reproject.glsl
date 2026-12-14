@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the reprojection: geometry )
 // THE REPROJECTION — where a world point lay in the PREVIOUS frame's picture,
 // and whether the surface found there is the same one. ONE text, two temporal
 // histories: the ray-traced reflection's (rq_reflect.comp, `historyAt`) and the

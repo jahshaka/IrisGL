@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( hit.radiance, hit_direct ) the store's bounce part at the hit
 // THE STORE'S BOUNCE PART TOWARD THE HIT'S VIEWER (PHOTON-4 stage 2; MATERIAL-ENERGY-1 stage 4; GATHER-TRUTH-1 stage 3).
 // One plain-GLSL text for the ray jobs (jah_rq_hit_direct.glsl includes it; its one call site jah_rq_hit_radiance.glsl
 // jahHitStoreRead) and for its CPU row engine.bounce_toward (tests/support/glsl_as_cpp.h compiles this text): no Hlms

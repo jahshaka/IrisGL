@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the panes a ray crossed: a transmittance factor of geometry and material )
 // THE PANES A RAY CROSSED, FOLDED (PHOTON-7 10-4 R7; L9: a transparent surface transmits a ray, attenuated by its
 // material). The rays that read light (the caches' gathers, the screen gather, the reflection) list the panes they
 // crossed (jah_rq_alpha.glsl's JAH_RQ_PROCEED_PANES); after the traversal the panes nearer than the committed opaque

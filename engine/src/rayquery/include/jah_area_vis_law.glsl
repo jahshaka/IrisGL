@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( pixel.area_visibility, area_vis ) its law
+// JAH_ESTIMATE( pixel.area_visibility, area_rest ) its rest sums' law
 // THE PIXEL'S AREA LIGHT VISIBILITY, ITS LAW (PHOTON-7 stage 7, 7-A): the ray tier's two jobs (rq_area_vis.comp,
 // rq_area_vis_resolve.comp, through glslang) call the two functions below; a stratum is seen by one ray against the
 // TLAS, and the images are bound through the includer's macros.

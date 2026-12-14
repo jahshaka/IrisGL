@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: parameters: declarations only )
 // THE REFLECTION SET'S PARAMETERS (rq_reflect.comp, rq_reflect_filter.comp, rq_reflect_temporal.comp,
 // rq_reflect_resolve.comp, rq_reflect_compose.comp - one block, OgreRayQuery.cpp's ReflectParams member for member;
 // PHOTON-7 stage 10, 10-2: the five copies became this one text when the hit set's uniforms moved into JahHitParams).

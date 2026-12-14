@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.diffuse, screen_probes ) the probe's visibility walk
 // THE DEPTH WALK (GATHER-NOISE-1's fix round; PHOTON-2 stage 2's tail moved it here, 1.6 B4 / DEEP_AUDIT
 // photon-diffuse F13): is a probe reached from a surface point WITHOUT anything standing between them - the one
 // visibility test every read of a neighbouring probe makes (rq_probe_integrate.comp's wide young read, its bilinear

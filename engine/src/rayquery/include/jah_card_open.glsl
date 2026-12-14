@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: a card texel's open fraction: geometry )
 // THE CARD TEXEL'S OPEN FRACTION (PHOTON-7 11-2 (5), the lead's ruling): a card texel is a radiance cache sampled by
 // AREA, so a texel whose coverage varies across it - a contact edge, half of it under a block resting on its surface -
 // takes its AREA MEAN. The still mode of the card trace (rq_card_movers.comp) tests four sub-points of each captured

@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, no frame runs it ) (gi.share_law's GPU half)
 // gi.share_law's GPU half (BISTRO-REST-1, the lead's ruling (B)): THE HIT READ's BOUNCE SHARE, the shipped function
 // (jah_rq_hit.glsl jahVoxelRadiance - the SAME include every ray job reads - and its bounce part), asked over a fixture store set by the
 // host, and the loop it closes. A test-only job: nothing in a frame dispatches it (RayQueryTier::shareLawBlocking records

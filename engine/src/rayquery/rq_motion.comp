@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: the screen march's object motion )
 // THE SCREEN MARCH'S OBJECT MOTION (REFLECT-MOVERS-1, fix round F1).
 //
 // The screen trace (rq_reflect.comp) fetches the reflected colour from

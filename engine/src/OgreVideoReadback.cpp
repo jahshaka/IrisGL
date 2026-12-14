@@ -351,3 +351,6 @@ VideoReadbackStatus OgreView::videoReadbackStatus() const {
 }
 
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: a video frame's colour conversion ) covers Hlms/Jahshaka/JahVideoNv12_cs.glsl

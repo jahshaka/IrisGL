@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, no frame runs it ) (gi.lobe_parity's GPU half)
 // gi.lobe_parity's GPU half (MATERIAL-ENERGY-1 stage 4): THE COUPLED DIFFUSE LOBE AS THE RAY JOBS COMPILE IT - the fork's
 // JahBrdf and JahSpecularAlbedo text unwrapped by the build (jah_fork_brdf.glsl, jah_spec_albedo.glsl) and the card's
 // read (jah_card_view.glsl) - over a list of questions, for the suite to hold against the same fork text compiled as C++

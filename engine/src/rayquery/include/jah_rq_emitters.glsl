@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.specular, reflection ) its NEE toward emissive geometry
 // THE EMITTER TABLE'S SAMPLING (PHOTON-7 stage 11, 11-1b; the lead's ruling: bounding-sphere CONE sampling, one closest-hit
 // ray, the balance heuristic) - the reflection's next-event estimation toward emissive geometry.
 //

@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the changed-region list: bookkeeping )
 // THE CHANGED-REGION LIST AND THE BRICK MASKS AS A REST READS THEM (PHOTON-7 stage 8B: B1's gather resume and B2's
 // reflection resume read the same list, one text). The list is PhotonComponent::closeRegions' one buffer as it closed
 // before the render: a header of two vec4s (count, overflow, restart, frame | toSun, sun) then two vec4s a region (lo,

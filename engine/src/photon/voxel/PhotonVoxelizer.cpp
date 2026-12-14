@@ -1304,3 +1304,8 @@ namespace Ogre
         PhotonMipChain::generate( mHlmsManager, mRenderSystem, mEmissiveVox );
     }
 }  // namespace Ogre
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxeliser: the scene's albedo and emission into the volumes, voxel_cascades' input ) covers Photon/Voxel/Voxelizer_cs.glsl, Photon/Voxel/Voxelizer_piece_cs.any, Photon/Voxel/VoxelMerge_piece_cs.any
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxeliser: the scene's albedo and emission into the volumes, voxel_cascades' input ) covers Photon/Voxel/AabbCalcultor_cs.glsl, Photon/Voxel/AabbCalcultor_piece_cs.any, Hlms/Jahshaka/JahVoxelGather_cs.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: the voxeliser: the scene's albedo and emission into the volumes, voxel_cascades' input ) covers Hlms/Jahshaka/JahVoxelGatherScan_cs.glsl

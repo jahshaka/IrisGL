@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( hit.radiance, card_read ) the lights' lobe at a card texel
 // THE LIGHTS' SPECULAR LOBE AT A CARD TEXEL, TOWARD THE READING RAY (PHOTON-3 stage 2) - or, in a GATHER job
 // (JAH_HIT_LOBE_INTEGRAL defined), by the lobe's integral mu ( F0 A + w B ) E / pi (the lead's ruling: a gather of a
 // few stochastic rays cannot sample a polished hit's near-delta lobe; jah_rq_hit_direct.glsl's header).

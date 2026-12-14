@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: where a ray leaves the world: geometry )
 // jah_world_exit.glsl (PHOTON-7 10-3 R4): where a ray leaves the world. Include AFTER the job's uniform block (the
 // function reads JAH_HIT_PARAMS, jah_rq_hit_params.glsl's member of it).
 #ifndef JAH_WORLD_EXIT_GLSL

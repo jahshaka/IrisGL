@@ -323,3 +323,7 @@ bool OgreEngine::voxelReaderParity(Scene *scene, const std::vector<VoxelReaderCo
 
 }  // namespace detail
 }}  // namespace jahshaka::engine
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, engine.voxel_reader_parity ) covers src/rayquery/include/jah_voxel_parity.glsl, src/rayquery/parity/jah_voxel_parity_ps_head.glsl, src/rayquery/parity/jah_voxel_parity_ps_main.glsl
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, engine.voxel_reader_parity ) covers Hlms/Jahshaka/JahVoxelReaderParity_ps.glsl

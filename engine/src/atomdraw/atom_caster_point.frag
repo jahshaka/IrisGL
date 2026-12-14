@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the Atom shadow casters' distance: geometry )
 // ATOM-SHADOWS-1 — THE CASTER CUT'S POINT-MAP FRAGMENT STAGE (OgreAtomCasterPass.cpp).
 // A point light's cube face stores the biased LINEAR DISTANCE in its colour, the stock
 // caster's own (ShadowCaster_piece_ps.any, hlms_shadowcaster_point under reverse-Z):

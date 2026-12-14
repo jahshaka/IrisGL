@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the instance flags word )
 // THE GPU SCENE's INSTANCE FLAGS - an instance slot's flags word (GpuScene.h GpuInstanceFlag), the one text: the hit
 // record's (jah_rq_hit_record.glsl) and every ray job that binds only the instance table (rq_card_movers.comp: rule W's
 // two-sided sheet, jah_ray_origin.glsl jahRayOriginInside).

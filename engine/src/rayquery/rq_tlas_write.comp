@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: the top-level instances: geometry )
 
 // THE TOP-LEVEL INSTANCES, WRITTEN ON THE DEVICE (ATOM-CPU-WALKS-1; OgreRayQuery.cpp,
 // "THE INSTANCES BY COMPUTE").

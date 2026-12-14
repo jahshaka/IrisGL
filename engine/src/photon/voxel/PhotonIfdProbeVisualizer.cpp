@@ -198,3 +198,7 @@ namespace Ogre
                      "PhotonIfdProbeVisualizer::getRenderOperation" );
     }
 }  // namespace Ogre
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_NOT_ESTIMATE( not an estimator of light: the field's debug visualizer ) covers Photon/IrradianceField/Visualizer/IfdVisualizer_ps.hlsl, Photon/IrradianceField/Visualizer/IfdVisualizer_ps.metal, Photon/IrradianceField/Visualizer/IfdVisualizer_vs.any
+// JAH_NOT_ESTIMATE( not an estimator of light: the field's debug visualizer ) covers Photon/IrradianceField/Visualizer/IfdVisualizer_vs.glsl, Photon/IrradianceField/Visualizer/IfdVisualizer_vs.hlsl, Photon/IrradianceField/Visualizer/IfdVisualizer_vs.metal

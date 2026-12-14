@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.diffuse, screen_probes ) the pixel history's reader
 // THE GATHER'S PIXEL HISTORY, AS ITS READER SEES IT (ENGINE-UPGRADE-U5 decision 21): the
 // packed texel's geometry word and the same-surface read of the previous frame's history
 // under a world point. One reader: the integrate (rq_probe_integrate.comp: the pixel's own

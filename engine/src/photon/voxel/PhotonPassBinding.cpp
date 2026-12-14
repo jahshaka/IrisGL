@@ -427,3 +427,9 @@ void PhotonPassBinding::releaseSamplers() {
 }
 
 }}}   // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
+// JAH_ESTIMATE( pixel.diffuse, vct_diffuse ) covers src/rayquery/include/jah_voxel_march.glsl, Hlms/Jahshaka/JahVct_piece_ps.any - the cone march and the SSR prepass's cones
+// JAH_ESTIMATE( pixel.specular, vct_specular ) covers src/rayquery/include/jah_voxel_march.glsl, Hlms/Jahshaka/JahVct_piece_ps.any - the same march's specular cone
+// JAH_ESTIMATE( pixel.diffuse, field ) covers src/rayquery/include/jah_field_read.glsl - the field's reader
+// JAH_NOT_ESTIMATE( not an estimator of light: which atlas tile holds which probe: an index ) covers src/rayquery/include/jah_field_window.glsl

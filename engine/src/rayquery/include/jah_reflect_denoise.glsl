@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( pixel.specular, reflection ) its denoiser space
 // THE REFLECTION'S DENOISER SPACE (PHOTON-7 stage 6, commit 6 - Lumen's, LUMEN_VR_FACTS C7.1) - one text for the
 // resolve, the temporal pass and the spatial filter: a luminance-Reinhard space on PRE-EXPOSED colour,
 //   D( c ) = c / ( 1 + E L( c ) / T ),   c = D / ( 1 - E L( D ) / T ),

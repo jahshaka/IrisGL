@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( not an estimator of light: the reflection's state texel: bookkeeping )
 // THE REFLECTION'S STATE TEXEL (PHOTON-7 stage 6, law L8: explicit state) - one rg32ui per trace texel and eye,
 // ping-ponged like the history (a texel's state is read at its REPROJECTED coordinate - any texel - while the others
 // write theirs, the history's race), replacing the rg32f distance pair whose mantissas carried the rest's stop count
