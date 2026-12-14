@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( where the probes go: placement, no light )
 // THE SCREEN-PROBE GATHER, JOB 1 OF 3: WHERE THE PROBES GO
 // (GATHER-1a; SPECS/SCREEN_PROBE_GATHER_SPEC.md section 2 item 1).
 //

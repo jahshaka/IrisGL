@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( the sun ray: a helper of sun_contact and hit_direct, tagged there )
 // THE SUN RAY — ONE TEXT, TWO CALLERS (PHOTON-HIT-SHADE-1; RAYS-1's contact ray,
 // factored out of rq_sun_contact.comp).
 //

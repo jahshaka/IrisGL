@@ -170,6 +170,7 @@ namespace Ogre
             vaoManager->createConstBuffer( sizeof( IfdBorderMirrorParams ), BT_DEFAULT, 0, false );
 
         HlmsCompute *hlmsCompute = mRoot->getHlmsManager()->getComputeHlms();
+        // JAH_ESTIMATE( far.radiance, field ) covers Photon/IrradianceField/IrradianceFieldGenFromVct_cs.glsl, Photon/IrradianceField/IrradianceFieldGenFromVct_piece_cs.any
         mGenerationJob = hlmsCompute->findComputeJobNoThrow( "IrradianceField/Gen" );
         if( mGenerationJob )
         {
@@ -191,6 +192,7 @@ namespace Ogre
         }
 
 
+        // JAH_ESTIMATE( far.radiance, field ) covers Photon/IrradianceField/IrradianceFieldBorderMirror_cs.glsl, Photon/IrradianceField/IrradianceFieldBorderMirror_piece_cs.any
         mDepthMirrorBorderJob = hlmsCompute->findComputeJob( "IrradianceField/BorderMirror/Depth" );
         mColourMirrorBorderJob = hlmsCompute->findComputeJob( "IrradianceField/BorderMirror/Colour" );
     }

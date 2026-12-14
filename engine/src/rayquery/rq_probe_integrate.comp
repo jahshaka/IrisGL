@@ -1,4 +1,10 @@
 #version 460
+// JAH_ESTIMATE( pixel.diffuse, screen_probes ) the probes integrated into the pixel's history
+// JAH_ESTIMATE( pixel.diffuse, probe_rest ) the rest mean beside the history (a second estimate of a still view)
+// JAH_ESTIMATE( pixel.diffuse, field ) the irradiance field's cage, the fallback at (1 - coverage): fieldFallback
+// JAH_ESTIMATE( pixel.diffuse, fallback_rays ) the fallback's own fixed rays where the field is not confident
+// JAH_ESTIMATE( pixel.specular, rough_spec ) the probes' GGX-prefiltered levels into the rough history
+// JAH_ESTIMATE( pixel.specular, rough_rest ) the rough rest beside it (a second estimate of a still view)
 // THE SCREEN-PROBE GATHER, JOB 4 OF 4: BACK TO THE PIXELS
 // (GATHER-1a; the plane-weighted SH integrate PHOTON-GATHER-1b item 3,
 // SPECS/photon/C2_GATHER_FILTERED_DEFAULT_ON_DESIGN.md section 1.3).

@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.diffuse, screen_probes ) the probes' rays
 // THE SCREEN-PROBE GATHER, JOB 2 OF 4: THE TRACE
 // (GATHER-1a; SPECS/SCREEN_PROBE_GATHER_SPEC.md section 2 items 2-4; the reduce
 // moved to the filter, PHOTON-GATHER-1b).

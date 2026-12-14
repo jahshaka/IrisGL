@@ -278,6 +278,7 @@ namespace Ogre
         // PhotonVoxelizer should've already been initialized, thus no need
         // to check if JSON has been built or if the assets were added
         HlmsCompute *hlmsCompute = mVoxelizer->getHlmsManager()->getComputeHlms();
+        // JAH_ESTIMATE( far.radiance, voxel_cascades ) covers Photon/Voxel/LightInjection_cs.glsl, Photon/Voxel/LightInjection_piece_cs.any
         mLightInjectionJob = hlmsCompute->findComputeJob( "VCT/LightInjection" );
 
         mShaderParams = &mLightInjectionJob->getShaderParams( "default" );
@@ -313,6 +314,7 @@ namespace Ogre
         samplerblock.mMipFilter = FO_LINEAR;
         mSamplerblockTrilinear = hlmsManager->getSamplerblock( samplerblock );
 
+        // JAH_ESTIMATE( far.radiance, voxel_cascades ) covers Photon/Voxel/LightVctBounceInject_cs.glsl, Photon/Voxel/LightVctBounceInject_piece_cs.any
         mLightVctBounceInject = hlmsCompute->findComputeJob( "VCT/LightVctBounceInject" );
 
         mBounceShaderParams = &mLightVctBounceInject->getShaderParams( "default" );

@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( the hit set's bindings: declarations only )
 // THE HIT SET AT THE RECORDS JOBS' NUMBERING (RayQueryTier's kCardGatherHitSlots: the TLAS at 0, the volumes 5-16, the
 // sky 17, the card read 18-21 and its view term 22-28, the geometric normal's rows 29-30, the hit record's four 31-34, the
 // hit's own surface 35-36) - ONE TEXT for every job that traces records against the hit readers: the cards' gather

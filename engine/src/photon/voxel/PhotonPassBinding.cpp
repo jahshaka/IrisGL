@@ -197,6 +197,8 @@ void PhotonPassBinding::preparePassHash(bool casterPass, Ogre::SceneManager *sce
     }
     if (b->vct || fieldBound(b)) ++sReaderPrepares;
     const size_t tid = Ogre::Hlms::kNoTid;
+    // JAH_ESTIMATE( pixel.diffuse, vct_diffuse ) covers Photon/Hlms/PhotonVct_piece_ps.any, Photon/Hlms/PhotonVct_piece_all.any
+    // JAH_ESTIMATE( pixel.specular, vct_specular ) covers Photon/Hlms/PhotonVct_piece_ps.any, Photon/Hlms/PhotonShared_piece_ps.any
     if (b->vct) {
         hb.vct = b->vct;
         hlms->_setProperty(tid, kJahVctCascades, Ogre::int32(b->vct->getNumCascades()));
@@ -207,6 +209,8 @@ void PhotonPassBinding::preparePassHash(bool casterPass, Ogre::SceneManager *sce
         hlms->_setProperty(tid, kVctAnisotropic, 1);
         hlms->_setProperty(tid, kVctSdfQuality, b->vct->shouldEnableSpecularSdfQuality());
     }
+    // JAH_ESTIMATE( pixel.diffuse, field ) covers Photon/Hlms/PhotonIfd_piece_ps.any, Hlms/Jahshaka/JahIfd_piece_ps.any
+    // JAH_ESTIMATE( pixel.specular, field ) the field's share of the specular (PhotonVct_piece_ps.any)
     if (fieldBound(b)) {
         // The bind needs the field's sampler; a registered Hlms always has a manager,
         // and the manager always hands back a block.

@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.specular, reflection ) its spatial filter
 // PHOTON R5, PHOTON-7 STAGE 6 (commit 7) — THE SPATIAL FILTER = LUMEN'S (LumenReflectionDenoiserSpatial.usf,
 // SPECS/research/LUMEN_VR_FACTS_2026-10-22.md C7.3), and the write of the reflection.
 //

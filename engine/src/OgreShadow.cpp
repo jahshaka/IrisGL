@@ -177,6 +177,8 @@ const char *OgreEngine::shadowClearMaterialName() const
 // ---------------------------------------------------------------------------
 // The definition
 // ---------------------------------------------------------------------------
+// JAH_ESTIMATE( pixel.sun_visibility, shadow_maps ) covers Hlms/Jahshaka/JahShadowTransmit_piece_ps.any
+// JAH_ESTIMATE( pixel.lamp_visibility, shadow_maps ) the lamps' maps in the same node
 void OgreEngine::buildShadowNode(const char *name, unsigned baseResolution, unsigned focusedMaps,
                                  bool perMapClears, unsigned cubeResolution)
 {

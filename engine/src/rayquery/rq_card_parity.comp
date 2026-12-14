@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( a test-only job: gi.card_read_parity's GPU half, no frame runs it )
 // gi.card_read_parity's GPU half (PHOTON-CARDS-2): the ray job's card read —
 // jah_rq_card.glsl, the SAME include rq_reflect.comp reads — asked at a list of
 // world points, its pick written out for the suite to hold against the CPU's

@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.specular, reflection ) its resolve
 // PHOTON-7 STAGE 6 (commit 6) — THE REFLECTION'S RESOLVE: each trace texel's answer RECONSTRUCTED from its own sample and
 // its neighbours' - Lumen's BRDF-reweighted reconstruction (LumenReflectionResolve.usf's role; ours derived, the formula
 // is not in the facts file: PREFLIGHT_R section 4) - between the hit write-back (every sample complete) and the temporal

@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( the motion of posed items: no light )
 // THE MARCH'S OBJECT MOTION FOR A POSED ITEM (SKINNED-VELOCITY-1, lane REFLECT-EDGE-2).
 //
 // rq_motion.comp writes the velocity of every pixel the id pass drew for a slot that

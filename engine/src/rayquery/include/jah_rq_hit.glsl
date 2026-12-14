@@ -1,3 +1,4 @@
+// JAH_ESTIMATE( hit.radiance, voxel_read ) jahVoxelRadiance: the cascades' light at a hit
 // WHAT A RAY'S HIT IS WORTH — the ONE copy, shared by every ray job
 // (GATHER-1a, 2026-09-21; SCREEN_PROBE_GATHER_SPEC.md section 10 item 7).
 //

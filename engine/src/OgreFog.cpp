@@ -75,6 +75,8 @@ struct ExtraPassSlot {
     const char *property = nullptr;   // the PASS property that claims the slot
     const char *reg = nullptr;        // the register name the piece declares it at
 };
+// (the census, scripts/census.py: the fog piece declares every slot below; each slot's producer carries its tag)
+// JAH_NOT_ESTIMATE( the pass textures' table ) covers Hlms/Jahshaka/JahFog_piece_vs_piece_ps.any
 constexpr ExtraPassSlot kExtraPassSlots[] = {
     { "jah_env",          "jahEnvCube" },
     { "jah_probe_gather", "jahProbeIrradiance" },
@@ -241,6 +243,7 @@ void FogHlmsListener::propertiesMergedPreGenerationStep(
         }
         // ...AND THE AREA LIGHTS' VISIBILITY (7-A): the opaque surface's behind the fragment - withdrawn, the
         // fragment's area lights unshadowed as upstream draws them.
+        // JAH_ESTIMATE( pixel.area_visibility, area_vis ) covers Hlms/Jahshaka/JahAreaVis_piece_ps.any
         static const Ogre::IdString kAreaVis("jah_area_vis");
         hlms->_setProperty(tid, kAreaVis, 0);
     }
@@ -560,10 +563,12 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
             if (gatherSampler) {
                 pb.probeGatherSampler = gatherSampler;
                 pb.probeGather = gather;
+                // JAH_ESTIMATE( pixel.diffuse, screen_probes ) covers Hlms/Jahshaka/JahProbeGather_piece_ps.any
                 hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_probe_gather", 1);
                 // ...AND ITS ROUGH SPECULAR (PHOTON-7 stage 7, 7-3), the same point sampler: the pass's envColourS
                 if (rec->probeGather.roughSpec) {
                     pb.roughSpec = rec->probeGather.roughSpec;
+                    // JAH_ESTIMATE( pixel.specular, rough_spec ) read by the same piece
                     hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_rough_spec", 1);
                 }
                 // ...AND THE MEASURED SKY VISIBILITY (PHOTON-7 10-4 R11), the same point sampler: the fog's in-scatter
@@ -618,6 +623,7 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
             if (point) {
                 pb.sunVis = rec->sunContact.tex;
                 pb.sunVisSampler = point;
+                // JAH_ESTIMATE( pixel.sun_visibility, sun_contact ) covers Hlms/Jahshaka/JahSunContact_piece_ps.any
                 hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_sun_contact",
                                    Ogre::int32(rec->sunContact.divisor));
             }
@@ -666,6 +672,8 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     }
     // THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): every colour pass of a scene that traces (the ray tier open, its
     // row on) - JahLampRay_piece_ps.any; the TLAS's address rides the pass buffer (a zero address answers 1)
+    // JAH_ESTIMATE( pixel.lamp_visibility, lamp_ray ) covers Hlms/Jahshaka/JahLampRay_piece_ps.any, Hlms/Jahshaka/JahLampRayLib_piece_ps.any
+    // JAH_NOT_ESTIMATE( the ray origin law and the cut-out test, staged inside JahLampRayLib: geometry ) covers src/rayquery/include/jah_ray_origin.glsl, src/rayquery/include/jah_rq_alpha.glsl
     if (rec && rec->lampRaysOn) {
         hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_lamp_rays", 1);
         // (the ray query needs GLSL 4.60: the fork's glslvk_460 raises the shader's version line)

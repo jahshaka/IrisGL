@@ -41,6 +41,7 @@ THE SOFTWARE.
 
 namespace Ogre
 {
+    // JAH_NOT_ESTIMATE( the field's debug visualizer ) covers Photon/IrradianceField/Visualizer/IfdVisualizer_ps.any, Photon/IrradianceField/Visualizer/IfdVisualizer_ps.glsl
     PhotonIfdProbeVisualizer::PhotonIfdProbeVisualizer( IdType id, ObjectMemoryManager *objectMemoryManager,
                                             SceneManager *manager, uint8 renderQueueId ) :
         MovableObject( id, objectMemoryManager, manager, renderQueueId ),

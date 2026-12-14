@@ -1,4 +1,6 @@
 #version 460
+// JAH_ESTIMATE( pixel.specular, reflection ) its temporal history
+// JAH_ESTIMATE( pixel.specular, reflection_rest ) the rest reference beside it (a second estimate of a still view)
 // PHOTON-2 STAGE 1b, PHOTON-7 STAGE 6 (commit 6) — THE REFLECTION'S TEMPORAL PASS = LUMEN'S DENOISER
 // (LumenReflectionDenoiserTemporal.usf, SPECS/research/LUMEN_VR_FACTS_2026-10-22.md C7.2), at TRACE resolution (our
 // memory rule: Lumen's full-extent history is refused), between the resolve (rq_reflect_resolve.comp: each texel's

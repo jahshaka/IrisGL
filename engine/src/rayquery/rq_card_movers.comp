@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( card.direct, card_light ) the traced sun and lamp visibility of the cards' direct light
 #extension GL_EXT_ray_query : require
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require

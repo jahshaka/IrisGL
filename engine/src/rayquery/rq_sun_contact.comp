@@ -1,4 +1,5 @@
 #version 460
+// JAH_ESTIMATE( pixel.sun_visibility, sun_contact ) one ray a pixel towards the sun
 // PHOTON R3 — HARD SUN CONTACT SHADOWS (RY-R3; lane PHOTON-RAYS-1;
 // SPECS/photon/C4_RAYS_BEYOND_REFLECTIONS_DESIGN.md section 1).
 //

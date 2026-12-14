@@ -125,6 +125,7 @@ bool OgreEngine::voxelReaderParity(Scene *scene, const std::vector<VoxelReaderCo
 
     Ogre::RenderSystem *rs = mRoot->getRenderSystem();
     Ogre::HlmsCompute *hc = mRoot->getHlmsManager()->getComputeHlms();
+    // JAH_NOT_ESTIMATE( a test-only parity job ) covers Hlms/Jahshaka/JahVoxelReaderParity_cs.glsl
     Ogre::HlmsComputeJob *job = hc ? hc->findComputeJobNoThrow(kJobName) : nullptr;
     Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().getByName(
         kMaterialName, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);

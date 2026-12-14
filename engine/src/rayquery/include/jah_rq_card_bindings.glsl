@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( the card read's bindings: the read is card_read, jah_rq_hit_radiance.glsl )
 // THE CARD READ'S FOUR BINDINGS (PHOTON-CARDS-2), declared once for the two
 // jobs that read cards through jah_rq_card.glsl — the reflection trace
 // (rq_reflect.comp) and gi.card_read_parity's harness (rq_card_parity.comp) —

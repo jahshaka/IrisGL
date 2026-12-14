@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( hit.radiance, card_read ) the card first
+// JAH_ESTIMATE( hit.radiance, voxel_read ) the voxels where no card answers
 // THE RADIANCE LEAVING A RAY'S HIT — ONE FUNCTION, TWO CALLERS (PHOTON-GATHER-1d,
 // GA-1e; PHOTON-CARDS-2's `hitRadiance`, moved here out of rq_reflect.comp).
 //

@@ -332,6 +332,7 @@ bool derivePlane(Ogre::SceneNode *node, const Ogre::Item *item, Plane &out,
 // ---------------------------------------------------------------------------
 // OgreScene: the scene-level arm.
 // ---------------------------------------------------------------------------
+// JAH_ESTIMATE( pixel.specular, planar_mirror ) Ogre's raster mirror: a second render from the mirrored camera
 bool OgreScene::setPlanarReflections(const PlanarReflectionParams &p) {
     if (postScene([=](OgreScene &s) { return s.setPlanarReflections(p); })) return true;   // U3 4a: a message
     JAH_HOST_CALL("Scene::setPlanarReflections");

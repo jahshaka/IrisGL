@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( hit.radiance, hit_direct ) a voxel-answered hit's direct light, computed at the hit
+// JAH_ESTIMATE( hit.material, hit_pool ) the hit's material from the 64 x 64 pool slice
 // A VOXEL-ANSWERED HIT'S DIRECT LIGHT, COMPUTED AT THE HIT (FAR-SUN-2; SPECS/FAR-SUN-2.md stage 2,
 // spikes/far-sun-2/NOTES.md).
 //

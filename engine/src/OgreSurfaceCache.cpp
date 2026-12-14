@@ -2352,6 +2352,7 @@ void SurfaceCache::relightCards() {
     Ogre::Root &root = Ogre::Root::getSingleton();
     Ogre::RenderSystem *rs = root.getRenderSystem();
     Ogre::HlmsCompute *hc = root.getHlmsManager()->getComputeHlms();
+    // JAH_ESTIMATE( card.direct, card_light ) covers Hlms/Jahshaka/JahCardLight_cs.glsl
     if (!mLightJob) mLightJob = hc ? hc->findComputeJobNoThrow("Jahshaka/CardLight") : nullptr;
     if (!mLightJob) { mRelight.clear(); mVct = nullptr; return; }
     // (the moves the relight writes - 10-2c - and the stale set's buffers)
@@ -2908,6 +2909,7 @@ void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool
     mLightJob->setConstBuffer(
         0u, Ogre::PhotonSpecularAlbedo::constBuffer(Ogre::Root::getSingleton().getRenderSystem()->getVaoManager()));
     mLightJob->setThreadsPerGroup(8u, 8u, 1u);
+    // JAH_NOT_ESTIMATE( the card indirect's staleness: when to gather again ) covers Hlms/Jahshaka/JahCardIndirect_cs.glsl
     if (!mSensJob) mSensJob = hc->findComputeJobNoThrow("Jahshaka/CardSensitivity");
     sensBound = mSensJob && ensureIndirectBuffers();
     const unsigned sensTex[2] = { 0u, 1u };

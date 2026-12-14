@@ -1,3 +1,5 @@
+// JAH_ESTIMATE( hit.radiance, hit_record ) a hit the caches cannot shade, shaded through a second visibility buffer
+// JAH_ESTIMATE( hit.material, hit_record ) its real material, read by the decode
 // THE HIT RECORD — a ray hit the caches cannot shade becomes a pixel of a second
 // visibility buffer (PHOTON-HIT-SHADE-1; SPECS/atom/D2_HIT_SHADING_DESIGN.md with
 // the lead's decisions F1-F8).

@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( the tool trace: geometry only, no light )
 // PHOTON R1 — THE RAY BATCH. One inline hardware ray query per invocation
 // against the scene's TLAS, answering the only question this tier exists to
 // answer: what does this ray hit, and how far away is it.

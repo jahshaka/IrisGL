@@ -1,4 +1,6 @@
 #version 460
+// JAH_ESTIMATE( pixel.specular, reflection ) the traced reflection: one direction a pixel a frame
+// JAH_ESTIMATE( hit.radiance, screen_trace ) a reflection hit answered from the previous frame's picture
 // PHOTON R5 — RAY-TRACED REFLECTIONS: THE ONE ESTIMATOR (PHOTON-7 stage 6, law L5; AB E2, S5).
 //
 // ONE DIRECTION A PIXEL A FRAME, ONE ANSWER FOR IT, from the first source that has it (Lumen's order):
