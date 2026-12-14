@@ -6832,8 +6832,8 @@ void PhotonComponent::teardownIrradianceField() {
     mIfd = nullptr;
 }
 
-// THE ONE SETTLE PREDICATE (GiStatus::giAtRest = its negation; the gather's inputsBusy reads it too, PHOTON-2 stage
-// 2's round): the chain's own owed work.
+// THE STORES' OWED WORK (giInputsOwed: a term of the settle arbiter's stage 0, OgreScene::stepSettle; the gather's
+// inputsBusy reads it too, PHOTON-2 stage 2's round): the chain's own owed work and the field's.
 /// THE FIELD AT WORK (PHOTON-7 stage 8B, B1): its integration running, its empties, the probes it restarted (an edit's
 /// marks, the brick moves' accumulation - anywhere its probes' rays read a change) or its refinements owed: what a
 /// fallback pixel reads moves until none is (giInputsOwed's field term, the same terms).

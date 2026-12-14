@@ -223,8 +223,8 @@ struct GiStatus {
     /// arbiter, OgreScene::stepSettle - its one home; DECISION-settle-rebuild.md 6). It is the arbiter's `settled`:
     /// every stage below at its rest, in order, each read only while every lower one is (settleStage == 4). THE one
     /// settle predicate: a screenshot, the selftest's poses and every "the picture has stopped moving" check wait on it,
-    /// in frames - and nothing in the product BLOCKS on it but the screenshot path (THE EDITOR NEVER FREEZES). True with
-    /// GI off.
+    /// in frames - and nothing in the product BLOCKS on it but the screenshot path (THE EDITOR NEVER FREEZES). GI off:
+    /// no store or gather owes, and the frame's completeness, a reflection reader's hold and the screen's filter count.
     bool giAtRest = true;
     /// THE ARBITER's STAGE: how many of its four stages are at rest, in order (giAtRest = 4). 0 the STORES owe work (the
     /// chain, the field, the cards' decision and its work - PhotonComponent::giInputsOwed / readersHoldOwed - or the
