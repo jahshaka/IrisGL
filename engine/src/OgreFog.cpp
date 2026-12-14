@@ -76,7 +76,7 @@ struct ExtraPassSlot {
     const char *reg = nullptr;        // the register name the piece declares it at
 };
 // (the census, scripts/census.py: the fog piece declares every slot below; each slot's producer carries its tag)
-// JAH_NOT_ESTIMATE( the pass textures' table ) covers Hlms/Jahshaka/JahFog_piece_vs_piece_ps.any
+// (the fog piece, Hlms/Jahshaka/JahFog_piece_vs_piece_ps.any, declares every slot below; it is the fog's estimator, tagged at this file's end: pixel.inscatter, fog)
 constexpr ExtraPassSlot kExtraPassSlots[] = {
     { "jah_env",          "jahEnvCube" },
     { "jah_probe_gather", "jahProbeIrradiance" },
@@ -1421,5 +1421,6 @@ HeightFogStatus OgreScene::heightFogStatus() const {
 // JAH_NOT_ESTIMATE( not an estimator of light: the seam, number tests, geometry and encodings, staged in the lamp library ) covers src/rayquery/include/jah_rq.glsl, src/rayquery/include/jah_rq_finite.glsl, src/rayquery/include/jah_geom_rows.glsl
 // JAH_NOT_ESTIMATE( not an estimator of light: the seam, number tests, geometry and encodings, staged in the lamp library ) covers src/rayquery/include/jah_alpha_mask.glsl, src/rayquery/include/jah_oct_dir.glsl
 // JAH_NOT_ESTIMATE( not an estimator of light: geometry ) covers Hlms/Jahshaka/JahGeomRows_piece_all.any
-// JAH_NOT_ESTIMATE( not an estimator of light: the fog law, the media along a ray - its quantity is the lead's to rule, the final read's flag ) covers src/rayquery/include/jah_height_fog.glsl, src/rayquery/include/jah_fog_along.glsl, Hlms/Jahshaka/JahHeightFogSky_ps.glsl
+// JAH_ESTIMATE( pixel.inscatter, fog ) covers src/rayquery/include/jah_height_fog.glsl, src/rayquery/include/jah_fog_along.glsl, Hlms/Jahshaka/JahHeightFogSky_ps.glsl - the light the media scatter toward the eye (the lead's ruling 2026-12-14: an estimator, its own quantity)
+// JAH_ESTIMATE( pixel.inscatter, fog ) covers Hlms/Jahshaka/JahFog_piece_vs_piece_ps.any, Hlms/Pbs/Any/Main/800.PixelShader_piece_ps.any - the per-pixel fog (the air table, the World fog, the height layers) and the fork's fog block it hooks (:1182-1189)
 // JAH_NOT_ESTIMATE( not an estimator of light: the sky's own radiance as an escaping ray sees it, a light SOURCE ) covers src/rayquery/include/jah_environment.glsl

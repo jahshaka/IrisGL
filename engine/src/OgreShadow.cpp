@@ -2307,3 +2307,8 @@ void OgreScene::setShadowReceiverCull(bool on)
 // THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the staged shaders this file runs, marked here because their own bytes are staged (a comment there would move the warm-up's key).
 // JAH_NOT_ESTIMATE( not an estimator of light: the shadow atlas's clears and copies: bookkeeping of shadow_maps ) covers Hlms/Jahshaka/JahShadowClear_ps.glsl, Hlms/Jahshaka/JahShadowDepthCopy_ps.glsl, Hlms/Jahshaka/JahShadowTransmitClear_ps.glsl
 // JAH_ESTIMATE( pixel.lamp_visibility, shadow_maps ) covers Hlms/Jahshaka/JahShadowTransmitNear_ps.glsl - a point light's transmittance rectangle
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the FORK's staged Hlms media (Hlms/Common, Hlms/Pbs, Hlms/Unlit, copied from irisgl/thirdparty/ogre-next/Samples/Media/Hlms by engine/CMakeLists.txt) this file hosts, marked here because their own bytes are staged.
+// JAH_ESTIMATE( pixel.sun_visibility, shadow_maps ) covers Hlms/Common/Any/ShadowCaster_piece_ps.any, Hlms/Common/Any/ShadowCaster_piece_vs.any, Hlms/Pbs/Any/ShadowMapping_piece_all.any
+// JAH_ESTIMATE( pixel.sun_visibility, shadow_maps ) covers Hlms/Pbs/Any/ShadowMapping_piece_ps.any, Hlms/Pbs/Any/ShadowMapping_piece_vs.any
+// JAH_ESTIMATE( pixel.lamp_visibility, shadow_maps ) covers Hlms/Pbs/Any/ShadowMapping_piece_ps.any

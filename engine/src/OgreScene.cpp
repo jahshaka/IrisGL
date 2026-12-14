@@ -2791,3 +2791,6 @@ void Scene::setPhotonView(PhotonView view) { (void)view; }
 
 void Scene::setGatherTuning(const GatherTuning &) {}
 }}  // namespace jahshaka::engine
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the FORK's staged Hlms media (Hlms/Common, Hlms/Pbs, Hlms/Unlit, copied from irisgl/thirdparty/ogre-next/Samples/Media/Hlms by engine/CMakeLists.txt) this file hosts, marked here because their own bytes are staged.
+// JAH_ESTIMATE( pixel.diffuse, ambient_sh ) covers Hlms/Pbs/Any/AmbientLighting_piece_ps.any - the sky's spherical harmonics at the normal, unoccluded: a diffuse answer wherever JahProbeGather_piece_ps.any:93-95 does not compile it out (a pass off a screen-GI chain)

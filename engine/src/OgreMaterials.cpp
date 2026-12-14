@@ -2851,3 +2851,7 @@ FaceCull OgreScene::nodeFaceCull(NodeId id) const {
 }
 
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the FORK's staged Hlms media (Hlms/Common, Hlms/Pbs, Hlms/Unlit, copied from irisgl/thirdparty/ogre-next/Samples/Media/Hlms by engine/CMakeLists.txt) this file hosts, marked here because their own bytes are staged.
+// JAH_ESTIMATE( pixel.specular, env_cube ) covers Hlms/Pbs/Any/Main/800.PixelShader_piece_ps.any - the reflection cube read along the lobe (CubemapGlobal, the fork's 800.PixelShader_piece_ps.any:836-863) and the screen behind a refractive surface (applyRefractions, Refractions_piece_ps.any:18-61; on while a refractive material is drawn, OgreEngine.cpp setRefractionsActive)
+// JAH_ESTIMATE( pixel.transmission, screen_refraction ) covers Hlms/Pbs/Any/Refractions_piece_ps.any - the reflection cube read along the lobe (CubemapGlobal, the fork's 800.PixelShader_piece_ps.any:836-863) and the screen behind a refractive surface (applyRefractions, Refractions_piece_ps.any:18-61; on while a refractive material is drawn, OgreEngine.cpp setRefractionsActive)

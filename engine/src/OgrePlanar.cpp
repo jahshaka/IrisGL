@@ -598,3 +598,6 @@ void OgreView::syncPlanarListener() {
 }
 
 }}}  // namespace jahshaka::engine::detail
+
+// THE ESTIMATOR CENSUS (scripts/census.py; the lead repo's SPECS/PHOTON_REBUILD_SPEC.md E1): the FORK's staged Hlms media (Hlms/Common, Hlms/Pbs, Hlms/Unlit, copied from irisgl/thirdparty/ogre-next/Samples/Media/Hlms by engine/CMakeLists.txt) this file hosts, marked here because their own bytes are staged.
+// JAH_ESTIMATE( pixel.specular, planar_mirror ) covers Hlms/Pbs/Any/PlanarReflections_piece_all.any, Hlms/Pbs/Any/PlanarReflections_piece_ps.any
