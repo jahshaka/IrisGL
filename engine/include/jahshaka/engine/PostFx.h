@@ -586,8 +586,8 @@ struct PostFxDesc {
 /// exposure (mode, stops, window), the meter's pattern and clips, the looks, the image block,
 /// the reflection row and the grade follow the project, whole.
 ///
-/// `ssrOverride` is the ONE session-scoped override: -1 means "the project's
-/// row", 0/1/2 are `vr.begin({reflections:n})`'s measurement arm (VrConfig::ssr).
+/// `ssrOverride` is the POLICY's one session override (the render scale's comes after it: OgreView::applyPostFx);
+/// -1 means "the project's row", 0/1/2 are `vr.begin({reflections:n})`'s measurement arm (VrConfig::ssr).
 inline void applyVrViewPolicy(PostFxDesc &fx, int ssrOverride = -1) {
     fx.allowOffscreen = true;
     fx.bloom          = false;

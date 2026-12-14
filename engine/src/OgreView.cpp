@@ -3,6 +3,7 @@
 #include "EnginePrivate.h"
 #include "HlmsAtom.h"
 #include "ReflectChainRules.h"
+#include "RenderScaleLaw.h"   // the render scale's clamp (UPSCALER-U1)
 
 // The inset's letterbox rectangle is written straight onto its scene pass'
 // DEFINITION (chain::PipHandles::scenePass) between frames — Ogre re-reads it
@@ -779,6 +780,7 @@ void OgreView::applyPostFx(const PostFxDesc &pushed) {
                     "in the layered stereo chain yet (jahshaka::engine::applyVrViewPolicy)");
         }
     }
+    fx.renderScale = detail::renderScaleLaw(fx.renderScale);   // (RenderScaleLaw.h: a C++ caller's 0 / negative / NaN)
     if (fx == mPostFx) return;   // hosts push per frame; the same value is free
     const ChainDesc before = chainDesc();
     mPostFx = fx;
@@ -1122,6 +1124,7 @@ void OgreView::setVrSsrOverride(int row) {
 }
 
 void OgreView::setVrRenderScaleOverride(float s) {
+    s = s > 0.0f ? detail::renderScaleLaw(s) : 0.0f;   // 0 follows the project; any other scale at its law (RenderScaleLaw.h)
     if (mVrRenderScaleOverride == s) return;
     mVrRenderScaleOverride = s;
     if (mStereo) setPostFx(mPostFx);   // (setVrSsrOverride's reason)
