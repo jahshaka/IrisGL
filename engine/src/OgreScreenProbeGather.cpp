@@ -1827,6 +1827,10 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     // tuning field that changes the estimator (an A/B arm).
     if (temporal && !v.temporalLast) v.age = 0u;
     if (!sameEstimator(in.tuning, v.tuningLast)) v.age = 0u;
+    // (the integrate's measuring arms, FRAME-ARMS: a switch is another estimator too)
+    const unsigned integrateArms = mHost.gatherIntegrateArms();
+    if (integrateArms != v.integrateArmsLast) v.age = 0u;
+    v.integrateArmsLast = integrateArms;
     // ...and on A CAMERA CUT (PHOTON-2 round 2, N3: isCameraCut, Lumen's rule) - the previous basis is last frame's here.
     if (v.age > 0u && isCameraCut(v.prevCamPos, v.prevRayRight, v.prevRayDown, v.prevFwd, in.camPos, in.rayRight,
                                   in.rayDown, in.fwd)) {
@@ -2068,6 +2072,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     pp.hits[0] = (in.hitsReadback && v.rays) ? 1.0f : 0.0f;
     pp.hits[1] = in.photonOverlay && in.photonOverlayGatherHits ? 1.0f : 0.0f;
     pp.hits[2] = float(v.stride);
+    pp.hits[3] = float(integrateArms);   // the integrate's measuring arms (FRAME-ARMS), as bits
     // PHOTON-GATHER-1c: the previous camera, the view's age, the history's floor,
     // the lever.
     std::memcpy(pp.prevCamPos, v.prevCamPos, sizeof(pp.prevCamPos));

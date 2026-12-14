@@ -1821,6 +1821,10 @@ constexpr ArmDef kArms[] = {
       "kRayReflectFeather - the trace's gate and the gather's lobe gate read it. 0 = the gather's lobe alone wherever a "
       "surface is rougher than the feather; 1 = the trace on every surface (the rays' own reference). Was the World row "
       "reflectionRoughnessCutoff (rough_spec, rough_lag, nee_pair, c2_pair). Shipped = the constant." },
+    { ArmId::GatherNoAnswerOff, 0.0, 0.0, 1.0,
+      "A MEASURING ARM (FRAME-ARMS, the frame law's M2 (a)): 1 = the probe integrate skips its no-answer path - the "
+      "two 5 x 5 scans and the field / pixel-ray fallback composed after the mean: a pixel takes its probes' answer "
+      "or nothing. Never shipped; the picture is not judged. 0 = shipped." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");

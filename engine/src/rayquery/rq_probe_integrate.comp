@@ -1285,7 +1285,9 @@ void main()
 	// (a pixel whose own probes are starved this frame does not go looking further: it takes no sample, below - when it
 	// HAS a history to keep; one with none takes the geometric no-answer path with its fallbacks: PHOTON-2 1b H2)
 	const bool noSample = starved && wsum < weightFloor && prevCount > 0u;
-	if( wsum < weightFloor && !noSample )
+	// (THE MEASURING ARM "gather.noAnswerOff", FRAME-ARMS: no scan and no field composed - the probes' answer or nothing)
+	const bool noAnswerOff = ( uint( p.hits.w + 0.5 ) & 1u ) != 0u;
+	if( wsum < weightFloor && !noSample && !noAnswerOff )
 	{
 		for( int dy = -2; dy <= 2; ++dy )
 			for( int dx = -2; dx <= 2; ++dx )
@@ -1362,7 +1364,7 @@ void main()
 	if( gSkyNow >= 0.0 && !gRefining )   // (B3: a refining cell's sky share is its hand-over's target, below)
 		imageStore( skyVis, at, vec4( gSkyNow ) );
 	// THE FIELD, COMPOSED (7-2): the eye's direction for its sample point's bias
-	const bool composeField = p.fieldWin.w > 0.5;
+	const bool composeField = p.fieldWin.w > 0.5 && !noAnswerOff;
 	const vec3 toEyeField = toEyeOf( thisEye, pixelWorld );
 	// THE ROUGH SPECULAR (7-3): a young pixel's diffuse read the wide neighbourhood - its lobe reads the bilinear taps
 	const bool lobeRead = ( p.rough.x < 0.0 || roughness > p.rough.x - max( p.rough.y, 1e-4 ) ) && roughness < p.rough.w;

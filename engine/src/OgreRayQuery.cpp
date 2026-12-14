@@ -1688,6 +1688,7 @@ public:
     uint32_t gatherFrameNow() const override { return frameNow(); }
     uint32_t gatherFramesInFlight() const override { return framesInFlight(); }
     bool gatherTemporalArm() const override { return arm(ArmId::GatherTemporal, true); }
+    unsigned gatherIntegrateArms() const override { return arm(ArmId::GatherNoAnswerOff, false) ? 1u : 0u; }
     bool gatherDecodeHitsArm() const override { return arm(ArmId::GatherDecodeHits, false); }
     VkCommandBuffer gatherFrameCmd() override { return frameCmd(); }
     bool gatherMakeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible,

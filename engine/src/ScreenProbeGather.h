@@ -126,6 +126,8 @@ public:
     virtual uint32_t gatherFramesInFlight() const = 0;
     /// The measurement arm "gather.temporal" (lane TEST-1): the pixel history on.
     virtual bool gatherTemporalArm() const = 0;
+    /// The measuring arms of the integrate (FRAME-ARMS): bit 0 "gather.noAnswerOff".
+    virtual unsigned gatherIntegrateArms() const = 0;
     /// The measurement arm "gather.decodeHits" (SPECKLE-FIX-1): every hit decoded.
     virtual bool gatherDecodeHitsArm() const = 0;
     /// Outside every encoder, ready for compute and barriers.
@@ -792,6 +794,8 @@ private:
         /// ...and what makes it restart besides new targets: the history
         /// switched back on, or a GatherTuning field that changes the estimator.
         bool temporalLast = false;
+        /// ...or a measuring arm of the integrate switched (FRAME-ARMS: GatherHost::gatherIntegrateArms).
+        unsigned integrateArmsLast = 0u;
         /// THE PHOTON VIEW's overlay generation the discs were written into last
         /// frame (0: none asked, PHOTON-VIEW-1): a change — on, off, or a new texture
         /// after a resize — breaks the REST (never the history) so the integrate
