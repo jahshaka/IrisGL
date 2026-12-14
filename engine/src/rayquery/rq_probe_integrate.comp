@@ -351,6 +351,8 @@ vec4 jahCardLobe( float v, float r )
 // THE REST MEANS' STORE (PHOTON_2_SPEC R1: every fp16 running statistic is stored stochastically rounded)
 #include "jah_half_stochastic.glsl"
 #include "jah_probe_history.glsl"
+// (THE MEASURING ARM "gather.walkTrue", FRAME-ARMS: every walk of this kernel answers seen, unwalked - jah_probe_seen.glsl)
+#define JAH_SEEN_WALK_TRUE ( ( uint( p.hits.w + 0.5 ) & 4u ) != 0u )
 #include "jah_probe_seen.glsl"
 
 /// THE ROUNDING'S NUMBER on [0,1): a pure function of (the pixel IN ITS EYE'S

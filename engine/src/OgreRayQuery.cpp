@@ -1689,7 +1689,8 @@ public:
     uint32_t gatherFramesInFlight() const override { return framesInFlight(); }
     bool gatherTemporalArm() const override { return arm(ArmId::GatherTemporal, true); }
     unsigned gatherIntegrateArms() const override {
-        return (arm(ArmId::GatherNoAnswerOff, false) ? 1u : 0u) | (arm(ArmId::GatherRoughOff, false) ? 2u : 0u);
+        return (arm(ArmId::GatherNoAnswerOff, false) ? 1u : 0u) | (arm(ArmId::GatherRoughOff, false) ? 2u : 0u) |
+               (arm(ArmId::GatherWalkTrue, false) ? 4u : 0u);
     }
     bool gatherDecodeHitsArm() const override { return arm(ArmId::GatherDecodeHits, false); }
     VkCommandBuffer gatherFrameCmd() override { return frameCmd(); }

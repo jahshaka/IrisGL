@@ -17,6 +17,11 @@
 /// fixed four samples stepped over (gi.flythrough_noise.Leak).
 bool seenAlongSurface( vec3 x, vec2 xUv, vec3 probe, JahEye e, int eye, vec2 size )
 {
+#ifdef JAH_SEEN_WALK_TRUE
+	// (a measuring arm of the includer's: seen, with no reprojection and no depth fetch - FRAME-ARMS (c))
+	if( JAH_SEEN_WALK_TRUE )
+		return true;
+#endif
 	vec2 pUv;
 	float pz;
 	if( jahReproject( probe, e.camPos, e.perspective, e.rayTL, e.rayRight, e.rayDown, e.fwd, pUv, pz ) != 0 )

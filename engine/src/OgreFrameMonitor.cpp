@@ -1829,6 +1829,10 @@ constexpr ArmDef kArms[] = {
       "A MEASURING ARM (FRAME-ARMS, the frame law's M2 (b)): 1 = the probe integrate skips the rough-specular lobe at "
       "every tier - no lobe read, history or store (the pixel's own-surface word and pick stay: the diffuse's history "
       "uses them). Never shipped; the picture is not judged. 0 = shipped." },
+    { ArmId::GatherWalkTrue, 0.0, 0.0, 1.0,
+      "A MEASURING ARM (FRAME-ARMS (c), the frame law's REVISION 4 (i)): 1 = every depth walk of the probe integrate "
+      "(seenAlongSurface) answers seen without walking - no reprojection, no depth fetch. Never shipped; the picture "
+      "is not judged. 0 = shipped." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");
