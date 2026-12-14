@@ -456,6 +456,17 @@ constexpr const char *kLetterboxFill = "jahLetterboxFill";
 /// and a bar colour setting is a preference nobody has asked for.
 const Ogre::ColourValue kLetterboxBars(0.0f, 0.0f, 0.0f, 1.0f);
 
+/// THE INTERNAL TARGETS (UPSCALER-U1; DESIGN-upscaler.md section 2's table, as code): every texture of the 3D frame - the
+/// scene and its depth, the prepass G-buffers, the ids, the HZB, SSAO's, the reflection's and the screen sources, the
+/// photon view's, the refraction and distortion copies, the photon term. Each is sized at the render scale times its own
+/// factor; every other picture-sized texture of the node is the DISPLAY's: the upscale's output, bloom's ladder, kLdr,
+/// SMAA's, the looks' pair (and the target, and the overlay pass that draws on it).
+constexpr const char *kInternalTargets[] = {
+    kRt0, kPhotonTerm, kPhotonShown, kDepth, kGBufNormals, kSsrShadowRough, kOwnRough, kSsrReflection, kSsrVelocity,
+    kSsrPrevDepth, kSsrHelperMask, kHzb, kDepthHalf, kAo, kAoBlurH, kAoBlurV, kAoApplied, kDistortionRt, kDistorted,
+    kRefractOut, kAtomIds, kAtomViewDepth, kAtomMaterialDepth, kPhotonColour, kPhotonDepth,
+};
+
 /// THE MATERIAL BEHIND EACH LOOK. Ours, not upstream's (POST_LOOKS_SPEC §3
 /// decision D2): every look's parameters are compile-time constants in the
 /// sample shaders, so exposing an amount would mean forking upstream media.
@@ -653,6 +664,20 @@ std::string sceneNodeDefName(const std::string &workspaceDef) {
     return workspaceDef + "/Scene";
 }
 
+const std::vector<const char *> &pictureTargetNames() {
+    static const std::vector<const char *> names = [] {
+        std::vector<const char *> v{ kRt0 };
+        for (const char *k : kInternalTargets)
+            if (k != kRt0) v.push_back(k);
+        for (const char *k : kBloomLevel) v.push_back(k);
+        for (const char *k : { kBloom, kLdr, kSmaaEdges, kSmaaBlend, kSmaaHist, kSmaaSmooth, kSmaaLumaHist, kSmaaLumaNext,
+                               kLookA, kLookB, kLetterboxFill })
+            v.push_back(k);
+        return v;
+    }();
+    return names;
+}
+
 }   // namespace chain
 
 bool ChainDesc::anyEffect() const {
@@ -662,7 +687,7 @@ bool ChainDesc::anyEffect() const {
     // ...and so is a RADIANCE READBACK (HDR-READBACK-1): the float scene
     // target it downloads exists only in the chain's shape.
     return hdr || ssao || aa != AaMethod::None || ssr > 0 || probeGather || sunContact || refractions ||
-           distortion || hzb || !looks.empty() || hdrReadback;
+           distortion || hzb || !looks.empty() || hdrReadback || renderScale < 1.0f;
 }
 
 bool ChainDesc::screenSources() const { return reflectScreenSources(ssr, stereo); }   // (ReflectChainRules.h says the law)
@@ -1599,7 +1624,9 @@ std::string multiviewMaterial(const std::string &name) {
 // target — the LOD value reads the pass's viewport height, so a half-res
 // scene pass in this node would compute a different value under the same band
 // and re-create the cross-pass defect INSIDE the node. All seven pass sites
-// are full-size today (the half-res textures are compute/quad targets only).
+// are full-size today (the half-res textures are compute/quad targets only). AT A RENDER SCALE BELOW 1 (UPSCALER-U1)
+// the scene passes draw the INTERNAL size and the overlay pass the display's: the invariant holds because the overlay
+// pass draws only the on-top set, which no other pass of the node draws (one item, one pass, one LOD value).
 void applyLodHysteresis(Ogre::CompositorNodeDef *n, float band) {
     const size_t targets = n->getNumTargetPasses();
     for (size_t t = 0; t < targets; ++t) {
@@ -1608,6 +1635,21 @@ void applyLodHysteresis(Ogre::CompositorNodeDef *n, float band) {
         for (Ogre::CompositorPassDef *p : td->getCompositorPasses()) {
             if (!p || p->getType() != Ogre::PASS_SCENE) continue;
             static_cast<Ogre::CompositorPassSceneDef *>(p)->mLodHysteresis = Ogre::Real(band);
+        }
+    }
+}
+
+/// The render scale, ON THE TEXTURE DEFINITIONS (the one place it enters: Ogre sizes each relative texture as
+/// ceil(target x factor), OgreTextureDefinition.cpp:363): each internal target's factors times `s`. A fixed-size texture
+/// (a 1 x 1, the hit list) is no picture and keeps its size. Run once, after every texture of the node is defined.
+void applyRenderScale(Ogre::CompositorNodeDef *n, float s) {
+    for (auto &td : n->getLocalTextureDefinitionsNonConst()) {
+        if (td.width != 0u || td.height != 0u) continue;
+        for (const char *name : kInternalTargets) {
+            if (td.getName() != Ogre::IdString(name)) continue;
+            td.widthFactor *= s;
+            td.heightFactor *= s;
+            break;
         }
     }
 }
@@ -3290,6 +3332,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // is the overlayVisibilityMask law).
     if (photonPass)
         photonPass->mVisibilityMask = kPhotonViewBit & Ogre::VisibilityFlags::RESERVED_VISIBILITY_FLAGS;
+    if (desc.renderScale < 1.0f) applyRenderScale(n, desc.renderScale);
     if (desc.stereo) applyStereo(n, desc.cullCameraName);
     if (desc.lodHysteresis > 0.0f) applyLodHysteresis(n, desc.lodHysteresis);
     Ogre::CompositorWorkspaceDef *workDef = cm->addWorkspaceDefinition(workspaceDef);

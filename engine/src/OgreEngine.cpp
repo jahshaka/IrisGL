@@ -3650,6 +3650,7 @@ void OgreEngine::fillPublished(PublishedEngineFrame &out) const {
             f.blank = v->blankFramesPresented();
             f.width = v->width();
             f.height = v->height();
+            v->publishChain(f);
             f.sampleCount = v->sampleCount();
             f.pipGeneration = v->pipGeneration();
             f.workspaceGeneration = v->workspaceGeneration();

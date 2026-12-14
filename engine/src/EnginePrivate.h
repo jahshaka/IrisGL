@@ -1771,6 +1771,9 @@ void destroy(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
 /// The name of the scene node definition for a workspace — the anchor later
 /// phases (and the planar-reflection lane) need to find the main scene pass.
 std::string sceneNodeDefName(const std::string &workspaceDef);
+/// THE NAMES OF THE CHAIN's PICTURE TEXTURES (UPSCALER-U1; ViewFrames::targets): the scene target FIRST, then every
+/// other relative-sized texture the scene node may define - the internal targets, then the display's.
+const std::vector<const char *> &pictureTargetNames();
 
 // ---- The VR mirror (SPECS/VR_SPEC.md §4.3) ---------------------------------
 /// One node, one quad: channel 1 (the both-eyes VR target) copied onto channel
@@ -7871,6 +7874,8 @@ public:
     /// `applyVrViewPolicy`, so it cannot be forgotten by a later push.
     void setVrSsrOverride(int row);
     int  vrSsrOverride() const { return mVrSsrOverride; }
+    /// ...AND THE RENDER SCALE's (UPSCALER-U1; VrConfig::renderScale): 0 follows the project, 0.5-1 pins it.
+    void setVrRenderScaleOverride(float s);
     /// HOW MANY TIMES THIS VIEW'S PER-FRAME CHAIN GLOBALS HAVE BEEN PUSHED
     /// (chain::ViewGlobalsListener). The meter's uniforms, the auto exposure's
     /// terms, the bloom threshold, the AO and SSR camera terms and every look's
@@ -7935,6 +7940,9 @@ public:
     unsigned long long workspaceFramesPresented() const { return mWorkspaceFramesPresented; }
     unsigned long long blankFramesPresented() const;
     ViewFrames published() const override;
+    /// THE CHAIN's SIZES FOR THE SNAPSHOT (UPSCALER-U1): ViewFrames::renderWidth / renderHeight / targets, read off the
+    /// built node's own textures; re-read only when the workspace, its generation or the target's size moved.
+    void publishChain(ViewFrames &f);
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8459,6 +8467,7 @@ private:
     /// `vr.begin({reflections:n})`). -1 — every view but a session's — means
     /// "whatever the project's row says", which is what the mirror pushes.
     int                        mVrSsrOverride = -1;
+    float                      mVrRenderScaleOverride = 0.0f;   ///< setVrRenderScaleOverride
     /// @see noteGlobalsPush.
     unsigned long long         mGlobalsPushes = 0;
     /// WHAT THE VR POLICY LAST TOOK AWAY, as one number (looks * 4 + refraction
@@ -8476,6 +8485,11 @@ private:
     Ogre::TextureGpu          *mTexture;
     Ogre::Camera              *mCamera    = nullptr;
     Ogre::CompositorWorkspace *mWorkspace = nullptr;
+    // publishChain's cache: the rows and the key they were read at (the workspace, its generation, the target's size)
+    std::vector<ViewFrames::ChainTarget> mPublishedTargets;
+    unsigned mPublishedRenderW = 0, mPublishedRenderH = 0;
+    const void *mPublishedKeyWs = nullptr;
+    unsigned mPublishedKeyGen = ~0u, mPublishedKeyW = 0, mPublishedKeyH = 0;
     /// View::setAsyncShaders (ASYNC-SHADERS-1): re-applied to every workspace this view builds.
     bool mAsyncShaders = false;
     /// THE CAPTURE's RULE (SHADER-SYSTEM-1 7.1; closeFrameCapture): did this frame issue the armed capture's

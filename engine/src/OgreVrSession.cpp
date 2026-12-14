@@ -1462,6 +1462,7 @@ bool VrSession::create(std::string &reason) {
     // — where this order rebuilds once, into the shape the eyes draw.
     mView->setSampleCount(1u);
     mView->setVrSsrOverride(mConfig.ssr);
+    mView->setVrRenderScaleOverride(mConfig.renderScale);
     {
         PostFxDesc fx;
         fx.hdr = true;

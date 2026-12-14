@@ -260,6 +260,8 @@ struct PublishedFrame {
 /// keyed by the view's NAME (unique among live views): a pointer would dangle in the snapshot for the two frames
 /// after a destroyView.
 struct ViewFrames {
+    /// A PICTURE-SIZED TEXTURE OF THE CHAIN AS OGRE MADE IT (UPSCALER-U1): its name, its own size (a layer's), its layers.
+    struct ChainTarget { std::string name; unsigned width = 0, height = 0, layers = 1; };
     /// THE VIEW'S ID (ENGINE-UPGRADE-U3 stage 3, decision 21): reserved when the engine makes the view, never
     /// reused — a row is found by it, never by name, so a view re-created under the same name has NO row until
     /// its first frame publishes (a reader sees "not yet drawn", never a dead view's picture).
@@ -268,6 +270,10 @@ struct ViewFrames {
     unsigned long long presented = 0;       ///< View::framesPresented (reset when a scene is bound)
     unsigned long long blank = 0;           ///< View::blankFramesPresented
     unsigned           width = 0, height = 0;   ///< the ACHIEVED target size (View::width/height)
+    /// THE 3D FRAME's SIZE (the scene target's own; an eye pair's like width) and the chain's picture-sized textures
+    /// as made (UPSCALER-U1; the law: upscale.target_sizes).
+    unsigned           renderWidth = 0, renderHeight = 0;
+    std::vector<ChainTarget> targets;
     unsigned           sampleCount = 1;     ///< the ACHIEVED MSAA count
     unsigned           pipGeneration = 0;
     unsigned           workspaceGeneration = 0;

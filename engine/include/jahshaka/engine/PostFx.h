@@ -301,6 +301,9 @@ struct PostFxDesc {
     bool  ditherOff = false;
     AaMethod aa = AaMethod::None;   ///< the view's output's AA method (AA-PROFILES-1); SMAA runs AFTER tonemapping
     int   aaQuality = 1;            ///< its quality, the tier's: SMAA's preset 1 Medium (the floor) .. 3 Ultra
+    /// THE INTERNAL RESOLUTION (UPSCALER-U1): the 3D frame at the target's size x this, a side (0.5-1), upscaled to the
+    /// display before the post; 1 = native (no pass). Graph shape. Only a view that runs the post chain honours it.
+    float renderScale = 1.0f;
     /// Screen-space reflections: 0 off, 1 half-resolution rays, 2 full.
     ///
     /// The one reflection source that knows about things that MOVE. A depth +
@@ -525,7 +528,7 @@ struct PostFxDesc {
                ssao == o.ssao &&
                ssaoScale == o.ssaoScale && ssaoPower == o.ssaoPower &&
                ssaoRadius == o.ssaoRadius && ditherOff == o.ditherOff &&
-               aa == o.aa && aaQuality == o.aaQuality &&
+               aa == o.aa && aaQuality == o.aaQuality && renderScale == o.renderScale &&
                ssr == o.ssr &&
                ssrMaxDistance == o.ssrMaxDistance && ssrSteps == o.ssrSteps &&
                ssrMarchPhase == o.ssrMarchPhase &&

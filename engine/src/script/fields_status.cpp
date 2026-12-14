@@ -932,6 +932,17 @@ const Table<PublishedFrame::NodePose> &Record<PublishedFrame::NodePose>::table()
     return t;
 }
 
+const Table<ViewFrames::ChainTarget> &Record<ViewFrames::ChainTarget>::table()
+{
+    static const Table<ViewFrames::ChainTarget> t({
+        JAH_FIELD(ViewFrames::ChainTarget, name),
+        JAH_FIELD(ViewFrames::ChainTarget, width),
+        JAH_FIELD(ViewFrames::ChainTarget, height),
+        JAH_FIELD(ViewFrames::ChainTarget, layers),
+    });
+    return t;
+}
+
 const Table<ViewFrames> &Record<ViewFrames>::table()
 {
     static const Table<ViewFrames> t({
@@ -941,6 +952,9 @@ const Table<ViewFrames> &Record<ViewFrames>::table()
         JAH_FIELD(ViewFrames, blank),
         JAH_FIELD(ViewFrames, width),
         JAH_FIELD(ViewFrames, height),
+        JAH_FIELD(ViewFrames, renderWidth),
+        JAH_FIELD(ViewFrames, renderHeight),
+        JAH_FIELD(ViewFrames, targets),
         JAH_FIELD(ViewFrames, sampleCount),
         JAH_FIELD(ViewFrames, pipGeneration),
         JAH_FIELD(ViewFrames, workspaceGeneration),

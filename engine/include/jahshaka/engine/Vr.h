@@ -475,6 +475,8 @@ struct VrConfig {
     /// can write it, so a machine with no ray queries does not even pay the
     /// prepass and renders exactly what it renders today.
     int ssr = -1;
+    /// `vr.begin({renderScale:s})`'s arm over the project's PostFxDesc::renderScale (0 = follow it; UPSCALER-U1).
+    float renderScale = 0.0f;
     /// THE RUNTIME'S HIDDEN-AREA MESH (lane HAM-1): mask out the corners of
     /// each eye that the headset's own lenses never show, so no shading is
     /// spent on them.

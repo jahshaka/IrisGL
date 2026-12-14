@@ -184,8 +184,16 @@ ChainDesc OgreView::chainDesc() const {
     // The LEVEL COUNT is part of the graph (see ChainDesc::hzbLevels), derived
     // here from the view's achieved size — which is why it is read through
     // width()/height() (the target's real size) and not from mWidth/mHeight.
+    // THE INTERNAL RESOLUTION (UPSCALER-U1; PostFxDesc::renderScale), set before the HZB whose level count it sizes: a
+    // view that runs the post chain honours it (the offscreen early-out's own condition, below); every other draws at 1.
+    d.renderScale = (presentsAsWindow() || mPostFx.allowOffscreen) ? mPostFx.renderScale : 1.0f;
+    unsigned internalW = width(), internalH = height();
+    if (const Ogre::TextureGpu *t = target()) {
+        internalW = chain::internalExtent(t->getWidth(), d.renderScale) * t->getNumSlices();
+        internalH = chain::internalExtent(t->getHeight(), d.renderScale);
+    }
     d.hzb        = mPostFx.hzb;
-    d.hzbLevels  = d.hzb ? hzbLevelsFor(width(), height()) : 0u;
+    d.hzbLevels  = d.hzb ? hzbLevelsFor(internalW, internalH) : 0u;
     d.hzbFarthest = mPostFx.hzbFarthest;
     // THE RADIANCE READBACK (HDR-READBACK-1), before the early-out for the
     // reason `hzb` is: it changes no pixel of the picture a view presents — it
@@ -749,6 +757,7 @@ void OgreView::applyPostFx(const PostFxDesc &pushed) {
     PostFxDesc fx = pushed;
     if (mStereo) {
         applyVrViewPolicy(fx, mVrSsrOverride);
+        if (mVrRenderScaleOverride > 0.0f) fx.renderScale = mVrRenderScaleOverride;   // (the session's arm: no eye gate)
         // WHAT THE POLICY TOOK AWAY IS SAID OUT LOUD, ONCE PER CHANGE. Most of
         // it is invisible to an author — nobody misses an SSAO they never saw
         // in there — but two things are chosen on purpose in the World panel
@@ -1112,6 +1121,12 @@ void OgreView::setVrSsrOverride(int row) {
     if (mStereo) setPostFx(mPostFx);
 }
 
+void OgreView::setVrRenderScaleOverride(float s) {
+    if (mVrRenderScaleOverride == s) return;
+    mVrRenderScaleOverride = s;
+    if (mStereo) setPostFx(mPostFx);   // (setVrSsrOverride's reason)
+}
+
 void OgreView::setStereo(bool on, const std::string &cullCamera) {
     if (mStereo == on && mCullCameraName == cullCamera) return;
     mStereo = on;
@@ -1126,6 +1141,7 @@ void OgreView::setStereo(bool on, const std::string &cullCamera) {
     if (on) {
         PostFxDesc fx = mPostFx;
         applyVrViewPolicy(fx, mVrSsrOverride);
+        if (mVrRenderScaleOverride > 0.0f) fx.renderScale = mVrRenderScaleOverride;
         mPostFx = fx;
     }
     // The flag lives on the pass DEFINITIONS, so this is a definition rebuild
@@ -1811,6 +1827,38 @@ ViewFrames OgreView::published() const {
     const ViewFrames *row = mEngine->published().view(mIdentityId);
     return row ? *row : ViewFrames();
 }   // what draws (the host's wish and the session's cover)
+
+void OgreView::publishChain(ViewFrames &f) {
+    const unsigned gen = workspaceGeneration(), w = width(), h = height();
+    if (mPublishedKeyWs != mWorkspace || mPublishedKeyGen != gen || mPublishedKeyW != w || mPublishedKeyH != h) {
+        mPublishedKeyWs = mWorkspace; mPublishedKeyGen = gen; mPublishedKeyW = w; mPublishedKeyH = h;
+        mPublishedTargets.clear();
+        mPublishedRenderW = w; mPublishedRenderH = h;   // (a chain with no scene target draws the 3D frame on the target)
+        const Ogre::IdString sceneNode(chain::sceneNodeDefName(mWorkspaceDef));
+        const std::vector<const char *> &names = chain::pictureTargetNames();
+        for (Ogre::CompositorNode *n : mWorkspace ? mWorkspace->getNodeSequence() : Ogre::CompositorNodeVec()) {
+            if (!n || n->getName() != sceneNode) continue;
+            for (const auto &td : n->getDefinition()->getLocalTextureDefinitions()) {
+                if (td.width != 0u || td.height != 0u) continue;   // fixed size: no picture
+                Ogre::TextureGpu *t = n->getDefinedTexture(td.getName());
+                if (!t) continue;
+                ViewFrames::ChainTarget c;
+                c.name = td.getName().getFriendlyText();
+                for (const char *k : names)
+                    if (td.getName() == Ogre::IdString(k)) { c.name = k; break; }
+                c.width = t->getWidth();
+                c.height = t->getHeight();
+                c.layers = t->getNumSlices();
+                if (c.name == names.front()) { mPublishedRenderW = c.width * c.layers; mPublishedRenderH = c.height; }
+                mPublishedTargets.push_back(std::move(c));
+            }
+            break;
+        }
+    }
+    f.renderWidth = mPublishedRenderW;
+    f.renderHeight = mPublishedRenderH;
+    f.targets = mPublishedTargets;
+}
 
 // The ACHIEVED size, exactly like sampleCount() reports the achieved sample
 // count: what the render target really is, not what the host asked for. For an
