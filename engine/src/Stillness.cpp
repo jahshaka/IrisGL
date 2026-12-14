@@ -787,6 +787,7 @@ struct StillnessRun::Impl {
 //   + W          the decision's own work: its captures and card-to-card rounds, from the decision to its last GI row
 //   + N + 1      the re-rest after that work, and the hold's own frame
 //   + C, + H     the re-rest's convergence and the hand-over's steps after it (8B: B1's C, B3's H - both measured)
+//   + F + 1 + S  where the reflection traces: its stop windows open only after the SETTLE ARBITER's stage 2, below
 // with N the gather's settle (StillnessFrame::settleFrames) and the due the cards' demand due (the record's period + lag +
 // 1); and W'S PACE: W <= ceil(the work's pages / the tier's indirect pages a frame) + due (the rounds pipelined: one due
 // covers the chain), the pages the frames' own indirect texels relit over a page. A window without a decision derives none.
@@ -843,6 +844,28 @@ void stillnessDeriveLiveness(StillnessWindow &w) {
     for (size_t i = size_t(w.decisionWorkEnd) + 1u; i < n; ++i)
         w.handoverFrames = std::max(w.handoverFrames, int(w.frames[i].handoverM));
     w.holdBound = int(N + due) + int(due) + W + w.convergeFrames + int(N) + w.handoverFrames + 1;
+    // THE REFLECTION AFTER THE GATHER (the settle arbiter, OgreScene::stepSettle): the view holds when the gather AND the
+    // reflection hold (frameDone's held), and the reflection's stop windows are the arbiter's - open only from the frame
+    // after the arbiter read stage 2 (OgreRayQuery.cpp recordReflect: windowOpen = settleStage() >= 2, stepped at the last
+    // publishFrame). So where the reflection traces, three spans follow the gather's hold (the bound above):
+    //  F      the arbiter reads the gather held through its cells' RETIRED clock (OgreScreenProbeGather.cpp
+    //         everyCellHeldOf; readPending), the device's frames in flight after the record's hold, which is dated at
+    //         the GPU frame its clock ran on (applyGatherRest's everyHeld); stage 2's other terms, the history settled and
+    //         the field's write settled, are N past a restart / a write the gather's hold already waited on;
+    //  1      the reflection's record reads the stage the arbiter LAST stepped;
+    //  S      THE REFLECTION's STOP (law 5, jah_reflect_rest.glsl) from that opening: the frames to the first read-back of
+    //         its active count that reads zero (every texel stopped: 0 where none was still converging when it opened;
+    //         at most kReflectRestCap + F by the law).
+    // The screen's own filter (the arbiter's stage 3, the smoothed SMAA's convergence) is NOT a term: it follows the
+    // readers' hold and is not what the door's hold reads.
+    if (w.reflHoldFrame >= 0 && w.holdFrame >= 1) {
+        int open = -1;
+        for (int i = w.holdFrame; i >= 1 && w.frames[size_t(i) - 1u].settleStage >= 2u; --i) open = i;
+        int stop = -1;
+        for (int k = open; k >= 0 && k < int(n) && stop < 0; ++k)
+            if (w.frames[size_t(k)].reflRestActive == 0) stop = k;
+        w.holdBound += int(d.framesInFlight) + 1 + (stop >= 0 ? stop - open : 0);
+    }
     const double page = double(d.cardsPageSize) * double(d.cardsPageSize);
     const double P = page > 0.0 ? double(d.cardsIndirectTexels) / page : 0.0;
     for (int i = w.decisionFrame; i <= w.decisionWorkEnd; ++i) {
