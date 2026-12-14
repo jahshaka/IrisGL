@@ -34,6 +34,7 @@ void refuseMaterial(ReferenceTables &t, const ReferenceMaterialIn &m, size_t i)
     const PbrParams &p = m.params;
     if (p.shadingModel == ShadingModel::Unlit) refuse(t, ReferenceRefusal::Unlit, i);
     if (p.shadingModel == ShadingModel::Distortion) refuse(t, ReferenceRefusal::Distortion, i);
+    if (m.customPiece) refuse(t, ReferenceRefusal::CustomPiece, i);
     switch (p.alphaMode) {
     case PbrAlphaMode::Opaque:     break;
     case PbrAlphaMode::Cutout:     refuse(t, ReferenceRefusal::CutoutNotYet, i); break;
@@ -133,7 +134,12 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
         const ReferenceInstanceIn &n = scene.instances[i];
         if (n.material >= scene.materials.size()) continue;   // the walk never hands one; nothing to read
         if (n.slot >= t.slots.size()) t.slots.resize(size_t(n.slot) + 1, kReferenceNoRow);
-        t.slots[n.slot] = n.material;
+        // the cull as the raster resolves it: Material -> Back (OgreScene::resolveCull)
+        const uint32_t cull = n.cull == FaceCull::Front      ? kReferenceCullFront
+                              : n.cull == FaceCull::TwoSided ? kReferenceCullTwoSided
+                                                             : kReferenceCullBack;
+        t.slots[n.slot] = (n.material & kReferenceSlotRowMask) | (cull << kReferenceSlotCullShift);
+        if (!n.traced) refuse(t, ReferenceRefusal::DrawnNotTraced, i);
         const ReferenceMaterialIn &m = scene.materials[n.material];
         if (m.texture[size_t(PbrTextureSlot::Normal)] != 0 && !n.meshHasTangents)
             refuse(t, ReferenceRefusal::NormalMapWithoutTangents, i);
@@ -156,8 +162,15 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
         t.lights.push_back(lightRow(l));
     }
 
+    // THE CONSTANT SKY: the ambient when it is uniform (only the constant term), the radiance its sh[0..2] hold.
+    bool uniform = true;
+    for (size_t k = 3; k < 27; ++k) uniform = uniform && scene.ambientSh[k] == 0.0f;
+    if (uniform) for (size_t c = 0; c < 3; ++c) t.sky[c] = scene.ambientSh[c];
+    else refuse(t, ReferenceRefusal::AmbientNotUniform, 0);
+    if (scene.skyDrawn) refuse(t, ReferenceRefusal::SkyNotYet, 0);
     if (scene.fog) refuse(t, ReferenceRefusal::Fog, 0);
     if (scene.particles) refuse(t, ReferenceRefusal::Particles, 0);
+    if (scene.billboards) refuse(t, ReferenceRefusal::Billboards, 0);
     if (scene.decals) refuse(t, ReferenceRefusal::Decals, 0);
     return t;
 }

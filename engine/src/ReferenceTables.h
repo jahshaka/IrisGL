@@ -19,22 +19,33 @@ constexpr uint32_t kReferenceMaxLights = 64;
 constexpr uint32_t kReferenceNoTexture = 0xFFu;   ///< a row's texture byte for "none"
 constexpr uint32_t kReferenceNoRow = 0xFFFFFFFFu; ///< a slot no traced instance holds
 
-/// A MATERIAL as the raster has it: its parameters and the TextureId bound in each slot (0 = none).
+/// A MATERIAL as the raster has it: its parameters, the TextureId bound in each slot (0 = none) and whether a custom
+/// shader piece is bound at any stage (Scene::setMaterialCustomPiece: it rewrites the surface, moves vertices or adds
+/// its own emission - refused).
 struct ReferenceMaterialIn {
     PbrParams params;
     uint32_t texture[size_t(PbrTextureSlot::Count)] = {};
+    bool customPiece = false;
 };
 
-/// A TRACED INSTANCE: its TLAS custom index (the GPU scene slot, rq_tlas_write.comp), the material it wears (an index
+/// A DRAWN INSTANCE: its TLAS custom index (the GPU scene slot, rq_tlas_write.comp), the material it wears (an index
 /// into ReferenceSceneIn::materials: a node renders one mesh with one material, Engine.h attachMesh), whether its mesh
-/// carries QTangents, whether it casts a shadow (Scene::setNodeCastShadow) and its lighting channels
-/// (Scene::setNodeLightMask). No face cull: every instance is traced from both sides (rq_tlas_write.comp's
-/// TRIANGLE_FACING_CULL_DISABLE), and the reference follows the TLAS's surfaces.
+/// carries QTangents, whether it casts a shadow (Scene::setNodeCastShadow), its lighting channels
+/// (Scene::setNodeLightMask), whether it is in the acceleration structure (the GPU scene's kGpuRayTraced: a backdrop or
+/// a rigged item before its skin cache is drawn and not traced - refused) and its FACE CULL (Scene::setNodeFaceCull).
+/// THE FACE CULL IS THE REFERENCE's LAW AT THE PRIMARY VERTEX ONLY (the lead's ruling, 2026-12-14): resolved as the
+/// raster resolves it (Material -> Back, OgreScene::resolveCull), it rides the slot's word; at the camera's vertex the
+/// kernel draws exactly what the raster draws - a culled face is passed through to what lies behind it, a drawn back
+/// face is lit as seen; at every later vertex the geometry blocks from both sides (the TLAS's own answer, its
+/// TRIANGLE_FACING_CULL_DISABLE). Why: the reference must equal the raster where the eye looks, and the cull is a choice
+/// of what the camera sees; a path's bounce follows the geometry, which stops light whichever way it faces.
 struct ReferenceInstanceIn {
     uint32_t slot = 0;
     uint32_t material = 0;
     bool meshHasTangents = false;
     bool castShadows = true;
+    bool traced = true;
+    FaceCull cull = FaceCull::Material;
     uint32_t lightMask = 0xFFFFFFFFu;
 };
 
@@ -56,16 +67,43 @@ struct ReferenceLightIn {
     uint32_t lightMask = 0xFFFFFFFFu;
 };
 
+/// THE SCENE's FACTS beside its objects: the AMBIENT as the 9 x 3 spherical harmonics the raster applies
+/// (Scene::setAmbientSh's layout and unit: a uniform environment of radiance L is sh[0..2] = L, the rest zero) - the
+/// reference's constant sky; whether a sky or a dome is drawn (Scene::setSky, Scene::setEnvironment); fog (distance or
+/// height: Scene::setFog, Scene::setHeightFog), particles, billboards and decals not on a helper node.
 struct ReferenceSceneIn {
     std::vector<ReferenceMaterialIn> materials;
     std::vector<ReferenceInstanceIn> instances;
     std::vector<ReferenceLightIn> lights;
-    bool fog = false, particles = false, decals = false;
+    float ambientSh[27] = {};
+    bool skyDrawn = false;
+    bool fog = false, particles = false, billboards = false, decals = false;
 };
+
+/// WHAT THE TABLES NEITHER READ NOR REFUSE, because it is NOT A PROPERTY OF LIGHT TRANSPORT (the sweep of the public
+/// API, 2026-12-14; spikes/photon-s0a/REPORT.md holds the table):
+/// - the GEOMETRY and its pose (setNodeTransform, setNodeParent, attachMesh, updateMeshVertices, the skeleton verbs):
+///   the shared TLAS the kernel traces, near copy level 0 with a rigged slot's skin cache (rq_tlas_write.comp);
+/// - the raster's LEVEL CHOICE (setLodBias, setPixelTolerance): an approximation of that level-0 geometry;
+/// - EVERY ESTIMATOR's SETTING (setGlobalIllumination, setGiTuning, setGatherTuning, setGiPlacementPin, setSunContact,
+///   the Atom and Photon switches, setPlanarReflections / setNodePlanarReflector, setShadowSettings, the shadow-map
+///   filter, resolution and budget, View::setShadows, setNodeMovable, setReflectionFogEnabled under refused fog): the
+///   reference is the truth those estimate;
+/// - EDITOR FURNITURE (setNodeHelper, setNodeVrHelper, the VR proxy / ray / hand nodes, setGrid, setNodeDrawOrder's
+///   on-top parts): never traced, and drawn only by a view that opens a helper channel - a picture judged against the
+///   reference opens neither, as a screenshot's offscreen view does (a backdrop, which every view draws, is refused as
+///   drawn-not-traced; an unlit, outline or line material off a helper is refused as Unlit);
+/// - THE POST CHAIN AND THE VIEW's DISPLAY (setPostFx, setOverlay, setPip, setSampleCount, exposure): after or beside
+///   the linear radiance View::readPixelsHdr reads; setShaderTime: a clock read only by the refused custom pieces, uv
+///   velocity and fog; setAsyncShaders: a placeholder while a shader compiles, never a material;
+/// - THE VIEW's CAMERA AND CLEAR COLOUR (setCamera, setCameraNode, setBackground, the VR eyes): the question's, read by
+///   Scene::reference (S0 a3), not the scene's tables.
 
 /// ONE MATERIAL ROW, six vec4 (rq_reference.comp reads the same layout). The kernel's surface: diffuse colour
 /// albedo x (1 - metalness), F0 = mix(f0, albedo, metalness), the lobe x specular (kS), alpha = max(roughness^2, 0.001)
-/// (the fork's 800.PixelShader_piece_ps.any:354-362, :392-396; JahBrdf). `f0` is the dielectric F0: the metallic
+/// (the fork's 800.PixelShader_piece_ps.any:354-362, :392-396; JahBrdf). `albedo` is a REFLECTANCE (unitless, PbrParams
+/// as is): the kernel's Lambert kD is albedo x (1 - metalness) / pi (Ogre's datablock stores it pre-divided:
+/// HlmsPbsDatablock::setDiffuse). `f0` is the dielectric F0: the metallic
 /// workflow's constant 0.04, or SpecularAsFresnel's resolved F0 with metalness 0 (that workflow never lerps).
 struct ReferenceMaterialRow {
     float albedo[3] = {}; float metalness = 0.0f;
@@ -94,11 +132,18 @@ struct ReferenceLightRow {
 };
 static_assert(sizeof(ReferenceLightRow) == 64, "four vec4");
 
+/// A SLOT's WORD: its material row in the low 30 bits (a scene's materials are Ogre datablocks, counted far below
+/// 2^30) and its resolved face cull above them; kReferenceNoRow for a slot no drawn instance holds.
+constexpr uint32_t kReferenceSlotRowMask = 0x3FFFFFFFu;
+constexpr uint32_t kReferenceSlotCullShift = 30u;
+constexpr uint32_t kReferenceCullBack = 0u, kReferenceCullFront = 1u, kReferenceCullTwoSided = 2u;
+
 struct ReferenceTables {
     std::vector<ReferenceMaterialRow> materials;   ///< one per input material, in its order
-    std::vector<uint32_t> slots;                   ///< indexed by slot: its material row; kReferenceNoRow none
+    std::vector<uint32_t> slots;                   ///< indexed by slot: its word (above); kReferenceNoRow none
     std::vector<ReferenceLightRow> lights;         ///< one per input light, in its order
     std::vector<uint32_t> textures;                ///< the TextureId at each binding, first use first
+    float sky[3] = {0.0f, 0.0f, 0.0f};             ///< the constant sky's radiance: the uniform ambient's sh[0..2]
     std::vector<ReferenceRefused> refusals;        ///< empty = the scene is evaluated exactly
 };
 

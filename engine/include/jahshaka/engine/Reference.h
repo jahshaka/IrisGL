@@ -9,14 +9,14 @@ namespace jahshaka { namespace engine {
 
 /// WHAT THE REFERENCE REFUSES, BY NAME. It never approximates: a scene holding anything it cannot evaluate exactly is
 /// refused and the answer names each cause (referenceRefusalName). The list shrinks only when a stage needs an entry; the
-/// two "not yet" entries are the S0 a4 sub-step's (textures with their cut-outs, the rect lamps), deleted there.
+/// "not yet" entries are the S0 a4 sub-step's (textures with their cut-outs, the rect lamps, the sky), deleted there.
 enum class ReferenceRefusal : uint8_t {
     AlphaBlend, AlphaGlass, AlphaAdditive, AlphaModulate, AlphaRefractive,
-    ClearCoat, DetailLayer, UvVelocity, SpecularWorkflow, Unlit, Distortion,
+    ClearCoat, DetailLayer, UvVelocity, SpecularWorkflow, Unlit, Distortion, CustomPiece,
     NormalMapWithoutTangents, ReflectionCubemap, EmissiveAsLightmap, ReceiveShadowsOff, ObjectCastsNoShadow,
-    TextureNotYet, CutoutNotYet, TooManyTextures,
+    DrawnNotTraced, TextureNotYet, CutoutNotYet, TooManyTextures,
     TooManyLights, AreaLightNotYet, IesProfile, LightChannels, LightSpecularColour, LightCastsNoShadow,
-    Fog, Particles, Decals,
+    SkyNotYet, AmbientNotUniform, Fog, Particles, Billboards, Decals,
     Count
 };
 
@@ -34,11 +34,13 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::SpecularWorkflow:         return "Specular workflow";
     case ReferenceRefusal::Unlit:                    return "Unlit shading model";
     case ReferenceRefusal::Distortion:               return "Distortion shading model";
+    case ReferenceRefusal::CustomPiece:              return "custom shader piece";
     case ReferenceRefusal::NormalMapWithoutTangents: return "normal map on a mesh without QTangents";
     case ReferenceRefusal::ReflectionCubemap:        return "per-material reflection cubemap";
     case ReferenceRefusal::EmissiveAsLightmap:       return "emissive map as a lightmap";
     case ReferenceRefusal::ReceiveShadowsOff:        return "receive shadows off";
     case ReferenceRefusal::ObjectCastsNoShadow:      return "object casts no shadow";
+    case ReferenceRefusal::DrawnNotTraced:           return "object drawn but not traced";
     case ReferenceRefusal::TextureNotYet:            return "texture map (read from S0 a4)";
     case ReferenceRefusal::CutoutNotYet:             return "alpha mode Cutout (read from S0 a4)";
     case ReferenceRefusal::TooManyTextures:          return "more than 32 textures";
@@ -48,8 +50,11 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::LightChannels:            return "light channels";
     case ReferenceRefusal::LightSpecularColour:      return "light specular colour differs from its diffuse colour";
     case ReferenceRefusal::LightCastsNoShadow:       return "light casts no shadow";
+    case ReferenceRefusal::SkyNotYet:                return "a drawn sky or a dome (read from S0 a4)";
+    case ReferenceRefusal::AmbientNotUniform:        return "ambient light not uniform (read from S0 a4)";
     case ReferenceRefusal::Fog:                      return "fog";
     case ReferenceRefusal::Particles:                return "particles";
+    case ReferenceRefusal::Billboards:               return "billboards";
     case ReferenceRefusal::Decals:                   return "decals";
     case ReferenceRefusal::Count:                    break;
     }
