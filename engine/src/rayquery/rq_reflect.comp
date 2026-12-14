@@ -1111,12 +1111,18 @@ void reflectSampleAt( JahReflectTexel x, EyeImage thisEye, EyeImage before, ivec
 			// (C2's lobe against a trace texel at the hit's image, for the memory's composed lobe: jahReflectHitDraw)
 			const float hitEye = length( world - thisEye.camPos ) + t;
 			const float hitTexel = length( thisEye.rayDown ) / max( p.resolution.y, 1.0 );
+			// THE HIT READ's FOOTPRINT (MIRROR-M2, DECISION-flat-mirror-decode.md ADDENDUM 5 (a)): the sample's spacing over
+			// the lobe, never finer than the trace texel's own image at the hit (this eye's pixel angle over the unfolded
+			// path, perspective; the image plane's texel, orthographic: jahReflectFootprint's form) - rq_glass_escape.comp's
+			// law. A sharp lobe alone reads 0 at any distance, so the hit read's weight p (jahHitDecodeShare) took 1 on every
+			// mirror pixel: a shadow ray a lamp where the card texel is already under the pixel and the card resolves it.
+			const float hitFoot = max( reflectFootprint( lobeAlpha, t ), thisEye.perspective > 0.5 ? hitEye * hitTexel : hitTexel );
 			if( !decodeAlways )
 			{
 				jahHitTracedLobe = c2;
 				jahCardPickCut = vec3( 0.0 );
-				traced = jahHitRadianceStore( recFar ? 0xFFFFFFFFu : recSlot, origin + L * t, hitN, L,
-												reflectFootprint( lobeAlpha, t ), centre, ok, photonSource );
+				traced = jahHitRadianceStore( recFar ? 0xFFFFFFFFu : recSlot, origin + L * t, hitN, L, hitFoot, centre, ok,
+												photonSource );
 				o.cut = jahCardPickCut;   // (THE PICK: the store's lobe share C2 replaces, left out of `traced`)
 				// ONE EMISSION ON BOTH STRATEGIES (REFLECT-ESTIMATOR-1 ruling 11'): where the pick covers this direction its
 				// NEE reads the MATERIAL's emission (jahNeeEmission), so a card-answered hit's emitted part - the card's
