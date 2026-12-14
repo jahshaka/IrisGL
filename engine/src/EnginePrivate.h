@@ -2184,7 +2184,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(AheadPassOff, "shaders.aheadPassOff") /* no ahead pass and no request-only hit decode while a ray route is pending: the measuring arm of P3 (a test door, gi.route_landing) */ \
     X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */ \
     X(ReflectHandover, "reflect.handover") /* the perceptual roughness where the traced reflection hands the lobe to the gather's (kRayReflectHandover shipped) */ \
-    X(GatherNoAnswerOff, "gather.noAnswerOff") /* the integrate's no-answer path off (FRAME-ARMS, a measuring arm) */
+    X(GatherNoAnswerOff, "gather.noAnswerOff") /* the integrate's no-answer path off (FRAME-ARMS, a measuring arm) */ \
+    X(GatherRoughOff, "gather.roughOff") /* the integrate's rough-specular lobe off at every tier (FRAME-ARMS, a measuring arm) */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,

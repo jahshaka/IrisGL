@@ -126,7 +126,7 @@ public:
     virtual uint32_t gatherFramesInFlight() const = 0;
     /// The measurement arm "gather.temporal" (lane TEST-1): the pixel history on.
     virtual bool gatherTemporalArm() const = 0;
-    /// The measuring arms of the integrate (FRAME-ARMS): bit 0 "gather.noAnswerOff".
+    /// The measuring arms of the integrate (FRAME-ARMS): bit 0 "gather.noAnswerOff", bit 1 "gather.roughOff".
     virtual unsigned gatherIntegrateArms() const = 0;
     /// The measurement arm "gather.decodeHits" (SPECKLE-FIX-1): every hit decoded.
     virtual bool gatherDecodeHitsArm() const = 0;
