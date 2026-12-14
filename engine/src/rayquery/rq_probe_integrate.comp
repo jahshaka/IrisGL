@@ -403,12 +403,16 @@ vec3 unpackRgbShared( uint w )
 	return vec3( float( w & 511u ), float( ( w >> 9u ) & 511u ), float( ( w >> 18u ) & 511u ) ) * scale;
 }
 
+#define JAH_ARM_SH_CONST ( ( uint( p.hits.w + 0.5 ) & 8u ) != 0u )
 /// E/pi of probe `i` at the unit normal n, reading only the vec4s of the SH
 /// the bands need straight from the buffer (4 bands = three vec4, 9 = seven):
 /// the record is 160 bytes and the integrate's memory traffic is the price the
 /// SH9 record was measured at (PHOTON-GATHER-1b item 3).
 vec3 shEvalAt( uint i, vec3 n, int bands )
 {
+	// (THE MEASURING ARM "gather.shConst", FRAME-ARMS (d): a constant, no record read and no basis)
+	if( JAH_ARM_SH_CONST )
+		return vec3( 0.5 );
 	float y[9];
 	jahShBasis9( n, y );
 	// coefficient k at the record's flat floats 3k..3k+2, read by literal swizzles in k's order (DYN-INDEX-1: no local
@@ -1264,7 +1268,10 @@ void main()
 		for( int t = 0; t < nTap; ++t )
 		{
 			sum += shEvalAt( jahTapIdx( tapIdx, t ), pixelNormal, bands ) * jahTapW( tapW, t );
-			skySum += records.r[jahTapIdx( tapIdx, t )].sh[6].w * jahTapW( tapW, t );
+			float skyTap = 0.5;   // (the arm gather.shConst: the record's sh[6] not read; a branch, never a select)
+			if( !JAH_ARM_SH_CONST )
+				skyTap = records.r[jahTapIdx( tapIdx, t )].sh[6].w;
+			skySum += skyTap * jahTapW( tapW, t );
 			movingSum += probeMovingOf( jahTapIdx( tapIdx, t ) ) * jahTapW( tapW, t );
 			wsum += jahTapW( tapW, t );
 		}

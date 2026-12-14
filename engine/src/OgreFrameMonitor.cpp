@@ -1833,6 +1833,10 @@ constexpr ArmDef kArms[] = {
       "A MEASURING ARM (FRAME-ARMS (c), the frame law's REVISION 4 (i)): 1 = every depth walk of the probe integrate "
       "(seenAlongSurface) answers seen without walking - no reprojection, no depth fetch. Never shipped; the picture "
       "is not judged. 0 = shipped." },
+    { ArmId::GatherShConst, 0.0, 0.0, 1.0,
+      "A MEASURING ARM (FRAME-ARMS (d), the frame law's REVISION 4 (ii)): 1 = the probe integrate's SH read (shEvalAt) "
+      "answers a constant, and the bilinear four's sky share a constant - no SH record fetch, no basis. Never shipped; "
+      "the picture is not judged. 0 = shipped." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");
