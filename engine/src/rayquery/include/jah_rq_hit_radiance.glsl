@@ -128,6 +128,23 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 	vec4 metal;
 	if( !jahHitMaterial( footprint, albedo, emissive, roughness, metal ) )
 		return store;
+	// EACH ANSWER WHERE IT IS THE FINER ONE (the lead's ruling, 2026-12-14; PREMISE FALSE, the design's: a ray shader's "own
+	// material" at the hit is the voxel material POOL, every map at 64 x 64 a slice - jahHitMaterialTexel - not the map the
+	// raster and the card's capture read): the card's kD is a capture of the full map at the card's texel, so where the
+	// pool's texel is coarser than the card's the card's kD is the truer one, and re-modulating by the pool's would blur
+	// detail the card holds (an 8 m checker floor: the pool's 12.5 cm texel against the card's 1.56 cm, every line ~8 px
+	// wide in a mirror). So p is the ramp of the COARSER of the ray's footprint and the pool's texel against the card's
+	// texel: a constant material (texel 0) keeps the footprint's p - what the hit read resolves finer than the card is then
+	// its own direct light (a lamp's shadow edge, by its own shadow ray) and a card's rim texel; a map read at its mean (no
+	// UV) gives p 0. jahHitDecodeShare is non-increasing in its footprint, so this p is never above the first.
+#ifndef JAH_HIT_LOBE_INTEGRAL
+	if( source == 1u )
+	{
+		atHit = JAH_HIT_DECODE_SCALE * jahHitDecodeShare( max( footprint, jahHitMaterialTexel ), jahCardPickTexel );
+		if( !( atHit > 0.0 ) )
+			return card;
+	}
+#endif
 	const vec3 N = normalize( hitNormal ), V = -normalize( dir );
 	const vec3 lit = jahHitDirect( hitPos, N, V, albedo, roughness, metal ) + emissive;
 	if( source == 2u )

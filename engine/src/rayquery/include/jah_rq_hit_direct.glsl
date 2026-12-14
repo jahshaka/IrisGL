@@ -157,8 +157,14 @@ JahHitSurface jahHitSurf = JahHitSurface( 0u, 0u, 0u, vec2( 0.0 ), mat4x3( 1.0 )
 /// workflow (PHOTON-4), its F0 x kS (( 0.04 + metalness x max( b - 0.04, 0 ) + ( f - 0.04 ) ) x kS, f the
 /// specular workflows' untinted Fresnel - a dielectric's too) and Fresnel-90 weight kS - the voxeliser's
 /// split (Voxelizer_piece_cs.any, METAL-BOUNCE-1, ENGINE-POLISH-PHOTON-1 stage 2).
+/// ...and THE WORLD SIZE OF ONE TEXEL OF THE MAP IT READ, metres (0 = no map: a constant material, exact at any size; 3e38 =
+/// a map read at its mean, no UV): the pool holds every material's map at 64 x 64 a slice (PhotonVoxelMaterial.cpp
+/// resizeTexturePool), so a ray's "own material" resolves no detail finer than this - the hit read weighs by it
+/// (jah_rq_hit_radiance.glsl jahHitStoreRead).
+float jahHitMaterialTexel = 0.0;
 bool jahHitMaterial( float footprint, out vec3 albedo, out vec3 emissive, out float roughness, out vec4 metal )
 {
+	jahHitMaterialTexel = 0.0;
 	albedo = vec3( 0.0 );
 	emissive = vec3( 0.0 );
 	roughness = 1.0;
@@ -190,6 +196,7 @@ bool jahHitMaterial( float footprint, out vec3 albedo, out vec3 emissive, out fl
 		// coarsest level, its mean.
 		vec2 uv = vec2( 0.0 );
 		float lod = 64.0;
+		jahHitMaterialTexel = 3.0e38;
 		if( !jahHitSurf.far && jahHitSurf.slot < JAH_GEOM_SLOTS && JAH_GEOM_ROW_OF( jahHitSurf.slot ) != 0xFFFFFFFFu )
 		{
 			const uint r = JAH_GEOM_ROW_OF( jahHitSurf.slot ) + jahHitSurf.geom;
@@ -216,6 +223,7 @@ bool jahHitMaterial( float footprint, out vec3 albedo, out vec3 emissive, out fl
 				const float worldArea = length( cross( w[1] - w[0], w[2] - w[0] ) );
 				const float texelsPerMetre = sqrt( uvArea / max( worldArea, 1e-12 ) );
 				lod = log2( max( footprint * texelsPerMetre, 1.0 ) );
+				jahHitMaterialTexel = texelsPerMetre > 0.0 ? 1.0 / texelsPerMetre : 3.0e38;
 			}
 		}
 		lod = min( lod, float( textureQueryLevels( jahHitPool ) - 1 ) );
