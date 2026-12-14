@@ -13291,8 +13291,8 @@ bool RayQueryTier::prepareHitList(const ReflectPassListener *key, OgreView *view
     // (a stereo view's width() is its eye PAIR's: both eyes append to this one list)
     hv.eyes = view->stereo() ? 2u : 1u;
     hv.photonTerm = view->chainPhotonTerm();
-    hv.eyeWidth = view->width() / hv.eyes;
-    hv.eyeHeight = view->height();
+    hv.eyeWidth = view->renderWidth() / hv.eyes;   // (the 3D frame the rays are traced for: the internal size)
+    hv.eyeHeight = view->renderHeight();
     readHitCounters(hv);
     const Ogre::CompositorNode *node = pass->getParentNode();
     if (!node) return false;

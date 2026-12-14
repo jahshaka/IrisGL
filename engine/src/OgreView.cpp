@@ -83,7 +83,7 @@ OgreView::OgreView(HostShell, Ogre::Root *root, const std::string &name, unsigne
 // asks for it (the growth, OgreView::sizeHitList, is the ray tier's, OgreRayQuery.cpp).
 unsigned OgreView::hitListCreateRows() const {
     const unsigned long long records =
-        (unsigned long long)std::ceil(double(kHitListCreateShare) * double(width()) * double(height()));
+        (unsigned long long)std::ceil(double(kHitListCreateShare) * double(renderWidth()) * double(renderHeight()));
     return unsigned(std::max<unsigned long long>((records + kHitListWidth - 1u) / kHitListWidth, 1u));
 }
 
@@ -108,6 +108,7 @@ void OgreView::buildChain() {
     mChainProbeGather = chainDesc().probeGather;
     mChainPhotonTerm = chainDesc().photonTerm;
     mChainHitListRows = chainDesc().hitListRows;
+    mChainRenderScale = chainDesc().renderScale;
 }
 
 /// How many mip levels a `w x h` closest-depth pyramid has: down to 1x1, the
@@ -1781,6 +1782,7 @@ void OgreView::rebuildDetachedWorkspaceDef() {
     mChainProbeGather = chainDesc().probeGather;
     mChainPhotonTerm = chainDesc().photonTerm;
     mChainHitListRows = chainDesc().hitListRows;
+    mChainRenderScale = chainDesc().renderScale;
 }
 
 bool OgreView::dropWorkspaceForShadowRebuild() {
@@ -1828,6 +1830,14 @@ unsigned OgreView::height() const {
     Ogre::TextureGpu *t = target();
     return t ? t->getHeight() : mHeight;
 }
+unsigned OgreView::renderWidth() const {
+    Ogre::TextureGpu *t = target();
+    return t ? chain::internalExtent(t->getWidth(), mChainRenderScale) * t->getNumSlices() : mWidth;
+}
+unsigned OgreView::renderHeight() const {
+    Ogre::TextureGpu *t = target();
+    return t ? chain::internalExtent(t->getHeight(), mChainRenderScale) : mHeight;
+}
 
 void OgreView::resize(unsigned w, unsigned h) {
     if (!w || !h) return;
@@ -1843,14 +1853,14 @@ void OgreView::resize(unsigned w, unsigned h) {
             // the "viewport stops presenting after a dock-open resize" defect).
             mPendingW = w; mPendingH = h;
         } else {
-            const unsigned hzbBefore = mPostFx.hzb ? hzbLevelsFor(width(), height()) : 0u;
+            const unsigned hzbBefore = mPostFx.hzb ? hzbLevelsFor(renderWidth(), renderHeight()) : 0u;
             rebuildRtt(w, h);   // an RTT cannot be resized in place
             mWidth = w; mHeight = h;
             // THE HZB'S LEVEL COUNT IS GRAPH SHAPE (ChainDesc::hzbLevels): the
             // compositor resizes a factor-sized texture without rebuilding the
             // node, so a size change that changes the mip count would leave
             // compute passes addressing levels that no longer exist.
-            if (mPostFx.hzb && hzbLevelsFor(width(), height()) != hzbBefore)
+            if (mPostFx.hzb && hzbLevelsFor(renderWidth(), renderHeight()) != hzbBefore)
                 rebuildWorkspaceDef();
         }
     } JAH_CATCH(mError, );
@@ -2050,9 +2060,9 @@ void OgreView::applyPendingResize() {
     // the graph, so a size change that moves it rebuilds the chain — the view's own
     // (PostFxDesc::hzb); the id pass's occlusion builds whatever levels the texture has
     // and is no graph change.
-    const unsigned hzbBefore = mPostFx.hzb ? hzbLevelsFor(width(), height()) : 0u;
+    const unsigned hzbBefore = mPostFx.hzb ? hzbLevelsFor(renderWidth(), renderHeight()) : 0u;
     applyPendingResizeImpl();
-    if (mPostFx.hzb && hzbLevelsFor(width(), height()) != hzbBefore)
+    if (mPostFx.hzb && hzbLevelsFor(renderWidth(), renderHeight()) != hzbBefore)
         rebuildWorkspaceDef();
 }
 
@@ -2168,7 +2178,7 @@ void OgreView::noteGiCamera() {
         // extents (PHOTON-7 stage 10-3, F2: a resize moves what the rays can hit).
         GiEyePose eyes[2];
         unsigned eyeCount = 0u;
-        const float rows = float(std::max(1u, height()));
+        const float rows = float(std::max(1u, renderHeight()));   // (a pixel of the 3D frame: the internal size)
         if (const StereoEyeBasis *se = mStereo ? stereoEyes() : nullptr) {
             for (unsigned k = 0; k < 2u; ++k) {
                 eyes[k].position = se[k].position;

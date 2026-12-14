@@ -1353,6 +1353,10 @@ struct ChainDesc {
     ImageGrade image;
     bool  ssao = false;
     float ssaoScale = 1.0f;         ///< AO buffer resolution factor (0.5 or 1.0)
+    /// THE INTERNAL RESOLUTION (UPSCALER-U1; PostFxDesc::renderScale): the 3D frame's targets at the target's size times
+    /// this, a side. Graph shape (the factor is in the texture definitions), so a change rebuilds the chain and every
+    /// per-view history restarts. 1 = native: no internal target is scaled and no upscale pass exists.
+    float renderScale = 1.0f;
     float ssaoPower = 1.5f;
     float ssaoRadius = 2.0f;
     /// THE DITHER'S OFF SWITCH, AND IT IS A DIAGNOSTIC, NOT A DIAL (lane
@@ -1756,6 +1760,10 @@ void buildBlank(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
 /// The inner rectangle for a letterboxed view: the largest `aspect`-shaped
 /// rectangle centred in a target of `targetAspect`. Normalised coordinates.
 void letterboxRect(float aspect, float targetAspect, float inner[4]);
+/// THE INTERNAL EXTENT of a display extent at render scale `s` (UPSCALER-U1): Ogre's own arithmetic for a texture
+/// sized by a factor (TextureDefinitionBase::setupTexture, OgreTextureDefinition.cpp:363: ceilf(extent x factor)), so
+/// a size known BEFORE the chain exists (the HZB's level count is graph shape) is the size its targets will have.
+unsigned internalExtent(unsigned display, float s);
 /// Removes the workspace definition and every node definition in `nodeDefs`
 /// (which is cleared). Safe when nothing was built.
 void destroy(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
@@ -8131,6 +8139,12 @@ public:
     bool isEnabled() const override;
     unsigned width()  const;
     unsigned height() const;
+    /// THE 3D FRAME's SIZE (UPSCALER-U1): what the scene passes, the prepass, the HZB and every ray / gather / card
+    /// host draw and size their work at - the target's size at the BUILT chain's render scale (chain::internalExtent;
+    /// a stereo view's, like width(), its eye pair's). width()/height() stay the DISPLAY's: the target, the post after
+    /// the upscale, the overlays, a pick ray's aspect.
+    unsigned renderWidth()  const;
+    unsigned renderHeight() const;
     /// The presenting window, or null for an offscreen view. The engine needs
     /// it for the one decision that is process-wide but lives on the window:
     /// vsync (Engine::setVsync).
@@ -8608,6 +8622,7 @@ private:
     /// a frame with the scene's other shape terms (sceneShapeMoved).
     bool                       mChainProbeGather = false;
     bool                       mChainPhotonTerm = false;   ///< ChainDesc::photonTerm as the definition was built
+    float                      mChainRenderScale = 1.0f;   ///< ChainDesc::renderScale as the definition was built
     unsigned                   mChainHitListRows = 0u;     ///< ChainDesc::hitListRows as the definition was built
     /// THE HIT LIST'S SIZE (sizeHitList, kHitListWidth): the rows the list holds (0 until the first sizeHitList reads the
     /// built list; a graph is built at max(this, hitListCreateRows())). Never decreases WITHIN A SCENE; 0 again at

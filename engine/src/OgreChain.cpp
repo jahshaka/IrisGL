@@ -715,7 +715,7 @@ bool ChainDesc::sameShape(const ChainDesc &a, const ChainDesc &b) {
            a.shadows == b.shadows && a.hdr == b.hdr && a.bloom == b.bloom &&
            a.tonemapFixed == b.tonemapFixed &&
            a.letterbox == b.letterbox &&
-           a.ssao == b.ssao && a.ssaoScale == b.ssaoScale &&
+           a.ssao == b.ssao && a.ssaoScale == b.ssaoScale && a.renderScale == b.renderScale &&
            a.aa == b.aa && (a.aa == AaMethod::None || a.aaQuality == b.aaQuality) && a.samples == b.samples &&
            a.ssr == b.ssr &&
            a.rayReflect == b.rayReflect && a.hitDecode == b.hitDecode &&
@@ -739,6 +739,11 @@ bool ChainDesc::sameShape(const ChainDesc &a, const ChainDesc &b) {
 }
 
 namespace chain {
+
+unsigned internalExtent(unsigned display, float s) {
+    if (!(s < 1.0f)) return display;
+    return static_cast<unsigned>(std::ceil(float(display) * s));   // (setupTexture's ceilf, on the same float factor)
+}
 
 // ---------------------------------------------------------------------------
 void letterboxRect(float aspect, float targetAspect, float inner[4]) {
@@ -4463,8 +4468,8 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     // same view — but steps nothing: no push counted.
     if (mView->isCaptureWorkspace(ws)) {
         const ChainDesc desc = mView->chainDesc();
-        applyViewGlobals(mRoot, mView->camera(), desc, mView->width(),
-                         mView->height(), mView->ogreScene(),
+        applyViewGlobals(mRoot, mView->camera(), desc, mView->renderWidth(),
+                         mView->renderHeight(), mView->ogreScene(),
                          mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
         // ...ITS SMOOTHED SMAA RUNS SHUT: the capture's second workspace draws one frame from its own histories, which
         // hold no earlier frame of this one's - a single shot (plain SMAA, the converged picture).
@@ -4490,7 +4495,7 @@ void ViewGlobalsListener::workspacePreUpdate(Ogre::CompositorWorkspace *ws) {
     // though the materials themselves are process-wide singletons.
     const ChainDesc desc = mView->chainDesc();
     mView->mMeterSecondsPushed = applyViewGlobals(mRoot, mView->camera(), desc,
-                                                  mView->width(), mView->height(), mView->ogreScene(),
+                                                  mView->renderWidth(), mView->renderHeight(), mView->ogreScene(),
                                                   mView->mEngine ? mView->mEngine->meterSecondsFor(*mView) : 0.0f);
     // THE SMOOTHED SMAA's GATE (pushSmaaSmooth): this view's eyes and its scene's real changes, this frame.
     if (desc.aa == AaMethod::SmaaSmoothed) {

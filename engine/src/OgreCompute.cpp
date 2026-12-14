@@ -105,7 +105,7 @@ bool OgreEngine::fillCullView(View *view, GpuCullRequest &out) const {
     if (!v) return false;
     Ogre::Camera *cam = v->camera();
     if (!cam) return false;
-    fillCullFrustum(cam, float(v->height()), out);
+    fillCullFrustum(cam, float(v->renderHeight()), out);   // (the HZB's pixels: the 3D frame's size)
     // THE PYRAMID IS ONLY OFFERED WHEN IT HOLDS SOMETHING. A pyramid that has
     // been BUILT but never written is an uninitialised allocation, and a cull
     // against it would reject geometry on the strength of another texture's
