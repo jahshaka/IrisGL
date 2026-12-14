@@ -45,7 +45,7 @@ JAH_RECORD_COUNT(GatherStatus, 62);
 JAH_RECORD_COUNT(GatherRestRecord, 10);
 JAH_RECORD_COUNT(GatherRay, 11);
 JAH_RECORD_COUNT(CardCacheStatus, 103);
-JAH_RECORD_COUNT(CardCacheStatus::GatherCounts, 11);
+JAH_RECORD_COUNT(CardCacheStatus::GatherCounts, 13);
 JAH_RECORD_COUNT(CardCacheStatus::Refused, 4);
 JAH_RECORD_COUNT(CardCacheStatus::WorkRoot, 2);
 JAH_RECORD_COUNT(GiStatus::VoxelSideCounts, 13);

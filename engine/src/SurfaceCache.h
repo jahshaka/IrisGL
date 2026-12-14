@@ -247,6 +247,8 @@ struct CardRec {
     bool sceneCause = false;
     /// THE e = 0 COUNTER PER CARD (PHOTON-7 stage 10): the sky rays of its last TLAS gather, as read back (-1 none yet).
     long long gatherSky = -1;
+    /// ...and THE TRACE CALLS of that gather (RELIGHT-A: the relight budget's unit), as read back (-1 none yet)
+    long long gatherTraces = -1;
     unsigned long long lastIndirect = 0ull;
     /// THE MOVERS' TERM (PHOTON-CARDS-4): the card's rect in the mover-visibility
     /// layer holds a trace the relight must multiply in (`moverTraced`), and the
@@ -478,6 +480,11 @@ struct CardGatherTrace {
     Ogre::TextureGpu *open = nullptr;
 };
 enum class CardGatherResult : unsigned { Traced, Wait };
+/// ONE CARD's LAST TLAS GATHER as the ray tier read it back (rq_card_gather.comp's per-record words): its atlas slot, the
+/// rays that escaped to the sky (the e = 0 counter) and the TRACE CALLS it made (RELIGHT-A: every ray query started)
+struct CardGatherReading {
+    unsigned slot = 0u, sky = 0u, traces = 0u;
+};
 
 struct CardMoverHooks {
     std::function<bool(CardMoverFrame &)> frame;
@@ -486,8 +493,8 @@ struct CardMoverHooks {
     /// scene's).
     std::function<CardGatherResult(const CardGatherTrace &)> gather;
     std::function<void(CardCacheStatus::GatherCounts &)> gatherCounts;
-    /// ...and each gathered card's own sky rays since the last call (its atlas slot, the count: the e = 0 counter per card)
-    std::function<void(std::vector<std::pair<unsigned, unsigned>> &)> gatherSky;
+    /// ...and each gathered card's own readings since the last call (its sky rays, its trace calls)
+    std::function<void(std::vector<CardGatherReading> &)> gatherReadings;
     /// The ray tier can trace the cards at all (open, its pipeline not refused): a refused trace while it can WAITS.
     std::function<bool()> present;
     /// The ray tier's two traces' last GPU milliseconds — the movers' and the

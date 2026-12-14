@@ -2155,13 +2155,17 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     mPlanFrame = view.frame;
     // this frame's captures (the batch is cleared before the relight: the relight's arrivals, 10-2c)
     mFreshCards.assign(mBatch.begin(), mBatch.end());
-    // THE e = 0 COUNTER PER CARD (10-2a): every gathered card's sky rays the ray tier read back since the last plan
-    if (mMoverHooks.gatherSky) {
-        std::vector<std::pair<unsigned, unsigned>> sky;
-        mMoverHooks.gatherSky(sky);
-        for (const std::pair<unsigned, unsigned> &e : sky)
-            if (e.first < mSlotCard.size() && mSlotCard[e.first] >= 0)
-                mCards[size_t(mSlotCard[e.first])].gatherSky = (long long)e.second;
+    // THE e = 0 COUNTER PER CARD (10-2a) and ITS TRACE CALLS (RELIGHT-A): every gathered card's readings the ray tier
+    // read back since the last plan
+    if (mMoverHooks.gatherReadings) {
+        std::vector<CardGatherReading> readings;
+        mMoverHooks.gatherReadings(readings);
+        for (const CardGatherReading &e : readings)
+            if (e.slot < mSlotCard.size() && mSlotCard[e.slot] >= 0) {
+                CardRec &c = mCards[size_t(mSlotCard[e.slot])];
+                c.gatherSky = (long long)e.sky;
+                c.gatherTraces = (long long)e.traces;
+            }
     }
     mIndirectRays = view.indirectRays;
     mRayLastShell = view.rayLastShell;
@@ -4915,6 +4919,7 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
     static_assert(sizeof(out.lampIds) / sizeof(out.lampIds[0]) == kCardLampTable, "the sample carries the whole table");
     for (unsigned k = 0; k < kCardLampTable; ++k) out.lampIds[k] = rec.lampIds[k];
     out.gatherSky = rec.gatherSky;
+    out.gatherTraces = rec.gatherTraces;
     // ...and THE GATHER LAYER (PHOTON-7 stage 10, 10-2a): the TLAS gather's irradiance and the texel's escaped share.
     if (mGather) {
         Ogre::AsyncTextureTicket *tk = tm->createAsyncTextureTicket(

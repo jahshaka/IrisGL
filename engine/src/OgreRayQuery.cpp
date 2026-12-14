@@ -2132,8 +2132,9 @@ public:
     CardGatherResult gatherCards(OgreScene *scene, const CardGatherTrace &job);
     /// The life of the scene's counts, every retired dispatch's folded in (CardCacheStatus::gather).
     void cardGatherCounts(OgreScene *scene, CardCacheStatus::GatherCounts &out);
-    /// ...and each gathered card's own sky rays (its atlas slot, the count), every retired dispatch's since the last call.
-    void cardGatherSky(OgreScene *scene, std::vector<std::pair<unsigned, unsigned>> &out);
+    /// ...and each gathered card's own readings (its atlas slot, its sky rays, its trace calls), every retired
+    /// dispatch's since the last call.
+    void cardGatherReadings(OgreScene *scene, std::vector<CardGatherReading> &out);
     void forgetCardGather(OgreScene *scene);
 
 private:
@@ -2148,8 +2149,8 @@ private:
         bool            countsPending[kReflectRing] = {};
         /// each pending dispatch's records' atlas slots (their per-record sky counts' owners)
         std::vector<uint32_t> countsSlots[kReflectRing];
-        /// the per-card sky counts folded since the cache last drained them: (slot, sky rays)
-        std::vector<std::pair<unsigned, unsigned>> skyDrain;
+        /// the per-card readings folded since the cache last drained them
+        std::vector<CardGatherReading> drain;
         unsigned frame = 0;
         CardCacheStatus::GatherCounts total;
     };
@@ -11826,9 +11827,10 @@ static_assert(kCardGatherReadsBlock == kCardReadsBlock, "one read-list block");
 /// The records ring's capacity: the relight list's (kMaxRelights).
 constexpr unsigned kCardGatherMaxRecords = 1024u;
 constexpr unsigned kCardGatherRecordFloats = 20u + kCardLampTable;   // (the relight's record, as the movers')
-constexpr unsigned kCardGatherCounts = 10u;   // rq_card_gather.comp's kCountWords
-/// ...then each record's own sky rays (the e = 0 counter per card), one word a record
-constexpr unsigned kCardGatherCountWords = kCardGatherCounts + kCardGatherMaxRecords;
+constexpr unsigned kCardGatherCounts = 11u;   // rq_card_gather.comp's kCountHead (word 10: the trace calls)
+/// ...then each record's own sky rays (the e = 0 counter per card), one word a record, then each record's own trace
+/// calls (RELIGHT-A: what the relight budget charges the card)
+constexpr unsigned kCardGatherCountWords = kCardGatherCounts + 2u * kCardGatherMaxRecords;
 /// THE HIT'S SUN RAY at a voxel-answered hit (jah_rq_hit_direct.glsl): the still casters alone (a cache holds no mover:
 /// the mask's law, rq_card_gather.comp's head) to the cards' own sun range (OgreSurfaceCache.cpp kMoverRayRange).
 constexpr float kCardGatherSunRange = 10000.0f;
@@ -11907,10 +11909,14 @@ void RayQueryTier::foldCardGatherCounts(CardGatherView &v) {
         v.total.emptyTexels += w[7];
         v.total.readsOverflowed += w[8];
         v.total.buried += w[9];
-        for (size_t k = 0; k < v.countsSlots[i].size(); ++k)
-            v.skyDrain.emplace_back(v.countsSlots[i][k], w[kCardGatherCounts + k]);
-        if (v.skyDrain.size() > 8u * kCardGatherMaxRecords)   // nobody drains (no cache asking): the newest kept
-            v.skyDrain.erase(v.skyDrain.begin(), v.skyDrain.end() - 4u * kCardGatherMaxRecords);
+        v.total.traces += w[10];
+        for (size_t k = 0; k < v.countsSlots[i].size(); ++k) {
+            const uint32_t traces = w[kCardGatherCounts + kCardGatherMaxRecords + k];
+            v.drain.push_back(CardGatherReading{ v.countsSlots[i][k], w[kCardGatherCounts + k], traces });
+            v.total.tracesByCard += traces;
+        }
+        if (v.drain.size() > 8u * kCardGatherMaxRecords)   // nobody drains (no cache asking): the newest kept
+            v.drain.erase(v.drain.begin(), v.drain.end() - 4u * kCardGatherMaxRecords);
         ++v.total.dispatches;
         v.countsPending[i] = false;
     }
@@ -12150,12 +12156,12 @@ void RayQueryTier::cardGatherCounts(OgreScene *scene, CardCacheStatus::GatherCou
     out = it->second.total;
 }
 
-void RayQueryTier::cardGatherSky(OgreScene *scene, std::vector<std::pair<unsigned, unsigned>> &out) {
+void RayQueryTier::cardGatherReadings(OgreScene *scene, std::vector<CardGatherReading> &out) {
     out.clear();
     auto it = mCardGather.find(scene);
     if (it == mCardGather.end()) return;
     foldCardGatherCounts(it->second);
-    out.swap(it->second.skyDrain);
+    out.swap(it->second.drain);
 }
 
 void RayQueryTier::forgetCardGather(OgreScene *scene) {
@@ -12636,9 +12642,9 @@ void OgreScene::cardGatherCounts(CardCacheStatus::GatherCounts &out) const {
     out = CardCacheStatus::GatherCounts();
     if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardGatherCounts(const_cast<OgreScene *>(this), out);
 }
-void OgreScene::cardGatherSky(std::vector<std::pair<unsigned, unsigned>> &out) {
+void OgreScene::cardGatherReadings(std::vector<CardGatherReading> &out) {
     out.clear();
-    if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardGatherSky(this, out);
+    if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardGatherReadings(this, out);
 }
 
 // ---------------------------------------------------------------------------

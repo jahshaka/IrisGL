@@ -42,6 +42,7 @@ const Table<CardSample> &Record<CardSample>::table()
         JAH_FIELD(CardSample, sunLift),
         JAH_FIELD(CardSample, gather),
         JAH_FIELD(CardSample, gatherSky),
+        JAH_FIELD(CardSample, gatherTraces),
     });
     return t;
 }

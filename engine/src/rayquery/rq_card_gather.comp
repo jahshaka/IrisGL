@@ -6,6 +6,9 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_arithmetic : require
+// THE TRACE CALLS COUNTED (RELIGHT-A; jah_rq_alpha.glsl): every ray query this job starts - the buried test's, the trips',
+// each hit's secondaries - is one on jahRqTraces, published below (the relight's budget charges a card in them)
+#define JAH_RQ_COUNT_TRACES
 #include "jah_rq.glsl"   // the ray seam: every ray call by its names (DOORS-0)
 
 // THE CARDS' INDIRECT GATHERED BY TLAS RAYS (PHOTON-7 stage 10, 10-2a; L9: no light passes a wall; L5: one estimator).
@@ -81,8 +84,9 @@ layout( std430, set = 0, binding = 2 ) readonly buffer Cards { CardRec cards[]; 
 /// REPORTED radiance (10-2c, JahCardLight_cs.glsl: the card-to-card re-listing's reference), kept as it is here.
 layout( rgba16f, set = 0, binding = 3 ) uniform image2D cardGather;
 /// THE COUNTS: rays, card hits, cascade hits, back faces, no sample, the sky, texels gathered, texels with no sample,
-/// texels whose reads overflowed their card's block (10-2c) - and from word 9 each record's own sky rays (the e = 0
-/// counter per card: CardSample::gatherSky, gi.sealed_sky (6)).
+/// texels whose reads overflowed their card's block (10-2c), the buried texels - word 10 the TRACE CALLS (RELIGHT-A) -
+/// then from word 11 each record's own sky rays (the e = 0 counter per card: CardSample::gatherSky, gi.sealed_sky (6))
+/// and after those each record's own trace calls (CardSample::gatherTraces: the relight budget's charge).
 layout( std430, set = 0, binding = 4 ) buffer Counts { uint counts[]; };
 /// THE CARDS EACH CARD'S RAYS READ (the card-to-card re-listing, 10-2c; Jahshaka/CardAccumulate's mode 3 reads it): per
 /// atlas SLOT of a reader (the card's corner in 16-texel cells, y x 128 + x) a block of 1 + 2 K words - [0] the
@@ -143,7 +147,10 @@ CardRec gnCard;
 
 const uint kCountRays = 0u, kCountCard = 1u, kCountVoxel = 2u, kCountBack = 3u, kCountNoSample = 4u, kCountSky = 5u,
 		   kCountTexels = 6u, kCountEmpty = 7u, kCountReadsOver = 8u, kCountBuried = 9u;
-const uint kCountWords = 10u;   // then each record's own sky rays (OgreRayQuery.cpp kCardGatherCounts)
+const uint kCountWords = 10u;   // c[]'s words; then the trace calls, then each record's sky rays and trace calls
+const uint kCountTraces = kCountWords;
+const uint kCountHead = kCountWords + 1u;   // (OgreRayQuery.cpp kCardGatherCounts)
+const uint kCountRecords = 1024u;           // (OgreRayQuery.cpp kCardGatherMaxRecords)
 
 void main()
 {
@@ -189,8 +196,7 @@ void main()
 		P = cardPointF( r, vec2( t ) + 0.5 + open.yz, depth );
 		origin = jahRayOrigin( P, Ng, depth, r.rect.w );
 		uint own;   // (rule W's input: the gather judges no inside)
-		buried = jahRayOriginBuried( P, Ng, origin, r.rect.w, uint( p.knobs.w ), own );
-		if( buried )
+		buried = jahRayOriginBuried( P, Ng, origin, r.rect.w, uint( p.knobs.w ), own );		if( buried )
 			++c[kCountBuried];
 	}
 	if( inCard && depth > 0.0 && !buried )
@@ -350,9 +356,18 @@ void main()
 			atomicAdd( counts[k], s );
 	}
 	{
-		// ...and this record's sky rays (a workgroup is one record's)
-		const uint s = subgroupAdd( c[kCountSky] );
-		if( subgroupElect() && s != 0u )
-			atomicAdd( counts[kCountWords + gl_WorkGroupID.z], s );
+		// ...and this record's sky rays (a workgroup is one record's) and the TRACE CALLS, the dispatch's and this
+		// record's (every query JAH_RQ_INIT started in this invocation) - one reduction for both
+		const uvec2 s = subgroupAdd( uvec2( c[kCountSky], jahRqTraces ) );
+		if( subgroupElect() && ( s.x | s.y ) != 0u )
+		{
+			if( s.x != 0u )
+				atomicAdd( counts[kCountHead + gl_WorkGroupID.z], s.x );
+			if( s.y != 0u )
+			{
+				atomicAdd( counts[kCountTraces], s.y );
+				atomicAdd( counts[kCountHead + kCountRecords + gl_WorkGroupID.z], s.y );
+			}
+		}
 	}
 }

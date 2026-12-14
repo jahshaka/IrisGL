@@ -530,6 +530,8 @@ const Table<CardCacheStatus::GatherCounts> &Record<CardCacheStatus::GatherCounts
         JAH_FIELD(CardCacheStatus::GatherCounts, emptyTexels),
         JAH_FIELD(CardCacheStatus::GatherCounts, readsOverflowed),
         JAH_FIELD(CardCacheStatus::GatherCounts, buried),
+        JAH_FIELD(CardCacheStatus::GatherCounts, traces),
+        JAH_FIELD(CardCacheStatus::GatherCounts, tracesByCard),
     });
     return t;
 }

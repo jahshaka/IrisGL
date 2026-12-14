@@ -109,9 +109,9 @@ struct CardSample {
     /// envColourD (rgb) and the radiance it last REPORTED (a: the card-to-card re-listing's reference, 10-2c). All 0
     /// where the ray tier never gathered (no layer).
     float gather[4] = { 0, 0, 0, 0 };
-    /// ...and THE e = 0 COUNTER of the answering card: its last TLAS gather's rays that escaped to the sky (-1: none
-    /// read back yet) - 0 for every card inside a watertight room.
-    long long gatherSky = -1;
+    /// ...and THE e = 0 COUNTER of the answering card: its last TLAS gather's rays that escaped to the sky (0 for every
+    /// card inside a watertight room) and its TRACE CALLS (RELIGHT-A: the relight budget's charge); -1: none read back
+    long long gatherSky = -1, gatherTraces = -1;
 };
 
 /// THE LAWS ASKED OF A SHIPPED SHADER FUNCTION DIRECTLY (Engine::giLaw; BISTRO-REST-1), each its own test-only job:
@@ -245,9 +245,9 @@ struct CardCacheStatus {
         /// ...and the texels whose reads overflowed their card's read list (10-2c: the card then takes the frame's
         /// largest move whole)
         unsigned long long readsOverflowed = 0ull;
-        /// ...and the BURIED texels (PHOTON-7 stage 10-3: jahRayOriginBuried - the texel's lift crosses a front face, its
-        /// origin behind a surface): they gather nothing
-        unsigned long long buried = 0ull;
+        /// ...and the BURIED texels (PHOTON-7 stage 10-3: jahRayOriginBuried - the texel's lift crosses a front face: they
+        /// gather nothing), THE TRACE CALLS (RELIGHT-A: every query started) and their sum over the cards' words (equal)
+        unsigned long long buried = 0ull, traces = 0ull, tracesByCard = 0ull;
     } gather;
     unsigned long long gatherWaits = 0ull;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an
