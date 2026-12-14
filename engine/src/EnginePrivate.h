@@ -5164,6 +5164,8 @@ public:
     /// engine.tlas_compute (a TOOL path: submits and waits) — TlasReadback.
     bool readTlasInstances(TlasReadback &out, std::string &err);
     bool traceRays(const std::vector<float> &rays, std::vector<float> &hits) override;
+    /// THE REFERENCE (PHOTON-REBUILD S0 a3): defined in OgreRayQueryReference.cpp.
+    bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) override;
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message
         JAH_HOST_CALL("Scene::refreshGiLighting"); return mPhoton.refreshGiLighting(); }

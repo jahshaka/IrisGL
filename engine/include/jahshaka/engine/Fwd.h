@@ -84,6 +84,8 @@ struct GiLawQuestion;
 struct GiLawAnswer;
 struct CardReadQuery;
 struct CardReadPick;
+struct ReferenceQuestion;
+struct ReferenceAnswer;
 struct CardCacheStatus;
 enum class GiRegionKind : uint32_t;
 struct GiChangedRegion;

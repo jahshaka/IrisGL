@@ -10,6 +10,7 @@
 #include "jahshaka/engine/Reference.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace jahshaka { namespace engine {
@@ -33,12 +34,12 @@ struct ReferenceMaterialIn {
 /// carries QTangents, whether it casts a shadow (Scene::setNodeCastShadow), its lighting channels
 /// (Scene::setNodeLightMask), whether it is in the acceleration structure (the GPU scene's kGpuRayTraced: a backdrop or
 /// a rigged item before its skin cache is drawn and not traced - refused) and its FACE CULL (Scene::setNodeFaceCull).
-/// THE FACE CULL IS THE REFERENCE's LAW AT THE PRIMARY VERTEX ONLY (the lead's ruling, 2026-12-14): resolved as the
-/// raster resolves it (Material -> Back, OgreScene::resolveCull), it rides the slot's word; at the camera's vertex the
-/// kernel draws exactly what the raster draws - a culled face is passed through to what lies behind it, a drawn back
-/// face is lit as seen; at every later vertex the geometry blocks from both sides (the TLAS's own answer, its
-/// TRIANGLE_FACING_CULL_DISABLE). Why: the reference must equal the raster where the eye looks, and the cull is a choice
-/// of what the camera sees; a path's bounce follows the geometry, which stops light whichever way it faces.
+/// THE FACE CULL (the lead's rulings, 2026-12-14): resolved as the raster resolves it (Material -> Back,
+/// OgreScene::resolveCull), it rides the slot's word. At the CAMERA's vertex the kernel draws exactly what the raster
+/// draws - a culled face is passed through to what lies behind it, a drawn back face is lit as seen. At every LATER
+/// vertex a TWO-SIDED surface shades on both sides, and a ONE-SIDED surface's back (the face its cull removes: the
+/// geometric back for Back, the front for Front) BLOCKS AND RETURNS NO LIGHT - the engine's own law, the back of a
+/// one-sided surface is the inside of a solid (gi.back_face_blocks). Every shadow ray is blocked by either side.
 struct ReferenceInstanceIn {
     uint32_t slot = 0;
     uint32_t material = 0;
@@ -143,10 +144,40 @@ struct ReferenceTables {
     std::vector<uint32_t> slots;                   ///< indexed by slot: its word (above); kReferenceNoRow none
     std::vector<ReferenceLightRow> lights;         ///< one per input light, in its order
     std::vector<uint32_t> textures;                ///< the TextureId at each binding, first use first
-    float sky[3] = {0.0f, 0.0f, 0.0f};             ///< the constant sky's radiance: the uniform ambient's sh[0..2]
+    /// THE SKY A PATH ESCAPES TO (the lead's ruling (5), 2026-12-14): CONSTANT when no sky or dome is drawn and the
+    /// ambient is uniform (only its constant band) - every escape then sees `sky`, its sh[0..2] (a single-colour sky is
+    /// the view's clear colour with exactly that ambient: read, never refused); otherwise NOT constant, and the kernel
+    /// COUNTS each path that reaches it (a bounce's miss; a camera ray's miss where a sky is drawn) - the trace refuses
+    /// only then (ReferenceRefusal::SkyNotConstant), so a sealed scene is exact whatever sky is drawn outside it.
+    float sky[3] = {0.0f, 0.0f, 0.0f};
+    bool skyConstant = true;
+    bool skyDrawn = false;                         ///< a camera ray that leaves the scene sees the drawn sky
     std::vector<ReferenceRefused> refusals;        ///< empty = the scene is evaluated exactly
 };
 
 ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene);
+
+/// ONE BATCH OF THE TRACE (Scene::reference -> RayQueryTier::referenceBatch, OgreRayQuery.cpp: the ray tier's class lives
+/// there): `samples` paths a pixel of every camera, seeded by (seed, batch); the background a camera ray shows where no
+/// sky is drawn (ReferenceQuestion::background), and the sun disc drawn over it (a camera ray inside its cone reaches a
+/// sky that is not constant).
+struct ReferenceBatch {
+    const ReferenceTables *tables = nullptr;
+    unsigned width = 0, height = 0, cameras = 1, samples = 0;
+    uint32_t seed = 0, batch = 0;
+    float background[3] = {0.0f, 0.0f, 0.0f};
+    /// the sun disc a camera ray can see: the unit direction toward it and the cosine of its angular radius (2: none)
+    float sunDisc[4] = {0.0f, 0.0f, 0.0f, 2.0f};
+    ReferenceCamera camera[2];
+};
+
+namespace detail {
+class RayQueryTier;
+class OgreScene;
+/// rq_reference.comp's PixelSums a pixel: five vec4 terms and two uvec4 of counts (28 words)
+constexpr unsigned kReferenceWordsPerPixel = 28u;
+bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatch &batch, std::vector<uint32_t> &sums,
+                       std::string &err);
+}  // namespace detail
 
 }}  // namespace jahshaka::engine

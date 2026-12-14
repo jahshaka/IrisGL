@@ -1182,6 +1182,13 @@ public:
     /// yet (render one frame first).
     virtual bool traceRays(const std::vector<float> &rays, std::vector<float> &hits) = 0;
 
+    /// THE REFERENCE (PHOTON-REBUILD S0, jahshaka/engine/Reference.h): a plain progressive path tracer over this scene's
+    /// own acceleration structure, materials and lights - the converged truth every GI estimate is judged against. A TEST
+    /// AND TOOL path like traceRays: it blocks on every batch, never in a frame. True with `answer` filled - refused by
+    /// name (answer.refusals) when the scene holds what it cannot evaluate exactly; false (lastError) when the question is
+    /// out of range or the tier cannot trace (render one frame first).
+    virtual bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) = 0;
+
     /// "This node is an EDITOR HELPER" (REFLECTIONS_ADOPTION_SPEC.md P1b): the
     /// ground grid, light icons, range wires, camera helpers — geometry the
     /// user must see in the viewport and a reflection probe must never capture.

@@ -110,6 +110,8 @@
 #include "rayquery/rq_share_law_spv.h"
 #include "rayquery/rq_card_law_spv.h"
 #include "rayquery/rq_lobe_law_spv.h"
+#include "rayquery/rq_reference_spv.h"
+#include "ReferenceTables.h"   // the reference's batch (PHOTON-REBUILD S0 a3: RayQueryTier::referenceBatch)
 #include "rayquery/rq_sun_contact_spv.h"
 #include "rayquery/rq_area_vis_spv.h"
 #include "rayquery/rq_area_vis_resolve_spv.h"
@@ -561,6 +563,10 @@ public:
     /// Ogre's commands, submits, stalls — a suite, never a frame.
     /// gi.share_law's harness (rq_share_law.comp): the shipped bounce share over a fixture store, blocking
     bool lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out, std::string &err);
+    /// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; rq_reference.comp): one dispatch of a batch's paths over the scene's own
+    /// TLAS, the reference's tables and the raster's geometry rows - Scene::reference's (OgreRayQueryReference.cpp),
+    /// blocking: a tool and a test, never a frame. Its pipeline is made at its first call (no build set, no boot cost).
+    bool referenceBatch(OgreScene *scene, const ReferenceBatch &batch, std::vector<uint32_t> &sums, std::string &err);
     bool cardPickBlocking(OgreScene *scene, const std::vector<CardReadQuery> &queries,
                           std::vector<CardReadPick> &out, std::string &err);
 
@@ -1626,6 +1632,12 @@ private:
     VkShaderModule        mLawModule[kGiLaws] = {};
     VkPipeline            mLawPipeline[kGiLaws] = {};
     VkDescriptorPool      mLawPool[kGiLaws] = {};
+    /// The reference's batch (referenceBatch), made on first use.
+    VkDescriptorSetLayout mRefSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout      mRefPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule        mRefModule = VK_NULL_HANDLE;
+    VkPipeline            mRefPipeline = VK_NULL_HANDLE;
+    VkDescriptorPool      mRefPool = VK_NULL_HANDLE;
     /// gi.card_read_parity's harness (cardPickBlocking), made on first use.
     VkDescriptorSetLayout mCardParitySetLayout = VK_NULL_HANDLE;
     VkPipelineLayout      mCardParityPipeLayout = VK_NULL_HANDLE;
@@ -3552,6 +3564,13 @@ void RayQueryTier::close() {
         mLawPool[l] = VK_NULL_HANDLE; mLawPipeline[l] = VK_NULL_HANDLE; mLawModule[l] = VK_NULL_HANDLE;
         mLawPipeLayout[l] = VK_NULL_HANDLE; mLawSetLayout[l] = VK_NULL_HANDLE;
     }
+    if (mRefPool) vkDestroyDescriptorPool(mVk, mRefPool, nullptr);
+    if (mRefPipeline) vkDestroyPipeline(mVk, mRefPipeline, nullptr);
+    if (mRefModule) vkDestroyShaderModule(mVk, mRefModule, nullptr);
+    if (mRefPipeLayout) vkDestroyPipelineLayout(mVk, mRefPipeLayout, nullptr);
+    if (mRefSetLayout) vkDestroyDescriptorSetLayout(mVk, mRefSetLayout, nullptr);
+    mRefPool = VK_NULL_HANDLE; mRefPipeline = VK_NULL_HANDLE; mRefModule = VK_NULL_HANDLE;
+    mRefPipeLayout = VK_NULL_HANDLE; mRefSetLayout = VK_NULL_HANDLE;
     if (mCardParityPool) vkDestroyDescriptorPool(mVk, mCardParityPool, nullptr);
     if (mCardParitySampler) vkDestroySampler(mVk, mCardParitySampler, nullptr);
     mCardParitySampler = VK_NULL_HANDLE;
@@ -6445,6 +6464,214 @@ bool OgreEngine::giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, s
         return false;
     }
     return true;
+}
+
+// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; OgreRayQueryReference.cpp holds the reference, rq_reference.comp its
+// kernel): ONE dispatch of `samples` paths a pixel over the scene's own TLAS, the reference's own tables and the raster's
+// geometry rows, recorded on its own command buffer and waited on - a test and tool job, never a frame's. Its pipeline is
+// made at its first call (no build set, no boot cost). The answer: rq_reference.comp's PixelSums,
+// kReferenceWordsPerPixel words a pixel.
+bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, std::vector<uint32_t> &sums,
+                                  std::string &err) {
+    sums.clear();
+    if (!isOpen()) { err = "reference: the ray tier is not open"; return false; }
+    SceneAs *sa = asOf(scene);
+    if (!sa || !sa->tlas || sa->instanceCount == 0u) {
+        err = "reference: this scene has no acceleration structure yet (render a frame first)";
+        return false;
+    }
+    if (!sa->live) { err = "reference: this scene's structure is stale (the last update failed)"; return false; }
+    if (!rb.tables) { err = "reference: no tables"; return false; }
+    const ReferenceTables &t = *rb.tables;
+    constexpr unsigned kBindings = 9u;
+    if (!mRefPipeline) {
+        VkDescriptorSetLayoutBinding b[kBindings] = {};
+        for (unsigned i = 0; i < kBindings; ++i) {
+            b[i].binding = i;
+            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            b[i].descriptorCount = 1;
+            b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        b[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        b[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        DescriptorPoolPlan plan;
+        if (!plan.makeLayout(mVk, b, kBindings, 1u, mRefSetLayout, err, "rayquery/reference")) return false;
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 1;
+        pli.pSetLayouts = &mRefSetLayout;
+        VkShaderModuleCreateInfo smi{};
+        smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        smi.codeSize = sizeof(krq_referenceSpv);
+        smi.pCode = krq_referenceSpv;
+        if (vkCreatePipelineLayout(mVk, &pli, nullptr, &mRefPipeLayout) != VK_SUCCESS ||
+            vkCreateShaderModule(mVk, &smi, nullptr, &mRefModule) != VK_SUCCESS) {
+            err = "reference: the pipeline could not be made";
+            return false;
+        }
+        if (!plan.create(mVk, "rayquery/reference", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, mRefPool, err))
+            return false;
+        VkComputePipelineCreateInfo cpi{};
+        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cpi.stage.module = mRefModule;
+        cpi.stage.pName = "main";
+        cpi.layout = mRefPipeLayout;
+        if (createComputePipeline(cpi, &mRefPipeline, "reference") != VK_SUCCESS) {
+            err = "reference: vkCreateComputePipelines failed";
+            return false;
+        }
+    }
+    // THE RASTER'S GEOMETRY ROWS (the hit's normals), staged and readable, then everything Ogre recorded first (the
+    // acceleration structures were built into the frame's command buffer: the flush submits it and waits)
+    detail::GpuScene &gs = scene->gpuScene();
+    if (gs.live()) gs.flushGeomRows();
+    Ogre::UavBufferPacked *geomRows = gs.live() ? gs.geomBuffer() : nullptr;
+    const uint32_t geomSlots = geomRows ? uint32_t(sa->geomRowOfSlot.size()) : 0u;
+    if (!geomSlots) { err = "reference: the scene's geometry rows are not staged"; return false; }
+    {
+        Ogre::ResourceTransitionArray trans;
+        mRs->getBarrierSolver().resolveTransition(trans, geomRows, Ogre::ResourceAccess::Read,
+                                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
+        mRs->executeResourceTransition(trans);
+    }
+    mRs->flushCommands();
+
+    // THE INPUTS (host-visible, each at least one vec4: a zero-sized buffer is no buffer)
+    const size_t pixels = size_t(rb.width) * rb.height * rb.cameras;
+    const auto bytes = [](size_t n) { return VkDeviceSize(std::max<size_t>(n, 16u)); };
+    const void *src[6] = { t.materials.data(), t.slots.data(), t.lights.data(), sa->geomRowOfSlot.data(),
+                           Ogre::PhotonSpecularAlbedo::kTable, nullptr };
+    const size_t size[6] = { t.materials.size() * sizeof(ReferenceMaterialRow), t.slots.size() * sizeof(uint32_t),
+                             t.lights.size() * sizeof(ReferenceLightRow), size_t(geomSlots) * sizeof(uint32_t),
+                             sizeof(Ogre::PhotonSpecularAlbedo::kTable),
+                             pixels * kReferenceWordsPerPixel * sizeof(uint32_t) };
+    RawBuffer buf[6], ubo;
+    const auto dropAll = [&]() { for (RawBuffer &x : buf) dropBuffer(x); dropBuffer(ubo); };
+    for (int i = 0; i < 6; ++i) {
+        if (!makeBuffer(bytes(size[i]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, buf[i], err)) { dropAll(); return false; }
+        if (src[i] && size[i]) std::memcpy(buf[i].mapped, src[i], size[i]);
+    }
+    std::memset(buf[5].mapped, 0, size[5]);
+    // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags), sky, background, the sun
+    // disc, two cameras
+    struct Params {
+        uint32_t size[4] = {}; uint32_t counts[4] = {}; uint32_t seeds[4] = {};
+        float sky[4] = {}; float background[4] = {}; float sunDisc[4] = {}; float cam[2][4][4] = {};
+    } params{};
+    for (int c = 0; c < 4; ++c) params.sunDisc[c] = rb.sunDisc[c];
+    params.size[0] = rb.width; params.size[1] = rb.height; params.size[2] = rb.cameras; params.size[3] = rb.samples;
+    params.counts[0] = uint32_t(t.lights.size()); params.counts[1] = uint32_t(t.slots.size());
+    params.counts[2] = uint32_t(t.materials.size()); params.counts[3] = geomSlots;
+    params.seeds[0] = rb.seed; params.seeds[1] = rb.batch;
+    params.seeds[2] = (t.skyConstant ? 1u : 0u) | (t.skyDrawn ? 2u : 0u);
+    for (int c = 0; c < 3; ++c) { params.sky[c] = t.sky[c]; params.background[c] = rb.background[c]; }
+    for (int k = 0; k < 2; ++k)
+        for (int c = 0; c < 3; ++c) {
+            params.cam[k][0][c] = rb.camera[k].origin[c];
+            params.cam[k][1][c] = rb.camera[k].x[c];
+            params.cam[k][2][c] = rb.camera[k].y[c];
+            params.cam[k][3][c] = rb.camera[k].z[c];
+        }
+    if (!makeBuffer(sizeof(params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, false, ubo, err)) { dropAll(); return false; }
+    std::memcpy(ubo.mapped, &params, sizeof(params));
+
+    VkDescriptorSetAllocateInfo dai{};
+    dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dai.descriptorPool = mRefPool;
+    dai.descriptorSetCount = 1;
+    dai.pSetLayouts = &mRefSetLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(mVk, &dai, &set) != VK_SUCCESS) {
+        err = "reference: vkAllocateDescriptorSets failed";
+        dropAll();
+        return false;
+    }
+    VkWriteDescriptorSetAccelerationStructureKHR asWrite{};
+    asWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+    asWrite.accelerationStructureCount = 1;
+    asWrite.pAccelerationStructures = &sa->tlas;
+    // bindings 1-4 and 6, 8: the buffers above in their order; 5: the GPU scene's rows; 7: the Params
+    VkDescriptorBufferInfo infos[kBindings] = {};
+    const int bufOf[kBindings] = { -1, 0, 1, 2, 3, -1, 4, -1, 5 };
+    for (unsigned i = 0; i < kBindings; ++i)
+        if (bufOf[i] >= 0) { infos[i].buffer = buf[bufOf[i]].buffer; infos[i].range = VK_WHOLE_SIZE; }
+    auto *gbi = static_cast<Ogre::VulkanBufferInterface *>(geomRows->getBufferInterface());
+    infos[5].buffer = gbi->getVboName();
+    infos[5].offset = VkDeviceSize(geomRows->_getFinalBufferStart()) * geomRows->getBytesPerElement();
+    infos[5].range = geomRows->getTotalSizeBytes();
+    infos[7].buffer = ubo.buffer;
+    infos[7].range = sizeof(params);
+    VkWriteDescriptorSet writes[kBindings] = {};
+    for (unsigned i = 0; i < kBindings; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = i == 0u ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+                                   : i == 7u ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        if (i == 0u) writes[i].pNext = &asWrite;
+        else writes[i].pBufferInfo = &infos[i];
+    }
+    vkUpdateDescriptorSets(mVk, kBindings, writes, 0, nullptr);
+
+    VkCommandPoolCreateInfo pci{};
+    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pci.queueFamilyIndex = mDev->mGraphicsQueue.getFamilyIdx();
+    VkCommandPool pool = VK_NULL_HANDLE;
+    vkCreateCommandPool(mVk, &pci, nullptr, &pool);
+    VkCommandBufferAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cai.commandPool = pool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    vkAllocateCommandBuffers(mVk, &cai, &cmd);
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &bi);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mRefPipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mRefPipeLayout, 0, 1, &set, 0, nullptr);
+    JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
+    vkCmdDispatch(cmd, (rb.width + 7u) / 8u, (rb.height + 7u) / 8u, rb.cameras);
+    VkMemoryBarrier toHost{};
+    toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr,
+                         0, nullptr);
+    vkEndCommandBuffer(cmd);
+    VkFenceCreateInfo fci{};
+    fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkFence fence = VK_NULL_HANDLE;
+    vkCreateFence(mVk, &fci, nullptr, &fence);
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    // never wait on a fence whose submit failed; a lost device's wait answers nothing
+    bool ok = vkQueueSubmit(mDev->mGraphicsQueue.mQueue, 1, &si, fence) == VK_SUCCESS;
+    if (ok) ok = vkWaitForFences(mVk, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    if (ok) {
+        sums.resize(pixels * kReferenceWordsPerPixel);
+        std::memcpy(sums.data(), buf[5].mapped, sums.size() * sizeof(uint32_t));
+    } else {
+        err = "reference: the batch did not complete (submit or device-lost wait failed)";
+    }
+    vkDestroyFence(mVk, fence, nullptr);
+    vkFreeCommandBuffers(mVk, pool, 1, &cmd);
+    vkDestroyCommandPool(mVk, pool, nullptr);
+    vkFreeDescriptorSets(mVk, mRefPool, 1, &set);
+    dropAll();
+    return ok;
+}
+
+bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatch &batch, std::vector<uint32_t> &sums,
+                       std::string &err) {
+    if (!tier) { err = "reference: no ray tier"; return false; }
+    return tier->referenceBatch(scene, batch, sums, err);
 }
 
 bool OgreEngine::cardReadParity(Scene *scene, const std::vector<CardReadQuery> &queries,

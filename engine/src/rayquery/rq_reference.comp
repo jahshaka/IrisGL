@@ -1,0 +1,564 @@
+#version 460
+// THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): a plain progressive path tracer over
+// the scene's own TLAS and the raster's own materials and lights - the REFEREE every Photon estimate is judged against, so
+// it shares NONE of Photon's machinery: no card, voxel, field, probe, reflection, gather or hit file, no emitter list, no
+// alpha table read (source.reference_independent holds this file's include list to exactly the four below and the alpha
+// file to its table-less opaque loop). A test and tool job only: RayQueryTier::referenceBatch records it on its own
+// command buffer and waits (OgreRayQuery.cpp; the reference itself: OgreRayQueryReference.cpp).
+// WHAT IT SHARES, each a DEFINITION and never an estimate: the ray seam (jah_rq.glsl) and the engine's one bounded ray
+// loop (jah_rq_alpha.glsl's JAH_RQ_INIT / JAH_RQ_PROCEED_OPAQUE, with the raster's geometry rows' decode it brings,
+// jah_geom_rows.glsl); the fork's BRDF text and its table (jah_fork_brdf.glsl: JahBrdf's coupled diffuse, specular lobe,
+// light falloff and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es).
+//
+// ONE INVOCATION = ONE PIXEL OF ONE CAMERA (z = the camera: both eyes in one dispatch), `samples` independent paths a
+// batch, summed in fp32 per term; the host folds the batches' means in double and takes the SE from their spread
+// (ReferenceAnswer). THE ESTIMATOR, per path (every random number an independent PCG hash of (pixel, camera, sample,
+// dimension, seed): no low-discrepancy set, so the batches are independent and the SE is true):
+//   1. the pixel jittered uniformly; the ray from the camera's origin along X ndc.x + Y ndc.y + Z (ndc.y up).
+//   2. at each vertex: the hit's emission, then NEXT-EVENT ESTIMATION to EVERY light - point, spot, directional, each a
+//      delta (weight 1) with the fork's falloff and cone (JahBrdf) - with ONE first-hit shadow ray against every near
+//      copy (what blocks blocks, from either side); emissive meshes and the sky are found by the BRDF ray alone
+//      (unbiased; the SE says how slow).
+//   3. the BRDF draw: the mixture p_s VNDF-GGX + (1 - p_s) cos / pi, p_s = Es / (Es + (1 - Es) rho_d) clamped to
+//      [0.1, 0.9]; the weight the shipped lobe's whole value f_d + f_s, times the cosine, over the mixture's pdf.
+//      No clamp on a value anywhere.
+//   4. Russian roulette from the third vertex (survive q = clamp(max throughput, 0.05, 1), divide by q); a HARD BOUND of
+//      64 vertices, a path it cuts COUNTED; a ray cut at the loop's bound COUNTED; a non-finite sample (tested by its
+//      bits) COUNTED and dropped. Any count above 0 refuses the answer (the host).
+//   5. FIVE TERMS kept apart by the event at the PRIMARY vertex, exactly L = Le + int f_d Li + int f_s Li: `emit` (the
+//      primary hit's emission, or what a camera ray that leaves shows), `direct_d` / `direct_s` (the primary vertex's
+//      NEE through f_d / f_s), `indirect_d` / `indirect_s` (everything past it, carried by the two throughputs the
+//      primary draw's f_d and f_s parts start - one draw estimates both integrals). THE PURE MASK: the first primary
+//      hit's slot and normal; a sample whose primary hit is another slot, a miss, or a normal more than 5 degrees off
+//      marks the pixel impure.
+// THE FACE CULL (the lead's ruling (4), ReferenceTables.h): at the camera's vertex a face the node's cull removes is
+// passed through, as the raster draws; at a later vertex a one-sided surface's culled side blocks and returns no light.
+// THE SKY (ruling (5)): a constant sky is read; a path that reaches a sky that is not constant is COUNTED (refused).
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"   // the ray seam: every ray call by its names (DOORS-0)
+
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+
+layout( set = 0, binding = 0 ) uniform JahTlas tlas;
+// the reference's own tables (ReferenceTables.h: six vec4 a material, four a light; a slot's word its material row)
+layout( std430, set = 0, binding = 1 ) readonly buffer MaterialRows { vec4 materialRows[]; };
+layout( std430, set = 0, binding = 2 ) readonly buffer SlotWords { uint slotWords[]; };
+layout( std430, set = 0, binding = 3 ) readonly buffer LightRows { vec4 lightRows[]; };
+// the raster's geometry: the slot's near row and the GPU scene's rows (jah_geom_rows.glsl's GeometryRow, three uvec4)
+layout( std430, set = 0, binding = 4 ) readonly buffer GeomRowOfSlot { uint geomRowOfSlot[]; };
+layout( std430, set = 0, binding = 5 ) readonly buffer GeomRows { uvec4 geomRows[]; };
+// JahSpecularAlbedo's table (PhotonSpecularAlbedo::kTable's floats, the host's)
+layout( std430, set = 0, binding = 6 ) readonly buffer EsTable { float esTable[]; };
+layout( set = 0, binding = 7 ) uniform Params
+{
+	uvec4 size;        // width, height, cameras (1 or 2), samples a batch
+	uvec4 counts;      // lights, slots, materials, geometry slots
+	uvec4 seeds;       // the question's seed, the batch, the sky's flags (bit 0 constant, bit 1 drawn), 0
+	vec4 sky;          // the constant sky's radiance
+	vec4 background;   // what a camera ray that leaves shows where no sky is drawn (the view's clear colour)
+	vec4 sunDisc;      // the sun disc drawn over the sky: the unit direction toward it, the cosine of its radius (2: none)
+	vec4 cam0Origin, cam0X, cam0Y, cam0Z;
+	vec4 cam1Origin, cam1X, cam1Y, cam1Z;
+} p;
+struct PixelSums
+{
+	vec4 emit;
+	vec4 directD;
+	vec4 directS;
+	vec4 indirectD;
+	vec4 indirectS;
+	uvec4 info;   // x = the first primary slot (0xFFFFFFFF = a miss), y = impure, z = cut paths and rays, w = non-finite
+	uvec4 more;   // x = stray hits (a slot the tables do not hold), y = paths that reached a sky not constant
+};
+layout( std430, set = 0, binding = 8 ) writeonly buffer Out { PixelSums sums[]; };
+
+// THE ENGINE's ONE RAY LOOP (source.ray_loops_bounded: every query starts through JAH_RQ_INIT - its inputs tested by their
+// bits - and walks through the counted loop, both jah_rq_alpha.glsl's): included with NO ALPHA TABLE, the literal zero,
+// and only the OPAQUE loop used - every instance is opaque to the reference (the tables refuse a cut-out and a pane), so
+// the table and its masks are never read (source.reference_independent holds both). It brings the seam (jah_rq.glsl)
+// and the geometry rows' decode (jah_geom_rows.glsl).
+#define JAH_ALPHA_TABLE uvec2( 0u )
+#include "jah_rq_alpha.glsl"
+#include "jah_fork_brdf.glsl"
+#define JAH_SPEC_ALBEDO( k ) esTable[k]
+#include "jah_spec_albedo.glsl"
+
+const float kPi = 3.14159265358979;
+const uint kMaxVertices = 64u;
+const uint kMaxLights = 64u;               // ReferenceTables.h kReferenceMaxLights
+const uint kMaxSamples = 4096u;            // a batch's paths a pixel, at most (Scene::reference refuses more)
+const uint kNoRow = 0xFFFFFFFFu;
+const uint kMaxPasses = 64u;               // the camera vertex's culled faces passed through, at most
+const uint kSlotRowMask = 0x3FFFFFFFu;     // ReferenceTables.h: the slot word's row, its cull above
+const uint kSlotCullShift = 30u;
+const uint kCullBack = 0u, kCullFront = 1u;
+const uint kSkyConstant = 1u, kSkyDrawn = 2u;
+const float kPureCos = 0.99619470;   // cos 5 degrees
+
+// ---- THE RANDOM NUMBERS: PCG (O'Neill 2014) as a hash, one call per dimension -----------------------------------------
+uint pcg( uint v )
+{
+	const uint state = v * 747796405u + 2891336453u;
+	const uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	return ( word >> 22u ) ^ word;
+}
+uint gStream;   // the path's stream: (pixel, camera, sample, batch, seed) hashed
+uint gDim;      // its next dimension
+float rnd()
+{
+	const uint h = pcg( gStream ^ pcg( gDim ) );
+	++gDim;
+	return float( h >> 8u ) * ( 1.0 / 16777216.0 );   // [0, 1), 24 bits
+}
+
+// ---- THE SURFACE AT A HIT ---------------------------------------------------------------------------------------------
+struct Surface
+{
+	vec3 albedo; float metalness;
+	vec3 f0; float roughness;
+	vec3 kS;
+	vec3 emissive;
+};
+Surface surfaceOf( uint row )
+{
+	const uint b = row * 6u;
+	Surface s;
+	s.albedo = materialRows[b + 0u].xyz;
+	s.metalness = materialRows[b + 0u].w;
+	s.f0 = materialRows[b + 1u].xyz;
+	s.roughness = materialRows[b + 1u].w;
+	s.kS = materialRows[b + 2u].xyz;
+	s.emissive = materialRows[b + 3u].xyz;
+	return s;
+}
+
+GeometryRow rowOf( uint r )
+{
+	GeometryRow g;
+	g.addresses = geomRows[r * 3u + 0u];
+	g.layout0 = geomRows[r * 3u + 1u];
+	g.layout1 = geomRows[r * 3u + 2u];
+	return g;
+}
+
+// THE HIT's NORMALS, world space: the triangle's WOUND normal (cross( w1 - w0, w2 - w0 ) of its transformed corners: the
+// side the raster draws as the front, Ogre's counter-clockwise, a mirrored instance's world winding included), unturned,
+// and the vertex normals' at the barycentrics through the cofactor of the instance's linear part. False where the slot
+// has no geometry row.
+bool hitNormals( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, out vec3 ng, out vec3 ns )
+{
+	ng = vec3( 0.0, 0.0, 1.0 );
+	ns = ng;
+	if( slot >= p.counts.w || geomRowOfSlot[slot] == kNoRow )
+		return false;
+	const GeometryRow g = rowOf( geomRowOfSlot[slot] + geometry );
+	if( ( g.addresses.x | g.addresses.y ) == 0u || ( g.addresses.z | g.addresses.w ) == 0u )
+		return false;
+	const uint i0 = geomIndex( g, primitive * 3u + 0u );
+	const uint i1 = geomIndex( g, primitive * 3u + 1u );
+	const uint i2 = geomIndex( g, primitive * 3u + 2u );
+	const vec3 w0 = o2w * vec4( geomPosition( g, i0 ), 1.0 );
+	const vec3 w1 = o2w * vec4( geomPosition( g, i1 ), 1.0 );
+	const vec3 w2 = o2w * vec4( geomPosition( g, i2 ), 1.0 );
+	const vec3 c = cross( w1 - w0, w2 - w0 );
+	if( !( length( c ) > 1e-20 ) )
+		return false;
+	ng = normalize( c );
+	ns = ng;
+	if( ( g.layout1.x & GeomNormalMask ) != GeomNormalNone )
+	{
+		const vec3 o = geomNormal( g, i0 ) * ( 1.0 - bary.x - bary.y ) + geomNormal( g, i1 ) * bary.x +
+					   geomNormal( g, i2 ) * bary.y;
+		const vec3 w = cross( o2w[1], o2w[2] ) * o.x + cross( o2w[2], o2w[0] ) * o.y + cross( o2w[0], o2w[1] ) * o.z;
+		if( length( w ) > 1e-20 && finite3( w ) )
+			ns = normalize( w );
+	}
+	return true;
+}
+
+// ---- THE LOBE: the shipped JahBrdf's whole value, its two parts ------------------------------------------------------
+struct Lobe
+{
+	vec3 kD;          // the diffuse colour over pi: albedo (1 - metalness) / pi
+	vec3 F0;
+	vec3 oneMinusEsV, oneMinusEsBar;
+	float r;          // the perceptual roughness (the lobe's: no normal map is read - 800.PixelShader's
+					  // jahLobePerceptualRoughness off normal_map_tex)
+	float a;          // GGX alpha, the pixel's floor
+};
+Lobe lobeOf( Surface s, float muV )
+{
+	Lobe l;
+	l.kD = s.albedo * ( 1.0 - s.metalness ) / kPi;
+	l.F0 = mix( s.f0, s.albedo, s.metalness );
+	l.r = s.roughness;
+	l.a = max( s.roughness * s.roughness, 0.001 );
+	l.oneMinusEsV = vec3( 1.0 ) - jahSpecularEs( muV, s.roughness, l.F0, s.kS );
+	l.oneMinusEsBar = vec3( 1.0 ) - jahSpecularEsBar( s.roughness, l.F0, s.kS );
+	return l;
+}
+// f_d and f_s toward L (unit), at shading normal N, view V - BRDF_Lobe's point form (200.BRDFs_piece_ps.any: the coupled
+// diffuse x kD, the specular lobe x kS with Schlick's w = 1; PbsBrdf::Default, no diffuse Fresnel)
+void lobeValue( Lobe l, vec3 kS, vec3 N, vec3 L, vec3 V, out vec3 fd, out vec3 fs )
+{
+	const float muL = dot( N, L );
+	fd = vec3( 0.0 );
+	fs = vec3( 0.0 );
+	if( !( muL > 0.0 ) || !( dot( N, V ) > 0.0 ) )
+		return;
+	fd = l.kD * jahCoupledDiffuse( vec3( 1.0 ) - jahSpecularEs( muL, l.r, l.F0, kS ), l.oneMinusEsV, l.oneMinusEsBar );
+	fs = kS * jahSpecularLobe( N, L, V, l.r, l.F0, 1.0 );
+}
+
+// ---- THE DRAW: VNDF-GGX (Heitz 2018) and the cosine, mixed ----------------------------------------------------------
+void basis( vec3 n, out vec3 t, out vec3 b )
+{
+	// Duff et al. 2017
+	const float sg = n.z >= 0.0 ? 1.0 : -1.0;
+	const float a = -1.0 / ( sg + n.z );
+	const float c = n.x * n.y * a;
+	t = vec3( 1.0 + sg * n.x * n.x * a, sg * c, -sg * n.x );
+	b = vec3( c, sg + n.y * n.y * a, -n.y );
+}
+float ggxD( float a, vec3 N, vec3 H )
+{
+	const float a2 = a * a;
+	const vec3 nxh = cross( N, H );
+	const float f = a2 + dot( nxh, nxh ) * ( 1.0 - a2 );
+	return a2 / ( kPi * f * f );
+}
+float ggxG1( float a, float mu )
+{
+	return 2.0 * mu / ( mu + sqrt( a * a + ( 1.0 - a * a ) * mu * mu ) );
+}
+// the pdf of L under the VNDF draw: G1( V ) D( H ) / ( 4 N.V )
+float vndfPdf( float a, vec3 N, vec3 V, vec3 L )
+{
+	const vec3 H = normalize( V + L );
+	const float muV = dot( N, V );
+	if( !( dot( N, L ) > 0.0 ) || !( dot( V, H ) > 0.0 ) )
+		return 0.0;
+	return ggxG1( a, muV ) * ggxD( a, N, H ) / ( 4.0 * muV );
+}
+vec3 vndfDraw( float a, vec3 N, vec3 V, float u1, float u2 )
+{
+	vec3 t, b;
+	basis( N, t, b );
+	const vec3 v = vec3( dot( V, t ), dot( V, b ), dot( V, N ) );
+	const vec3 vh = normalize( vec3( a * v.x, a * v.y, v.z ) );
+	const float lensq = vh.x * vh.x + vh.y * vh.y;
+	const vec3 T1 = lensq > 0.0 ? vec3( -vh.y, vh.x, 0.0 ) * inversesqrt( lensq ) : vec3( 1.0, 0.0, 0.0 );
+	const vec3 T2 = cross( vh, T1 );
+	const float rr = sqrt( u1 );
+	const float phi = 2.0 * kPi * u2;
+	const float t1 = rr * cos( phi );
+	float t2 = rr * sin( phi );
+	const float s = 0.5 * ( 1.0 + vh.z );
+	t2 = ( 1.0 - s ) * sqrt( max( 0.0, 1.0 - t1 * t1 ) ) + s * t2;
+	const vec3 nh = t1 * T1 + t2 * T2 + sqrt( max( 0.0, 1.0 - t1 * t1 - t2 * t2 ) ) * vh;
+	const vec3 h = normalize( vec3( a * nh.x, a * nh.y, max( 0.0, nh.z ) ) );
+	const vec3 H = h.x * t + h.y * b + h.z * N;
+	return reflect( -V, H );
+}
+vec3 cosineDraw( vec3 N, float u1, float u2 )
+{
+	vec3 t, b;
+	basis( N, t, b );
+	const float rr = sqrt( u1 );
+	const float phi = 2.0 * kPi * u2;
+	return normalize( rr * cos( phi ) * t + rr * sin( phi ) * b + sqrt( max( 0.0, 1.0 - u1 ) ) * N );
+}
+
+// ---- THE RAYS --------------------------------------------------------------------------------------------------------
+// every near copy: the authored triangles, each object once (Mesh.h kRayMaskNear); every instance opaque (the tables
+// refuse a cut-out), so the traversal commits inside one proceed. A cut ray answers occluded AND is counted.
+bool occluded( vec3 o, vec3 d, float tMax, inout uint cuts )
+{
+	JahRq q;
+	JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_OPAQUE | JAH_RQ_FLAGS_FIRST_HIT, 0x08u, o, 0.0, d, tMax )
+	bool cut;
+	JAH_RQ_PROCEED_OPAQUE( q, cut )
+	if( cut )
+		++cuts;
+	return cut || jahRqType( q, true ) == JAH_RQ_HIT_TRIANGLE;
+}
+// the origin lifted off the surface along its geometric normal, on the side the ray leaves: a float bound of the hit
+// point's magnitude (a ray-triangle hit is good to a few ulps of its coordinates) plus a floor
+vec3 lifted( vec3 x, vec3 ng, vec3 d )
+{
+	const float m = max( max( abs( x.x ), abs( x.y ) ), abs( x.z ) );
+	const float e = 1e-5 + m * 3e-6;
+	return x + ( dot( ng, d ) >= 0.0 ? ng : -ng ) * e;
+}
+
+void main()
+{
+	const uvec3 g = gl_GlobalInvocationID;
+	const uint W = p.size.x, H = p.size.y;
+	if( g.x >= W || g.y >= H || g.z >= p.size.z )
+		return;
+	const bool second = g.z == 1u;
+	const vec3 camO = second ? p.cam1Origin.xyz : p.cam0Origin.xyz;
+	const vec3 camX = second ? p.cam1X.xyz : p.cam0X.xyz;
+	const vec3 camY = second ? p.cam1Y.xyz : p.cam0Y.xyz;
+	const vec3 camZ = second ? p.cam1Z.xyz : p.cam0Z.xyz;
+	const uint lights = min( p.counts.x, kMaxLights );
+	const uint samples = min( p.size.w, kMaxSamples );
+	const bool skyConstant = ( p.seeds.z & kSkyConstant ) != 0u;
+	const bool skyDrawn = ( p.seeds.z & kSkyDrawn ) != 0u;
+	const uint pixel = ( g.z * H + g.y ) * W + g.x;
+
+	vec3 sEmit = vec3( 0.0 ), sDirD = vec3( 0.0 ), sDirS = vec3( 0.0 ), sIndD = vec3( 0.0 ), sIndS = vec3( 0.0 );
+	uint firstSlot = kNoRow;
+	vec3 firstN = vec3( 0.0 );
+	bool impure = false;
+	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u;
+
+	for( uint s = 0u; s < samples; ++s )
+	{
+		gStream = pcg( pcg( pcg( pixel ) ^ ( p.seeds.y * samples + s ) ) ^ pcg( p.seeds.x + 0x9E3779B9u ) );
+		gDim = 0u;
+		const float jx = rnd(), jy = rnd();
+		const vec2 ndc = vec2( 2.0 * ( float( g.x ) + jx ) / float( W ) - 1.0, 1.0 - 2.0 * ( float( g.y ) + jy ) / float( H ) );
+		vec3 o = camO;
+		vec3 d = normalize( camX * ndc.x + camY * ndc.y + camZ );
+		// the path's terms, and the two throughputs past the primary vertex
+		vec3 pEmit = vec3( 0.0 ), pDirD = vec3( 0.0 ), pDirS = vec3( 0.0 ), pIndD = vec3( 0.0 ), pIndS = vec3( 0.0 );
+		vec3 tD = vec3( 0.0 ), tS = vec3( 0.0 );
+		bool ended = false;
+		for( uint v = 0u; v < kMaxVertices; ++v )
+		{
+			// THE VERTEX's HIT, and the side it shows. At the CAMERA's vertex a face the node's cull removes (the slot
+			// word's cull: Back removes the geometric back, Front the front) is passed through - the same ray traced again
+			// past it, at most kMaxPasses times (past the bound the path is cut, counted). At a LATER vertex the same
+			// side is a one-sided surface's inside: it blocks and returns no light (the path ends dark).
+			JahRq q;
+			bool cut = false, miss = false, stray = false, culled = false;
+			uint slot = kNoRow, row = kNoRow;
+			vec3 ng = vec3( 0.0, 0.0, 1.0 ), ns = ng;
+			float tMin = 0.0;
+			for( uint k = 0u; k <= kMaxPasses; ++k )
+			{
+				JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_OPAQUE, 0x08u, o, tMin, d, 1e30 )
+				JAH_RQ_PROCEED_OPAQUE( q, cut )
+				if( cut )
+					break;
+				miss = jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE;
+				if( miss )
+					break;
+				slot = jahRqCustomIndex( q, true );
+				const uint word = slot < p.counts.y ? slotWords[slot] : kNoRow;
+				row = word == kNoRow ? kNoRow : ( word & kSlotRowMask );
+				stray = row >= p.counts.z || !hitNormals( slot, jahRqGeometry( q, true ), jahRqPrimitive( q, true ),
+														  jahRqBary( q, true ), jahRqObjectToWorld( q, true ), ng, ns );
+				if( stray )
+					break;
+				// the wound normal (hitNormals: unturned) faces the ray's origin on a FRONT face
+				const bool front = dot( ng, d ) < 0.0;
+				const uint cull = word >> kSlotCullShift;
+				culled = ( cull == kCullBack && !front ) || ( cull == kCullFront && front );
+				if( !culled || v != 0u )
+					break;
+				if( k == kMaxPasses )
+					cut = true;   // passed through past its bound: the path is cut
+				tMin = jahRqT( q, true ) * ( 1.0 + 1e-5 ) + 1e-6;
+			}
+			if( cut )
+			{
+				++cuts;   // a cut query identifies nothing: the path is cut (the host refuses the answer)
+				ended = true;
+				break;
+			}
+			if( miss )
+			{
+				// THE SKY: a camera ray shows the drawn sky, or the view's clear colour where none is drawn (with the sun
+				// disc drawn over either); a bounce sees the scene's sky (its capture holds no disc). A sky that is not
+				// constant is COUNTED where a path reaches it (the host refuses).
+				if( v == 0u )
+				{
+					if( skyDrawn || dot( d, p.sunDisc.xyz ) >= p.sunDisc.w )
+						++escapes;
+					else
+						pEmit += p.background.xyz;
+					if( firstSlot != kNoRow )
+						impure = true;   // (a first sample that missed leaves firstSlot none: never pure)
+				}
+				else if( skyConstant )
+				{
+					pIndD += tD * p.sky.xyz;
+					pIndS += tS * p.sky.xyz;
+				}
+				else
+					++escapes;
+				ended = true;
+				break;
+			}
+			if( stray )
+			{
+				// a traced slot the tables do not hold, or no geometry row: the host refuses the answer
+				++strays;
+				ended = true;
+				break;
+			}
+			if( culled )
+			{
+				// a LATER vertex on a one-sided surface's inside: it blocks and returns no light
+				ended = true;
+				break;
+			}
+			const vec3 x = o + d * jahRqT( q, true );
+			const vec3 V = -d;
+			if( dot( ng, V ) < 0.0 )
+				ng = -ng;
+			if( dot( ns, ng ) < 0.0 )
+				ns = -ns;
+			// a shading normal turned from the viewer (a smooth mesh's silhouette) shades by the triangle's
+			const vec3 N = dot( ns, V ) > 0.0 ? ns : ng;
+			if( v == 0u )
+			{
+				if( s == 0u )
+				{
+					firstSlot = slot;
+					firstN = N;
+				}
+				else if( slot != firstSlot || dot( N, firstN ) < kPureCos )
+					impure = true;
+			}
+			const Surface sf = surfaceOf( row );
+			const float muV = clamp( dot( N, V ), 0.0, 1.0 );
+			const Lobe lb = lobeOf( sf, muV );
+			// EMISSION of the side the ray sees (a culled side returned above)
+			if( v == 0u )
+				pEmit += sf.emissive;
+			else
+			{
+				pIndD += tD * sf.emissive;
+				pIndS += tS * sf.emissive;
+			}
+			// NEXT-EVENT ESTIMATION to every light
+			for( uint i = 0u; i < lights; ++i )
+			{
+				const vec4 r0 = lightRows[i * 4u + 0u], r1 = lightRows[i * 4u + 1u];
+				const vec4 r2 = lightRows[i * 4u + 2u], r3 = lightRows[i * 4u + 3u];
+				const uint type = floatBitsToUint( r0.w );   // LightType: 0 directional, 1 point, 2 spot
+				vec3 L;
+				float dist;
+				vec3 Li = r2.xyz;
+				if( type == 0u )
+				{
+					L = -r1.xyz;
+					dist = 1e30;
+				}
+				else
+				{
+					const vec3 toL = r0.xyz - x;
+					dist = length( toL );
+					if( !( dist > 0.0 ) )
+						continue;
+					L = toL / dist;
+					Li *= jahLightAttenuation( dist, r1.w, r2.w );
+					if( type == 2u )
+						Li *= jahSpotAttenuation( dot( r1.xyz, -L ), r3.xyz );
+				}
+				if( !( dot( N, L ) > 0.0 ) || !( dot( ng, L ) > 0.0 ) || !( max( max( Li.x, Li.y ), Li.z ) > 0.0 ) )
+					continue;
+				vec3 fd, fs;
+				lobeValue( lb, sf.kS, N, L, V, fd, fs );
+				const float muL = dot( N, L );
+				const vec3 xo = lifted( x, ng, L );
+				const float tMax = type == 0u ? 1e30 : max( dist - length( xo - x ), 0.0 );
+				if( occluded( xo, L, tMax, cuts ) )
+					continue;
+				if( v == 0u )
+				{
+					pDirD += fd * muL * Li;
+					pDirS += fs * muL * Li;
+				}
+				else
+				{
+					const vec3 c = ( fd + fs ) * muL * Li;
+					pIndD += tD * c;
+					pIndS += tS * c;
+				}
+			}
+			// THE DRAW
+			const vec3 esV = vec3( 1.0 ) - lb.oneMinusEsV;
+			const float es = max( max( esV.x, esV.y ), esV.z );
+			const vec3 rhoD = sf.albedo * ( 1.0 - sf.metalness );
+			const float rho = max( max( rhoD.x, rhoD.y ), rhoD.z );
+			const float ps = clamp( es / max( es + ( 1.0 - es ) * rho, 1e-12 ), 0.1, 0.9 );
+			const float u0 = rnd(), u1 = rnd(), u2 = rnd();
+			const vec3 L = u0 < ps ? vndfDraw( lb.a, N, V, u1, u2 ) : cosineDraw( N, u1, u2 );
+			const float muL = dot( N, L );
+			if( !( muL > 0.0 ) || !( dot( ng, L ) > 0.0 ) )
+			{
+				ended = true;   // a draw below the surface: a zero sample of the estimator
+				break;
+			}
+			const float pdf = ps * vndfPdf( lb.a, N, V, L ) + ( 1.0 - ps ) * muL / kPi;
+			if( !( pdf > 0.0 ) )
+			{
+				ended = true;
+				break;
+			}
+			vec3 fd, fs;
+			lobeValue( lb, sf.kS, N, L, V, fd, fs );
+			if( v == 0u )
+			{
+				tD = fd * muL / pdf;
+				tS = fs * muL / pdf;
+			}
+			else
+			{
+				const vec3 w = ( fd + fs ) * muL / pdf;
+				tD *= w;
+				tS *= w;
+			}
+			// RUSSIAN ROULETTE from the third vertex
+			if( v >= 2u )
+			{
+				const vec3 t = tD + tS;
+				const float qv = clamp( max( max( t.x, t.y ), t.z ), 0.05, 1.0 );
+				if( rnd() >= qv )
+				{
+					ended = true;
+					break;
+				}
+				tD /= qv;
+				tS /= qv;
+			}
+			if( max( max( max( tD.x, tD.y ), tD.z ), max( max( tS.x, tS.y ), tS.z ) ) <= 0.0 )
+			{
+				ended = true;
+				break;
+			}
+			o = lifted( x, ng, L );
+			d = L;
+		}
+		if( !ended )
+			++cuts;   // the bound reached: the path's tail is missing (the host refuses the answer)
+		const vec3 all = pEmit + pDirD + pDirS + pIndD + pIndS;
+		if( !finite3( all ) )
+		{
+			++nonFinite;
+			continue;
+		}
+		sEmit += pEmit;
+		sDirD += pDirD;
+		sDirS += pDirS;
+		sIndD += pIndD;
+		sIndS += pIndS;
+	}
+	PixelSums o;
+	o.emit = vec4( sEmit, 0.0 );
+	o.directD = vec4( sDirD, 0.0 );
+	o.directS = vec4( sDirS, 0.0 );
+	o.indirectD = vec4( sIndD, 0.0 );
+	o.indirectS = vec4( sIndS, 0.0 );
+	o.info = uvec4( firstSlot, impure ? 1u : 0u, cuts, nonFinite );
+	o.more = uvec4( strays, escapes, 0u, 0u );
+	sums[pixel] = o;
+}

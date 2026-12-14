@@ -62,6 +62,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQuery.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreScreenProbeGather.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQueryHitSet.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreRayQueryReference.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreSurfaceCache.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
@@ -309,6 +310,20 @@ if(JAH_RAY_QUERY_OK)
                 "${JAH_RQ_SPEC_ALBEDO}"
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h.d"
         COMMENT "Compiling the coupled lobe law compute shader at SPIR-V 1.4"
+        VERBATIM)
+    # THE REFERENCE (PHOTON-REBUILD S0 a3): the plain path tracer every Photon estimate is judged against - a tool and
+    # test job (Scene::reference), its pipeline made at its first call, same rule.
+    add_custom_command(
+        OUTPUT "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
+        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_reference_spv.h.d" --target-env spirv1.4 -S comp -x
+                "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include" "-I${JAH_RQ_GEN_DIR}"
+                --vn krq_referenceSpv -o "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_reference.comp"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_reference.comp"
+                "${JAH_RQ_FORK_BRDF}"
+                "${JAH_RQ_SPEC_ALBEDO}"
+        DEPFILE "${JAH_RQ_GEN_DIR}/rq_reference_spv.h.d"
+        COMMENT "Compiling the reference path tracer at SPIR-V 1.4"
         VERBATIM)
     # REFLECT-MOVERS-1's object motion for the screen march's resolve, same rule.
     add_custom_command(
@@ -686,6 +701,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_share_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_card_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"

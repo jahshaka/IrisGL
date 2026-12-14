@@ -162,12 +162,13 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
         t.lights.push_back(lightRow(l));
     }
 
-    // THE CONSTANT SKY: the ambient when it is uniform (only the constant term), the radiance its sh[0..2] hold.
+    // THE SKY (ReferenceTables.h): constant when none is drawn and the ambient is uniform (only the constant term), the
+    // radiance its sh[0..2] hold; otherwise refused by the trace only where a path reaches it.
     bool uniform = true;
     for (size_t k = 3; k < 27; ++k) uniform = uniform && scene.ambientSh[k] == 0.0f;
-    if (uniform) for (size_t c = 0; c < 3; ++c) t.sky[c] = scene.ambientSh[c];
-    else refuse(t, ReferenceRefusal::AmbientNotUniform, 0);
-    if (scene.skyDrawn) refuse(t, ReferenceRefusal::SkyNotYet, 0);
+    t.skyDrawn = scene.skyDrawn;
+    t.skyConstant = uniform && !scene.skyDrawn;
+    if (t.skyConstant) for (size_t c = 0; c < 3; ++c) t.sky[c] = scene.ambientSh[c];
     if (scene.fog) refuse(t, ReferenceRefusal::Fog, 0);
     if (scene.particles) refuse(t, ReferenceRefusal::Particles, 0);
     if (scene.billboards) refuse(t, ReferenceRefusal::Billboards, 0);
