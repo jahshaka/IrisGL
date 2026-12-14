@@ -31,9 +31,11 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     JAH_HOST_CALL("Scene::reference");
     a = ReferenceAnswer();
     if (q.width < 1u || q.width > 4096u || q.height < 1u || q.height > 4096u || q.cameras < 1u || q.cameras > 2u ||
-        q.batches < 32u || q.samplesPerBatch < 1u || q.samplesPerBatch > 4096u) {
+        q.batches < 32u || q.samplesPerBatch < 1u || q.samplesPerBatch > 4096u ||
+        uint64_t(q.batches) * q.samplesPerBatch > (uint64_t(1) << 32)) {
+        // the last: a path's index (batch x samples + sample) is one word of its random key (jah_ref_random.glsl)
         mError = "Scene::reference: a picture of 1..4096 a side, 1 or 2 cameras, 32 batches or more, 1..4096 samples a "
-                 "batch";
+                 "batch, at most 2^32 paths a pixel";
         return false;
     }
     if (!mEngine || !mEngine->mRayTier) { mError = "Scene::reference: the ray tier is not open"; return false; }

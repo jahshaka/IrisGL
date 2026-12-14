@@ -2,18 +2,20 @@
 // THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): a plain progressive path tracer over
 // the scene's own TLAS and the raster's own materials and lights - the REFEREE every Photon estimate is judged against, so
 // it shares NONE of Photon's machinery: no card, voxel, field, probe, reflection, gather or hit file, no emitter list, no
-// alpha table read (source.reference_independent holds this file's include list to exactly the four below and the alpha
+// alpha table read (source.reference_independent holds this file's include list to exactly the five below and the alpha
 // file to its table-less opaque loop). A test and tool job only: RayQueryTier::referenceBatch records it on its own
 // command buffer and waits (OgreRayQuery.cpp; the reference itself: OgreRayQueryReference.cpp).
 // WHAT IT SHARES, each a DEFINITION and never an estimate: the ray seam (jah_rq.glsl) and the engine's one bounded ray
 // loop (jah_rq_alpha.glsl's JAH_RQ_INIT / JAH_RQ_PROCEED_OPAQUE, with the raster's geometry rows' decode it brings,
 // jah_geom_rows.glsl); the fork's BRDF text and its table (jah_fork_brdf.glsl: JahBrdf's coupled diffuse, specular lobe,
-// light falloff and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es).
+// light falloff and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es). Its OWN: jah_ref_random.glsl (its random
+// numbers; nobody else's).
 //
 // ONE INVOCATION = ONE PIXEL OF ONE CAMERA (z = the camera: both eyes in one dispatch), `samples` independent paths a
 // batch, summed in fp32 per term; the host folds the batches' means in double and takes the SE from their spread
-// (ReferenceAnswer). THE ESTIMATOR, per path (every random number an independent PCG hash of (pixel, camera, sample,
-// dimension, seed): no low-discrepancy set, so the batches are independent and the SE is true):
+// (ReferenceAnswer). THE ESTIMATOR, per path (every random number a hash of its whole key (pixel with its camera, path
+// index, dimension, seed: jah_ref_random.glsl, a bijection of the key, so no two pixels or paths share a stream): no
+// low-discrepancy set, so the batches and the pixels are independent and the SE is true):
 //   1. the pixel jittered uniformly; the ray from the camera's origin along X ndc.x + Y ndc.y + Z (ndc.y up).
 //   2. at each vertex: the hit's emission, then NEXT-EVENT ESTIMATION to EVERY light - point, spot, directional, each a
 //      delta (weight 1) with the fork's falloff and cone (JahBrdf) - with ONE first-hit shadow ray against every near
@@ -85,6 +87,7 @@ layout( std430, set = 0, binding = 8 ) writeonly buffer Out { PixelSums sums[]; 
 #include "jah_fork_brdf.glsl"
 #define JAH_SPEC_ALBEDO( k ) esTable[k]
 #include "jah_spec_albedo.glsl"
+#include "jah_ref_random.glsl"   // the reference's own: its random numbers
 
 const float kPi = 3.14159265358979;
 const uint kMaxVertices = 64u;
@@ -98,18 +101,14 @@ const uint kCullBack = 0u, kCullFront = 1u;
 const uint kSkyConstant = 1u, kSkyDrawn = 2u;
 const float kPureCos = 0.99619470;   // cos 5 degrees
 
-// ---- THE RANDOM NUMBERS: PCG (O'Neill 2014) as a hash, one call per dimension -----------------------------------------
-uint pcg( uint v )
-{
-	const uint state = v * 747796405u + 2891336453u;
-	const uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
-	return ( word >> 22u ) ^ word;
-}
-uint gStream;   // the path's stream: (pixel, camera, sample, batch, seed) hashed
-uint gDim;      // its next dimension
+// ---- THE RANDOM NUMBERS: one hash of the whole key a number (jah_ref_random.glsl: pcg4d, a bijection of the key) -----
+uint gPixel;   // the key: the pixel (camera-major), the path index, the seed
+uint gPath;
+uint gSeed;
+uint gDim;     // the path's next dimension
 float rnd()
 {
-	const uint h = pcg( gStream ^ pcg( gDim ) );
+	const uint h = jahRefHash( gPixel, gPath, gDim, gSeed );
 	++gDim;
 	return float( h >> 8u ) * ( 1.0 / 16777216.0 );   // [0, 1), 24 bits
 }
@@ -317,9 +316,11 @@ void main()
 	bool impure = false;
 	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u;
 
+	gPixel = pixel;
+	gSeed = p.seeds.x;
 	for( uint s = 0u; s < samples; ++s )
 	{
-		gStream = pcg( pcg( pcg( pixel ) ^ ( p.seeds.y * samples + s ) ) ^ pcg( p.seeds.x + 0x9E3779B9u ) );
+		gPath = p.seeds.y * samples + s;   // the batch's paths follow the previous batches' (never wraps: the host)
 		gDim = 0u;
 		const float jx = rnd(), jy = rnd();
 		const vec2 ndc = vec2( 2.0 * ( float( g.x ) + jx ) / float( W ) - 1.0, 1.0 - 2.0 * ( float( g.y ) + jy ) / float( H ) );
