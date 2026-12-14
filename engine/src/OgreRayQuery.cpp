@@ -6547,13 +6547,18 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
                              t.lights.size() * sizeof(ReferenceLightRow), size_t(geomSlots) * sizeof(uint32_t),
                              sizeof(Ogre::PhotonSpecularAlbedo::kTable),
                              pixels * kReferenceWordsPerPixel * sizeof(uint32_t) };
-    RawBuffer buf[6], ubo;
-    const auto dropAll = [&]() { for (RawBuffer &x : buf) dropBuffer(x); dropBuffer(ubo); };
+    // THE ANSWER is written to device memory and COPIED to a cached readback (makeBuffer's transfer-only host buffer):
+    // the host reading the shader's own host-visible buffer is an uncached read across the bus (measured, a 1080p batch:
+    // 1.2 s of its 1.25 s; spikes/photon-s0a3/REPORT.md)
+    RawBuffer buf[6], ubo, back;
+    const auto dropAll = [&]() { for (RawBuffer &x : buf) dropBuffer(x); dropBuffer(ubo); dropBuffer(back); };
     for (int i = 0; i < 6; ++i) {
-        if (!makeBuffer(bytes(size[i]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, buf[i], err)) { dropAll(); return false; }
+        const bool answer = i == 5;
+        if (!makeBuffer(bytes(size[i]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | (answer ? VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0u),
+                        !answer, false, buf[i], err)) { dropAll(); return false; }
         if (src[i] && size[i]) std::memcpy(buf[i].mapped, src[i], size[i]);
     }
-    std::memset(buf[5].mapped, 0, size[5]);
+    if (!makeBuffer(bytes(size[5]), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false, back, err)) { dropAll(); return false; }
     // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags), sky, background, the sun
     // disc, two cameras
     struct Params {
@@ -6636,12 +6641,21 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mRefPipeLayout, 0, 1, &set, 0, nullptr);
     JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
     vkCmdDispatch(cmd, (rb.width + 7u) / 8u, (rb.height + 7u) / 8u, rb.cameras);
+    VkMemoryBarrier toCopy{};
+    toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toCopy, 0,
+                         nullptr, 0, nullptr);
+    VkBufferCopy region{};
+    region.size = VkDeviceSize(size[5]);
+    vkCmdCopyBuffer(cmd, buf[5].buffer, back.buffer, 1, &region);
     VkMemoryBarrier toHost{};
     toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr,
-                         0, nullptr);
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
+                         nullptr);
     vkEndCommandBuffer(cmd);
     VkFenceCreateInfo fci{};
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -6656,7 +6670,7 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     if (ok) ok = vkWaitForFences(mVk, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
     if (ok) {
         sums.resize(pixels * kReferenceWordsPerPixel);
-        std::memcpy(sums.data(), buf[5].mapped, sums.size() * sizeof(uint32_t));
+        std::memcpy(sums.data(), back.mapped, sums.size() * sizeof(uint32_t));
     } else {
         err = "reference: the batch did not complete (submit or device-lost wait failed)";
     }
