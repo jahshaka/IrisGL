@@ -1306,6 +1306,11 @@ constexpr ArmDef kArms[] = {
       "THE SCREEN SILENT (PHOTON-7-9A, the lead's ruling for rtreflect.mirror_blend; a test arm no product frame sets): 1 = "
       "the hybrid's screen half gives no answer - every sample is the ray's, its hits shaded as shipped (the stereo "
       "chain's route on a mono view) - the reference the screen's share is read against at the same pose; 0 = shipped." },
+    { ArmId::ReflectDecodeShare, 1.0, 0.0, 1.0,
+      "THE HIT SHADED AT THE HIT, A SCALE (MIRROR-M2; DECISION-flat-mirror-decode.md ADDENDUM 3, a kept measuring row): 1 = "
+      "shipped - a card-answered reflection hit whose footprint is under its card's texel is shaded at the hit (its own "
+      "direct light and material, the card's bounce) at its weight (jah_decode_share.glsl jahHitDecodeShare); 0 = the card "
+      "alone (the picture before M2, bit for bit). The paired cost arm (ABBA in one process) and the before / after looks." },
     { ArmId::ReflectShapeMismatch, 0.0, 0.0, 1.0,
       "THE SHAPE REFUSAL's NEGATIVE CONTROL (PHOTON-7-9A, the lead's ruling; a test arm no product frame sets): 1 = every "
       "STEREO view's reflection recording reads its chain as the other stereo shape, so it is refused and counted "

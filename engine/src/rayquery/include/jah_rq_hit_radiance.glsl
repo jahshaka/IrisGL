@@ -39,6 +39,7 @@
 
 #include "jah_rq.glsl"
 #include "jah_rq_hit_direct.glsl"
+#include "jah_decode_share.glsl"
 
 /// `slot` = the hit instance's item slot (0xFFFFFFFF: no instance the card
 /// tables know — the voxels answer); `hitNormal` = the hit triangle's geometric
@@ -84,32 +85,62 @@ vec3 jahHitStoreRead( uint slot, vec3 hitPos, vec3 hitNormal, vec3 dir, float fo
 		source = kJahHitSourceBack;
 		return vec3( 0.0 );
 	}
+	// The card read restores the diffuse lobe's view term for THIS ray
+	// (PHOTON-CARDS-5): the viewer is where the ray came from.
+	const vec3 card = jahCardRadiance( slot, hitPos, hitNormal, -dir, ok );
+	// THE HIT SHADED AT THE HIT, A WEIGHT (MIRROR-M2; DECISION-flat-mirror-decode.md ADDENDUM 3 point 2, the 2026-12-10
+	// derivation): a card holds its surface at ONE resolution, its texel; a ray whose footprint is under it resolves what
+	// the texel has averaged away - the checker's kD and a lamp's shadow edge stored at the texel's size, the blocks a
+	// mirror shows. There the hit is SHADED AT THE HIT by the voxel path's ONE RULE (FAR-SUN-2, below): its direct light from
+	// its own material and its own shadow rays (jahHitDirect), its emissive, and of the card only THE BOUNCE - the indirect
+	// layer, linear in kD (jah_card_view.glsl jahCardStoreTerms), so re-modulated by kD_hit / kD_card (a channel the texel
+	// holds no kD in: ratio 1, nothing lit to scale), and the lobe's share toward V (jahCardPickBounceS). At WEIGHT p,
+	// jahHitDecodeShare's ramp (jah_decode_share.glsl: 0 at footprint >= the texel, 1 at half a texel), times the arm
+	// reflect.decodeShare's scale (1 shipped): ( 1 - p ) card + p shaded - p = 0 reads the card bit for bit. No clamp (a clamp
+	// is bias); a non-finite answer keeps the card's. ONLY ON A REFLECTION's RAYS (the lead's ruling (B), 2026-12-14): a job
+	// that estimates an irradiance integral (JAH_HIT_LOBE_INTEGRAL: the gathers, the voxel sides, the probes' integrate)
+	// keeps the card whole, bit for bit - its near hits' footprints fall under a texel too (tHit x spread), and their cost
+	// is the gathers' own budget's. A branch in the one shared hit read: both eyes in one pass, no per-view state.
+	float atHit = 0.0;   // (p; never named `p`: the includers' uniform block is)
+	vec3 store = card;
+	if( ok )
 	{
-		// The card read restores the diffuse lobe's view term for THIS ray
-		// (PHOTON-CARDS-5): the viewer is where the ray came from.
-		const vec3 card = jahCardRadiance( slot, hitPos, hitNormal, -dir, ok );
-		if( ok )
-		{
-			source = 1u;
+		source = 1u;
+#ifndef JAH_HIT_LOBE_INTEGRAL
+		atHit = JAH_HIT_DECODE_SCALE * jahHitDecodeShare( footprint, jahCardPickTexel );
+#endif
+		if( !( atHit > 0.0 ) )
 			return card;
-		}
 	}
-	const vec3 voxel = jahVoxelRadiance( hitPos, dir, hitNormal, mirror, ok );
-	source = ok ? 2u : 0u;
+	else
+	{
+		store = jahVoxelRadiance( hitPos, dir, hitNormal, mirror, ok );
+		source = ok ? 2u : 0u;
+		if( !ok )
+			return store;
+	}
 	// THE ONE RULE (FAR-SUN-2): the direct light at the hit, the store's bounce part beside it, both toward
 	// the ray's viewer (PHOTON-4 stage 2; GATHER-TRUTH-1 stage 3: the bounce by the whole lobe's directional albedo at
-	// N.V over the store's a', jahHitBounceToward).
+	// N.V over the store's a', jahHitBounceToward). ONE material read and ONE direct for both stores (CODING_RULES 2).
 	vec3 albedo, emissive;
 	float roughness;
 	vec4 metal;
-	if( ok && jahHitMaterial( footprint, albedo, emissive, roughness, metal ) )
+	if( !jahHitMaterial( footprint, albedo, emissive, roughness, metal ) )
+		return store;
+	const vec3 N = normalize( hitNormal ), V = -normalize( dir );
+	const vec3 lit = jahHitDirect( hitPos, N, V, albedo, roughness, metal ) + emissive;
+	if( source == 2u )
 	{
-		const vec3 N = normalize( hitNormal ), V = -normalize( dir );
-		const vec3 r = jahHitDirect( hitPos, N, V, albedo, roughness, metal ) + emissive +
-					   jahHitBounceToward( jahVoxelBounceOut, albedo, roughness, metal, clamp( dot( N, V ), 0.0, 1.0 ) );
-		return finite3( r ) ? clamp( r, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : voxel;
+		const vec3 r = lit + jahHitBounceToward( jahVoxelBounceOut, albedo, roughness, metal, clamp( dot( N, V ), 0.0, 1.0 ) );
+		return finite3( r ) ? clamp( r, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : store;
 	}
-	return voxel;
+	const vec3 ratio = mix( vec3( 1.0 ), albedo / max( jahCardPickKd, vec3( 1e-30 ) ), greaterThan( jahCardPickKd, vec3( 0.0 ) ) );
+	const vec3 r = card * ( 1.0 - atHit ) + ( lit + jahCardPickBounceD * ratio + jahCardPickBounceS ) * atHit;
+	if( !finite3( r ) )
+		return card;
+	// (the answer's EMITTED part, what the reflection's pair swaps for the material's: jahHitStoreCardFlat, ruling 11')
+	jahCardPickFlat = jahCardPickFlat * ( 1.0 - atHit ) + emissive * atHit;
+	return r;
 }
 
 #ifndef JAH_HIT_LOBE_SKY

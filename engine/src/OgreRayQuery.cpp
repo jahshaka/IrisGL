@@ -13199,6 +13199,8 @@ bool RayQueryTier::prepareHitList(const ReflectPassListener *key, OgreView *view
         const SceneAs *sa = asOf(scene);
         out.farLift = sa ? sa->farOverlap : 0.0f;
     }
+    // THE HIT SHADED AT THE HIT's SCALE (the arm reflect.decodeShare, 1 shipped; jah_rq_hit_radiance.glsl jahHitStoreRead)
+    out.decodeShare = mArms ? float(std::clamp(mArms->value(ArmId::ReflectDecodeShare), 0.0, 1.0)) : 1.0f;
     hv.live = true;
     return true;
 }

@@ -360,6 +360,19 @@ vec3 jahCardPickCut = vec3( 0.0 );   // THE PICK (the reds' instrument): the las
 /// read's own flatLeft, jah_card_view.glsl), exact where the reader traced the lobe (cutLobe IS the lobe part there): the
 /// reflection's pair swaps it for the material's own emission (REFLECT-ESTIMATOR-1 ruling 11': one emission, both strategies)
 vec3 jahCardPickFlat = vec3( 0.0 );
+/// ...and the last read's TEXEL in metres (0 where no card answered): the read is texel-exact, so this is the store's
+/// resolution at the hit - the card's coarser axis, its extent over the atlas size (a card's u and v run 0..1 over it:
+/// |rowU.xyz| is 1 / its extent). The hit shaded at the hit weighs by it (jah_decode_share.glsl jahHitDecodeShare).
+float jahCardPickTexel = 0.0;
+/// ...and THE READ's BOUNCE toward the viewer with THE TEXEL's kD (MIRROR-M2; DECISION-flat-mirror-decode.md, the
+/// 2026-12-10 derivation and ADDENDUM 3 point 2): a hit shaded at the hit (jah_rq_hit_radiance.glsl jahHitStoreRead) takes
+/// its direct light from its own shadow rays and of the card only the INDIRECT layer - the diffuse half (the layer where the
+/// channel has a diffuse albedo, jahCardStoreTerms) times the coupled lobe's view factor, LINEAR IN kD (so re-modulated by
+/// the hit's kD over `jahCardPickKd`, the Albedo layer the relight used), and the lobe's share toward V where the reader
+/// does not trace it (jahCardReadView's lobeToward: the texel's F0 and roughness - the design's named limit).
+vec3 jahCardPickKd = vec3( 0.0 );
+vec3 jahCardPickBounceD = vec3( 0.0 );
+vec3 jahCardPickBounceS = vec3( 0.0 );
 
 /// THE NEAR-MIRROR BOUND (PHOTON-7 11-2 (7)): the G-buffer's floor, jah_reflect_draw.glsl's kMirrorPackAlpha - at or
 /// under it the relight stores no specular (JahCardLight_cs.glsl takes the same 0.0011).
@@ -374,8 +387,11 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 	jahCardPicked = ok ? pick.card : 0xFFFFFFFFu;
 	jahCardPickCut = vec3( 0.0 );
 	jahCardPickFlat = vec3( 0.0 );
+	jahCardPickTexel = 0.0;
 	if( !ok )
 		return vec3( 0.0 );
+	jahCardPickTexel = 1.0 / ( max( min( length( jahCards[pick.card].rowU.xyz ), length( jahCards[pick.card].rowV.xyz ) ), 1e-6 ) *
+							   float( max( jahCards[pick.card].atlas.z, 1u ) ) );
 	// THE VIEW TERM (jah_card_view.glsl): the stored normal in the card's own
 	// frame (u, v, the outward axis — the relight's decode), the roughness
 	// through fork 16d8e29d4 (was 0043)'s range (the relight's).
@@ -424,6 +440,20 @@ vec3 jahCardRadiance( uint slot, vec3 hitPos, vec3 facingDir, vec3 viewDir, out 
 										 albedo.xyz, spec, alpha, lobeAB, cut, kJahCardNearMirrorAlpha, cutLobe );
 	jahCardPickCut = cutLobe;
 	jahCardPickFlat = max( JAH_CARD_FLAT( pick.texel ) - cutLobe, vec3( 0.0 ) );
+	// THE BOUNCE's HAND-OUT (above jahCardRadiance): jahCardReadView's own terms - the table's Es at N.V and its mean, the
+	// lobe's share by the same function and the same condition - read again here, its value unchanged
+	{
+		const vec3 specF0 = spec.www * 0.04 + spec.xyz * 0.96;
+		const vec3 esBar = jahCardEs( lobeAB.zw, specF0, spec.w ), esV = jahCardEs( lobeAB.xy, specF0, spec.w );
+		const bvec3 hasDiffuse = greaterThan( albedo.xyz, vec3( 0.0 ) );
+		jahCardPickKd = albedo.xyz;
+		jahCardPickBounceD = mix( vec3( 0.0 ), stored, hasDiffuse ) *
+							 jahCoupledDiffuse( vec3( 1.0 ), vec3( 1.0 ) - esV, vec3( 1.0 ) - esBar );
+		jahCardPickBounceS = !cut && alpha > kJahCardNearMirrorAlpha && spec.w > 0.0
+								 ? jahCardLobeShare( stored, albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - esBar ), esBar, hasDiffuse ) *
+									   esV / max( esBar, vec3( 1e-12 ) )
+								 : vec3( 0.0 );
+	}
 	return viewed + lobe;
 }
 
