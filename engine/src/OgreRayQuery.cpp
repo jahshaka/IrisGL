@@ -6559,8 +6559,8 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
         if (src[i] && size[i]) std::memcpy(buf[i].mapped, src[i], size[i]);
     }
     if (!makeBuffer(bytes(size[5]), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false, back, err)) { dropAll(); return false; }
-    // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags), sky, background, the sun
-    // disc, two cameras
+    // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags and the lamp strategy), sky,
+    // background, the sun disc, two cameras
     struct Params {
         uint32_t size[4] = {}; uint32_t counts[4] = {}; uint32_t seeds[4] = {};
         float sky[4] = {}; float background[4] = {}; float sunDisc[4] = {}; float cam[2][4][4] = {};
@@ -6571,6 +6571,8 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     params.counts[2] = uint32_t(t.materials.size()); params.counts[3] = geomSlots;
     params.seeds[0] = rb.seed; params.seeds[1] = rb.batch;
     params.seeds[2] = (t.skyConstant ? 1u : 0u) | (t.skyDrawn ? 2u : 0u);
+    // how a sized lamp's light is found: the test door reference.lampStrategy (0 = MIS, the shipped)
+    params.seeds[3] = uint32_t(std::lround(armValue(ArmId::ReferenceLampStrategy)));
     for (int c = 0; c < 3; ++c) { params.sky[c] = t.sky[c]; params.background[c] = rb.background[c]; }
     for (int k = 0; k < 2; ++k)
         for (int c = 0; c < 3; ++c) {

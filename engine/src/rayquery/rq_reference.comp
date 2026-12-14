@@ -9,19 +9,30 @@
 // WHAT IT SHARES, each a DEFINITION and never an estimate: the ray seam (jah_rq.glsl) and the engine's one bounded ray
 // loop (jah_rq_alpha.glsl's JAH_RQ_INIT / JAH_RQ_PROCEED_OPAQUE, with the raster's geometry rows' decode it brings,
 // jah_geom_rows.glsl); the fork's BRDF text and its table (jah_fork_brdf.glsl: JahBrdf's coupled diffuse, specular lobe,
-// light falloff and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es). Its OWN: jah_ref_random.glsl (its random
+// light falloff's window and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es). Its OWN: jah_ref_random.glsl (its random
 // numbers; nobody else's).
 //
 // ONE INVOCATION = ONE PIXEL OF ONE CAMERA (z = the camera: both eyes in one dispatch), `samples` independent paths a
 // batch, summed in fp32 per term; the host folds the batches' means in double and takes the SE from their spread
 // (ReferenceAnswer). THE ESTIMATOR, per path (every random number a hash of its whole key (pixel with its camera, path
-// index, dimension, seed: jah_ref_random.glsl, a bijection of the key, so no two pixels or paths share a stream): no
-// low-discrepancy set, so the batches and the pixels are independent and the SE is true):
+// index, dimension, seed: jah_ref_random.glsl - every number its own key; the words' independence the hash's quality,
+// measured by engine.reference_stream_keys): no low-discrepancy set, so the batches and the pixels are independent and
+// the SE is true):
 //   1. the pixel jittered uniformly; the ray from the camera's origin along X ndc.x + Y ndc.y + Z (ndc.y up).
-//   2. at each vertex: the hit's emission, then NEXT-EVENT ESTIMATION to EVERY light - point, spot, directional, each a
-//      delta (weight 1) with the fork's falloff and cone (JahBrdf) - with ONE first-hit shadow ray against every near
-//      copy (what blocks blocks, from either side); emissive meshes and the sky are found by the BRDF ray alone
-//      (unbiased; the SE says how slow).
+//   2. at each vertex: the hit's emission, then NEXT-EVENT ESTIMATION to EVERY light with ONE first-hit shadow ray
+//      against every near copy (what blocks blocks, from either side). A DIRECTIONAL light is a delta (weight 1). A
+//      POINT or SPOT lamp is a SPHERE of its source radius r and an AREA light a RECTANGLE (THE SIZED LAMPS, below):
+//      each is found by BOTH strategies - a point drawn on it by NEE (the sphere's cone uniformly, the rectangle's area
+//      uniformly) and the BRDF draw's ray meeting it - combined by the BALANCE HEURISTIC, w = p_s / (p_L + p_B) with p_L
+//      and p_B the two draws' densities of that direction, both estimating the same integral (Veach 1997, 9.2). The
+//      raster draws no lamp: a camera ray never sees one, and no lamp blocks a ray. Emissive meshes and the sky are found
+//      by the BRDF ray alone (unbiased; the SE says how slow).
+//      THE SIZED LAMPS' RADIANCE toward a receiver x, the raster's units: a sphere Le = I / (pi r^2) x the falloff's
+//      window at |x - c| x the spot's cone toward x from the centre c (a uniform sphere of radiance Le has intensity
+//      Le pi r^2 = I in every direction, so wholly above a surface it irradiates it exactly as the raster's point does,
+//      I cos / d^2); a rectangle Le = I / pi x the window (its LTC loop lights a Lambert surface to rho / pi x I x the
+//      face's form factor, a face of radiance Le to rho Le x the same), one-sided along the light's direction unless
+//      double-sided. A vertex INSIDE a lamp's sphere is COUNTED (the host refuses: the lamp has no light there).
 //   3. the BRDF draw: the mixture p_s VNDF-GGX + (1 - p_s) cos / pi, p_s = Es / (Es + (1 - Es) rho_d) clamped to
 //      [0.1, 0.9]; the weight the shipped lobe's whole value f_d + f_s, times the cosine, over the mixture's pdf.
 //      No clamp on a value anywhere.
@@ -46,7 +57,7 @@
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 
 layout( set = 0, binding = 0 ) uniform JahTlas tlas;
-// the reference's own tables (ReferenceTables.h: six vec4 a material, four a light; a slot's word its material row)
+// the reference's own tables (ReferenceTables.h: six vec4 a material, six a light; a slot's word its material row)
 layout( std430, set = 0, binding = 1 ) readonly buffer MaterialRows { vec4 materialRows[]; };
 layout( std430, set = 0, binding = 2 ) readonly buffer SlotWords { uint slotWords[]; };
 layout( std430, set = 0, binding = 3 ) readonly buffer LightRows { vec4 lightRows[]; };
@@ -59,7 +70,8 @@ layout( set = 0, binding = 7 ) uniform Params
 {
 	uvec4 size;        // width, height, cameras (1 or 2), samples a batch
 	uvec4 counts;      // lights, slots, materials, geometry slots
-	uvec4 seeds;       // the question's seed, the batch, the sky's flags (bit 0 constant, bit 1 drawn), 0
+	uvec4 seeds;       // the question's seed, the batch, the sky's flags (bit 0 constant, bit 1 drawn), the lamp
+	                   // strategy (the test door reference.lampStrategy: 0 MIS, 1 NEE alone, 2 BRDF hits alone)
 	vec4 sky;          // the constant sky's radiance
 	vec4 background;   // what a camera ray that leaves shows where no sky is drawn (the view's clear colour)
 	vec4 sunDisc;      // the sun disc drawn over the sky: the unit direction toward it, the cosine of its radius (2: none)
@@ -74,7 +86,8 @@ struct PixelSums
 	vec4 indirectD;
 	vec4 indirectS;
 	uvec4 info;   // x = the first primary slot (0xFFFFFFFF = a miss), y = impure, z = cut paths and rays, w = non-finite
-	uvec4 more;   // x = stray hits (a slot the tables do not hold), y = paths that reached a sky not constant
+	uvec4 more;   // x = stray hits (a slot the tables do not hold), y = paths that reached a sky not constant,
+	              // z = vertices inside a lamp's sphere
 };
 layout( std430, set = 0, binding = 8 ) writeonly buffer Out { PixelSums sums[]; };
 
@@ -101,6 +114,9 @@ const uint kSlotCullShift = 30u;
 const uint kCullBack = 0u, kCullFront = 1u;
 const uint kSkyConstant = 1u, kSkyDrawn = 2u;
 const float kPureCos = 0.99619470;   // cos 5 degrees
+const uint kLightRowVec4 = 6u;       // ReferenceLightRow
+const uint kDirectional = 0u, kSpot = 2u, kArea = 3u;   // LightType (1 = point)
+const uint kStrategyNee = 1u, kStrategyBrdf = 2u;       // reference.lampStrategy (0 = MIS)
 
 // ---- THE RANDOM NUMBERS: one hash of the whole key a number (jah_ref_random.glsl: pcg4d, a bijection of the key) -----
 uint gPixel;   // the key: the pixel (camera-major), the path index, the seed
@@ -294,6 +310,74 @@ vec3 lifted( vec3 x, vec3 ng, vec3 d )
 	return x + ( dot( ng, d ) >= 0.0 ? ng : -ng ) * e;
 }
 
+// ---- THE SIZED LAMPS (the header's law): a point or spot lamp's sphere, an area light's rectangle --------------------
+vec4 lightRow( uint i, uint k )
+{
+	return lightRows[i * kLightRowVec4 + k];
+}
+// THE LAMP's RADIANCE toward a receiver at x, uniform over the lamp's face for that receiver: the falloff's window at the
+// receiver's distance from the centre and the spot's cone toward it from the centre, as the raster's light loops read
+// them (JahBrdf's jahLightWindow, jahSpotAttenuation)
+vec3 lampRadiance( uint i, vec3 x )
+{
+	const vec4 r0 = lightRow( i, 0u ), r1 = lightRow( i, 1u ), r2 = lightRow( i, 2u );
+	const uint type = floatBitsToUint( r0.w );
+	const vec3 fromC = x - r0.xyz;
+	const float dc = length( fromC );
+	const vec3 Le = r2.xyz * jahLightWindow( dc, r1.w );
+	if( type == kArea )
+		return Le / kPi;
+	const float cone = type == kSpot ? jahSpotAttenuation( dot( r1.xyz, fromC / dc ), lightRow( i, 3u ).xyz ) : 1.0;
+	return Le * cone / ( kPi * r2.w * r2.w );
+}
+// THE CONE a lamp's sphere (centre c, radius r) subtends from x: its axis, 1 - the cosine of its half angle ((r / d)^2 /
+// (1 + cos): exact where 1 - cos would round away for a far small sphere) and NEE's density of each direction in it,
+// 1 / (2 pi (1 - cos)). False when x is INSIDE the sphere (the caller counts it). The product's radius is at least 1 mm
+// (OgreScene::setLight).
+bool sphereCone( vec3 c, float r, vec3 x, out vec3 axis, out float oneMinusCos )
+{
+	const vec3 toC = c - x;
+	const float dc = length( toC );
+	axis = vec3( 0.0, 0.0, 1.0 );
+	oneMinusCos = 0.0;
+	if( !( dc > r ) )
+		return false;
+	axis = toC / dc;
+	const float s = r / dc;
+	oneMinusCos = s * s / ( 1.0 + sqrt( max( 0.0, 1.0 - s * s ) ) );
+	return true;
+}
+// where the ray o + t d (d unit) first meets the sphere from outside: its near root, the discriminant taken as r^2 less
+// the squared distance of the centre from the ray (no cancellation for a far small sphere); `-1` when it misses
+float sphereHit( vec3 c, float r, vec3 o, vec3 d )
+{
+	const vec3 oc = c - o;
+	const float b = dot( oc, d );
+	const vec3 perp = oc - d * b;
+	const float disc = r * r - dot( perp, perp );
+	if( !( dot( oc, oc ) > r * r ) || !( b > 0.0 ) || !( disc >= 0.0 ) )
+		return -1.0;
+	return b - sqrt( disc );
+}
+// where the ray o + t d meets the rectangle (centre c, orthogonal half axes ex, ey); `-1` when it misses
+float rectHit( vec3 c, vec3 ex, vec3 ey, vec3 o, vec3 d )
+{
+	const vec3 n = cross( ex, ey );
+	const float dn = dot( d, n );
+	if( !( abs( dn ) > 0.0 ) )
+		return -1.0;
+	const float t = dot( c - o, n ) / dn;
+	if( !( t > 0.0 ) )
+		return -1.0;
+	const vec3 q = o + d * t - c;
+	return abs( dot( q, ex ) ) <= dot( ex, ex ) && abs( dot( q, ey ) ) <= dot( ey, ey ) ? t : -1.0;
+}
+// a rectangle lights the side its light's direction faces (both when double-sided): a ray d toward it from that side
+bool rectFaces( uint i, vec3 d )
+{
+	return lightRow( i, 3u ).w != 0.0 || dot( lightRow( i, 1u ).xyz, d ) < 0.0;
+}
+
 void main()
 {
 	const uvec3 g = gl_GlobalInvocationID;
@@ -309,13 +393,14 @@ void main()
 	const uint samples = min( p.size.w, kMaxSamples );
 	const bool skyConstant = ( p.seeds.z & kSkyConstant ) != 0u;
 	const bool skyDrawn = ( p.seeds.z & kSkyDrawn ) != 0u;
+	const uint strategy = p.seeds.w;
 	const uint pixel = ( g.z * H + g.y ) * W + g.x;
 
 	vec3 sEmit = vec3( 0.0 ), sDirD = vec3( 0.0 ), sDirS = vec3( 0.0 ), sIndD = vec3( 0.0 ), sIndS = vec3( 0.0 );
 	uint firstSlot = kNoRow;
 	vec3 firstN = vec3( 0.0 );
 	bool impure = false;
-	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u;
+	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u, inside = 0u;
 
 	gPixel = pixel;
 	gSeed = p.seeds.x;
@@ -330,6 +415,8 @@ void main()
 		// the path's terms, and the two throughputs past the primary vertex
 		vec3 pEmit = vec3( 0.0 ), pDirD = vec3( 0.0 ), pDirS = vec3( 0.0 ), pIndD = vec3( 0.0 ), pIndS = vec3( 0.0 );
 		vec3 tD = vec3( 0.0 ), tS = vec3( 0.0 );
+		vec3 xPrev = vec3( 0.0 );   // the vertex the ray leaves, and its draw's mixture density of the ray (a sized lamp's
+		float pdfPrev = 0.0;        // BRDF hit weighs that against the NEE draw's)
 		bool ended = false;
 		for( uint v = 0u; v < kMaxVertices; ++v )
 		{
@@ -373,6 +460,55 @@ void main()
 				++cuts;   // a cut query identifies nothing: the path is cut (the host refuses the answer)
 				ended = true;
 				break;
+			}
+			// THE SIZED LAMPS THE BRDF RAY MET before what it hit (or the sky): each lamp's radiance toward the vertex the
+			// ray left, weighed by the balance heuristic against the NEE draw's density of the ray there (alone in the
+			// BRDF-only arm); met from the PRIMARY vertex it is that vertex's direct light, from a later one indirect.
+			// A camera ray meets none (the raster draws no lamp); a lamp blocks nothing.
+			if( v > 0u && strategy != kStrategyNee )
+			{
+				const float tEnd = miss ? 1e30 : jahRqT( q, true );
+				for( uint i = 0u; i < lights; ++i )
+				{
+					const vec4 r0 = lightRow( i, 0u );
+					const uint type = floatBitsToUint( r0.w );
+					if( type == kDirectional )
+						continue;
+					float t, pL;
+					if( type == kArea )
+					{
+						const vec3 ex = lightRow( i, 4u ).xyz, ey = lightRow( i, 5u ).xyz;
+						t = rectHit( r0.xyz, ex, ey, o, d );
+						if( !( t > 0.0 ) || !rectFaces( i, d ) )
+							continue;
+						pL = t * t / ( 4.0 * abs( dot( d, cross( ex, ey ) ) ) );   // dist^2 / (area x cos), area 4 |ex x ey|
+					}
+					else
+					{
+						vec3 axis;
+						float omc;
+						if( !sphereCone( r0.xyz, lightRow( i, 2u ).w, xPrev, axis, omc ) || !( omc > 0.0 ) )
+							continue;   // the vertex inside: counted at its NEE
+						t = sphereHit( r0.xyz, lightRow( i, 2u ).w, o, d );
+						if( !( t > 0.0 ) )
+							continue;
+						pL = 1.0 / ( 2.0 * kPi * omc );
+					}
+					if( !( t < tEnd ) )
+						continue;
+					const float w = strategy == kStrategyBrdf ? 1.0 : pdfPrev / ( pdfPrev + pL );
+					const vec3 Le = lampRadiance( i, xPrev ) * w;
+					if( v == 1u )
+					{
+						pDirD += tD * Le;
+						pDirS += tS * Le;
+					}
+					else
+					{
+						pIndD += tD * Le;
+						pIndS += tS * Le;
+					}
+				}
 			}
 			if( miss )
 			{
@@ -440,30 +576,65 @@ void main()
 				pIndD += tD * sf.emissive;
 				pIndS += tS * sf.emissive;
 			}
-			// NEXT-EVENT ESTIMATION to every light
+			// THE DRAW's MIXTURE: p_s VNDF-GGX + (1 - p_s) cosine (its density weighs a sized lamp's NEE sample below)
+			const vec3 esV = vec3( 1.0 ) - lb.oneMinusEsV;
+			const float es = max( max( esV.x, esV.y ), esV.z );
+			const vec3 rhoD = sf.albedo * ( 1.0 - sf.metalness );
+			const float rho = max( max( rhoD.x, rhoD.y ), rhoD.z );
+			const float ps = clamp( es / max( es + ( 1.0 - es ) * rho, 1e-12 ), 0.1, 0.9 );
+			// NEXT-EVENT ESTIMATION to every light: a directional light's delta; a point drawn on a sized lamp
 			for( uint i = 0u; i < lights; ++i )
 			{
-				const vec4 r0 = lightRows[i * 4u + 0u], r1 = lightRows[i * 4u + 1u];
-				const vec4 r2 = lightRows[i * 4u + 2u], r3 = lightRows[i * 4u + 3u];
-				const uint type = floatBitsToUint( r0.w );   // LightType: 0 directional, 1 point, 2 spot
-				vec3 L;
-				float dist;
-				vec3 Li = r2.xyz;
-				if( type == 0u )
+				const vec4 r0 = lightRow( i, 0u ), r1 = lightRow( i, 1u ), r2 = lightRow( i, 2u );
+				const uint type = floatBitsToUint( r0.w );
+				vec3 L, Li;
+				float dist, pL = 0.0;   // pL: the NEE draw's density of L (0: a delta, weight 1)
+				if( type == kDirectional )
 				{
 					L = -r1.xyz;
 					dist = 1e30;
+					Li = r2.xyz;
+				}
+				else if( type == kArea )
+				{
+					// a point uniform on the rectangle: density dist^2 / (area x cos) toward x, area 4 |ex x ey|
+					if( strategy == kStrategyBrdf )
+						continue;
+					const vec3 ex = lightRow( i, 4u ).xyz, ey = lightRow( i, 5u ).xyz;
+					const float ua = rnd(), ub = rnd();
+					const vec3 toY = r0.xyz + ex * ( 2.0 * ua - 1.0 ) + ey * ( 2.0 * ub - 1.0 ) - x;
+					dist = length( toY );
+					if( !( dist > 0.0 ) )
+						continue;
+					L = toY / dist;
+					const float cosA = abs( dot( L, cross( ex, ey ) ) );   // cos x |ex x ey|
+					if( !( cosA > 0.0 ) || !rectFaces( i, L ) )
+						continue;
+					pL = dist * dist / ( 4.0 * cosA );
+					Li = lampRadiance( i, x );
 				}
 				else
 				{
-					const vec3 toL = r0.xyz - x;
-					dist = length( toL );
-					if( !( dist > 0.0 ) )
+					// a direction uniform in the sphere's cone: cos = 1 - m, sin = sqrt( m ( 2 - m ) ), m = u (1 - cos max)
+					vec3 axis;
+					float omc;
+					if( !sphereCone( r0.xyz, r2.w, x, axis, omc ) )
+					{
+						++inside;   // the vertex inside the lamp's sphere: the host refuses
 						continue;
-					L = toL / dist;
-					Li *= jahLightAttenuation( dist, r1.w, r2.w );
-					if( type == 2u )
-						Li *= jahSpotAttenuation( dot( r1.xyz, -L ), r3.xyz );
+					}
+					if( strategy == kStrategyBrdf || !( omc > 0.0 ) )
+						continue;
+					const float m = rnd() * omc, phi = 2.0 * kPi * rnd();
+					const float sn = sqrt( max( 0.0, m * ( 2.0 - m ) ) );
+					vec3 ta, tb;
+					basis( axis, ta, tb );
+					L = normalize( ta * ( sn * cos( phi ) ) + tb * ( sn * sin( phi ) ) + axis * ( 1.0 - m ) );
+					dist = sphereHit( r0.xyz, r2.w, x, L );
+					if( !( dist > 0.0 ) )
+						dist = dot( r0.xyz - x, L );   // the cone's rim, grazed in float: the closest approach
+					pL = 1.0 / ( 2.0 * kPi * omc );
+					Li = lampRadiance( i, x );
 				}
 				if( !( dot( N, L ) > 0.0 ) || !( dot( ng, L ) > 0.0 ) || !( max( max( Li.x, Li.y ), Li.z ) > 0.0 ) )
 					continue;
@@ -471,27 +642,27 @@ void main()
 				lobeValue( lb, sf.kS, N, L, V, fd, fs );
 				const float muL = dot( N, L );
 				const vec3 xo = lifted( x, ng, L );
-				const float tMax = type == 0u ? 1e30 : max( dist - length( xo - x ), 0.0 );
+				const float tMax = type == kDirectional ? 1e30 : max( dist - length( xo - x ), 0.0 );
 				if( occluded( xo, L, tMax, cuts ) )
 					continue;
+				// the sample over its density: a delta's 1; NEE alone 1 / p_L; the balance heuristic's w / p_L =
+				// 1 / (p_L + p_B), p_B the draw's mixture density of L (the BRDF hit below weighs by p_B / (p_L + p_B))
+				const float g = pL == 0.0 ? 1.0 : strategy == kStrategyNee ? 1.0 / pL :
+								1.0 / ( pL + ps * vndfPdf( lb.a, N, V, L ) + ( 1.0 - ps ) * muL / kPi );
+				const vec3 cLi = muL * Li * g;
 				if( v == 0u )
 				{
-					pDirD += fd * muL * Li;
-					pDirS += fs * muL * Li;
+					pDirD += fd * cLi;
+					pDirS += fs * cLi;
 				}
 				else
 				{
-					const vec3 c = ( fd + fs ) * muL * Li;
+					const vec3 c = ( fd + fs ) * cLi;
 					pIndD += tD * c;
 					pIndS += tS * c;
 				}
 			}
 			// THE DRAW
-			const vec3 esV = vec3( 1.0 ) - lb.oneMinusEsV;
-			const float es = max( max( esV.x, esV.y ), esV.z );
-			const vec3 rhoD = sf.albedo * ( 1.0 - sf.metalness );
-			const float rho = max( max( rhoD.x, rhoD.y ), rhoD.z );
-			const float ps = clamp( es / max( es + ( 1.0 - es ) * rho, 1e-12 ), 0.1, 0.9 );
 			const float u0 = rnd(), u1 = rnd(), u2 = rnd();
 			const vec3 L = u0 < ps ? vndfDraw( lb.a, N, V, u1, u2 ) : cosineDraw( N, u1, u2 );
 			const float muL = dot( N, L );
@@ -537,6 +708,8 @@ void main()
 				ended = true;
 				break;
 			}
+			xPrev = x;
+			pdfPrev = pdf;
 			o = lifted( x, ng, L );
 			d = L;
 		}
@@ -561,6 +734,6 @@ void main()
 	o.indirectD = vec4( sIndD, 0.0 );
 	o.indirectS = vec4( sIndS, 0.0 );
 	o.info = uvec4( firstSlot, impure ? 1u : 0u, cuts, nonFinite );
-	o.more = uvec4( strays, escapes, 0u, 0u );
+	o.more = uvec4( strays, escapes, inside, 0u );
 	sums[pixel] = o;
 }

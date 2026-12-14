@@ -10,9 +10,11 @@
 // their pcg3d family; written here from the paper's description): an LCG step on each word, then x += y w, y += z x,
 // z += x y, w += y z; a xorshift of each word by 16; the same four multiply-adds again. EVERY STEP IS INVERTIBLE (an LCG
 // with an odd multiplier mod 2^32; a word plus a product of the OTHER words, which that step leaves alone; a right
-// xorshift), so the hash is a BIJECTION OF THE 128-BIT KEY: two different keys never give the same four words, and no two
-// (pixel, path) pairs of a take share a stream by construction - whatever the take's size. The number is its first word
-// (the kernel keeps its top 24 bits: a float in [0, 1)).
+// xorshift), so the hash is a BIJECTION OF THE 128-BIT KEY: two different keys never give the same four words. The
+// number is the FIRST WORD alone (the kernel keeps its top 24 bits: a float in [0, 1)), so what holds BY CONSTRUCTION is
+// that every number a take draws has a KEY of its own, whatever the take's size; that two keys' first words differ is
+// the hash's QUALITY (a 2^-32 chance a word), which engine.reference_stream_keys measures: no two paths of a 1080p
+// stereo take share a 64-bit stream fingerprint.
 // WHAT IT REPLACES (a3's state, a finding of its final read): pcg( pcg( pcg( pixel ) ^ path ) ^ seed' ) - a 32-bit digest
 // with the path index XOR-ed in AFTER a bijection of the pixel, so pixels A and B whose pcg( pixel ) differ by c below the
 // path range use the same set of streams (B's path j = A's j ^ c): 1,025,063 pixel pairs at 1080p, and a 5.2e9-path take

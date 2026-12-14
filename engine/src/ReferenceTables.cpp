@@ -116,6 +116,10 @@ ReferenceLightRow lightRow(const ReferenceLightIn &l)
         r.spot[1] = std::cos(l.spotOuter * 0.5f);
         r.spot[2] = l.spotFalloff;
     }
+    if (l.type == LightType::Area) {
+        for (int k = 0; k < 3; ++k) { r.rectHalfX[k] = l.rectHalfX[k]; r.rectHalfY[k] = l.rectHalfY[k]; }
+        r.doubleSided = l.doubleSided ? 1.0f : 0.0f;
+    }
     return r;
 }
 
@@ -151,7 +155,6 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
     if (scene.lights.size() > kReferenceMaxLights) refuse(t, ReferenceRefusal::TooManyLights, 0);
     for (size_t i = 0; i < scene.lights.size(); ++i) {
         const ReferenceLightIn &l = scene.lights[i];
-        if (l.type == LightType::Area) refuse(t, ReferenceRefusal::AreaLightNotYet, i);
         if (l.profile) refuse(t, ReferenceRefusal::IesProfile, i);
         if (l.specular.r != l.diffuse.r || l.specular.g != l.diffuse.g || l.specular.b != l.diffuse.b)
             refuse(t, ReferenceRefusal::LightSpecularColour, i);

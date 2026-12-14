@@ -11,17 +11,17 @@ namespace jahshaka { namespace engine {
 
 /// WHAT THE REFERENCE REFUSES, BY NAME. It never approximates: a scene holding anything it cannot evaluate exactly is
 /// refused and the answer names each cause (referenceRefusalName). The list shrinks only when a stage needs an entry; the
-/// "not yet" entries are the S0 a4 sub-step's (textures with their cut-outs, the rect lamps, the sky), deleted there.
-/// The last four are the TRACE's (Scene::reference, S0 a3): EVENTS a path met, counted by the kernel - a sky that is not
-/// constant refuses only where a path REACHES it (a sealed scene is exact under any sky drawn outside it).
+/// "not yet" entries are the S0 a4 sub-step's (textures with their cut-outs, the sky), deleted there. The last five are
+/// the TRACE's EVENTS, counted by the kernel only where a path MEETS one (a sealed scene is exact under any sky drawn
+/// outside it); InsideLamp: a vertex inside a point or spot lamp's sphere (its source radius), where it has no light.
 enum class ReferenceRefusal : uint8_t {
     AlphaBlend, AlphaGlass, AlphaAdditive, AlphaModulate, AlphaRefractive,
     ClearCoat, DetailLayer, UvVelocity, SpecularWorkflow, Unlit, Distortion, CustomPiece,
     NormalMapWithoutTangents, ReflectionCubemap, EmissiveAsLightmap, ReceiveShadowsOff, ObjectCastsNoShadow,
     DrawnNotTraced, TextureNotYet, CutoutNotYet, TooManyTextures,
-    TooManyLights, AreaLightNotYet, IesProfile, LightChannels, LightSpecularColour, LightCastsNoShadow,
+    TooManyLights, IesProfile, LightChannels, LightSpecularColour, LightCastsNoShadow,
     Fog, Particles, Billboards, Decals,
-    SkyNotConstant, PathsCut, NonFiniteSample, StrayHit,
+    SkyNotConstant, PathsCut, NonFiniteSample, StrayHit, InsideLamp,
     Count
 };
 
@@ -50,7 +50,6 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::CutoutNotYet:             return "alpha mode Cutout (read from S0 a4)";
     case ReferenceRefusal::TooManyTextures:          return "more than 32 textures";
     case ReferenceRefusal::TooManyLights:            return "more than 64 lights";
-    case ReferenceRefusal::AreaLightNotYet:          return "area light (read from S0 a4)";
     case ReferenceRefusal::IesProfile:               return "IES profile";
     case ReferenceRefusal::LightChannels:            return "light channels";
     case ReferenceRefusal::LightSpecularColour:      return "light specular colour differs from its diffuse colour";
@@ -63,6 +62,7 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::PathsCut:                 return "a path or a ray cut at its bound";
     case ReferenceRefusal::NonFiniteSample:          return "a sample not finite";
     case ReferenceRefusal::StrayHit:                 return "a hit on a slot the tables do not hold";
+    case ReferenceRefusal::InsideLamp:               return "a surface point inside a lamp's sphere";
     case ReferenceRefusal::Count:                    break;
     }
     return "?";
