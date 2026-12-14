@@ -92,7 +92,7 @@ struct ReferenceQuestion {
     unsigned width = 64, height = 64;    ///< 1 .. 4096 each
     unsigned cameras = 1;                ///< 1 or 2
     ReferenceCamera camera[2];
-    unsigned batches = 32;               ///< at least 32: an SE from fewer is not published
+    unsigned batches = 32;               ///< at least 32 (an SE from fewer is not published); x samples <= 2^32
     unsigned samplesPerBatch = 64;       ///< paths a pixel a batch, 1 .. 4096
     uint32_t seed = 1;
     float background[3] = {0.0f, 0.0f, 0.0f};
