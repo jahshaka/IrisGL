@@ -1,4 +1,5 @@
 #version 460
+// JAH_NOT_ESTIMATE( a reference estimator, never reached by a product path: not counted among the product's answers )
 // THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): a plain progressive path tracer over
 // the scene's own TLAS and the raster's own materials and lights - the REFEREE every Photon estimate is judged against, so
 // it shares NONE of Photon's machinery: no card, voxel, field, probe, reflection, gather or hit file, no emitter list, no
