@@ -1,3 +1,4 @@
+// JAH_NOT_ESTIMATE( the reference's own random numbers, never reached by a product path: not counted among the product's answers )
 // THE REFERENCE's RANDOM NUMBERS (PHOTON-REBUILD S0 a4 (1); its readers: rq_reference.comp, and the CPU row
 // engine.reference_stream_keys, which compiles THIS SAME TEXT as C++ - so it is written in the subset of GLSL that is also
 // C++: scalar 32-bit words, no vector constructor, no swizzle).
