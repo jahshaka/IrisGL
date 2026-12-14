@@ -284,6 +284,36 @@
 			]
 		},
 
+		"Jahshaka/Upscale" :
+		{
+			"threads_per_group" : [8, 8, 1],
+			"thread_groups" : [1, 1, 1],
+			"source" : "JahUpscale_cs",
+			"pieces" : ["CrossPlatformSettings_piece_all", "UavCrossPlatform_piece_all"],
+			"inform_shader_of_texture_size" : false,
+			"inform_shader_of_texture_data_change" : true,
+			"textures" : [ {} ],
+			"thread_groups_based_on_uav" : { "slot" : 0, "divisor" : [1, 1, 1] },
+			"uav_units" : 1
+		},
+
+		"Jahshaka/UpscaleSharpen" :
+		{
+			"threads_per_group" : [8, 8, 1],
+			"thread_groups" : [1, 1, 1],
+			"source" : "JahUpscale_cs",
+			"pieces" : ["CrossPlatformSettings_piece_all", "UavCrossPlatform_piece_all"],
+			"inform_shader_of_texture_size" : false,
+			"inform_shader_of_texture_data_change" : true,
+			"textures" : [ {} ],
+			"thread_groups_based_on_uav" : { "slot" : 0, "divisor" : [1, 1, 1] },
+			"uav_units" : 1,
+			"properties" :
+			{
+				"upscale_sharpen" : 1
+			}
+		},
+
 		"Jahshaka/CardLight" :
 		{
 			"threads_per_group" : [8, 8, 1],

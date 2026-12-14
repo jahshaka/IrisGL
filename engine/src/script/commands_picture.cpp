@@ -236,6 +236,38 @@ void registerPictureCommands(Host &host, const Commands &k)
     r.add({"engine.radiance.mean", {Access::Reads, {rad, rectParam()}, Kind::Array},
            "The mean of each channel, in linear radiance, over the rectangle [x0, x1) x [y0, y1): [r, g, b, a]."},
           [](Call &c) -> Value { return mean(c, *c.object<ImageF>(c[0]), c[1]); });
+    // THE RANGE (UPSCALER-U1 c: the upscale's laws L1 and L2 read every pixel, and a pixel loop is never a script's)
+    r.add({"engine.radiance.range", {Access::Reads, {rad, rectParam()}, Kind::Object},
+           "Each channel's least and greatest value, in linear radiance, over the rectangle [x0, x1) x [y0, y1), and the "
+           "count of values that are not finite (NaN or an infinity, read by their bits; they take no part in the least "
+           "and the greatest): {min: [r, g, b, a], max: [r, g, b, a], nonFinite}."},
+          [](Call &c) -> Value {
+              const ImageF &p = *c.object<ImageF>(c[0]);
+              const Value &rc = c[1];
+              const std::int64_t x0 = rc["x0"].asInt(), y0 = rc["y0"].asInt(), x1 = rc["x1"].asInt(), y1 = rc["y1"].asInt();
+              if (x0 < 0 || y0 < 0 || x1 > std::int64_t(p.width) || y1 > std::int64_t(p.height) || x0 >= x1 || y0 >= y1)
+                  return c.fail("the rectangle is empty or lies outside the picture");
+              double lo[4], hi[4];
+              bool seen[4] = {false, false, false, false};
+              std::int64_t nonFinite = 0;
+              for (std::int64_t y = y0; y < y1; ++y)
+                  for (std::int64_t x = x0; x < x1; ++x)
+                      for (int ch = 0; ch < 4; ++ch) {
+                          const float v = p.rgba[size_t((y * std::int64_t(p.width) + x) * 4 + ch)];
+                          std::uint32_t bits;
+                          std::memcpy(&bits, &v, sizeof bits);
+                          if ((bits & 0x7F800000u) == 0x7F800000u) { ++nonFinite; continue; }   // (an all-ones exponent)
+                          if (!seen[ch] || v < lo[ch]) lo[ch] = v;
+                          if (!seen[ch] || v > hi[ch]) hi[ch] = v;
+                          seen[ch] = true;
+                      }
+              Value::Array mn, mx;
+              for (int ch = 0; ch < 4; ++ch) {
+                  mn.push_back(seen[ch] ? Value(lo[ch]) : Value());
+                  mx.push_back(seen[ch] ? Value(hi[ch]) : Value());
+              }
+              return Value(Value::Object{{"min", Value(mn)}, {"max", Value(mx)}, {"nonFinite", Value(nonFinite)}});
+          });
 }
 
 }}}  // namespace jahshaka::engine::script

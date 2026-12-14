@@ -322,6 +322,16 @@ constexpr const char *kHitRadiance = "jahHitRadiance";
 /// the same measured reason kLookA below is — see the note there and the one
 /// at the addTex call.
 constexpr const char *kLdr      = "jahLdr";
+/// THE UPSCALE (UPSCALER-U1 c; DESIGN-upscaler.md section 2). Below render scale 1 the chain's last linear picture (the
+/// scene result, at the INTERNAL size) is taken to the DISPLAY size by two compute dispatches of ONE kernel
+/// (media/Hlms/Jahshaka/JahUpscale_cs.glsl; its jobs in JahshakaCompute.material.json): the upsample into kUpscaleMid,
+/// the contrast-adaptive sharpen into kSceneDisplay - the picture bloom, the tonemap and the radiance readback read from
+/// there. Both RGBA16F, both display-size, both eyes in one dispatch (the z of a two-layer array); at scale 1 neither the
+/// textures nor the passes exist (the chain's graph is the one it was before the upscale).
+constexpr const char *kUpscaleMid        = "jahUpscaleMid";
+constexpr const char *kSceneDisplay      = "jahSceneDisplay";
+constexpr const char *kUpscaleJob        = "Jahshaka/Upscale";
+constexpr const char *kUpscaleSharpenJob = "Jahshaka/UpscaleSharpen";
 constexpr const char *kSmaaEdges = "jahSmaaEdges";
 constexpr const char *kSmaaBlend = "jahSmaaBlend";
 /// THE SMOOTHED SMAA (AA-PROFILES-1 stage 3, AaMethod::SmaaSmoothed; JahSmaaSmooth_ps.glsl says the law): the weights'
@@ -545,7 +555,7 @@ void syncRtvDepth(Ogre::CompositorNodeDef *n, const char *name,
 /// copies still point at — a read-after-destroy the moment the next pass is added.
 /// So it is called EXACTLY ONCE, with a capacity no chain can exceed, before
 /// the first addTargetPass. Nothing below may call it again.
-constexpr size_t kMaxTargetPasses = 80;   // 52 (the bloom ladder is 11) + up to 14 HZB mip passes, the photon view's 4, the decode passes' 2, the smoothed SMAA's 2, and headroom
+constexpr size_t kMaxTargetPasses = 80;   // 52 (the bloom ladder is 11) + up to 14 HZB mip passes, the photon view's 4, the decode passes' 2, the smoothed SMAA's 2, the upscale's 2, and headroom
 
 /// THE STORE ACTION OF THE LAST PASS ANY WORKSPACE OF OURS PUTS ON A TARGET.
 ///
@@ -670,7 +680,7 @@ const std::vector<const char *> &pictureTargetNames() {
         for (const char *k : kInternalTargets)
             if (k != kRt0) v.push_back(k);
         for (const char *k : kBloomLevel) v.push_back(k);
-        for (const char *k : { kBloom, kLdr, kSmaaEdges, kSmaaBlend, kSmaaHist, kSmaaSmooth, kSmaaLumaHist, kSmaaLumaNext,
+        for (const char *k : { kUpscaleMid, kSceneDisplay, kBloom, kLdr, kSmaaEdges, kSmaaBlend, kSmaaHist, kSmaaSmooth, kSmaaLumaHist, kSmaaLumaNext,
                                kLookA, kLookB, kLetterboxFill })
             v.push_back(k);
         return v;
@@ -1930,7 +1940,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     //
     // Textures first: addTextureDefinition may reallocate, so no
     // TextureDefinition pointer is held across another call.
-    n->setNumLocalTextureDefinitions(40);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask + the prepass's own roughness + the smoothed SMAA's four
+    n->setNumLocalTextureDefinitions(42);   // 25 + the letterbox swatch + the HZB + the ids + the atom view's depth + the material depth + the photon view's two + the march's velocity + the history's depth + the helper mask + the prepass's own roughness + the smoothed SMAA's four + the upscale's two
     // Float under the display encode, as in the passthrough shape (SRGB-ENCODE-1).
     if (desc.letterbox)
         addTex(n, kLetterboxFill, desc.displayEncode ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM, 4u, 4u);
@@ -2000,6 +2010,13 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     if (desc.photonTerm) {
         addTex(n, kPhotonTerm, floatScene ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM);
         addTex(n, kPhotonShown, floatScene ? Ogre::PFG_RGBA16_FLOAT : Ogre::PFG_RGBA8_UNORM);
+    }
+    // THE UPSCALE's TWO DISPLAY PICTURES (kSceneDisplay's note), only below scale 1: written by compute (Uav), at the
+    // target's size (factor 1: never in kInternalTargets), RGBA16F whatever the scene's format - the upscaled picture is
+    // linear radiance like the scene result it stands for.
+    if (desc.renderScale < 1.0f) {
+        addTex(n, kUpscaleMid, Ogre::PFG_RGBA16_FLOAT)->textureFlags |= Ogre::TextureFlags::Uav;
+        addTex(n, kSceneDisplay, Ogre::PFG_RGBA16_FLOAT)->textureFlags |= Ogre::TextureFlags::Uav;
     }
 
     if (desc.hdr) {
@@ -3012,6 +3029,25 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         sceneResult = kPhotonShown;
     }
 
+    // THE UPSCALE (kSceneDisplay's note): the internal picture to the display's, after the last linear stage and before
+    // bloom and the tonemap. THE METER KEEPS THE INTERNAL PICTURE (the design's ruling: the exposure never depends on the
+    // upscaler, and it is cheaper); everything after it reads the display picture.
+    const char *meterSource = sceneResult;
+    if (desc.renderScale < 1.0f) {
+        const char *const steps[2][4] = { { kUpscaleJob, sceneResult, kUpscaleMid, "Jahshaka upscale" },
+                                          { kUpscaleSharpenJob, kUpscaleMid, kSceneDisplay, "Jahshaka upscale sharpen" } };
+        for (const auto &s : steps) {
+            Ogre::CompositorTargetDef *t = n->addTargetPass("");
+            t->setNumPasses(1);
+            auto *c = static_cast<Ogre::CompositorPassComputeDef *>(t->addPass(Ogre::PASS_COMPUTE));
+            c->mJobName = s[0];
+            c->mProfilingId = s[3];
+            c->addTextureSource(0, s[1]);
+            c->addUavSource(0, s[2], Ogre::ResourceAccess::Write, 0, 0, Ogre::PFG_UNKNOWN, false);
+        }
+        sceneResult = kSceneDisplay;
+    }
+
     // HDR: exposure (measured or fixed), bloom, tonemap.
     if (desc.hdr) {
       if (desc.tonemapFixed) {
@@ -3044,7 +3080,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
                 t->addPass(Ogre::PASS_COMPUTE));
             c->mJobName = kMeterBuildJob;
             c->mProfilingId = "Jahshaka HDR meter histogram";
-            c->addTextureSource(0, sceneResult);
+            c->addTextureSource(0, meterSource);
             // ReadWrite, not Write: every sample is an imageAtomicAdd, and the
             // barrier solver has to know this pass reads the bins the pass
             // before it cleared.
