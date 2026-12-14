@@ -7334,7 +7334,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // THE INDIRECT HALF: the chain the pixel's cones march (the cascade-0 PhotonVoxelLighting the pass buffer is filled
     // from) and its budget.
     view.vct = mVctLighting;
-    view.indirectBudgetTexels = facts.cardIndirectTexels;
+    view.indirectBudgetTraces = facts.cardIndirectTraces;
     view.indirectRays = facts.cardIndirectRays;
     if (mEngine && mEngine->armRegistry().on(ArmId::GiTruthRays))   // THE TRUTH DOOR (gi.card_truth): the estimators' high-sample limit
         view.indirectRays = unsigned(std::max(1.0, mEngine->armRegistry().value(ArmId::GiTruthRays)));

@@ -411,12 +411,16 @@ struct GiQualityFacts {
     /// land, inside this budget, and a light write relights the resident set
     /// over as many frames as it takes.
     unsigned cardLightTexels = 131072u;
-    /// THE INDIRECT HALF'S BUDGET, texels a frame (L7: a COUNT PER TIER): the cards' indirect gather (the TLAS rays at the
-    /// ray tier, the voxel rays elsewhere) spent on a card's capture, its listing by a move and a region. THE RULE
-    /// (PHOTON-7 stage 10, R3): the smallest count whose card-to-card rounds converge a lamp step inside 120 frames, priced
-    /// in the card frame's ms from the monitor (the tier rows say the measurement); Lumen's own indirect budget, 512
-    /// square, is the ceiling.
-    unsigned cardIndirectTexels = 32768u;
+    /// THE INDIRECT HALF'S BUDGET, T in TRACE CALLS a frame (L7: a COUNT PER TIER, never milliseconds; RELIGHT-B, SPECS/
+    /// team/architect/DECISION-relight-budget.md): the cards' TLAS gather (rq_card_gather.comp) spent on a card's
+    /// capture, its listing by a move and a region; a card is charged the calls its last gather counted (SurfaceCache's
+    /// indirectCharge). THE LAW: on a relight frame the cards' work stays inside S, its share of the frame (the tier rows
+    /// say S), so T = S / tau, tau the WORST measured GPU time a call (RELIGHT-A, spikes/relight-a/REPORT.md: 2.02 ns, photon-
+    /// court at Epic 1920x1080 on the 4080 SUPER; photon-room 2.00, flat-mirror 1.73). THE NAMED LIMIT: T is a count, so it
+    /// is tied to that card's nanoseconds a call - a slower card spends more than S on T (no clock feeds back: L7). The
+    /// frames a lamp step's bounce takes to follow are DERIVED from it: R x ceil(W / T) + the read-back's lag, W the listed
+    /// cards' calls, R the rounds (each halves the step: ceil(log2(the step in codes)) + 1).
+    unsigned cardIndirectTraces = 371250u;
     /// THE INDIRECT HALF'S RAYS A TEXEL (PHOTON-7 stage 10, 10-1; L9): the card's indirect is gathered by this many
     /// fixed, world-keyed, cosine-distributed rays traced against the scene's TLAS (rq_card_gather.comp) - a hit reads
     /// the hit's store (jahHitRadianceStore), an escape the sky over the ray's bin, a hit with no sample is none.
@@ -497,7 +501,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascadeCount = 2;
         f.cardBudgetTexels = 98304u;    // 6 cards a frame ~ 0.37 ms (sized 0.4)
         f.cardLightTexels = 65536u;     // 4 pages a frame
-        f.cardIndirectTexels = 32768u;  // 2 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
+        f.cardIndirectTraces = 371250u;   // S = 0.75 ms (an EIGHTH of High's S: below) / 2.02 ns
         f.cardAreaStrata = 4u;          // 16 rays a texel an area light: 1 / 4 at a parallel edge
         // 64 rays a probe, a probe per 32x32 (7-4: Lumen High's density); the twins capped at THE GRID (GiGatherFacts)
         f.gather = { 32u, 8u, 1u };
@@ -511,17 +515,12 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascadeCount = 4;
         f.cardBudgetTexels = 131072u;   // the batch's 8 cards a frame ~ 0.50 ms (sized 1.0)
         f.cardLightTexels = 262144u;    // 16 pages a frame (Lumen's 1024^2 / 4)
-        // 16 pages a frame (PHOTON-7 stage 10-3, the lead's ruling: DOUBLED at every tier). THE LAW: after a STOP the
-        // card-to-card rounds converge geometrically (about x0.5 a round, a 1-2 code tail; no pair, no gain) over the
-        // listed set at this budget's pace, a round of 130-190 cards ~15-20 frames at 8 pages - so the frames to rest
-        // after a stop are the count's to set. MEASURED on two scenes, F3 + the fit, one run each (spikes/photon-7/
-        // stage10/10-3/pace-price): Bistro Exterior (Epic, 1920x1080) rests 330 / 196 / 153 frames after a stop at 8 / 16
-        // / 32 pages, the round frame's worst cards.light + cards.gather 5.5 / 6.2 / 9.4 ms; the Mirror Room 217 / 178 /
-        // 158 frames, 3.6 / 5.5 / 10.2 ms (its GPU p95 9.7 / 10.0 / 11.6). 16, not 32: the first doubling buys most of
-        // the gain for +1-2 ms on the worst frame; 32 puts one round frame at a VR frame's whole 11.1 ms. (The earlier
-        // rule, a lamp step's rounds inside 120 frames: 8 held photon-room's step at 119.) Medium and Low are DERIVED by
-        // the same doubling (2 -> 4, 1 -> 2 pages), not measured: re-measured on two scenes in the optimisation round.
-        f.cardIndirectTexels = 262144u;
+        // T = S / tau = 6.0 ms / 2.02 ns (RELIGHT-B, the lead's ruling from RELIGHT-A's measurement). S = 6.0 ms: the
+        // cards' work a relight frame may spend, the price the tier table set (PHOTON-7 10-3, spikes/photon-7/stage10/
+        // 10-3/pace-price: the round frame's worst cards.light + cards.gather 5.5-6.2 ms on two scenes at Epic 1920x1080;
+        // twice that is a VR frame's whole 11.1 ms). The card-to-card rounds after a step converge geometrically, about
+        // x0.5 a round. Medium's and Low's S keep their priced share of High's (a quarter, an eighth: never measured).
+        f.cardIndirectTraces = 2970000u;
         f.gather = { 16u, 8u, 2u };   // 64 rays a probe, a probe per 16x16; the twins capped at half the grid
         if (quality == GiQuality::Epic) f.reflectTrace = 2;   // the SSR row's Epic column
         f.reflectRestRays = 4u;
@@ -534,7 +533,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascadeCount = 4;
         f.cardBudgetTexels = 131072u;   // the batch's 8 cards a frame ~ 0.50 ms (sized 0.6)
         f.cardLightTexels = 131072u;    // 8 pages a frame
-        f.cardIndirectTexels = 65536u;  // 4 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
+        f.cardIndirectTraces = 742500u;   // S = 1.5 ms (a QUARTER of High's S: High's row) / 2.02 ns
         f.cardAreaStrata = 6u;          // 36 rays a texel an area light: 1 / 6 at a parallel edge
         f.gather = { 16u, 6u, 2u };   // 36 rays a probe (T-A); the twins capped at half the grid
         break;
@@ -579,7 +578,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cardBudgetTexels = std::max(f.cardBudgetTexels, 16384u);
         // ...and the relight budget with it, on the same floor for the same reason.
         f.cardLightTexels = std::max(f.cardLightTexels / 2u, 16384u);
-        f.cardIndirectTexels = std::max(f.cardIndirectTexels / 2u, 16384u);
+        f.cardIndirectTraces /= 2u;   // ...and T HALVES, no floor (RELIGHT-B: the cards run once a frame a scene; S 3.0 ms)
         // ...and the GATHER IS THE DESKTOP'S ROW (GiGatherFacts: PHOTON-GA-VR's
         // arithmetic — cheaper per eye than the cone and field diffuse it removes
         // at every tier that has it, Epic's four times the probes included).

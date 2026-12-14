@@ -338,13 +338,12 @@ struct CardCacheStatus {
     unsigned long long relights = 0ull;
     unsigned long long invalidRadiance = 0ull;
     float lightMs = 0.0f;
-    /// THE INDIRECT HALF's own budget and counters: cards and texels whose
-    /// voxel march ran last frame, marches for the life of the cache, the
-    /// re-injections that staled the resident set's indirect (one per burst),
-    /// and whether the last relight had a chain to march at all.
-    unsigned indirectBudgetTexels = 0u;
-    unsigned indirectLastFrame = 0u;
-    unsigned indirectTexelsLastFrame = 0u;
+    /// THE INDIRECT HALF's own budget, T in TRACE CALLS a frame (RELIGHT-B), and counters: cards and texels gathered last
+    /// frame and the TRACE CALLS the plan charged them (their sum, and the largest one card's), every captured card's
+    /// charge summed (W: a whole round's calls), marches for the life of the cache, the re-injections that staled the
+    /// resident set's indirect (one per burst), and whether the last relight had a chain to march at all.
+    unsigned indirectBudgetTraces = 0u, indirectLastFrame = 0u, indirectTexelsLastFrame = 0u;
+    unsigned long long indirectTracesLastFrame = 0ull, indirectCardTracesLastFrame = 0ull, indirectResidentTraces = 0ull;
     unsigned long long indirectRelights = 0ull;
     unsigned long long invalidIndirect = 0ull;
     /// THE INDIRECT HALF'S STALE SET (PHOTON-7 stage 5, 5-1): the cards the GPU's accumulation listed (the light they

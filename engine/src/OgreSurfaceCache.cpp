@@ -2146,6 +2146,18 @@ constexpr unsigned kGiParamFloats = 11u * 4u;
 /// A light's record: position, diffuse, attenuation, spot direction, spot parameters, and an AREA light's rectangle
 /// (its four corners, the first's w its double-sidedness: PHOTON-7 stage 5, 5-3).
 constexpr unsigned kLightFloats = 36u;
+/// THE INDIRECT CHARGE (RELIGHT-B; SPECS/team/architect/DECISION-relight-budget.md section 2): a card's gather costs its
+/// TRACE CALLS (rq_card_gather.comp, every query JAH_RQ_INIT starts - a function of the lights and materials at its hits,
+/// never of its texels alone). A card gathered before is charged its LAST gather's count as read back (CardRec::
+/// gatherTraces): its surroundings do not move between its relights, and its draws are keyed to its surface. A card never
+/// gathered is charged the first gather's estimate: 3.35 calls a ray a texel - the WORST measured (RELIGHT-A, spikes/
+/// relight-a/REPORT.md: 53.6 calls a texel at 16 rays on flat-mirror; photon-room 42.5, photon-court 23.3), the design's
+/// 3N + M = 56 replaced by the count - so at the tier's rays 53.6, and scaled with the truth door's.
+unsigned long long indirectCharge(const CardRec &c, unsigned rays) {
+    if (c.gatherTraces >= 0) return (unsigned long long)c.gatherTraces;
+    const unsigned long long texels = (unsigned long long)c.size * c.size;
+    return (texels * std::max(rays, 1u) * 67ull + 19ull) / 20ull;   // ceil(texels x rays x 3.35)
+}
 }   // namespace
 
 void SurfaceCache::planRelights(const CardSceneView &view) {
@@ -2239,9 +2251,10 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     };
     std::vector<char> taken(mCards.size(), 0);
 
-    // 1. THE INDIRECT LIST (the march; it recomputes the direct half too):
-    //    this frame's captures first, then the stalest, under the INDIRECT
-    //    budget.
+    // 1. THE INDIRECT LIST (the march; it recomputes the direct half too): this frame's captures first, then the
+    //    stalest, under the INDIRECT budget T in TRACE CALLS (RELIGHT-B: GiQualityFacts::cardIndirectTraces) - each card
+    //    charged indirectCharge, the list stopped before the card that would pass T; a frame's first card always passes
+    //    (a card over T alone would never move: the grain is a whole card until the bands, sub-step C).
     {
         std::vector<unsigned> want;
         for (unsigned idx : mBatch)
@@ -2253,10 +2266,10 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
                 rest.push_back(i);
         oldestFirst(rest, true);
         want.insert(want.end(), rest.begin(), rest.end());
-        unsigned spent = 0u;
+        unsigned long long spent = 0ull;
         for (unsigned idx : want) {
-            const unsigned cost = mCards[idx].size * mCards[idx].size;
-            if (spent && spent + cost > mIndirectBudget) break;
+            const unsigned long long cost = indirectCharge(mCards[idx], mIndirectRays);
+            if (spent && spent + cost > mIndirectBudgetTraces) break;
             if (mRelight.size() >= kMaxRelights) break;
             mRelight.push_back(idx);
             mRelightMode.push_back(1u);
@@ -2795,6 +2808,9 @@ void SurfaceCache::relightCards() {
             ++mIndirectRelights;
             ++mIndirectLastFrame;
             mIndirectTexelsLastFrame += c.size * c.size;
+            const unsigned long long charge = indirectCharge(c, mIndirectRays);   // (the plan's, this frame's)
+            mIndirectTracesLastFrame += charge;
+            mIndirectCardTracesLastFrame = std::max(mIndirectCardTracesLastFrame, charge);
         }
         if (!c.relight && !c.relightIndirect) {   // its work done: its roots answered (R3 (c))
             c.roots = 0ull;
@@ -4365,6 +4381,7 @@ void SurfaceCache::update(const CardSceneView &view) {
     mRelitTexelsLastFrame = 0u;
     mIndirectLastFrame = 0u;
     mIndirectTexelsLastFrame = 0u;
+    mIndirectTracesLastFrame = mIndirectCardTracesLastFrame = 0ull;
     mLightMs = 0.0f;
     mMoverTracedLastFrame = 0u;
     mMoverTexelsLastFrame = 0u;
@@ -4375,7 +4392,7 @@ void SurfaceCache::update(const CardSceneView &view) {
     mBudget = view.budgetTexels;
     mLightBudget = view.lightBudgetTexels;
     mAreaStrata = std::max(1u, view.areaStrata);
-    mIndirectBudget = view.indirectBudgetTexels;
+    mIndirectBudgetTraces = view.indirectBudgetTraces;
     mItemSlots = view.itemSlots;
     mDemandCount = view.demandCount;
     // THE READERS' REST INDICES this frame (the head's .z / .w): a reader's rest frames as of its last record count the
@@ -4610,9 +4627,11 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.invalidRadiance = mInvalidRadiance;
     out.lightsInRange = mLightsInRange;
     out.lightsDropped = mLightsDropped;
-    out.indirectBudgetTexels = mIndirectBudget;
+    out.indirectBudgetTraces = mIndirectBudgetTraces;
     out.indirectLastFrame = mIndirectLastFrame;
     out.indirectTexelsLastFrame = mIndirectTexelsLastFrame;
+    out.indirectTracesLastFrame = mIndirectTracesLastFrame;
+    out.indirectCardTracesLastFrame = mIndirectCardTracesLastFrame;
     out.indirectRelights = mIndirectRelights;
     out.invalidIndirect = mInvalidIndirect;
     out.indirectReported = mIndirectReported;
@@ -4665,6 +4684,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     for (const CardRec &c : mCards) {
         out.cardsMultiArea += c.areaLampCount >= 2u ? 1u : 0u;
         out.cardsSharedFractional += c.fractionalCount >= 2u ? 1u : 0u;
+        if (c.size && c.lastUpdated) out.indirectResidentTraces += indirectCharge(c, mIndirectRays);
     }
     out.lampRaysLastTrace = mLampRaysLastTrace;
     if (mMoverHooks.gatherCounts) mMoverHooks.gatherCounts(out.gather);

@@ -364,7 +364,8 @@ struct CardSceneView {
     Ogre::TextureGpu *cloudField = nullptr;
     float cloudMap[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float cloudSun[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-    unsigned indirectBudgetTexels = 0u;
+    /// THE INDIRECT HALF'S BUDGET in TRACE CALLS a frame (GiQualityFacts::cardIndirectTraces; RELIGHT-B)
+    unsigned indirectBudgetTraces = 0u;
     /// THE INDIRECT HALF'S RAYS (PHOTON-7 stage 10, 10-1): how many a texel (GiQualityFacts::cardIndirectRays), and the
     /// last cascade's WORLD SHELL in metres - the outermost cascade's guaranteed radius (GiStatus::CascadeStatus): a ray
     /// that has read that far from its start unhit has left every placement's world, and is the sky's.
@@ -1010,8 +1011,9 @@ private:
     /// The scene's SH for the GI-off environment half (CardSceneView::ambientSh).
     float mAmbientSh[27] = {};
     bool mIndirectMovingLastFrame = false;
-    unsigned mIndirectBudget = 0u;
+    unsigned mIndirectBudgetTraces = 0u;   // CardSceneView::indirectBudgetTraces
     unsigned mIndirectLastFrame = 0u, mIndirectTexelsLastFrame = 0u;
+    unsigned long long mIndirectTracesLastFrame = 0ull, mIndirectCardTracesLastFrame = 0ull;   // (the charges: RELIGHT-B)
     unsigned long long mIndirectRelights = 0ull;
     unsigned long long mInvalidIndirect = 0ull;
     bool mIndirectOnLastRelight = false;

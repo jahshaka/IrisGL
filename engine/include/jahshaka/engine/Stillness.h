@@ -187,10 +187,10 @@ struct StillnessFrame {
     /// cache's frame, the demand read-back's period and lag (CardCacheStatus); the device's frames in flight (GpuSubstrate).
     unsigned long long ifdFollows = 0, cardsAdmitted = 0, cardsArrivalMark = 0, cardsFrame = 0;
     unsigned ifdRestartDepth = 0, ifdMarkLag = 0, cardsDemandEvery = 0, cardsDemandLag = 0, framesInFlight = 0;
-    /// ...and the cards' budgets a frame from the tier table (GiQualityFacts::cardBudgetTexels, cardIndirectTexels, as
+    /// ...and the cards' budgets a frame from the tier table (cardBudgetTexels; cardIndirectTraces in TRACE CALLS, as
     /// CardCacheStatus publishes them) and the page's side: what a law follows an arrival's cards through - its captures
     /// at the capture budget, their indirect at the indirect budget (the photon-7r merge's judge, owed_rows.py).
-    unsigned cardsBudgetTexels = 0, cardsIndirectTexels = 0, cardsPageSize = 0;
+    unsigned cardsBudgetTexels = 0, cardsIndirectTraces = 0, cardsPageSize = 0;
     /// ...and the demand's settle S (GiQualityFacts::cardDemandSettleFrames, the spec's: the host that set the tier
     /// passes it) - a reader's stamp within S of the last change admits legitimately (stage 5's rule (a)).
     unsigned cardsSettleFrames = 0;
@@ -200,9 +200,9 @@ struct StillnessFrame {
     std::string cardsRoots;
     unsigned    cardsRound = 0;
     unsigned long long cardsDecisions = 0, cardsWindowDrains = 0;
-    /// ...and the frame's indirect relight in texels (CardCacheStatus::indirectTexelsLastFrame: the pace the L7 count
-    /// bounds - lab.stillness_control's pace law reads a round's pages from it)
-    unsigned cardsIndirectRelit = 0;
+    /// ...and the frame's indirect gather as the plan CHARGED it (CardCacheStatus: indirectLastFrame cards, indirectTraces-
+    /// LastFrame calls, indirectCardTracesLastFrame the largest card's) - the pace the L7 count bounds (W's; owed_rows.py)
+    unsigned long long cardsIndirectCards = 0, cardsIndirectCharged = 0, cardsIndirectCardMax = 0;
     /// THE READERS' THRESHOLD's counts (PHOTON-7 stage 10, CardCacheStatus: R3 (a) applied to every reader): the cards
     /// relit and captured so far, the relight frames read back VISIBLE (a texel moved a code since its last report; the
     /// unmeasured ones inside), those read back SUB-QUANTUM, and the newest reading's largest move in codes (-1: not
@@ -309,7 +309,7 @@ struct StillnessWindow {
     /// rest DECISION's frame (the cache's decisions moving) and its WORK's end (its last GI row), and the first hold's
     /// bound from the first rest: (N + due) + due + W + N + 1 (+ C + H, + F + 1 + S where the reflection traces)
     /// - the demand span, the read-back's due, W = the decision's work (workEnd - decision), the re-rest, the hold; W's PACE:
-    /// ceil(the work's pages / the tier's pages a frame) + due. -1 where the window has no such frame.
+    /// min(its cards, ceil(the work's calls / (T - its largest card's))) + due. -1 where the window has no such frame.
     int firstRestFrame = -1, decisionFrame = -1, decisionWorkEnd = -1, holdBound = -1, workPace = -1;
     /// ...C, the frames the gather's cells took to converge after the work's last row before their rest began again (8B,
     /// B1: the re-rest is C + N + 1 - the history catching up with its samples is part of the rest's start)
@@ -319,7 +319,7 @@ struct StillnessWindow {
     int handoverFrames = 0;
     /// ...and C after the LAST hold key (the frames before the gather's rest began again; 0 with none after it)
     int lastKeyConverge = 0;
-    double workPages = 0.0;
+    double workCalls = 0.0;   // (the decision's work in the TRACE CALLS the plan charged: W's pace)
     /// THE MOVE BEFORE THE STOP: the GI rows that fired on its frames ("name:frames/units", ',' joined) and how
     /// many frames before the stop the last of them landed (-1: none) — a commit that lands inside the move is the
     /// origin of every debt the window then pays.
@@ -338,7 +338,7 @@ struct StillnessWindow {
 };
 
 /// THE HOLD's DERIVED BOUND, ONE FORMULA (Stillness.cpp says the terms): fills the window's firstRestFrame, decisionFrame,
-/// decisionWorkEnd, holdBound, workPace and workPages from its frames. The door calls it on every window.
+/// decisionWorkEnd, holdBound, workPace and workCalls from its frames. The door calls it on every window.
 void stillnessDeriveLiveness(StillnessWindow &w);
 
 /// The run's report.

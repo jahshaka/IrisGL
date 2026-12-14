@@ -789,11 +789,14 @@ struct StillnessRun::Impl {
 //   + C, + H     the re-rest's convergence and the hand-over's steps after it (8B: B1's C, B3's H - both measured)
 //   + F + 1 + S  where the reflection traces: its stop windows open only after the SETTLE ARBITER's stage 2, below
 // with N the gather's settle (StillnessFrame::settleFrames) and the due the cards' demand due (the record's period + lag +
-// 1); and W'S PACE: W <= ceil(the work's pages / the tier's indirect pages a frame) + due (the rounds pipelined: one due
-// covers the chain), the pages the frames' own indirect texels relit over a page. A window without a decision derives none.
+// 1); and W'S PACE (RELIGHT-B: the indirect budget T is in TRACE CALLS): W <= min(K, ceil(Q / (T - q))) + due (the rounds
+// pipelined: one due covers the chain), Q the calls the plan charged the work's gathers, K their cards and q the largest
+// one card's charge. WHY: the plan takes the stale cards in order while their charges fit T and stops at the first that
+// does not (OgreSurfaceCache.cpp planRelights, list 1), so a frame the budget stops spends more than T - q, and every
+// frame takes at least one card; where q >= T only the cards bound it. A window without a decision derives none.
 void stillnessDeriveLiveness(StillnessWindow &w) {
     w.firstRestFrame = w.decisionFrame = w.decisionWorkEnd = w.holdBound = w.workPace = -1;
-    w.workPages = 0.0;
+    w.workCalls = 0.0;
     const size_t n = w.frames.size();
     for (size_t i = 0; i < n && w.firstRestFrame < 0; ++i)
         if (w.frames[i].restFrames >= 1u) w.firstRestFrame = int(i);
@@ -866,13 +869,20 @@ void stillnessDeriveLiveness(StillnessWindow &w) {
             if (w.frames[size_t(k)].reflRestActive == 0) stop = k;
         w.holdBound += int(d.framesInFlight) + 1 + (stop >= 0 ? stop - open : 0);
     }
-    const double page = double(d.cardsPageSize) * double(d.cardsPageSize);
-    const double P = page > 0.0 ? double(d.cardsIndirectTexels) / page : 0.0;
+    unsigned long long cards = 0ull, q = 0ull;
     for (int i = w.decisionFrame; i <= w.decisionWorkEnd; ++i) {
         const StillnessFrame &f = w.frames[size_t(i)];
-        if (f.giRowCount && page > 0.0) w.workPages += double(f.cardsIndirectRelit) / page;   // (every round, 0 included)
+        if (!f.giRowCount) continue;   // (every round, 0 included)
+        w.workCalls += double(f.cardsIndirectCharged);
+        cards += f.cardsIndirectCards;
+        q = std::max(q, f.cardsIndirectCardMax);
     }
-    if (P > 0.0) w.workPace = int(std::ceil(w.workPages / P)) + int(due);
+    const double T = double(d.cardsIndirectTraces);
+    if (T > 0.0) {
+        double pace = double(cards);
+        if (T > double(q)) pace = std::min(pace, std::ceil(w.workCalls / (T - double(q))));
+        w.workPace = int(pace) + int(due);
+    }
 }
 
 StillnessRun::StillnessRun(Engine &engine, Scene &scene, View &view) : d(new Impl(engine, scene, view)) {}
@@ -1134,14 +1144,16 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsDemandLag = pub.gi.cards.demandReadLag;
         f.framesInFlight = gpuSubstrateStatus(m.scene).framesInFlight;
         f.cardsBudgetTexels = pub.gi.cards.budgetTexels;
-        f.cardsIndirectTexels = pub.gi.cards.indirectBudgetTexels;
+        f.cardsIndirectTraces = pub.gi.cards.indirectBudgetTraces;
         f.cardsPageSize = pub.gi.cards.pageSize;
         f.cardsSettleFrames = m.spec.cardsSettleFrames;
         f.cardsRoots = cardRootsText(pub.gi.cards);
         f.cardsRound = pub.gi.cards.workRound;
         f.cardsDecisions = pub.gi.cards.restDecisions;
         f.cardsWindowDrains = pub.gi.cards.windowDrains;
-        f.cardsIndirectRelit = pub.gi.cards.indirectTexelsLastFrame;
+        f.cardsIndirectCards = pub.gi.cards.indirectLastFrame;
+        f.cardsIndirectCharged = pub.gi.cards.indirectTracesLastFrame;
+        f.cardsIndirectCardMax = pub.gi.cards.indirectCardTracesLastFrame;
         f.cardsRelights = pub.gi.cards.relights;
         f.cardsCaptures = pub.gi.cards.captures;
         f.cardsVisible = pub.gi.cards.visibleRelights;
@@ -1274,14 +1286,16 @@ bool StillnessRun::frameDone(std::string &err)
         f.cardsDemandLag = pub.gi.cards.demandReadLag;
         f.framesInFlight = gpuSubstrateStatus(m.scene).framesInFlight;
         f.cardsBudgetTexels = pub.gi.cards.budgetTexels;
-        f.cardsIndirectTexels = pub.gi.cards.indirectBudgetTexels;
+        f.cardsIndirectTraces = pub.gi.cards.indirectBudgetTraces;
         f.cardsPageSize = pub.gi.cards.pageSize;
         f.cardsSettleFrames = m.spec.cardsSettleFrames;
         f.cardsRoots = cardRootsText(pub.gi.cards);
         f.cardsRound = pub.gi.cards.workRound;
         f.cardsDecisions = pub.gi.cards.restDecisions;
         f.cardsWindowDrains = pub.gi.cards.windowDrains;
-        f.cardsIndirectRelit = pub.gi.cards.indirectTexelsLastFrame;
+        f.cardsIndirectCards = pub.gi.cards.indirectLastFrame;
+        f.cardsIndirectCharged = pub.gi.cards.indirectTracesLastFrame;
+        f.cardsIndirectCardMax = pub.gi.cards.indirectCardTracesLastFrame;
         f.cardsRelights = pub.gi.cards.relights;
         f.cardsCaptures = pub.gi.cards.captures;
         f.cardsVisible = pub.gi.cards.visibleRelights;
@@ -1532,7 +1546,7 @@ std::string StillnessReport::tsv() const
       << "\tclass_px\tclass_restart\tstep_px\tslow_stage\thold_key\tfoliage_rule"
       << "\trefl_rest_frames\trefl_held\trefl_rest_active\trefl_rest_movers\tcuts\trefl_cuts\tgpu_rows"
       << "\tperiod_ms\tread_ms\tgpu_span_ms\tgpu_idle_ms\tgpu_unattr_ms\tgpu_passes_ms\tgpu_rows_ms\trefl_rest_capped"
-      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_texels\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_relit\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\town_restarts\tsettle_stage\n";
+      << "\tifd_grant\tifd_spent\tifd_owed_restarts\tifd_owed_refines\tifd_owed_integrations\tstore_owed\tifd_marked\tifd_read_unheld\tifd_follows\tifd_restart_depth\tifd_mark_lag\tcards_admitted\tcards_arrival_mark\tcards_frame\tcards_demand_every\tcards_demand_lag\tcards_budget_texels\tcards_indirect_traces\tcards_page_size\tcards_settle_frames\tcards_roots\tcards_round\tcards_decisions\tcards_window_drains\tcards_indirect_cards\tcards_indirect_charged\tcards_indirect_card_max\tcards_relights\tcards_captures\tcards_visible\tcards_subquantum\tcards_unmeasured\tcards_move_codes\tgather_held\tcards_reports_dropped\tcards_change\tcards_first_reflect\tcards_first_gather\tcards_newest_reflect\tcards_newest_gather\tcards_open_lag\thandover_m\thistory_frames\trest_length\town_restarts\tsettle_stage\n";
     for (const StillnessWindow &w : windows)
         for (int part = 0; part < 2; ++part)
         for (const StillnessFrame &f : part == 0 ? w.trail : w.frames) {
@@ -1560,9 +1574,10 @@ std::string StillnessReport::tsv() const
               << "\t" << f.ifdOwedIntegrations << "\t" << (f.storeOwed ? 1 : 0) << "\t" << f.ifdMarkedByMoves
               << "\t" << f.ifdReadUnheld << "\t" << f.ifdFollows << "\t" << f.ifdRestartDepth << "\t" << f.ifdMarkLag
               << "\t" << f.cardsAdmitted << "\t" << f.cardsArrivalMark << "\t" << f.cardsFrame << "\t" << f.cardsDemandEvery
-              << "\t" << f.cardsDemandLag << "\t" << f.cardsBudgetTexels << "\t" << f.cardsIndirectTexels << "\t"
+              << "\t" << f.cardsDemandLag << "\t" << f.cardsBudgetTexels << "\t" << f.cardsIndirectTraces << "\t"
               << f.cardsPageSize << "\t" << f.cardsSettleFrames << "\t" << f.cardsRoots << "\t" << f.cardsRound << "\t"
-              << f.cardsDecisions << "\t" << f.cardsWindowDrains << "\t" << f.cardsIndirectRelit << "\t" << f.cardsRelights
+              << f.cardsDecisions << "\t" << f.cardsWindowDrains << "\t" << f.cardsIndirectCards << "\t"
+              << f.cardsIndirectCharged << "\t" << f.cardsIndirectCardMax << "\t" << f.cardsRelights
               << "\t" << f.cardsCaptures << "\t" << f.cardsVisible << "\t" << f.cardsSubQuantum << "\t" << f.cardsUnmeasured
               << "\t" << f.cardsMoveCodes << "\t" << (f.gatherHeld ? 1 : 0) << "\t" << f.cardsReportsDropped
               << "\t" << f.cardsChange << "\t" << f.cardsFirst[0] << "\t" << f.cardsFirst[1] << "\t" << f.cardsNewest[0]
@@ -1583,7 +1598,7 @@ std::string StillnessReport::summary() const
           << (w.visibleFromGather ? "gather" : "all") << " lastGiRow=" << w.lastGiRowFrame << " lastHoldKey=" << w.lastHoldKeyFrame << " hold=" << w.holdFrame
           << " firstRest=" << w.firstRestFrame << " decision=" << w.decisionFrame << " workEnd=" << w.decisionWorkEnd
           << " holdBound=" << w.holdBound << " converge=" << w.convergeFrames << " handover=" << w.handoverFrames << " pace=" << w.workPace
-          << " pages=" << w.workPages
+          << " calls=" << (unsigned long long)w.workCalls
           << " | frames to <1 code (from stop / from last GI row; = the window: never):";
         for (size_t k = 0; k < names.size() && k < w.settleFromStop.size(); ++k)
             o << " " << names[k] << "=" << w.settleFromStop[k] << "/" << w.settleFromLastGiRow[k] << "("

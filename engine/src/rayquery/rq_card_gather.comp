@@ -196,7 +196,8 @@ void main()
 		P = cardPointF( r, vec2( t ) + 0.5 + open.yz, depth );
 		origin = jahRayOrigin( P, Ng, depth, r.rect.w );
 		uint own;   // (rule W's input: the gather judges no inside)
-		buried = jahRayOriginBuried( P, Ng, origin, r.rect.w, uint( p.knobs.w ), own );		if( buried )
+		buried = jahRayOriginBuried( P, Ng, origin, r.rect.w, uint( p.knobs.w ), own );
+		if( buried )
 			++c[kCountBuried];
 	}
 	if( inCard && depth > 0.0 && !buried )
