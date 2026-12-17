@@ -7033,6 +7033,14 @@ bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatc
     return tier->referenceBatch(scene, batch, sums, err);
 }
 
+std::string referenceKernelBytes() {
+    // THE KEY's `kernel` (S0 a5): the tracer's SPIR-V and the one table it reads that the SPIR-V does not hold
+    std::string out(reinterpret_cast<const char *>(krq_referenceSpv), sizeof(krq_referenceSpv));
+    out.append(reinterpret_cast<const char *>(Ogre::PhotonSpecularAlbedo::kTable),
+               sizeof(Ogre::PhotonSpecularAlbedo::kTable));
+    return out;
+}
+
 bool OgreEngine::cardReadParity(Scene *scene, const std::vector<CardReadQuery> &queries,
                                 std::vector<CardReadPick> &out) {
     out.clear();

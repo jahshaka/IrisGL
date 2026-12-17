@@ -84,6 +84,7 @@ struct GiLawQuestion;
 struct GiLawAnswer;
 struct CardReadQuery;
 struct CardReadPick;
+struct ReferenceCamera;
 struct ReferenceQuestion;
 struct ReferenceAnswer;
 struct CardCacheStatus;

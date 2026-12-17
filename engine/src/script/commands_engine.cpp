@@ -508,6 +508,7 @@ Commands makeEngineCommands(Host &host, Engine *engine, std::string bootError, b
     registerAtomCommands(host, k);
     registerStatusCommands(host, k);
     registerGiReadCommands(host, k);
+    registerReferenceCommands(host, k);
     // THE EXISTENCE OF THE ENGINE's OWN IDS (THE HANDLES, Script.h; the lead's S1): a node, mesh, material, texture or
     // decal-image handle names the engine's id, and the ENGINE is asked (Scene::nodePresence...; ONE READ PER KIND: a
     // decal image is never a texture) whether its scene - the command's first target - holds it now: a dead or foreign

@@ -1,16 +1,27 @@
 // THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): Scene::reference - the scene's own
 // materials and lights walked into the reference's tables (ReferenceTables.cpp), the batches dispatched (rq_reference.comp
 // through OgreRayQuery.cpp's rayReferenceBatch: the ray tier's class lives in that file) and folded in double: each term's
-// mean over every sample and its SE from the spread of the batches' means. A TEST AND TOOL path (its callers: tests/ and,
-// from S0 a5, the lab's verbs), never a frame's: it blocks on every batch.
+// mean over every sample and its SE from the spread of the batches' means, the even batches' mean beside it (the two
+// halves), until the question's target or its cap; and THE KEY's parts, the content the answer depends on (S0 a5). A
+// TEST AND TOOL path (its callers: tests/, the lab's verbs and engine.reference.trace - row source.reference_tool_only),
+// never a frame's: it blocks on every batch and every download.
 #include "Atmosphere.h"
 #include "EnginePrivate.h"
 #include "GpuScene.h"
 #include "ReferenceTables.h"
 #include "jahshaka/engine/Reference.h"
 
+#include <OgreItem.h>
 #include <OgreLight.h>
+#include <OgreMesh2.h>
+#include <OgreRenderSystem.h>
+#include <OgreRoot.h>
 #include <OgreSceneNode.h>
+#include <OgreSubMesh2.h>
+#include <Vao/OgreAsyncTicket.h>
+#include <Vao/OgreIndexBufferPacked.h>
+#include <Vao/OgreVertexArrayObject.h>
+#include <Vao/OgreVertexBufferPacked.h>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +35,15 @@ namespace detail {
 namespace {
 
 constexpr unsigned kTerms = 5u;   // the five a batch carries; Whole is their sum, folded per batch
+
+/// ONE DISPLAY CODE AT A LEVEL (ReferenceQuestion's target): the width of the 8-bit sRGB code the linear value L falls
+/// in - src/referee/displaycode.h's oneCodeAt, the rows' currency (the engine cannot include Studio's src/).
+double oneDisplayCode(double L) {
+    const auto encode = [](double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055; };
+    const auto decode = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    const double code = std::min(std::floor(encode(std::max(L, 0.0)) * 255.0), 254.0);
+    return decode((code + 1.0) / 255.0) - decode(code / 255.0);
+}
 
 }   // namespace
 
@@ -44,6 +64,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
 
     // ---- THE SCENE, WALKED: what the raster shades with ------------------------------------------------------------
     ReferenceSceneIn in;
+    std::vector<const Node *> instanceNodes;   // in.instances' nodes, in order (THE KEY's instances)
     std::map<MaterialId, uint32_t> materialIndex;
     for (Node *n : mItemNodes) {
         if (!n || !n->item || n->itemSlot == size_t(-1)) continue;
@@ -78,6 +99,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
         // the tangent's offset the raster's own decode reads (composeGpuInstance: submesh 0's float4 VES_TANGENT)
         if (mGpuScene.live()) inst.tangentOffset = mGpuScene.entry(uint32_t(n->itemSlot)).raster[1];
         in.instances.push_back(inst);
+        instanceNodes.push_back(n);
     }
     for (const NodeId id : mLightNodes) {
         const auto it = mNodes.find(id);
@@ -142,19 +164,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     a.refusals = tables.refusals;
     if (!a.refusals.empty()) return true;   // refused: answered, by name
 
-    // ---- THE BATCHES, folded in double --------------------------------------------------------------------------
     a.width = q.width; a.height = q.height; a.cameras = q.cameras;
-    a.batches = q.batches; a.samplesPerBatch = q.samplesPerBatch;
-    const size_t pixels = size_t(q.width) * q.height * q.cameras;
-    // THE FOLD IN PLACE: each term's mean holds the sum of its batch means and its SE their sum of squares until the
-    // last batch (one pair of doubles a channel a term: 288 bytes a pixel)
-    std::vector<double> *sum = a.mean, *sum2 = a.se;
-    for (unsigned t = 0; t < unsigned(ReferenceTerm::Count); ++t) {
-        sum[t].assign(pixels * 3u, 0.0);
-        sum2[t].assign(pixels * 3u, 0.0);
-    }
-    std::vector<uint32_t> firstSlot(pixels, 0xFFFFFFFFu);
-    std::vector<uint8_t> impure(pixels, 0u);
     ReferenceBatch rb;
     rb.tables = &tables;
     rb.width = q.width; rb.height = q.height; rb.cameras = q.cameras; rb.samples = q.samplesPerBatch;
@@ -202,10 +212,93 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     }
     rb.camera[0] = q.camera[0];
     rb.camera[1] = q.camera[1];
+
+    // ---- THE KEY's PARTS (S0 a5; src/referee/referencelaw.h THE KEY: every part its CONTENT, in the law's order) ---
+    if (q.key || q.keyOnly) {
+        const auto put = [](std::string &s, const void *p, size_t n) { s.append(static_cast<const char *>(p), n); };
+        std::string materials, lights, sky, instances, cameras, size, seed;
+        put(materials, tables.materials.data(), tables.materials.size() * sizeof(ReferenceMaterialRow));
+        // a texture's bytes are content the key must hold; refused today (TextureNotYet), so a scene that binds one
+        // never reaches here - the guard stands for the landing that lifts that refusal
+        if (!tables.textures.empty()) a.keyWhy = "the key does not hash texture bytes yet";
+        put(lights, tables.lights.data(), tables.lights.size() * sizeof(ReferenceLightRow));
+        const uint32_t skyFlags = (tables.skyConstant ? 1u : 0u) | (tables.skyDrawn ? 2u : 0u);
+        put(sky, tables.sky, sizeof tables.sky);
+        put(sky, &skyFlags, sizeof skyFlags);
+        put(sky, q.background, sizeof q.background);
+        put(sky, rb.sunDisc, sizeof rb.sunDisc);
+        // instances: each traced one's slot, its slot word (material row and cull), its world transform's three rows
+        // and the index of its mesh in the list that follows; then each mesh's level-0 geometry - every submesh's
+        // vertex buffers and index buffer, read back from the device (the bytes the TLAS and the hit rows are built on)
+        std::vector<const Ogre::Mesh *> meshes;
+        for (size_t k = 0; k < in.instances.size(); ++k) {
+            const Node *n = instanceNodes[k];
+            if (n->counted.rigged && a.keyWhy.empty()) a.keyWhy = "the key does not hash a rigged instance's posed vertices";
+            const uint32_t slot = in.instances[k].slot;
+            const uint32_t word = slot < tables.slots.size() ? tables.slots[slot] : kReferenceNoRow;
+            const Ogre::Matrix4 &m = n->node->_getFullTransformUpdated();
+            float rows[12];
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 4; ++c) rows[r * 4 + c] = float(m[size_t(r)][size_t(c)]);
+            const Ogre::Mesh *mesh = n->item->getMesh().get();
+            const auto at = std::find(meshes.begin(), meshes.end(), mesh);
+            const uint32_t meshIndex = uint32_t(at - meshes.begin());
+            if (at == meshes.end()) meshes.push_back(mesh);
+            put(instances, &slot, sizeof slot);
+            put(instances, &word, sizeof word);
+            put(instances, rows, sizeof rows);
+            put(instances, &meshIndex, sizeof meshIndex);
+        }
+        if (Ogre::RenderSystem *rs = mRoot ? mRoot->getRenderSystem() : nullptr) rs->flushCommands();
+        const auto download = [&](Ogre::BufferPacked *b) {
+            const uint32_t bytes = uint32_t(b->getNumElements() * b->getBytesPerElement());
+            put(instances, &bytes, sizeof bytes);
+            if (!bytes) return;
+            Ogre::AsyncTicketPtr ticket = b->readRequest(0, b->getNumElements());
+            put(instances, ticket->map(), bytes);
+            ticket->unmap();
+        };
+        for (const Ogre::Mesh *mesh : meshes)
+            for (unsigned s = 0, e = unsigned(mesh->getNumSubMeshes()); s < e; ++s) {
+                const Ogre::SubMesh *sub = mesh->getSubMesh(s);
+                if (!sub || sub->mVao[Ogre::VpNormal].empty() || !sub->mVao[Ogre::VpNormal][0]) continue;
+                Ogre::VertexArrayObject *vao = sub->mVao[Ogre::VpNormal][0];
+                const uint32_t range[2] = {uint32_t(vao->getPrimitiveStart()), uint32_t(vao->getPrimitiveCount())};
+                put(instances, range, sizeof range);
+                for (Ogre::VertexBufferPacked *vb : vao->getVertexBuffers()) download(vb);
+                if (Ogre::IndexBufferPacked *ib = vao->getIndexBuffer()) download(ib);
+            }
+        put(cameras, &q.cameras, sizeof q.cameras);
+        for (unsigned c = 0; c < q.cameras; ++c) put(cameras, &q.camera[c], sizeof(ReferenceCamera));
+        const uint32_t wh[2] = {q.width, q.height};
+        put(size, wh, sizeof wh);
+        put(seed, &q.seed, sizeof q.seed);
+        a.keyParts = {{"materials", materials}, {"lights", lights},   {"sky", sky},
+                      {"instances", instances}, {"cameras", cameras}, {"size", size},
+                      {"kernel", referenceKernelBytes()}, {"seed", seed}};
+    }
+    if (q.keyOnly) return true;
+
+    // ---- THE BATCHES, folded in double --------------------------------------------------------------------------
+    a.samplesPerBatch = q.samplesPerBatch;
+    // a target's cap is even: the halves are equal (the STRUCTURE law's RA and RB)
+    const unsigned cap = q.seTargetCodes > 0.0 ? (q.batches & ~1u) : q.batches;
+    const size_t pixels = size_t(q.width) * q.height * q.cameras;
+    // THE FOLD IN PLACE: each term's mean holds the sum of its batch means and its SE their sum of squares until the
+    // last batch (one pair of doubles a channel a term: 288 bytes a pixel), evenMean the even batches' sum
+    std::vector<double> *sum = a.mean, *sum2 = a.se, *sumEven = a.evenMean;
+    for (unsigned t = 0; t < unsigned(ReferenceTerm::Count); ++t) {
+        sum[t].assign(pixels * 3u, 0.0);
+        sum2[t].assign(pixels * 3u, 0.0);
+        sumEven[t].assign(pixels * 3u, 0.0);
+    }
+    std::vector<uint32_t> firstSlot(pixels, 0xFFFFFFFFu);
+    std::vector<uint8_t> impure(pixels, 0u);
     std::vector<uint32_t> words;
     unsigned long long insideLamps = 0;   // path vertices inside a lamp's sphere (above 0 refuses: InsideLamp)
     const double invS = 1.0 / double(q.samplesPerBatch);
-    for (unsigned b = 0; b < q.batches; ++b) {
+    unsigned done = 0, look = 32u;
+    for (unsigned b = 0; b < cap; ++b) {
         rb.batch = b;
         std::string err;
         if (!rayReferenceBatch(mEngine->mRayTier, this, rb, words, err) ||
@@ -223,11 +316,13 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                     const double m = double(f) * invS;
                     sum[t][i * 3u + c] += m;
                     sum2[t][i * 3u + c] += m * m;
+                    if (!(b & 1u)) sumEven[t][i * 3u + c] += m;
                     whole[c] += m;
                 }
             for (unsigned c = 0; c < 3u; ++c) {
                 sum[kTerms][i * 3u + c] += whole[c];
                 sum2[kTerms][i * 3u + c] += whole[c] * whole[c];
+                if (!(b & 1u)) sumEven[kTerms][i * 3u + c] += whole[c];
             }
             // (first slot, impure, cut, non-finite), (strays, sky escapes, vertices inside a lamp)
             const uint32_t *info = &w[kTerms * 4u];
@@ -239,19 +334,43 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
             a.skyEscapes += info[5];
             insideLamps += info[6];
         }
+        done = b + 1u;
+        // THE TARGET's LOOK (ReferenceQuestion: at 32, 64, 128, ... batches and the cap): the share of the pure pixels
+        // whose whole picture holds every channel's SE at or under the target x one display code at its mean
+        if (q.seTargetCodes > 0.0 && (done == look || done == cap)) {
+            const double n = double(done);
+            size_t judged = 0, at = 0;
+            for (size_t i = 0; i < pixels; ++i) {
+                if (impure[i] || firstSlot[i] == 0xFFFFFFFFu) continue;
+                ++judged;
+                bool ok = true;
+                for (unsigned c = 0; c < 3u && ok; ++c) {
+                    const double m = sum[kTerms][i * 3u + c] / n;
+                    const double var = std::max(0.0, (sum2[kTerms][i * 3u + c] - n * m * m) / (n - 1.0));
+                    ok = std::sqrt(var / n) <= q.seTargetCodes * oneDisplayCode(m);
+                }
+                if (ok) ++at;
+            }
+            a.convergedShare = judged ? double(at) / double(judged) : 0.0;
+            a.converged = a.convergedShare >= kReferenceConvergedShare;
+            if (a.converged) break;
+            look = look < (1u << 30) ? 2u * look : cap;
+        }
     }
+    a.batches = done;
     if (a.skyEscapes) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::SkyNotRead, 0u});
     if (insideLamps) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::InsideLamp, 0u});
     if (a.cutPaths) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::PathsCut, 0u});
     if (a.nonFinite) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::NonFiniteSample, 0u});
     if (a.strays) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::StrayHit, 0u});
-    const double B = double(q.batches);
+    const double B = double(done), even = double((done + 1u) / 2u);
     for (unsigned t = 0; t < unsigned(ReferenceTerm::Count); ++t)
         for (size_t k = 0; k < pixels * 3u; ++k) {
             const double m = sum[t][k] / B;
             const double var = std::max(0.0, (sum2[t][k] - B * m * m) / (B - 1.0));   // the batch means' variance
             a.mean[t][k] = m;
             a.se[t][k] = std::sqrt(var / B);
+            a.evenMean[t][k] = sumEven[t][k] / even;
         }
     a.pure.resize(pixels);
     for (size_t i = 0; i < pixels; ++i) a.pure[i] = (!impure[i] && firstSlot[i] != 0xFFFFFFFFu) ? 1u : 0u;
