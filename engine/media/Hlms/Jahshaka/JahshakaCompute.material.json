@@ -311,7 +311,11 @@
 			"properties" :
 			{
 				"upscale_sharpen" : 1
-			}
+			},
+			"params" :
+			[
+				["sharpness", [1.0], "float"]
+			]
 		},
 
 		"Jahshaka/CardLight" :

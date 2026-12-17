@@ -1918,6 +1918,9 @@ void forgetTonemapParams();
 void verifyTonemapMedia();
 /// `meterSeconds` is the time the view's HDR meter adapts by this frame (OgreEngine::meterSecondsFor); returns what it
 /// handed the meter, -1 for a view whose chain runs no meter.
+/// THE UPSCALE's SHARPEN SCALE (the measuring arm upscale.sharpen; OgreChain.cpp): pushed to the process-wide
+/// sharpen job once a frame, at the arms' latch.
+void setUpscaleSharpness(float scale);
 float applyViewGlobals(Ogre::Root *root, Ogre::Camera *camera, const ChainDesc &desc,
                        unsigned viewWidth, unsigned viewHeight, OgreScene *scene, float meterSeconds);
 
@@ -2195,7 +2198,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(AheadPassOff, "shaders.aheadPassOff") /* no ahead pass and no request-only hit decode while a ray route is pending: the measuring arm of P3 (a test door, gi.route_landing) */ \
     X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */ \
     X(ReflectHandover, "reflect.handover") /* the perceptual roughness where the traced reflection hands the lobe to the gather's (kRayReflectHandover shipped) */ \
-    X(ReferenceLampStrategy, "reference.lampStrategy") /* the reference's sized lamps by MIS (0), next-event estimation alone (1) or BRDF hits alone (2) (a test door, engine.reference_lamp_mis) */
+    X(ReferenceLampStrategy, "reference.lampStrategy") /* the reference's sized lamps by MIS (0), next-event estimation alone (1) or BRDF hits alone (2) (a test door, engine.reference_lamp_mis) */ \
+    X(UpscaleSharpen, "upscale.sharpen") /* the upscale's sharpen lobe, a scale (1 shipped; 0 = the upsample's own picture: U1-d's L3 and L4) */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,

@@ -15,11 +15,12 @@
 // THE RANGE. The sharpen's limit reasons about values in [0, 1); the picture here is linear HDR (before the tonemap). So
 // the sharpen takes its taps into a REVERSIBLE compressed range, c' = c / (1 + max(r, g, b)), works there and expands
 // its result back by c = c' / (1 - max(r', g', b')): an exact pair of inverses (max(c') = m / (1 + m) when max(c) = m,
-// so 1 - max(c') = 1 / (1 + m)). The upsample (a blend of non-negative weights) works in linear radiance (its note).
+// so 1 - max(c') = 1 / (1 + m)). The upsample works in linear radiance (its note).
 // Both stored pictures are LINEAR radiance (RGBA16F): the intermediate is never held in the compressed range, whose
 // expansion would multiply a half float's rounding by 1 / (1 - max c')^2 (20 at a radiance of 3.5) - the compress,
 // work and expand run in 32-bit floats between two half-float pictures, and the sharpen's result is clamped to its
-// five taps' LINEAR hull (step 2's law), so a uniform field is a fixed point of both steps, exactly (the law L1).
+// five taps' LINEAR hull (step 2's law), the upsample's to its four nearest texels' (step 1's), so a uniform field is
+// a fixed point of both steps, exactly (the law L1).
 // ALPHA is carried, never invented: step 1 blends it with the colour's weights, step 2 keeps the centre's.
 // BOTH STORES ROUND TO NEAREST FIRST (jahRoundHalf, the piece JahHalfRound): a half-float image store truncates on this
 // driver (DOCS/traps/engine/gi-feedback-cards-fp16.md), which would take half a step off every upscaled value.
@@ -94,9 +95,59 @@ vec3 jahExpand( vec3 c )
 }
 
 @property( !upscale_sharpen )
-// ---- STEP 1: THE UPSAMPLE -------------------------------------------------------------------------------------------
+// ---- STEP 1: THE EDGE-ADAPTIVE UPSAMPLE (UPSCALER-U1 d) ----------------------------------------------------------------
 // The output pixel's centre in input texels: the two grids share their edges, so a centre at (x + 0.5) / outSize of the
-// picture sits at (x + 0.5) * inSize / outSize - 0.5 in texel-centre units of the input.
+// picture sits at (x + 0.5) * inSize / outSize - 0.5 in texel-centre units of the input. Around it: the 4 x 4 block of
+// input texels less its corners (12 taps), the four central ones f (0, 0), g (1, 0), j (0, 1), k (1, 1) of the base.
+//
+// THE METHOD (the design's step 1, in our words):
+//  1. At each central texel, from luma (g + (r + b) / 2 of the COMPRESSED colour: the method's analysis assumes [0, 1)),
+//     the gradient by central differences in x and in y, and an EDGE STRENGTH per axis: the central difference against
+//     the larger of its two one-sided differences - 1 on a clean step, 0 on a flat or a reversal (a thin line's peak is
+//     no edge to follow); squared.
+//  2. The four estimates blended with the output position's bilinear weights: one direction, one strength.
+//  3. The kernel rotated into that direction's frame; STRETCHED along the edge (by up to sqrt 2 when the edge is
+//     diagonal, the reach of the 4 x 4 footprint) and NARROWED across it, both in proportion to the strength.
+//  4. Each tap weighted by a polynomial stand-in for a windowed Lanczos-2: (25/16 (2/5 d2 - 1)^2 - 9/16) (lob d2 - 1)^2,
+//     d2 the tap's squared distance in the rotated, scaled frame, clipped at 1 / lob; lob from 1/2 (no negative lobe
+//     past the clip, a flat) down to 1/4 - 0.04 (the deepest lobe, a clean edge).
+//  5. The taps' LINEAR radiance blended with those weights and normalised by their sum (the partition of unity: a
+//     uniform field is a fixed point, the law L1; the light of the picture is resampled, never re-weighted by a
+//     tonemap: a blend in the compressed range moves an HDR edge's light - U1-c's premise, its bilinear's note). THE SUM
+//     IS ABOVE 0.82 at every position, direction and strength (spikes/upscaler-u1c/scripts/easu_weight_sweep.py), so the
+//     division is safe. Then CLAMPED to the least and greatest of the four central texels, channel by channel (the law
+//     L3: no ringing, no new extreme).
+// No local array: the 12 taps are written out (CODING_RULES 2).
+
+float jahLuma( vec3 c ) { return c.y + 0.5 * ( c.x + c.z ); }
+
+// One central texel's direction and strength, added with its bilinear weight w: l the texel, its left / right / up /
+// down neighbours' luma.
+void jahEdgeAdd( inout vec2 dir, inout float len, float w, float l, float lL, float lR, float lU, float lD )
+{
+	const float dx = lR - lL;
+	const float sx = clamp( abs( dx ) / max( max( abs( lR - l ), abs( l - lL ) ), 1.0e-6 ), 0.0, 1.0 );
+	const float dy = lD - lU;
+	const float sy = clamp( abs( dy ) / max( max( abs( lD - l ), abs( l - lU ) ), 1.0e-6 ), 0.0, 1.0 );
+	dir += vec2( dx, dy ) * w;
+	len += 0.5 * ( sx * sx + sy * sy ) * w;
+}
+
+// One tap: its offset o from the output position (input texels), its linear colour c.
+void jahEdgeTap( inout vec3 aC, inout float aW, vec2 o, vec2 dir, vec2 len2, float lob, float clp, vec3 c )
+{
+	const vec2 v = vec2( o.x * dir.x + o.y * dir.y, o.y * dir.x - o.x * dir.y ) * len2;
+	const float d2 = min( dot( v, v ), clp );
+	float wB = 0.4 * d2 - 1.0;
+	float wA = lob * d2 - 1.0;
+	wB *= wB;
+	wA *= wA;
+	wB = 1.5625 * wB - 0.5625;
+	const float w = wB * wA;
+	aC += c * w;
+	aW += w;
+}
+
 void main()
 {
 	const ivec2 dstSize = jahDstSize();
@@ -107,18 +158,60 @@ void main()
 	const vec2 pos = ( vec2( p ) + 0.5 ) * ( vec2( srcSize ) / vec2( dstSize ) ) - 0.5;
 	const vec2 base = floor( pos );
 	const vec2 f = pos - base;
-	const ivec2 b = ivec2( base );
+	const ivec2 q = ivec2( base );
 
-	// BILINEAR (the first landing; the design's U1-c): the four nearest texels with weights that sum to one exactly
-	// (the law L1: a uniform field upsamples to itself), IN LINEAR RADIANCE. A blend of non-negative weights needs no
-	// range (it never leaves the hull of its four texels, channel by channel) and a blend in the compressed range would
-	// leave it: two texels (100, 1, 0) and (0, 1, 0) halfway read green 0.505 there, 1 here - the light of an HDR edge
-	// moved by the sampling (DESIGN-upscaler.md's "the sampling rate, never the light").
-	const vec4 c00 = jahLinearTap( b, srcSize );
-	const vec4 c10 = jahLinearTap( b + ivec2( 1, 0 ), srcSize );
-	const vec4 c01 = jahLinearTap( b + ivec2( 0, 1 ), srcSize );
-	const vec4 c11 = jahLinearTap( b + ivec2( 1, 1 ), srcSize );
-	jahDstStore( p, jahRoundHalf( mix( mix( c00, c10, f.x ), mix( c01, c11, f.x ), f.y ) ) );
+	//      b c
+	//    e f g h
+	//    i j k l
+	//      n o
+	const vec3 cb = jahLinearTap( q + ivec2( 0, -1 ), srcSize ).xyz, cc = jahLinearTap( q + ivec2( 1, -1 ), srcSize ).xyz;
+	const vec3 ce = jahLinearTap( q + ivec2( -1, 0 ), srcSize ).xyz, ch = jahLinearTap( q + ivec2( 2, 0 ), srcSize ).xyz;
+	const vec3 ci = jahLinearTap( q + ivec2( -1, 1 ), srcSize ).xyz, cl = jahLinearTap( q + ivec2( 2, 1 ), srcSize ).xyz;
+	const vec3 cn = jahLinearTap( q + ivec2( 0, 2 ), srcSize ).xyz, co = jahLinearTap( q + ivec2( 1, 2 ), srcSize ).xyz;
+	const vec4 lf = jahLinearTap( q, srcSize ), lg = jahLinearTap( q + ivec2( 1, 0 ), srcSize );
+	const vec4 lj = jahLinearTap( q + ivec2( 0, 1 ), srcSize ), lk = jahLinearTap( q + ivec2( 1, 1 ), srcSize );
+	const float yb = jahLuma( jahCompress( cb ) ), yc = jahLuma( jahCompress( cc ) ), ye = jahLuma( jahCompress( ce ) );
+	const float yf = jahLuma( jahCompress( lf.xyz ) ), yg = jahLuma( jahCompress( lg.xyz ) );
+	const float yh = jahLuma( jahCompress( ch ) ), yi = jahLuma( jahCompress( ci ) );
+	const float yj = jahLuma( jahCompress( lj.xyz ) ), yk = jahLuma( jahCompress( lk.xyz ) );
+	const float yl = jahLuma( jahCompress( cl ) ), yn = jahLuma( jahCompress( cn ) ), yo = jahLuma( jahCompress( co ) );
+
+	// 1-2. the direction and the strength at f, g, j, k, blended bilinearly
+	vec2 dir = vec2( 0.0 );
+	float len = 0.0;
+	jahEdgeAdd( dir, len, ( 1.0 - f.x ) * ( 1.0 - f.y ), yf, ye, yg, yb, yj );
+	jahEdgeAdd( dir, len, f.x * ( 1.0 - f.y ),           yg, yf, yh, yc, yk );
+	jahEdgeAdd( dir, len, ( 1.0 - f.x ) * f.y,           yj, yi, yk, yf, yn );
+	jahEdgeAdd( dir, len, f.x * f.y,                     yk, yj, yl, yg, yo );
+
+	// 3. the frame: a unit direction (none measured: the x axis, where the strength is 0 anyway), the stretch along it
+	const float dir2 = dot( dir, dir );
+	dir = dir2 < 1.0 / 32768.0 ? vec2( 1.0, 0.0 ) : dir * inversesqrt( dir2 );
+	len *= len;
+	const float stretch = 1.0 / max( abs( dir.x ), abs( dir.y ) );   // (|dir| = 1: 1 on an axis, sqrt 2 on a diagonal)
+	const vec2 len2 = vec2( 1.0 + ( stretch - 1.0 ) * len, 1.0 - 0.5 * len );
+	const float lob = 0.5 - 0.29 * len;   // 1/2 .. 1/4 - 0.04
+	const float clp = 1.0 / lob;
+
+	// 4-5. the 12 taps, normalised, clamped to the four central texels' range
+	vec3 aC = vec3( 0.0 );
+	float aW = 0.0;
+	jahEdgeTap( aC, aW, vec2( 0.0, -1.0 ) - f, dir, len2, lob, clp, cb );
+	jahEdgeTap( aC, aW, vec2( 1.0, -1.0 ) - f, dir, len2, lob, clp, cc );
+	jahEdgeTap( aC, aW, vec2( -1.0, 1.0 ) - f, dir, len2, lob, clp, ci );
+	jahEdgeTap( aC, aW, vec2( 0.0, 1.0 ) - f, dir, len2, lob, clp, lj.xyz );
+	jahEdgeTap( aC, aW, vec2( 0.0, 0.0 ) - f, dir, len2, lob, clp, lf.xyz );
+	jahEdgeTap( aC, aW, vec2( -1.0, 0.0 ) - f, dir, len2, lob, clp, ce );
+	jahEdgeTap( aC, aW, vec2( 1.0, 1.0 ) - f, dir, len2, lob, clp, lk.xyz );
+	jahEdgeTap( aC, aW, vec2( 2.0, 1.0 ) - f, dir, len2, lob, clp, cl );
+	jahEdgeTap( aC, aW, vec2( 2.0, 0.0 ) - f, dir, len2, lob, clp, ch );
+	jahEdgeTap( aC, aW, vec2( 1.0, 0.0 ) - f, dir, len2, lob, clp, lg.xyz );
+	jahEdgeTap( aC, aW, vec2( 1.0, 2.0 ) - f, dir, len2, lob, clp, co );
+	jahEdgeTap( aC, aW, vec2( 0.0, 2.0 ) - f, dir, len2, lob, clp, cn );
+	const vec3 lo4 = min( min( lf.xyz, lg.xyz ), min( lj.xyz, lk.xyz ) );
+	const vec3 hi4 = max( max( lf.xyz, lg.xyz ), max( lj.xyz, lk.xyz ) );
+	const float a = mix( mix( lf.w, lg.w, f.x ), mix( lj.w, lk.w, f.x ), f.y );
+	jahDstStore( p, jahRoundHalf( vec4( clamp( aC / aW, lo4, hi4 ), a ) ) );
 }
 @else
 // ---- STEP 2: THE CONTRAST-ADAPTIVE SHARPEN ----------------------------------------------------------------------------
@@ -131,7 +224,8 @@ void main()
 // (1 + 4 w > 0 at every w the floor below allows, so both are the plain rearrangements of out >= 0 and out < 1.)
 // and the weight used is the largest of the three channels' limits (the least sharpening any channel allows), floored
 // at -3/16 (beyond it the cross's own noise is amplified more than the edge), times the SHARPNESS: 2^-0.2, the
-// method's published default strength.
+// method's published default strength - and times the parameter `sharpness`, the measuring arm upscale.sharpen (1
+// shipped; 0 makes this step the identity, out = e, so a row reads step 1's own picture: the laws L3 and L4).
 // THE SHARPEN's LAW (DESIGN-upscaler.md's ADDENDUM, 2026-12-17): each output channel lies within the least and the
 // greatest of its five taps IN LINEAR RADIANCE - one clamp after the expansion. The limit above keeps the result inside
 // [0, 1) of the COMPRESSED range only, and c' -> 1 is radiance -> infinity: before the tonemap that bounds nothing, and a
@@ -143,6 +237,11 @@ void main()
 // THE RANGE LAW, EXACT: every tap is in [0, 65504] (INPUT HYGIENE), so the output is.
 const float c_sharpness = 0.87055056;   // 2^-0.2
 const float c_lobeFloor = -0.1875;      // -3 / 16
+
+vulkan( layout( ogre_P0 ) uniform Params { )
+	// the arm upscale.sharpen's scale on the lobe (1 shipped), pushed at each frame's latch
+	uniform float sharpness;
+vulkan( }; )
 
 void main()
 {
@@ -172,7 +271,7 @@ void main()
 	const vec3 limLow = -mn / max( 4.0 * mx, vec3( 1.0e-6 ) );
 	const vec3 limHigh = ( 1.0 - mx ) / min( 4.0 * mn - 4.0, vec3( -1.0e-6 ) );
 	const vec3 lim = max( limLow, limHigh );
-	const float w = clamp( max( lim.x, max( lim.y, lim.z ) ), c_lobeFloor, 0.0 ) * c_sharpness;
+	const float w = clamp( max( lim.x, max( lim.y, lim.z ) ), c_lobeFloor, 0.0 ) * c_sharpness * sharpness;
 
 	const vec3 s = ( e + w * ( b + d + f + h ) ) / ( 1.0 + 4.0 * w );
 	// (s lies inside [0, 1) by the limit; this clamp keeps a rounding step from reaching 1, so the expansion is finite)
