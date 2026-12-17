@@ -1,0 +1,36 @@
+#version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, no frame runs it ) (engine.bindless_nonuniform's GPU half)
+// engine.bindless_nonuniform's GPU half (PHOTON-S1 a): ONE UNSIZED, PARTIALLY BOUND, VARIABLE-COUNT BINDING OF SAMPLED
+// TEXTURE ARRAYS READ BY A NON-UNIFORM INDEX, through the one bindless read (jah_bindless.glsl) every later reader calls.
+// The host (RayQueryTier::bindlessLawBlocking) fills array k (R32_SFLOAT) with its constant code in every texel of every
+// slice, writes the binding's first `arrayCount` entries of a set allocated one entry longer (the last never written:
+// partially bound), and dispatches one lane an answer. LANE i reads array ( i mod arrayCount ) - the index differs between
+// neighbouring lanes of every subgroup - at a texel and a slice of its own, and writes the code it read. A test-only job:
+// nothing in a frame dispatches it (the host records it on its own command buffer and stalls on the answer).
+#extension GL_GOOGLE_include_directive : require
+
+layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
+
+// the head (the host's), then THE LANES' ANSWERS
+layout( std430, set = 0, binding = 0 ) buffer LawBuf
+{
+	uint laneCount;
+	uint arrayCount;
+	uint side;     // texels a side of every array
+	uint slices;   // slices of every array
+	float laneCodes[];
+};
+layout( set = 0, binding = 1 ) uniform sampler lawPoint;
+#define JAH_BINDLESS_SET 0
+#define JAH_BINDLESS_BINDING 2
+#include "jah_bindless.glsl"
+
+void main()
+{
+	const uint lane = gl_GlobalInvocationID.x;
+	if( lane >= laneCount )
+		return;
+	const uint idx = lane % arrayCount;
+	const ivec3 at = ivec3( int( ( lane / arrayCount ) % side ), int( lane % side ), int( lane % slices ) );
+	laneCodes[lane] = jahBindlessFetch( idx, at, 0, lawPoint ).x;
+}

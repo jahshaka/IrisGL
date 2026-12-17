@@ -3187,6 +3187,14 @@ public:
     /// test-only compute job. A MEASUREMENT (dispatch, stall) - a suite, never a frame. False without a ray-query device
     /// (the reason in takeLastError()).
     virtual bool giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) = 0;
+
+    /// THE BINDLESS LAW (PHOTON-S1 a, engine.bindless_nonuniform): ONE unsized, partially bound, variable-count binding
+    /// of sampled R32_SFLOAT texture arrays read by a non-uniform index (rq_bindless_law.comp through the one bindless
+    /// read, jah_bindless.glsl; a test-only job). Array k holds `arrayCodes[k]` in every texel of every slice; the set is
+    /// allocated ONE entry past the arrays, never written (partially bound); lane i reads array (i mod arrays) and
+    /// `laneCodes[i]` is the code it read, for `lanes` lanes. A MEASUREMENT (dispatch, stall) - a suite, never a frame.
+    /// False without a ray-query device, with no array or more than 15, or with no lane (the reason in takeLastError()).
+    virtual bool bindlessLaw(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes) = 0;
 protected:
     MonitorLevel        mHostMonitorLevel = MonitorLevel::Off;
     bool                mHostVrSessionLive = false;

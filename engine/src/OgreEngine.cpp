@@ -2406,6 +2406,19 @@ void OgreEngine::noteDevice() {
         const VkPhysicalDeviceMemoryProperties &mem = vkRs->getVulkanDevice()->mDeviceMemoryProperties;
         for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
             if (mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) mDeviceInfo.vramBytes += mem.memoryHeaps[i].size;
+        // THE DESCRIPTOR-INDEXING BITS (PHOTON-S1 a): the driver's report the fork kept, and what the device enabled
+        const auto bitsOf = [](const VkPhysicalDeviceDescriptorIndexingFeatures &f) {
+            DescriptorIndexingBits b;
+            b.runtimeDescriptorArray = f.runtimeDescriptorArray;
+            b.sampledImageNonUniformIndexing = f.shaderSampledImageArrayNonUniformIndexing;
+            b.partiallyBound = f.descriptorBindingPartiallyBound;
+            b.variableDescriptorCount = f.descriptorBindingVariableDescriptorCount;
+            b.sampledImageUpdateAfterBind = f.descriptorBindingSampledImageUpdateAfterBind;
+            return b;
+        };
+        const Ogre::VulkanDevice *dev = vkRs->getVulkanDevice();
+        mDeviceInfo.indexingReported = bitsOf(dev->mRayQueryFeatures.descriptorIndexingReported);
+        mDeviceInfo.indexingEnabled = bitsOf(dev->mRayQueryFeatures.descriptorIndexing);
     }
     // THE ONE PREDICATE (RayPredicate.h): a rendering device that fails a fact the ray tier needs is THE HARD ERROR -
     // said once, critical, here at the first view's device, its sentence naming the fact; every path that makes the

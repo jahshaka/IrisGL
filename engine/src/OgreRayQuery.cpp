@@ -110,6 +110,7 @@
 #include "rayquery/rq_share_law_spv.h"
 #include "rayquery/rq_card_law_spv.h"
 #include "rayquery/rq_lobe_law_spv.h"
+#include "rayquery/rq_bindless_law_spv.h"
 #include "rayquery/rq_reference_spv.h"
 #include "ReferenceTables.h"   // the reference's batch (PHOTON-REBUILD S0 a3: RayQueryTier::referenceBatch)
 #include "rayquery/rq_sun_contact_spv.h"
@@ -563,6 +564,10 @@ public:
     /// Ogre's commands, submits, stalls — a suite, never a frame.
     /// gi.share_law's harness (rq_share_law.comp): the shipped bounce share over a fixture store, blocking
     bool lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out, std::string &err);
+    /// engine.bindless_nonuniform's harness (rq_bindless_law.comp; Engine::bindlessLaw says the law): every object made
+    /// and destroyed inside the call, blocking - a suite, never a frame.
+    bool bindlessLawBlocking(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes,
+                             std::string &err);
     /// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; rq_reference.comp): one dispatch of a batch's paths over the scene's own
     /// TLAS, the reference's tables and the raster's geometry rows - Scene::reference's (OgreRayQueryReference.cpp),
     /// blocking: a tool and a test, never a frame. Its pipeline is made at its first call (no build set, no boot cost).
@@ -6465,6 +6470,246 @@ bool OgreEngine::giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, s
     }
     std::string err;
     if (!mRayTier->lawBlocking(law, questions, out, err)) {
+        mLastError = err;
+        return false;
+    }
+    return true;
+}
+
+// THE BINDLESS LAW's HARNESS (PHOTON-S1 a; rq_bindless_law.comp says the read): K R32_SFLOAT texture arrays, array k
+// cleared to its code in every texel of every slice; binding 2 an unsized, PARTIALLY BOUND, VARIABLE-COUNT array of sampled
+// images, its set allocated K + 1 long and written K long; binding 1 a point sampler; binding 0 one storage buffer, the
+// head and the lanes' answers. Every object is made and destroyed in the call (a suite's, once): no member, nothing at
+// the tier's close.
+bool RayQueryTier::bindlessLawBlocking(const std::vector<float> &arrayCodes, unsigned lanes,
+                                       std::vector<float> &laneCodes, std::string &err) {
+    laneCodes.clear();
+    constexpr uint32_t kCap = 16u;   // the binding's upper bound
+    constexpr uint32_t kSide = 4u, kSlices = 3u;
+    constexpr VkDeviceSize kHead = 4u * sizeof(uint32_t);
+    const uint32_t k = uint32_t(arrayCodes.size());
+    if (!isOpen()) { err = "bindlessLaw: the ray tier is not open"; return false; }
+    if (k == 0u || k + 1u > kCap) { err = "bindlessLaw: 1 to 15 arrays"; return false; }
+    if (lanes == 0u) { err = "bindlessLaw: no lane"; return false; }
+    const char *const kName = "rayquery/bindless-law";
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkPipelineLayout pipeLayout = VK_NULL_HANDLE;
+    VkShaderModule module = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+    VkCommandPool cmdPool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    RawBuffer buf;
+    std::vector<ReflectImage> arrays(k);
+    const auto run = [&]() -> bool {
+        VkDescriptorSetLayoutBinding b[3] = {};
+        const VkDescriptorType types[3] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_SAMPLER,
+                                            VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE };
+        for (uint32_t i = 0; i < 3u; ++i) {
+            b[i].binding = i;
+            b[i].descriptorType = types[i];
+            b[i].descriptorCount = i == 2u ? kCap : 1u;
+            b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        const VkDescriptorBindingFlags flags[3] = {
+            0u, 0u, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT };
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{};
+        bfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+        bfi.bindingCount = 3u;
+        bfi.pBindingFlags = flags;
+        DescriptorPoolPlan plan;
+        if (!plan.makeLayout(mVk, b, 3u, 1u, setLayout, err, kName, &bfi)) return false;
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 1;
+        pli.pSetLayouts = &setLayout;
+        VkShaderModuleCreateInfo smi{};
+        smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        smi.codeSize = sizeof(krq_bindlessLawSpv);
+        smi.pCode = krq_bindlessLawSpv;
+        if (vkCreatePipelineLayout(mVk, &pli, nullptr, &pipeLayout) != VK_SUCCESS ||
+            vkCreateShaderModule(mVk, &smi, nullptr, &module) != VK_SUCCESS) {
+            err = "bindlessLaw: the harness pipeline could not be made";
+            return false;
+        }
+        VkComputePipelineCreateInfo cpi{};
+        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cpi.stage.module = module;
+        cpi.stage.pName = "main";
+        cpi.layout = pipeLayout;
+        if (createComputePipeline(cpi, &pipeline, kName) != VK_SUCCESS) {
+            err = "bindlessLaw: vkCreateComputePipelines failed";
+            return false;
+        }
+        if (!plan.create(mVk, kName, 0u, pool, err)) return false;
+        VkSamplerCreateInfo sci{};
+        sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(mVk, &sci, nullptr, &sampler) != VK_SUCCESS) {
+            err = "bindlessLaw: vkCreateSampler failed";
+            return false;
+        }
+        for (ReflectImage &a : arrays)
+            if (!makeStorageImage(kSide, kSide, VK_FORMAT_R32_SFLOAT, a, err, kSlices)) return false;
+        if (!makeBuffer(kHead + VkDeviceSize(lanes) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false,
+                        buf, err))
+            return false;
+        const uint32_t head[4] = { lanes, k, kSide, kSlices };
+        std::memcpy(buf.mapped, head, size_t(kHead));
+        std::memset(static_cast<char *>(buf.mapped) + kHead, 0xFF, size_t(lanes) * sizeof(float));   // (a NaN: no code)
+        // THE SET: the variable count one past the arrays - entry k is never written (partially bound)
+        const uint32_t variable = k + 1u;
+        VkDescriptorSetVariableDescriptorCountAllocateInfo vai{};
+        vai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
+        vai.descriptorSetCount = 1;
+        vai.pDescriptorCounts = &variable;
+        VkDescriptorSetAllocateInfo dai{};
+        dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        dai.pNext = &vai;
+        dai.descriptorPool = pool;
+        dai.descriptorSetCount = 1;
+        dai.pSetLayouts = &setLayout;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        if (vkAllocateDescriptorSets(mVk, &dai, &set) != VK_SUCCESS) {
+            err = "bindlessLaw: vkAllocateDescriptorSets failed";
+            return false;
+        }
+        VkDescriptorBufferInfo bufInfo{};
+        bufInfo.buffer = buf.buffer;
+        bufInfo.range = VK_WHOLE_SIZE;
+        VkDescriptorImageInfo samplerInfo{};
+        samplerInfo.sampler = sampler;
+        std::vector<VkDescriptorImageInfo> images(k);
+        for (uint32_t a = 0; a < k; ++a) {
+            images[a].imageView = arrays[a].view;
+            images[a].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+        VkWriteDescriptorSet w[3] = {};
+        for (uint32_t i = 0; i < 3u; ++i) {
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[i].dstSet = set;
+            w[i].dstBinding = i;
+            w[i].descriptorType = types[i];
+            w[i].descriptorCount = i == 2u ? k : 1u;
+        }
+        w[0].pBufferInfo = &bufInfo;
+        w[1].pImageInfo = &samplerInfo;
+        w[2].pImageInfo = images.data();
+        vkUpdateDescriptorSets(mVk, 3u, w, 0, nullptr);
+        mRs->flushCommands();
+        VkCommandPoolCreateInfo pci{};
+        pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        pci.queueFamilyIndex = mDev->mGraphicsQueue.getFamilyIdx();
+        if (vkCreateCommandPool(mVk, &pci, nullptr, &cmdPool) != VK_SUCCESS) {
+            err = "bindlessLaw: vkCreateCommandPool failed";
+            return false;
+        }
+        VkCommandBufferAllocateInfo cai{};
+        cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        cai.commandPool = cmdPool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        if (vkAllocateCommandBuffers(mVk, &cai, &cmd) != VK_SUCCESS) {
+            err = "bindlessLaw: vkAllocateCommandBuffers failed";
+            return false;
+        }
+        VkCommandBufferBeginInfo cbi{};
+        cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(cmd, &cbi);
+        // EVERY ARRAY: cleared to its code (every texel, every slice), then read by the job
+        VkImageSubresourceRange range{};
+        range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        range.levelCount = 1;
+        range.layerCount = kSlices;
+        std::vector<VkImageMemoryBarrier> toClear(k), toRead(k);
+        for (uint32_t a = 0; a < k; ++a) {
+            VkImageMemoryBarrier &c = toClear[a];
+            c.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            c.image = arrays[a].image;
+            c.subresourceRange = range;
+            toRead[a] = c;
+            c.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            c.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            c.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            VkImageMemoryBarrier &r = toRead[a];
+            r.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            r.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            r.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            r.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        }
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                             nullptr, k, toClear.data());
+        for (uint32_t a = 0; a < k; ++a) {
+            VkClearColorValue code{};
+            code.float32[0] = arrayCodes[a];
+            vkCmdClearColorImage(cmd, arrays[a].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &code, 1, &range);
+        }
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                             0, nullptr, k, toRead.data());
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeLayout, 0, 1, &set, 0, nullptr);
+        JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
+        vkCmdDispatch(cmd, (lanes + 63u) / 64u, 1, 1);
+        VkMemoryBarrier toHost{};
+        toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0,
+                             nullptr, 0, nullptr);
+        vkEndCommandBuffer(cmd);
+        VkFenceCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        if (vkCreateFence(mVk, &fci, nullptr, &fence) != VK_SUCCESS) {
+            err = "bindlessLaw: vkCreateFence failed";
+            return false;
+        }
+        VkSubmitInfo si{};
+        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &cmd;
+        bool ok = vkQueueSubmit(mDev->mGraphicsQueue.mQueue, 1, &si, fence) == VK_SUCCESS;
+        if (!ok || vkWaitForFences(mVk, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+            err = "bindlessLaw: the job did not complete (submit or device-lost wait failed)";
+            return false;
+        }
+        const float *answers = reinterpret_cast<const float *>(static_cast<const char *>(buf.mapped) + kHead);
+        laneCodes.assign(answers, answers + lanes);
+        return true;
+    };
+    const bool ok = run();
+    if (fence) vkDestroyFence(mVk, fence, nullptr);
+    if (cmdPool) vkDestroyCommandPool(mVk, cmdPool, nullptr);   // (frees the command buffer)
+    dropBuffer(buf);
+    for (ReflectImage &a : arrays) {
+        if (a.view) vkDestroyImageView(mVk, a.view, nullptr);
+        if (a.image) vkDestroyImage(mVk, a.image, nullptr);
+        if (a.memory) vkFreeMemory(mVk, a.memory, nullptr);
+    }
+    if (sampler) vkDestroySampler(mVk, sampler, nullptr);
+    if (pool) vkDestroyDescriptorPool(mVk, pool, nullptr);   // (frees the set)
+    if (pipeline) vkDestroyPipeline(mVk, pipeline, nullptr);
+    if (module) vkDestroyShaderModule(mVk, module, nullptr);
+    if (pipeLayout) vkDestroyPipelineLayout(mVk, pipeLayout, nullptr);
+    if (setLayout) vkDestroyDescriptorSetLayout(mVk, setLayout, nullptr);
+    return ok;
+}
+
+bool OgreEngine::bindlessLaw(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes) {
+    laneCodes.clear();
+    if (!mRayTier || !mRayTier->isOpen()) {
+        mLastError = "bindlessLaw: the ray tier is not open";
+        return false;
+    }
+    std::string err;
+    if (!mRayTier->bindlessLawBlocking(arrayCodes, lanes, laneCodes, err)) {
         mLastError = err;
         return false;
     }
@@ -14706,6 +14951,13 @@ RayDeviceFacts OgreEngine::deviceRayQuery() const {
             held[unsigned(RayFact::SubgroupOps)] && inFlight <= kFramesInFlight && inFlight <= kReflectRing;
         held[unsigned(RayFact::StorageFormats)] =
             held[unsigned(RayFact::FramesInFlight)] && rayStorageFormatsStore(dev->mPhysicalDevice);
+        // THE BINDLESS READS' FOUR BITS (PHOTON-S1 a): the fork enables each only as the driver reports it; a device
+        // that lacks one is refused by this fact's name.
+        const VkPhysicalDeviceDescriptorIndexingFeatures &di = dev->mRayQueryFeatures.descriptorIndexing;
+        held[unsigned(RayFact::DescriptorIndexing)] =
+            held[unsigned(RayFact::StorageFormats)] && di.runtimeDescriptorArray &&
+            di.shaderSampledImageArrayNonUniformIndexing && di.descriptorBindingPartiallyBound &&
+            di.descriptorBindingVariableDescriptorCount;
     }
     if (const char *deny = std::getenv("JAHSHAKA_RAY_DENY")) {
         if (denyRayFact(facts, deny))
