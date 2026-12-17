@@ -1463,6 +1463,7 @@ bool VrSession::create(std::string &reason) {
     mView->setSampleCount(1u);
     mView->setVrSsrOverride(mConfig.ssr);
     mView->setVrRenderScaleOverride(mConfig.renderScale);
+    mView->setVrHdrReadbackOverride(mConfig.hdrReadback);
     {
         PostFxDesc fx;
         fx.hdr = true;

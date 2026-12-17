@@ -759,6 +759,7 @@ void OgreView::applyPostFx(const PostFxDesc &pushed) {
     if (mStereo) {
         applyVrViewPolicy(fx, mVrSsrOverride);
         if (mVrRenderScaleOverride > 0.0f) fx.renderScale = mVrRenderScaleOverride;   // (the session's arm: no eye gate)
+        if (mVrHdrReadbackOverride) fx.hdrReadback = true;                             // (the same: both eyes kept)
         // WHAT THE POLICY TOOK AWAY IS SAID OUT LOUD, ONCE PER CHANGE. Most of
         // it is invisible to an author — nobody misses an SSAO they never saw
         // in there — but two things are chosen on purpose in the World panel
@@ -1130,6 +1131,12 @@ void OgreView::setVrRenderScaleOverride(float s) {
     if (mStereo) setPostFx(mPostFx);   // (setVrSsrOverride's reason)
 }
 
+void OgreView::setVrHdrReadbackOverride(bool on) {
+    if (mVrHdrReadbackOverride == on) return;
+    mVrHdrReadbackOverride = on;
+    if (mStereo) setPostFx(mPostFx);   // (setVrSsrOverride's reason)
+}
+
 void OgreView::setStereo(bool on, const std::string &cullCamera) {
     if (mStereo == on && mCullCameraName == cullCamera) return;
     mStereo = on;
@@ -1145,6 +1152,7 @@ void OgreView::setStereo(bool on, const std::string &cullCamera) {
         PostFxDesc fx = mPostFx;
         applyVrViewPolicy(fx, mVrSsrOverride);
         if (mVrRenderScaleOverride > 0.0f) fx.renderScale = mVrRenderScaleOverride;
+        if (mVrHdrReadbackOverride) fx.hdrReadback = true;
         mPostFx = fx;
     }
     // The flag lives on the pass DEFINITIONS, so this is a definition rebuild

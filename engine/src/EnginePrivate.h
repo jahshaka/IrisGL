@@ -7877,6 +7877,9 @@ public:
     int  vrSsrOverride() const { return mVrSsrOverride; }
     /// ...AND THE RENDER SCALE's (UPSCALER-U1; VrConfig::renderScale): 0 follows the project, 0.5-1 pins it.
     void setVrRenderScaleOverride(float s);
+    /// ...AND THE RADIANCE READBACK's (PHOTON-S0E; VrConfig::hdrReadback): true keeps the eyes' float scene result
+    /// (PostFxDesc::hdrReadback) for `readPixelsHdr`, both layers side by side; false follows the project.
+    void setVrHdrReadbackOverride(bool on);
     /// HOW MANY TIMES THIS VIEW'S PER-FRAME CHAIN GLOBALS HAVE BEEN PUSHED
     /// (chain::ViewGlobalsListener). The meter's uniforms, the auto exposure's
     /// terms, the bloom threshold, the AO and SSR camera terms and every look's
@@ -8469,6 +8472,7 @@ private:
     /// "whatever the project's row says", which is what the mirror pushes.
     int                        mVrSsrOverride = -1;
     float                      mVrRenderScaleOverride = 0.0f;   ///< setVrRenderScaleOverride
+    bool                       mVrHdrReadbackOverride = false;  ///< setVrHdrReadbackOverride
     /// @see noteGlobalsPush.
     unsigned long long         mGlobalsPushes = 0;
     /// WHAT THE VR POLICY LAST TOOK AWAY, as one number (looks * 4 + refraction

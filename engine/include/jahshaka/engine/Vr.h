@@ -477,6 +477,7 @@ struct VrConfig {
     int ssr = -1;
     /// `vr.begin({renderScale:s})`'s arm over the project's PostFxDesc::renderScale (0 = follow it; UPSCALER-U1).
     float renderScale = 0.0f;
+    bool hdrReadback = false;   ///< `vr.begin({radiance:true})`: the eyes keep their float radiance (View::readPixelsHdr; PHOTON-S0E)
     /// THE RUNTIME'S HIDDEN-AREA MESH (lane HAM-1): mask out the corners of
     /// each eye that the headset's own lenses never show, so no shading is
     /// spent on them.
