@@ -3,14 +3,33 @@
 // THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): a plain progressive path tracer over
 // the scene's own TLAS and the raster's own materials and lights - the REFEREE every Photon estimate is judged against, so
 // it shares NONE of Photon's machinery: no card, voxel, field, probe, reflection, gather or hit file, no emitter list, no
-// alpha table read (source.reference_independent holds this file's include list to exactly the five below and the alpha
-// file to its table-less opaque loop). A test and tool job only: RayQueryTier::referenceBatch records it on its own
-// command buffer and waits (OgreRayQuery.cpp; the reference itself: OgreRayQueryReference.cpp).
+// alpha table read (source.reference_independent holds this file's include list to exactly the six below and its loop to
+// its own candidate test). A test and tool job only: RayQueryTier::referenceBatch records it on its own command buffer
+// and waits (OgreRayQuery.cpp; the reference itself: OgreRayQueryReference.cpp).
 // WHAT IT SHARES, each a DEFINITION and never an estimate: the ray seam (jah_rq.glsl) and the engine's one bounded ray
-// loop (jah_rq_alpha.glsl's JAH_RQ_INIT / JAH_RQ_PROCEED_OPAQUE, with the raster's geometry rows' decode it brings,
-// jah_geom_rows.glsl); the fork's BRDF text and its table (jah_fork_brdf.glsl: JahBrdf's coupled diffuse, specular lobe,
-// light falloff's window and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es). Its OWN: jah_ref_random.glsl (its random
-// numbers; nobody else's).
+// loop (jah_rq_alpha.glsl's JAH_RQ_INIT and JAH_RQ_LOOP_BEGIN_ / _END_, with the raster's geometry rows' decode it
+// brings, jah_geom_rows.glsl); the fork's BRDF text and its table (jah_fork_brdf.glsl: JahBrdf's coupled diffuse,
+// specular lobe, light falloff's window and spot cone; jah_spec_albedo.glsl: JahSpecularAlbedo's Es); the sky's own text
+// (jah_atmosphere.glsl, the one copy the sky pass is made from: jahAtmoDirUv) over the sky pass's own sky-view table; the
+// raster's own material TEXTURES at full resolution. Its OWN: jah_ref_random.glsl (its random numbers; nobody else's).
+// THE MATERIAL's MAPS (S0 a4 (3)): each texture the scene's materials name is ITS OWN binding (refTex0..31, a written-out
+// select: no descriptor indexing, no array indexed by a variable), the raster's TextureGpu at its slice of its pool, read
+// at LEVEL 0 bilinear with the map's address mode (the pixel's jitter integrates the texture: the truth a filtered raster
+// read approximates); the uv through the material's transform (JahFog's JAH_UV_XFORM: uv' = R (uv x s) + b); each map as
+// 800.PixelShader_piece_ps.any reads it - albedo x the texture's rgb, roughness and metalness x its red, an emissive map
+// x the emissive colour (the map alone where that is black: HlmsPbs's emissive_constant), a Fresnel workflow's F0 x the
+// metalness slot (its rgb where F0 is separate, else its red); THE NORMAL MAP: two channels decoded by the texture's
+// format (getTSNormal), z rebuilt, the weight's lerp toward (0, 0, 1), then the raster's own tangent frame - T the
+// vertices' float4 tangent through the instance's linear part, B = cross(N, T) x its handedness, N the vertex normal
+// (800.PixelShader LoadNormalData; the tangent's lane is the GPU scene's raster word, as the raster's decode reads it).
+// The lobe's roughness is the material's: the raster's normal-map specular AA (jahLobePerceptualRoughness, a screen
+// derivative) is a filter of that truth.
+// THE CUT-OUTS (S0 a4 (3)): every query asks with no flag but its own, so the TLAS's ALPHA-TESTED instances (and only
+// they: FORCE_NO_OPAQUE, a cut-out not so held is refused by the tables) hand their triangles back as CANDIDATES; the
+// kernel's OWN test (refSolid) confirms one where the material's alpha - its albedo map's alpha at the candidate's uv, level
+// 0, or 1 with no map - is not below its cutoff (applyPbr's CMPF_GREATER), inside the one bounded loop (JAH_REF_PROCEED).
+// It shares the loop and the TLAS's instance flag with Photon, never its alpha TABLE (a 1-bit mask at a capped level,
+// nearest, wrapped: jah_rq_alpha.glsl's jahAlphaSolid), so the mask's resolution, filter and edge are not the referee's.
 //
 // ONE INVOCATION = ONE PIXEL OF ONE CAMERA (z = the camera: both eyes in one dispatch), `samples` independent paths a
 // batch, summed in fp32 per term; the host folds the batches' means in double and takes the SE from their spread
@@ -47,7 +66,12 @@
 //      marks the pixel impure.
 // THE FACE CULL (the lead's ruling (4), ReferenceTables.h): at the camera's vertex a face the node's cull removes is
 // passed through, as the raster draws; at a later vertex a one-sided surface's culled side blocks and returns no light.
-// THE SKY (ruling (5)): a constant sky is read; a path that reaches a sky that is not constant is COUNTED (refused).
+// THE SKY (ruling (5); S0 a4 (4)): a constant sky is read; the planet's ATMOSPHERE is read - the sky pass's own sum
+// (JahAtmosphereSky_ps.glsl: the sky-view table at jahAtmoDirUv, level 0 bilinear clamped, x atmoSkyE) for a camera ray
+// and a bounce alike; the SUN DISC (JahSunDisc_ps.glsl: its colour x smoothstep(cos r, cos 0.88 r, cos)) is drawn over
+// whatever a CAMERA ray shows, never seen by a bounce (the sun's light is its directional light's). Any other drawn sky
+// (an image, a cube, a cloud layer) is COUNTED where a path reaches it (refused). The atmosphere's aerial perspective over
+// a surface (the JahFog piece) is not traced: a named residue, under 1 % within a few hundred metres of air.
 #extension GL_EXT_ray_query : require
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
@@ -70,13 +94,20 @@ layout( set = 0, binding = 7 ) uniform Params
 {
 	uvec4 size;        // width, height, cameras (1 or 2), samples a batch
 	uvec4 counts;      // lights, slots, materials, geometry slots
-	uvec4 seeds;       // the question's seed, the batch, the sky's flags (bit 0 constant, bit 1 drawn), the lamp
-	                   // strategy (the test door reference.lampStrategy: 0 MIS, 1 NEE alone, 2 BRDF hits alone)
+	uvec4 seeds;       // the question's seed, the batch, the sky's flags (bit 0 constant, bit 1 drawn, bit 2 the
+	                   // atmosphere, read), the lamp strategy (the test door reference.lampStrategy: 0 MIS, 1 NEE
+	                   // alone, 2 BRDF hits alone)
 	vec4 sky;          // the constant sky's radiance
 	vec4 background;   // what a camera ray that leaves shows where no sky is drawn (the view's clear colour)
 	vec4 sunDisc;      // the sun disc drawn over the sky: the unit direction toward it, the cosine of its radius (2: none)
+	vec4 sunColour;    // ...and its radiance
 	vec4 cam0Origin, cam0X, cam0Y, cam0Z;
 	vec4 cam1Origin, cam1X, cam1Y, cam1Z;
+	vec4 atmoPlanet;   // the atmosphere as its sky pass reads it (JahAtmosphereSky_ps.glsl): radii, the sun, its scale
+	vec4 atmoSunDir;
+	vec4 atmoSkyE;
+	vec4 atmoLut;      // the sky-view table's size
+	uvec4 texKinds[8]; // each texture binding's word: bit 0 one component, bits 1-2 a normal map's decode, its slice << 8
 } p;
 struct PixelSums
 {
@@ -90,18 +121,61 @@ struct PixelSums
 	              // z = vertices inside a lamp's sphere
 };
 layout( std430, set = 0, binding = 8 ) writeonly buffer Out { PixelSums sums[]; };
+// each slot's tangent lane (the byte offset of its vertices' float4 tangent; 0xFFFFFFFF none)
+layout( std430, set = 0, binding = 9 ) readonly buffer SlotTangents { uint slotTangents[]; };
+// the four address modes (PbrParams::AddressMode): bilinear, read at level 0
+layout( set = 0, binding = 10 ) uniform sampler refWrap;
+layout( set = 0, binding = 11 ) uniform sampler refClamp;
+layout( set = 0, binding = 12 ) uniform sampler refMirror;
+layout( set = 0, binding = 13 ) uniform sampler refBorder;
+// the atmosphere's sky-view table (the sky pass's own)
+layout( set = 0, binding = 14 ) uniform texture2D refSkyLut;
+// THE MATERIAL TEXTURES, one binding each (ReferenceTables.h kReferenceMaxTextures)
+layout( set = 0, binding = 15 ) uniform texture2DArray refTex0;
+layout( set = 0, binding = 16 ) uniform texture2DArray refTex1;
+layout( set = 0, binding = 17 ) uniform texture2DArray refTex2;
+layout( set = 0, binding = 18 ) uniform texture2DArray refTex3;
+layout( set = 0, binding = 19 ) uniform texture2DArray refTex4;
+layout( set = 0, binding = 20 ) uniform texture2DArray refTex5;
+layout( set = 0, binding = 21 ) uniform texture2DArray refTex6;
+layout( set = 0, binding = 22 ) uniform texture2DArray refTex7;
+layout( set = 0, binding = 23 ) uniform texture2DArray refTex8;
+layout( set = 0, binding = 24 ) uniform texture2DArray refTex9;
+layout( set = 0, binding = 25 ) uniform texture2DArray refTex10;
+layout( set = 0, binding = 26 ) uniform texture2DArray refTex11;
+layout( set = 0, binding = 27 ) uniform texture2DArray refTex12;
+layout( set = 0, binding = 28 ) uniform texture2DArray refTex13;
+layout( set = 0, binding = 29 ) uniform texture2DArray refTex14;
+layout( set = 0, binding = 30 ) uniform texture2DArray refTex15;
+layout( set = 0, binding = 31 ) uniform texture2DArray refTex16;
+layout( set = 0, binding = 32 ) uniform texture2DArray refTex17;
+layout( set = 0, binding = 33 ) uniform texture2DArray refTex18;
+layout( set = 0, binding = 34 ) uniform texture2DArray refTex19;
+layout( set = 0, binding = 35 ) uniform texture2DArray refTex20;
+layout( set = 0, binding = 36 ) uniform texture2DArray refTex21;
+layout( set = 0, binding = 37 ) uniform texture2DArray refTex22;
+layout( set = 0, binding = 38 ) uniform texture2DArray refTex23;
+layout( set = 0, binding = 39 ) uniform texture2DArray refTex24;
+layout( set = 0, binding = 40 ) uniform texture2DArray refTex25;
+layout( set = 0, binding = 41 ) uniform texture2DArray refTex26;
+layout( set = 0, binding = 42 ) uniform texture2DArray refTex27;
+layout( set = 0, binding = 43 ) uniform texture2DArray refTex28;
+layout( set = 0, binding = 44 ) uniform texture2DArray refTex29;
+layout( set = 0, binding = 45 ) uniform texture2DArray refTex30;
+layout( set = 0, binding = 46 ) uniform texture2DArray refTex31;
 
 // THE ENGINE's ONE RAY LOOP (source.ray_loops_bounded: every query starts through JAH_RQ_INIT - its inputs tested by their
 // bits - and walks through the counted loop, both jah_rq_alpha.glsl's): included with NO ALPHA TABLE, the literal zero,
-// and only the OPAQUE loop used - every instance is opaque to the reference (the tables refuse a cut-out and a pane), so
-// the table and its masks are never read (source.reference_independent holds both). It brings the seam (jah_rq.glsl)
-// and the geometry rows' decode (jah_geom_rows.glsl).
+// its candidates confirmed by the reference's OWN test (JAH_REF_PROCEED below), so the table and its masks are never read
+// (source.reference_independent holds both). It brings the seam (jah_rq.glsl) and the geometry rows' decode
+// (jah_geom_rows.glsl).
 #define JAH_ALPHA_TABLE uvec2( 0u )
 #include "jah_rq_alpha.glsl"
 #include "jah_fork_brdf.glsl"
 #define JAH_SPEC_ALBEDO( k ) esTable[k]
 #include "jah_spec_albedo.glsl"
 #include "jah_ref_random.glsl"   // the reference's own: its random numbers
+#include "jah_atmosphere.glsl"   // the sky's own text: the sky-view table's direction map
 
 const float kPi = 3.14159265358979;
 const uint kMaxVertices = 64u;
@@ -117,6 +191,9 @@ const float kPureCos = 0.99619470;   // cos 5 degrees
 const uint kLightRowVec4 = 6u;       // ReferenceLightRow
 const uint kDirectional = 0u, kSpot = 2u, kArea = 3u;   // LightType (1 = point)
 const uint kStrategyNee = 1u, kStrategyBrdf = 2u;       // reference.lampStrategy (0 = MIS)
+const uint kSkyAtmosphere = 4u;
+const uint kMaxTextures = 32u;       // ReferenceTables.h kReferenceMaxTextures; a byte past it = no map
+const uint kCutoutBit = 1u << 8u, kFresnelBit = 1u << 9u, kSeparateF0Bit = 1u << 10u;   // a material row's bits
 
 // ---- THE RANDOM NUMBERS: one hash of the whole key a number (jah_ref_random.glsl: pcg4d, a bijection of the key) -----
 uint gPixel;   // the key: the pixel (camera-major), the path index, the seed
@@ -130,15 +207,74 @@ float rnd()
 	return float( h >> 8u ) * ( 1.0 / 16777216.0 );   // [0, 1), 24 bits
 }
 
-// ---- THE SURFACE AT A HIT ---------------------------------------------------------------------------------------------
+// ---- THE MATERIAL's MAPS: binding t at uv, level 0, bilinear, address mode m (0 wrap, 1 clamp, 2 mirror, 3 border) ---
+#define REF_TAP( t ) ( m == 1u ? textureLod( sampler2DArray( t, refClamp ), uvl, 0.0 ) :      \
+					   m == 2u ? textureLod( sampler2DArray( t, refMirror ), uvl, 0.0 ) :     \
+					   m == 3u ? textureLod( sampler2DArray( t, refBorder ), uvl, 0.0 ) :     \
+								 textureLod( sampler2DArray( t, refWrap ), uvl, 0.0 ) )
+uint refKind( uint t )
+{
+	return p.texKinds[t >> 2u][t & 3u];
+}
+vec4 refMap( uint t, uint m, vec2 uv )
+{
+	const vec3 uvl = vec3( uv, float( refKind( t ) >> 8u ) );   // the texture's slice of its pool
+	switch( t )
+	{
+	case 0u: return REF_TAP( refTex0 );
+	case 1u: return REF_TAP( refTex1 );
+	case 2u: return REF_TAP( refTex2 );
+	case 3u: return REF_TAP( refTex3 );
+	case 4u: return REF_TAP( refTex4 );
+	case 5u: return REF_TAP( refTex5 );
+	case 6u: return REF_TAP( refTex6 );
+	case 7u: return REF_TAP( refTex7 );
+	case 8u: return REF_TAP( refTex8 );
+	case 9u: return REF_TAP( refTex9 );
+	case 10u: return REF_TAP( refTex10 );
+	case 11u: return REF_TAP( refTex11 );
+	case 12u: return REF_TAP( refTex12 );
+	case 13u: return REF_TAP( refTex13 );
+	case 14u: return REF_TAP( refTex14 );
+	case 15u: return REF_TAP( refTex15 );
+	case 16u: return REF_TAP( refTex16 );
+	case 17u: return REF_TAP( refTex17 );
+	case 18u: return REF_TAP( refTex18 );
+	case 19u: return REF_TAP( refTex19 );
+	case 20u: return REF_TAP( refTex20 );
+	case 21u: return REF_TAP( refTex21 );
+	case 22u: return REF_TAP( refTex22 );
+	case 23u: return REF_TAP( refTex23 );
+	case 24u: return REF_TAP( refTex24 );
+	case 25u: return REF_TAP( refTex25 );
+	case 26u: return REF_TAP( refTex26 );
+	case 27u: return REF_TAP( refTex27 );
+	case 28u: return REF_TAP( refTex28 );
+	case 29u: return REF_TAP( refTex29 );
+	case 30u: return REF_TAP( refTex30 );
+	case 31u: return REF_TAP( refTex31 );
+	}
+	return vec4( 0.0 );
+}
+// THE uv TRANSFORM (applyPbr's resolved form, JahFog's JAH_UV_XFORM): uv' = (dot((c, -s), uv x scale), dot((s, c), uv x
+// scale)) + bias - row 4 (scale, bias), row 5 (cos, sin)
+vec2 refUv( vec2 uv, vec4 r4, vec4 r5 )
+{
+	const vec2 su = uv * r4.xy;
+	return vec2( dot( vec2( r5.x, -r5.y ), su ), dot( vec2( r5.y, r5.x ), su ) ) + r4.zw;
+}
+
+// ---- THE SURFACE AT A HIT (the header's MAPS) -------------------------------------------------------------------------
 struct Surface
 {
 	vec3 albedo; float metalness;
 	vec3 f0; float roughness;
 	vec3 kS;
 	vec3 emissive;
+	vec3 nts;      // the normal map's tangent-space normal
+	bool mapped;   // a normal map is bound
 };
-Surface surfaceOf( uint row )
+Surface surfaceAt( uint row, vec2 uv0 )
 {
 	const uint b = row * 6u;
 	Surface s;
@@ -148,6 +284,57 @@ Surface surfaceOf( uint row )
 	s.roughness = materialRows[b + 1u].w;
 	s.kS = materialRows[b + 2u].xyz;
 	s.emissive = materialRows[b + 3u].xyz;
+	s.nts = vec3( 0.0, 0.0, 1.0 );
+	s.mapped = false;
+	const vec4 r4 = materialRows[b + 4u], r5 = materialRows[b + 5u];
+	const uint texs = floatBitsToUint( r5.z ), bits = floatBitsToUint( r5.w );
+	const vec2 uv = refUv( uv0, r4, r5 );
+	// the five maps through ONE read site: albedo, emissive, roughness, metalness, normal (the row's byte order)
+	vec4 tA = vec4( 1.0 ), tE = vec4( 1.0 ), tR = vec4( 1.0 ), tM = vec4( 1.0 ), tN = vec4( 0.0 );
+	bool hasE = false;
+	uint kN = 0u;
+	for( uint k = 0u; k < 5u; ++k )
+	{
+		const uint t = k < 4u ? ( texs >> ( 8u * k ) ) & 0xFFu : bits & 0xFFu;
+		if( t >= kMaxTextures )
+			continue;
+		const vec4 c = refMap( t, ( bits >> ( 16u + 2u * k ) ) & 3u, uv );
+		if( k == 0u )
+			tA = c;
+		else if( k == 1u )
+		{
+			tE = ( refKind( t ) & 1u ) != 0u ? c.rrra : c;   // a one-component map read .rrr (emissive_map_grayscale)
+			hasE = true;
+		}
+		else if( k == 2u )
+			tR = c;
+		else if( k == 3u )
+			tM = c;
+		else
+		{
+			tN = c;
+			kN = refKind( t );
+			s.mapped = true;
+		}
+	}
+	s.albedo *= tA.rgb;
+	s.roughness *= tR.x;
+	if( ( bits & kFresnelBit ) != 0u )
+		s.f0 *= ( bits & kSeparateF0Bit ) != 0u ? tM.xyz : vec3( tM.x );
+	else
+		s.metalness *= tM.x;
+	if( hasE )
+		s.emissive = tE.rgb * ( any( notEqual( s.emissive, vec3( 0.0 ) ) ) ? s.emissive : vec3( 1.0 ) );
+	if( s.mapped )
+	{
+		// getTSNormal by the texture's format, then reconstructZfromTSNormal; the weight's lerp where it is not 1
+		const uint dec = ( kN >> 1u ) & 3u;
+		const vec2 n2 = dec == 1u ? tN.xy : ( dec == 2u ? tN.yw * 2.0 - 1.0 : tN.xy * 2.0 - 1.0 );
+		s.nts = vec3( n2, sqrt( max( 0.0, 1.0 - n2.x * n2.x - n2.y * n2.y ) ) );
+		const float w = materialRows[b + 2u].w;
+		if( w != 1.0 )
+			s.nts = mix( vec3( 0.0, 0.0, 1.0 ), s.nts, w );
+	}
 	return s;
 }
 
@@ -160,22 +347,44 @@ GeometryRow rowOf( uint r )
 	return g;
 }
 
-// THE HIT's NORMALS, world space: the triangle's WOUND normal (cross( w1 - w0, w2 - w0 ) of its transformed corners: the
-// side the raster draws as the front, Ogre's counter-clockwise, a mirrored instance's world winding included), unturned,
-// and the vertex normals' at the barycentrics through the cofactor of the instance's linear part. False where the slot
-// has no geometry row.
-bool hitNormals( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, out vec3 ng, out vec3 ns )
+// a slot's geometry row of its submesh `geometry` and the primitive's three vertex indices; false where it has none
+bool hitRow( uint slot, uint geometry, uint primitive, out GeometryRow g, out uvec3 idx )
+{
+	idx = uvec3( 0u );
+	g.addresses = uvec4( 0u );
+	g.layout0 = uvec4( 0u );
+	g.layout1 = uvec4( 0u );
+	if( slot >= p.counts.w || geomRowOfSlot[slot] == kNoRow )
+		return false;
+	g = rowOf( geomRowOfSlot[slot] + geometry );
+	if( ( g.addresses.x | g.addresses.y ) == 0u || ( g.addresses.z | g.addresses.w ) == 0u )
+		return false;
+	idx = uvec3( geomIndex( g, primitive * 3u + 0u ), geomIndex( g, primitive * 3u + 1u ),
+				 geomIndex( g, primitive * 3u + 2u ) );
+	return true;
+}
+// the vertices' uv at the barycentrics (the raster's interpolant; (0, 0) for a mesh with none: geomUv)
+vec2 uvAt( GeometryRow g, uvec3 idx, vec2 bary )
+{
+	return geomUv( g, idx.x ) * ( 1.0 - bary.x - bary.y ) + geomUv( g, idx.y ) * bary.x + geomUv( g, idx.z ) * bary.y;
+}
+// THE HIT's GEOMETRY, world space: the triangle's WOUND normal (cross( w1 - w0, w2 - w0 ) of its transformed corners: the
+// side the raster draws as the front, Ogre's counter-clockwise, a mirrored instance's world winding included), unturned;
+// the vertex normals' at the barycentrics through the cofactor of the instance's linear part; the uv; and the TANGENT
+// (xyz the vertices' float4 tangent interpolated through the linear part - the raster's mul( tangent, worldView ) - w its
+// handedness interpolated; 0 where the slot has no tangent lane). False where the slot has no geometry row.
+bool hitGeometry( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, out vec3 ng, out vec3 ns, out vec2 uv,
+				  out vec4 tg )
 {
 	ng = vec3( 0.0, 0.0, 1.0 );
 	ns = ng;
-	if( slot >= p.counts.w || geomRowOfSlot[slot] == kNoRow )
+	uv = vec2( 0.0 );
+	tg = vec4( 0.0 );
+	GeometryRow g;
+	uvec3 idx;
+	if( !hitRow( slot, geometry, primitive, g, idx ) )
 		return false;
-	const GeometryRow g = rowOf( geomRowOfSlot[slot] + geometry );
-	if( ( g.addresses.x | g.addresses.y ) == 0u || ( g.addresses.z | g.addresses.w ) == 0u )
-		return false;
-	const uint i0 = geomIndex( g, primitive * 3u + 0u );
-	const uint i1 = geomIndex( g, primitive * 3u + 1u );
-	const uint i2 = geomIndex( g, primitive * 3u + 2u );
+	const uint i0 = idx.x, i1 = idx.y, i2 = idx.z;
 	const vec3 w0 = o2w * vec4( geomPosition( g, i0 ), 1.0 );
 	const vec3 w1 = o2w * vec4( geomPosition( g, i1 ), 1.0 );
 	const vec3 w2 = o2w * vec4( geomPosition( g, i2 ), 1.0 );
@@ -191,6 +400,17 @@ bool hitNormals( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w
 		const vec3 w = cross( o2w[1], o2w[2] ) * o.x + cross( o2w[2], o2w[0] ) * o.y + cross( o2w[0], o2w[1] ) * o.z;
 		if( length( w ) > 1e-20 && finite3( w ) )
 			ns = normalize( w );
+	}
+	uv = uvAt( g, idx, bary );
+	const uint to = slot < p.counts.y ? slotTangents[slot] : kNoRow;
+	if( to != kNoRow )
+	{
+		GeomFloatRef r = GeomFloatRef( g.addresses.xy );
+		const uint l0 = GEOM_LANE( g, i0, to ), l1 = GEOM_LANE( g, i1, to ), l2 = GEOM_LANE( g, i2, to );
+		const vec4 t = vec4( r.v[l0], r.v[l0 + 1u], r.v[l0 + 2u], r.v[l0 + 3u] ) * ( 1.0 - bary.x - bary.y ) +
+					   vec4( r.v[l1], r.v[l1 + 1u], r.v[l1 + 2u], r.v[l1 + 3u] ) * bary.x +
+					   vec4( r.v[l2], r.v[l2 + 1u], r.v[l2 + 2u], r.v[l2 + 3u] ) * bary.y;
+		tg = vec4( o2w * vec4( t.xyz, 0.0 ), t.w );
 	}
 	return true;
 }
@@ -289,14 +509,50 @@ vec3 cosineDraw( vec3 N, float u1, float u2 )
 }
 
 // ---- THE RAYS --------------------------------------------------------------------------------------------------------
-// every near copy: the authored triangles, each object once (Mesh.h kRayMaskNear); every instance opaque (the tables
-// refuse a cut-out), so the traversal commits inside one proceed. A cut ray answers occluded AND is counted.
+// THE CANDIDATE TEST (the header's CUT-OUTS): is the candidate triangle SOLID at its barycentrics? An opaque material is
+// (an alpha-tested instance's opaque submesh); a cut-out is where its alpha - its albedo map's at the candidate's uv
+// through the material's transform, level 0, or 1 with no map (applyPbr: HlmsPbs compares the background diffuse's) - is
+// not below its cutoff (CMPF_GREATER discards cutoff > alpha). A slot the tables do not hold is confirmed: the hit counts
+// it a stray.
+bool refSolid( uint slot, uint geometry, uint primitive, vec2 bary )
+{
+	const uint word = slot < p.counts.y ? slotWords[slot] : kNoRow;
+	const uint row = word == kNoRow ? kNoRow : ( word & kSlotRowMask );
+	if( row >= p.counts.z )
+		return true;
+	const vec4 r5 = materialRows[row * 6u + 5u];
+	const uint bits = floatBitsToUint( r5.w );
+	if( ( bits & kCutoutBit ) == 0u )
+		return true;
+	const uint t = floatBitsToUint( r5.z ) & 0xFFu;
+	float alpha = 1.0;
+	if( t < kMaxTextures )
+	{
+		GeometryRow g;
+		uvec3 idx;
+		if( !hitRow( slot, geometry, primitive, g, idx ) )
+			return true;   // no geometry row: the hit counts it a stray
+		alpha = refMap( t, ( bits >> 16u ) & 3u, refUv( uvAt( g, idx, bary ), materialRows[row * 6u + 4u], r5 ) ).a;
+	}
+	return !( materialRows[row * 6u + 3u].w > alpha );
+}
+// THE REFERENCE's LOOP: the engine's one bounded loop (its trips counted, its query terminated and `cut` raised at the
+// bound), each candidate confirmed by refSolid alone.
+#define JAH_REF_PROCEED( q, cut )                                                                                       \
+	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                                        \
+		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                                          \
+			refSolid( uint( jahRqCustomIndex( q, false ) ), uint( jahRqGeometry( q, false ) ),                          \
+					  uint( jahRqPrimitive( q, false ) ), jahRqBary( q, false ) ) )                                     \
+			jahRqConfirm( q );                                                                                          \
+	JAH_RQ_LOOP_END_
+// every near copy: the authored triangles, each object once (Mesh.h kRayMaskNear). A cut ray answers occluded AND is
+// counted.
 bool occluded( vec3 o, vec3 d, float tMax, inout uint cuts )
 {
 	JahRq q;
-	JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_OPAQUE | JAH_RQ_FLAGS_FIRST_HIT, 0x08u, o, 0.0, d, tMax )
+	JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NONE | JAH_RQ_FLAGS_FIRST_HIT, 0x08u, o, 0.0, d, tMax )
 	bool cut;
-	JAH_RQ_PROCEED_OPAQUE( q, cut )
+	JAH_REF_PROCEED( q, cut )
 	if( cut )
 		++cuts;
 	return cut || jahRqType( q, true ) == JAH_RQ_HIT_TRIANGLE;
@@ -378,6 +634,24 @@ bool rectFaces( uint i, vec3 d )
 	return lightRow( i, 3u ).w != 0.0 || dot( lightRow( i, 1u ).xyz, d ) < 0.0;
 }
 
+// ---- THE SKY (the header's SKY) ---------------------------------------------------------------------------------------
+// the atmosphere's radiance along d (unit): JahAtmosphereSky_ps.glsl's sum; not finite: 0, as the sky pass draws it
+vec3 refSky( vec3 d )
+{
+	const vec2 uv = jahAtmoDirUv( d, p.atmoSunDir.xyz, p.atmoPlanet, p.atmoLut.xy );
+	const vec3 L = textureLod( sampler2D( refSkyLut, refClamp ), uv, 0.0 ).rgb * p.atmoSkyE.rgb;
+	return finite3( L ) ? L : vec3( 0.0 );
+}
+// the sun disc a camera ray sees along d: JahSunDisc_ps.glsl's colour x smoothstep( cos r, cos 0.88 r, cos )
+vec3 refSunDisc( vec3 d )
+{
+	const float cosOuter = p.sunDisc.w;
+	if( !( cosOuter <= 1.0 ) )
+		return vec3( 0.0 );
+	const float cosInner = cos( acos( clamp( cosOuter, -1.0, 1.0 ) ) * 0.88 );
+	return p.sunColour.rgb * smoothstep( cosOuter, cosInner, dot( d, p.sunDisc.xyz ) );
+}
+
 void main()
 {
 	const uvec3 g = gl_GlobalInvocationID;
@@ -393,6 +667,7 @@ void main()
 	const uint samples = min( p.size.w, kMaxSamples );
 	const bool skyConstant = ( p.seeds.z & kSkyConstant ) != 0u;
 	const bool skyDrawn = ( p.seeds.z & kSkyDrawn ) != 0u;
+	const bool skyAtmosphere = ( p.seeds.z & kSkyAtmosphere ) != 0u;
 	const uint strategy = p.seeds.w;
 	const uint pixel = ( g.z * H + g.y ) * W + g.x;
 
@@ -428,11 +703,13 @@ void main()
 			bool cut = false, miss = false, stray = false, culled = false;
 			uint slot = kNoRow, row = kNoRow;
 			vec3 ng = vec3( 0.0, 0.0, 1.0 ), ns = ng;
+			vec2 uv = vec2( 0.0 );
+			vec4 tg = vec4( 0.0 );
 			float tMin = 0.0;
 			for( uint k = 0u; k <= kMaxPasses; ++k )
 			{
-				JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_OPAQUE, 0x08u, o, tMin, d, 1e30 )
-				JAH_RQ_PROCEED_OPAQUE( q, cut )
+				JAH_RQ_INIT( q, tlas, JAH_RQ_FLAGS_NONE, 0x08u, o, tMin, d, 1e30 )
+				JAH_REF_PROCEED( q, cut )
 				if( cut )
 					break;
 				miss = jahRqType( q, true ) != JAH_RQ_HIT_TRIANGLE;
@@ -441,8 +718,9 @@ void main()
 				slot = jahRqCustomIndex( q, true );
 				const uint word = slot < p.counts.y ? slotWords[slot] : kNoRow;
 				row = word == kNoRow ? kNoRow : ( word & kSlotRowMask );
-				stray = row >= p.counts.z || !hitNormals( slot, jahRqGeometry( q, true ), jahRqPrimitive( q, true ),
-														  jahRqBary( q, true ), jahRqObjectToWorld( q, true ), ng, ns );
+				stray = row >= p.counts.z || !hitGeometry( slot, jahRqGeometry( q, true ), jahRqPrimitive( q, true ),
+														   jahRqBary( q, true ), jahRqObjectToWorld( q, true ), ng, ns,
+														   uv, tg );
 				if( stray )
 					break;
 				// the wound normal (hitNormals: unturned) faces the ray's origin on a FRONT face
@@ -481,7 +759,9 @@ void main()
 						t = rectHit( r0.xyz, ex, ey, o, d );
 						if( !( t > 0.0 ) || !rectFaces( i, d ) )
 							continue;
-						pL = t * t / ( 4.0 * abs( dot( d, cross( ex, ey ) ) ) );   // dist^2 / (area x cos), area 4 |ex x ey|
+						// dist^2 / (area x cos), area 4 |ex x ey|, the distance from the VERTEX (as NEE's), not the lifted origin
+						const float tx = t + dot( o - xPrev, d );
+						pL = tx * tx / ( 4.0 * abs( dot( d, cross( ex, ey ) ) ) );
 					}
 					else
 					{
@@ -512,22 +792,26 @@ void main()
 			}
 			if( miss )
 			{
-				// THE SKY: a camera ray shows the drawn sky, or the view's clear colour where none is drawn (with the sun
-				// disc drawn over either); a bounce sees the scene's sky (its capture holds no disc). A sky that is not
-				// constant is COUNTED where a path reaches it (the host refuses).
+				// THE SKY: a camera ray shows the drawn sky, or the view's clear colour where none is drawn, with the sun
+				// disc drawn over either; a bounce sees the scene's sky (no disc). A sky the kernel does not read is
+				// COUNTED where a path reaches it (the host refuses).
 				if( v == 0u )
 				{
-					if( skyDrawn || dot( d, p.sunDisc.xyz ) >= p.sunDisc.w )
+					if( skyAtmosphere )
+						pEmit += refSky( d );
+					else if( skyDrawn )
 						++escapes;
 					else
 						pEmit += p.background.xyz;
+					pEmit += refSunDisc( d );
 					if( firstSlot != kNoRow )
 						impure = true;   // (a first sample that missed leaves firstSlot none: never pure)
 				}
-				else if( skyConstant )
+				else if( skyConstant || skyAtmosphere )
 				{
-					pIndD += tD * p.sky.xyz;
-					pIndS += tS * p.sky.xyz;
+					const vec3 Ls = skyAtmosphere ? refSky( d ) : p.sky.xyz;
+					pIndD += tD * Ls;
+					pIndS += tS * Ls;
 				}
 				else
 					++escapes;
@@ -553,8 +837,9 @@ void main()
 				ng = -ng;
 			if( dot( ns, ng ) < 0.0 )
 				ns = -ns;
-			// a shading normal turned from the viewer (a smooth mesh's silhouette) shades by the triangle's
-			const vec3 N = dot( ns, V ) > 0.0 ? ns : ng;
+			// a shading normal turned from the viewer (a smooth mesh's silhouette) shades by the triangle's; THE PURE MASK
+			// reads this, the surface's geometry (a normal map's detail is not an edge)
+			vec3 N = dot( ns, V ) > 0.0 ? ns : ng;
 			if( v == 0u )
 			{
 				if( s == 0u )
@@ -565,7 +850,17 @@ void main()
 				else if( slot != firstSlot || dot( N, firstN ) < kPureCos )
 					impure = true;
 			}
-			const Surface sf = surfaceOf( row );
+			const Surface sf = surfaceAt( row, uv );
+			// THE NORMAL MAP in the raster's frame (the header's MAPS): N the vertex normal on the side seen, T the
+			// tangent, B = cross( N, T ) x its handedness; the mapped normal turned from the viewer shades as above
+			if( sf.mapped && dot( tg.xyz, tg.xyz ) > 0.0 )
+			{
+				const vec3 T = normalize( tg.xyz );
+				const vec3 B = normalize( cross( ns, T ) * tg.w );
+				const vec3 Nm = normalize( T * sf.nts.x + B * sf.nts.y + ns * sf.nts.z );
+				if( finite3( Nm ) )
+					N = dot( Nm, V ) > 0.0 ? Nm : ng;
+			}
 			const float muV = clamp( dot( N, V ), 0.0, 1.0 );
 			const Lobe lb = lobeOf( sf, muV );
 			// EMISSION of the side the ray sees (a culled side returned above)

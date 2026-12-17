@@ -10,18 +10,18 @@
 namespace jahshaka { namespace engine {
 
 /// WHAT THE REFERENCE REFUSES, BY NAME. It never approximates: a scene holding anything it cannot evaluate exactly is
-/// refused and the answer names each cause (referenceRefusalName). The list shrinks only when a stage needs an entry; the
-/// "not yet" entries are the S0 a4 sub-step's (textures with their cut-outs, the sky), deleted there. The last five are
-/// the TRACE's EVENTS, counted by the kernel only where a path MEETS one (a sealed scene is exact under any sky drawn
-/// outside it); InsideLamp: a vertex inside a point or spot lamp's sphere (its source radius), where it has no light.
+/// refused and the answer names each cause (referenceRefusalName). The list shrinks only when a stage needs an entry.
+/// CutoutTracedOpaque: a cut-out the acceleration structure holds opaque (its triangles never reach the alpha test). The
+/// last five are the TRACE's EVENTS, counted by the kernel only where a path MEETS one (a sealed scene is exact under any
+/// sky drawn outside it); InsideLamp: a vertex inside a point or spot lamp's sphere (its source radius).
 enum class ReferenceRefusal : uint8_t {
     AlphaBlend, AlphaGlass, AlphaAdditive, AlphaModulate, AlphaRefractive,
     ClearCoat, DetailLayer, UvVelocity, SpecularWorkflow, Unlit, Distortion, CustomPiece,
     NormalMapWithoutTangents, ReflectionCubemap, EmissiveAsLightmap, ReceiveShadowsOff, ObjectCastsNoShadow,
-    DrawnNotTraced, TextureNotYet, CutoutNotYet, TooManyTextures,
+    DrawnNotTraced, CutoutTracedOpaque, TooManyTextures,
     TooManyLights, IesProfile, LightChannels, LightSpecularColour, LightCastsNoShadow,
     Fog, Particles, Billboards, Decals,
-    SkyNotConstant, PathsCut, NonFiniteSample, StrayHit, InsideLamp,
+    SkyNotRead, PathsCut, NonFiniteSample, StrayHit, InsideLamp,
     Count
 };
 
@@ -46,8 +46,7 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::ReceiveShadowsOff:        return "receive shadows off";
     case ReferenceRefusal::ObjectCastsNoShadow:      return "object casts no shadow";
     case ReferenceRefusal::DrawnNotTraced:           return "object drawn but not traced";
-    case ReferenceRefusal::TextureNotYet:            return "texture map (read from S0 a4)";
-    case ReferenceRefusal::CutoutNotYet:             return "alpha mode Cutout (read from S0 a4)";
+    case ReferenceRefusal::CutoutTracedOpaque:       return "a cut-out traced as opaque";
     case ReferenceRefusal::TooManyTextures:          return "more than 32 textures";
     case ReferenceRefusal::TooManyLights:            return "more than 64 lights";
     case ReferenceRefusal::IesProfile:               return "IES profile";
@@ -58,7 +57,7 @@ inline const char *referenceRefusalName(ReferenceRefusal r)
     case ReferenceRefusal::Particles:                return "particles";
     case ReferenceRefusal::Billboards:               return "billboards";
     case ReferenceRefusal::Decals:                   return "decals";
-    case ReferenceRefusal::SkyNotConstant:           return "a path reached a sky that is not constant (read from S0 a4)";
+    case ReferenceRefusal::SkyNotRead:               return "a path reached a sky the reference does not read";
     case ReferenceRefusal::PathsCut:                 return "a path or a ray cut at its bound";
     case ReferenceRefusal::NonFiniteSample:          return "a sample not finite";
     case ReferenceRefusal::StrayHit:                 return "a hit on a slot the tables do not hold";
@@ -109,7 +108,7 @@ struct ReferenceAnswer {
     unsigned long long cutPaths = 0;          ///< paths or rays cut at a bound (above 0 refuses)
     unsigned long long nonFinite = 0;         ///< samples dropped as not finite (above 0 refuses)
     unsigned long long strays = 0;            ///< hits on a slot the tables do not hold (above 0 refuses)
-    unsigned long long skyEscapes = 0;        ///< paths that reached a sky that is not constant (above 0 refuses)
+    unsigned long long skyEscapes = 0;        ///< paths that reached a sky the kernel does not read (above 0 refuses)
     std::vector<double> mean[size_t(ReferenceTerm::Count)];
     std::vector<double> se[size_t(ReferenceTerm::Count)];
     /// 1 = a PURE pixel: every primary sample on one slot, its normal within 5 degrees of the first sample's

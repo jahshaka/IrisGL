@@ -1637,6 +1637,7 @@ private:
     VkPipelineLayout      mRefPipeLayout = VK_NULL_HANDLE;
     VkShaderModule        mRefModule = VK_NULL_HANDLE;
     VkPipeline            mRefPipeline = VK_NULL_HANDLE;
+    VkSampler             mRefSamplers[4] = {};   ///< the reference's: wrap, clamp, mirror, border - bilinear
     VkDescriptorPool      mRefPool = VK_NULL_HANDLE;
     /// gi.card_read_parity's harness (cardPickBlocking), made on first use.
     VkDescriptorSetLayout mCardParitySetLayout = VK_NULL_HANDLE;
@@ -3569,6 +3570,10 @@ void RayQueryTier::close() {
     if (mRefModule) vkDestroyShaderModule(mVk, mRefModule, nullptr);
     if (mRefPipeLayout) vkDestroyPipelineLayout(mVk, mRefPipeLayout, nullptr);
     if (mRefSetLayout) vkDestroyDescriptorSetLayout(mVk, mRefSetLayout, nullptr);
+    for (VkSampler &smp : mRefSamplers) {
+        if (smp) vkDestroySampler(mVk, smp, nullptr);
+        smp = VK_NULL_HANDLE;
+    }
     mRefPool = VK_NULL_HANDLE; mRefPipeline = VK_NULL_HANDLE; mRefModule = VK_NULL_HANDLE;
     mRefPipeLayout = VK_NULL_HANDLE; mRefSetLayout = VK_NULL_HANDLE;
     if (mCardParityPool) vkDestroyDescriptorPool(mVk, mCardParityPool, nullptr);
@@ -6483,17 +6488,45 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     if (!sa->live) { err = "reference: this scene's structure is stale (the last update failed)"; return false; }
     if (!rb.tables) { err = "reference: no tables"; return false; }
     const ReferenceTables &t = *rb.tables;
-    constexpr unsigned kBindings = 9u;
+    // THE BINDINGS (rq_reference.comp): 0 the TLAS; 1-6 and 8-9 storage buffers; 7 the Params; 10-13 the four address
+    // modes' samplers; 14 the atmosphere's sky-view table; 15.. the material textures, one binding each (a written-out
+    // select in the kernel: no descriptor indexing, no array indexed by a variable)
+    constexpr unsigned kSamplers = 10u, kSkyLut = 14u, kTex0 = 15u;
+    constexpr unsigned kBindings = kTex0 + kReferenceMaxTextures;
+    if (rb.textures.size() != t.textures.size() || rb.slices.size() != t.textures.size() ||
+        t.textures.size() > kReferenceMaxTextures || (t.skyAtmosphere && !rb.skyLut)) {
+        err = "reference: the batch's textures or its sky table do not match its tables";
+        return false;
+    }
     if (!mRefPipeline) {
         VkDescriptorSetLayoutBinding b[kBindings] = {};
         for (unsigned i = 0; i < kBindings; ++i) {
             b[i].binding = i;
-            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            b[i].descriptorType = i >= kSkyLut ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                                  : i >= kSamplers ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             b[i].descriptorCount = 1;
             b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
         b[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         b[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        // the four address modes (PbrParams::AddressMode's order: wrap, clamp, mirror, border), each BILINEAR at level
+        // 0 (the kernel reads level 0: the pixel's jitter integrates the texture); the border transparent black, as the
+        // fork's samplers leave it (OgreVulkanRenderSystem.cpp's samplerblock: no borderColor set, its zero value)
+        const VkSamplerAddressMode modes[4] = {VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                                               VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+                                               VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER};
+        for (int m = 0; m < 4; ++m) {
+            VkSamplerCreateInfo si{};
+            si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+            si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+            si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+            si.addressModeU = si.addressModeV = si.addressModeW = modes[m];
+            si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+            if (vkCreateSampler(mVk, &si, nullptr, &mRefSamplers[m]) != VK_SUCCESS) {
+                err = "reference: vkCreateSampler failed";
+                return false;
+            }
+        }
         DescriptorPoolPlan plan;
         if (!plan.makeLayout(mVk, b, kBindings, 1u, mRefSetLayout, err, "rayquery/reference")) return false;
         VkPipelineLayoutCreateInfo pli{};
@@ -6530,10 +6563,31 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     Ogre::UavBufferPacked *geomRows = gs.live() ? gs.geomBuffer() : nullptr;
     const uint32_t geomSlots = geomRows ? uint32_t(sa->geomRowOfSlot.size()) : 0u;
     if (!geomSlots) { err = "reference: the scene's geometry rows are not staged"; return false; }
+    // THE TEXTURES' VIEWS (the raster's own images: a material map is a 2D array, its pool's, read at its slice) and the
+    // stand-in for every binding no texture takes
+    if (!ensureDummyImages(err)) return false;
+    VkImageView texViews[kReferenceMaxTextures + 1u] = {};
+    for (size_t i = 0; i < rb.textures.size(); ++i) {
+        if (rb.textures[i]->getInternalTextureType() != Ogre::TextureTypes::Type2DArray) {
+            err = "reference: a material texture that is not a 2D array";
+            return false;
+        }
+        texViews[i] = textureView(rb.textures[i], RayViewKind::Sampled);
+    }
+    texViews[kReferenceMaxTextures] = rb.skyLut ? textureView(rb.skyLut, RayViewKind::Sampled) : VK_NULL_HANDLE;
+    for (size_t i = 0; i < rb.textures.size(); ++i)
+        if (!texViews[i]) { err = "reference: a material texture has no view (not resident)"; return false; }
+    if (rb.skyLut && !texViews[kReferenceMaxTextures]) { err = "reference: the sky's table has no view"; return false; }
     {
+        const Ogre::uint8 computeStage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
         Ogre::ResourceTransitionArray trans;
-        mRs->getBarrierSolver().resolveTransition(trans, geomRows, Ogre::ResourceAccess::Read,
-                                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
+        Ogre::BarrierSolver &solver = mRs->getBarrierSolver();
+        solver.resolveTransition(trans, geomRows, Ogre::ResourceAccess::Read, computeStage);
+        for (Ogre::TextureGpu *tex : rb.textures)
+            solver.resolveTransition(trans, tex, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, computeStage);
+        if (rb.skyLut)
+            solver.resolveTransition(trans, rb.skyLut, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read,
+                                     computeStage);
         mRs->executeResourceTransition(trans);
     }
     mRs->flushCommands();
@@ -6541,18 +6595,19 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     // THE INPUTS (host-visible, each at least one vec4: a zero-sized buffer is no buffer)
     const size_t pixels = size_t(rb.width) * rb.height * rb.cameras;
     const auto bytes = [](size_t n) { return VkDeviceSize(std::max<size_t>(n, 16u)); };
-    const void *src[6] = { t.materials.data(), t.slots.data(), t.lights.data(), sa->geomRowOfSlot.data(),
-                           Ogre::PhotonSpecularAlbedo::kTable, nullptr };
-    const size_t size[6] = { t.materials.size() * sizeof(ReferenceMaterialRow), t.slots.size() * sizeof(uint32_t),
+    const void *src[7] = { t.materials.data(), t.slots.data(), t.lights.data(), sa->geomRowOfSlot.data(),
+                           Ogre::PhotonSpecularAlbedo::kTable, nullptr, t.slotTangents.data() };
+    const size_t size[7] = { t.materials.size() * sizeof(ReferenceMaterialRow), t.slots.size() * sizeof(uint32_t),
                              t.lights.size() * sizeof(ReferenceLightRow), size_t(geomSlots) * sizeof(uint32_t),
                              sizeof(Ogre::PhotonSpecularAlbedo::kTable),
-                             pixels * kReferenceWordsPerPixel * sizeof(uint32_t) };
+                             pixels * kReferenceWordsPerPixel * sizeof(uint32_t),
+                             t.slotTangents.size() * sizeof(uint32_t) };
     // THE ANSWER is written to device memory and COPIED to a cached readback (makeBuffer's transfer-only host buffer):
     // the host reading the shader's own host-visible buffer is an uncached read across the bus (measured, a 1080p batch:
     // 1.2 s of its 1.25 s; spikes/photon-s0a3/REPORT.md)
-    RawBuffer buf[6], ubo, back;
+    RawBuffer buf[7], ubo, back;
     const auto dropAll = [&]() { for (RawBuffer &x : buf) dropBuffer(x); dropBuffer(ubo); dropBuffer(back); };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const bool answer = i == 5;
         if (!makeBuffer(bytes(size[i]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | (answer ? VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0u),
                         !answer, false, buf[i], err)) { dropAll(); return false; }
@@ -6560,17 +6615,40 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     }
     if (!makeBuffer(bytes(size[5]), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false, back, err)) { dropAll(); return false; }
     // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags and the lamp strategy), sky,
-    // background, the sun disc, two cameras
+    // background, the sun disc and its radiance, two cameras, the atmosphere's constants, each texture binding's kind
+    // and slice
     struct Params {
         uint32_t size[4] = {}; uint32_t counts[4] = {}; uint32_t seeds[4] = {};
-        float sky[4] = {}; float background[4] = {}; float sunDisc[4] = {}; float cam[2][4][4] = {};
+        float sky[4] = {}; float background[4] = {}; float sunDisc[4] = {}; float sunColour[4] = {};
+        float cam[2][4][4] = {};
+        float atmoPlanet[4] = {}; float atmoSunDir[4] = {}; float atmoSkyE[4] = {}; float atmoLut[4] = {};
+        uint32_t texKinds[kReferenceMaxTextures] = {};
     } params{};
-    for (int c = 0; c < 4; ++c) params.sunDisc[c] = rb.sunDisc[c];
+    static_assert(sizeof(Params) == 27u * 16u, "rq_reference.comp's Params: 19 vec4 and 8 uvec4");
+    for (int c = 0; c < 4; ++c) {
+        params.sunDisc[c] = rb.sunDisc[c];
+        params.atmoPlanet[c] = rb.atmoPlanet[c];
+    }
+    for (int c = 0; c < 3; ++c) {
+        params.sunColour[c] = rb.sunColour[c];
+        params.atmoSunDir[c] = rb.atmoSunDir[c];
+        params.atmoSkyE[c] = rb.atmoSkyE[c];
+    }
+    params.atmoLut[0] = rb.atmoLutSize[0]; params.atmoLut[1] = rb.atmoLutSize[1];
+    // a binding's kind, as HlmsPbs reads a map by its format (OgreHlmsPbs.cpp calculateHashForPreCreate): bit 0 one
+    // component (an emissive map read .rrr); bits 1-2 a normal map's decode - 0 RG unorm (.xy x 2 - 1), 1 signed (.xy),
+    // 2 BC3 (.yw x 2 - 1); its slice above bit 8
+    for (size_t i = 0; i < rb.textures.size(); ++i) {
+        const Ogre::PixelFormatGpu pf = rb.textures[i]->getPixelFormat();
+        uint32_t k = Ogre::PixelFormatGpuUtils::getNumberOfComponents(pf) == 1u ? 1u : 0u;
+        k |= Ogre::PixelFormatGpuUtils::isSigned(pf) ? 2u : pf == Ogre::PFG_BC3_UNORM ? 4u : 0u;
+        params.texKinds[i] = k | (rb.slices[i] << 8u);
+    }
     params.size[0] = rb.width; params.size[1] = rb.height; params.size[2] = rb.cameras; params.size[3] = rb.samples;
     params.counts[0] = uint32_t(t.lights.size()); params.counts[1] = uint32_t(t.slots.size());
     params.counts[2] = uint32_t(t.materials.size()); params.counts[3] = geomSlots;
     params.seeds[0] = rb.seed; params.seeds[1] = rb.batch;
-    params.seeds[2] = (t.skyConstant ? 1u : 0u) | (t.skyDrawn ? 2u : 0u);
+    params.seeds[2] = (t.skyConstant ? 1u : 0u) | (t.skyDrawn ? 2u : 0u) | (t.skyAtmosphere ? 4u : 0u);
     // how a sized lamp's light is found: the test door reference.lampStrategy (0 = MIS, the shipped)
     params.seeds[3] = uint32_t(std::lround(armValue(ArmId::ReferenceLampStrategy)));
     for (int c = 0; c < 3; ++c) { params.sky[c] = t.sky[c]; params.background[c] = rb.background[c]; }
@@ -6599,11 +6677,20 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     asWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
     asWrite.accelerationStructureCount = 1;
     asWrite.pAccelerationStructures = &sa->tlas;
-    // bindings 1-4 and 6, 8: the buffers above in their order; 5: the GPU scene's rows; 7: the Params
+    // bindings 1-4, 6, 8 and 9: the buffers above in their order; 5: the GPU scene's rows; 7: the Params; 10-13 the
+    // samplers; 14 the sky's table; 15.. the textures (a stand-in where none)
     VkDescriptorBufferInfo infos[kBindings] = {};
-    const int bufOf[kBindings] = { -1, 0, 1, 2, 3, -1, 4, -1, 5 };
-    for (unsigned i = 0; i < kBindings; ++i)
+    VkDescriptorImageInfo images[kBindings] = {};
+    const int bufOf[10] = { -1, 0, 1, 2, 3, -1, 4, -1, 5, 6 };
+    for (unsigned i = 0; i < 10u; ++i)
         if (bufOf[i] >= 0) { infos[i].buffer = buf[bufOf[i]].buffer; infos[i].range = VK_WHOLE_SIZE; }
+    for (unsigned m = 0; m < 4u; ++m) images[kSamplers + m].sampler = mRefSamplers[m];
+    images[kSkyLut].imageView = texViews[kReferenceMaxTextures] ? texViews[kReferenceMaxTextures] : mDummyFlat.view;
+    images[kSkyLut].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    for (unsigned i = 0; i < kReferenceMaxTextures; ++i) {
+        images[kTex0 + i].imageView = texViews[i] ? texViews[i] : mDummyFlatArrayView;
+        images[kTex0 + i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
     auto *gbi = static_cast<Ogre::VulkanBufferInterface *>(geomRows->getBufferInterface());
     infos[5].buffer = gbi->getVboName();
     infos[5].offset = VkDeviceSize(geomRows->_getFinalBufferStart()) * geomRows->getBytesPerElement();
@@ -6617,8 +6704,11 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
         writes[i].dstBinding = i;
         writes[i].descriptorCount = 1;
         writes[i].descriptorType = i == 0u ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
-                                   : i == 7u ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                                   : i == 7u ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                                   : i >= kSkyLut ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                                   : i >= kSamplers ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         if (i == 0u) writes[i].pNext = &asWrite;
+        else if (i >= kSamplers) writes[i].pImageInfo = &images[i];
         else writes[i].pBufferInfo = &infos[i];
     }
     vkUpdateDescriptorSets(mVk, kBindings, writes, 0, nullptr);
@@ -6639,6 +6729,7 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cmd, &bi);
+    clearDummyImages(cmd);   // the stand-ins' one clear, if no job of the tier has made it yet
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mRefPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mRefPipeLayout, 0, 1, &set, 0, nullptr);
     JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)

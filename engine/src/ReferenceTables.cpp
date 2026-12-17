@@ -37,7 +37,7 @@ void refuseMaterial(ReferenceTables &t, const ReferenceMaterialIn &m, size_t i)
     if (m.customPiece) refuse(t, ReferenceRefusal::CustomPiece, i);
     switch (p.alphaMode) {
     case PbrAlphaMode::Opaque:     break;
-    case PbrAlphaMode::Cutout:     refuse(t, ReferenceRefusal::CutoutNotYet, i); break;
+    case PbrAlphaMode::Cutout:     break;   // read: the kernel's own candidate test (rq_reference.comp refSolid)
     case PbrAlphaMode::Blend:      refuse(t, ReferenceRefusal::AlphaBlend, i); break;
     case PbrAlphaMode::Glass:      refuse(t, ReferenceRefusal::AlphaGlass, i); break;
     case PbrAlphaMode::Additive:   refuse(t, ReferenceRefusal::AlphaAdditive, i); break;
@@ -55,8 +55,6 @@ void refuseMaterial(ReferenceTables &t, const ReferenceMaterialIn &m, size_t i)
     // Read by HlmsPbs only with an emissive map bound (OgreHlmsPbs.cpp calculateHashForPreCreate).
     if (p.emissiveAsLightmap && m.texture[size_t(PbrTextureSlot::Emissive)] != 0)
         refuse(t, ReferenceRefusal::EmissiveAsLightmap, i);
-    for (PbrTextureSlot s : kBaseSlots)
-        if (m.texture[size_t(s)] != 0) { refuse(t, ReferenceRefusal::TextureNotYet, i); break; }
 }
 
 ReferenceMaterialRow materialRow(ReferenceTables &t, const ReferenceMaterialIn &m)
@@ -97,7 +95,8 @@ ReferenceMaterialRow materialRow(ReferenceTables &t, const ReferenceMaterialIn &
     r.textures = tex[0] | (tex[1] << 8) | (tex[2] << 16) | (tex[3] << 24);
     uint32_t address = 0;
     for (size_t k = 0; k < 5; ++k) address |= (uint32_t(p.address[size_t(kBaseSlots[k])]) & 3u) << (2 * k);
-    r.bits = tex[4] | (p.alphaMode == PbrAlphaMode::Cutout ? 1u << 8 : 0u) | (fresnel ? 1u << 9 : 0u) | (address << 16);
+    r.bits = tex[4] | (p.alphaMode == PbrAlphaMode::Cutout ? 1u << 8 : 0u) | (fresnel ? 1u << 9 : 0u) |
+             (fresnel && p.separateFresnel ? 1u << 10 : 0u) | (address << 16);
     return r;
 }
 
@@ -137,7 +136,11 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
     for (size_t i = 0; i < scene.instances.size(); ++i) {
         const ReferenceInstanceIn &n = scene.instances[i];
         if (n.material >= scene.materials.size()) continue;   // the walk never hands one; nothing to read
-        if (n.slot >= t.slots.size()) t.slots.resize(size_t(n.slot) + 1, kReferenceNoRow);
+        if (n.slot >= t.slots.size()) {
+            t.slots.resize(size_t(n.slot) + 1, kReferenceNoRow);
+            t.slotTangents.resize(size_t(n.slot) + 1, kReferenceNoRow);
+        }
+        t.slotTangents[n.slot] = n.tangentOffset;
         // the cull as the raster resolves it: Material -> Back (OgreScene::resolveCull)
         const uint32_t cull = n.cull == FaceCull::Front      ? kReferenceCullFront
                               : n.cull == FaceCull::TwoSided ? kReferenceCullTwoSided
@@ -145,6 +148,7 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
         t.slots[n.slot] = (n.material & kReferenceSlotRowMask) | (cull << kReferenceSlotCullShift);
         if (!n.traced) refuse(t, ReferenceRefusal::DrawnNotTraced, i);
         const ReferenceMaterialIn &m = scene.materials[n.material];
+        if (m.params.alphaMode == PbrAlphaMode::Cutout && !n.alphaTested) refuse(t, ReferenceRefusal::CutoutTracedOpaque, i);
         if (m.texture[size_t(PbrTextureSlot::Normal)] != 0 && !n.meshHasTangents)
             refuse(t, ReferenceRefusal::NormalMapWithoutTangents, i);
         // A non-caster stops no shadow ray of the engine (only kRayMaskCaster's do: jah_lamp_ray.glsl) and no shadow
@@ -166,10 +170,11 @@ ReferenceTables buildReferenceTables(const ReferenceSceneIn &scene)
     }
 
     // THE SKY (ReferenceTables.h): constant when none is drawn and the ambient is uniform (only the constant term), the
-    // radiance its sh[0..2] hold; otherwise refused by the trace only where a path reaches it.
+    // radiance its sh[0..2] hold; the atmosphere read; any other refused by the trace only where a path reaches it.
     bool uniform = true;
     for (size_t k = 3; k < 27; ++k) uniform = uniform && scene.ambientSh[k] == 0.0f;
     t.skyDrawn = scene.skyDrawn;
+    t.skyAtmosphere = scene.skyDrawn && scene.skyAtmosphere;
     t.skyConstant = uniform && !scene.skyDrawn;
     if (t.skyConstant) for (size_t c = 0; c < 3; ++c) t.sky[c] = scene.ambientSh[c];
     if (scene.fog) refuse(t, ReferenceRefusal::Fog, 0);

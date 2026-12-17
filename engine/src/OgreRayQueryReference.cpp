@@ -3,7 +3,9 @@
 // through OgreRayQuery.cpp's rayReferenceBatch: the ray tier's class lives in that file) and folded in double: each term's
 // mean over every sample and its SE from the spread of the batches' means. A TEST AND TOOL path (its callers: tests/ and,
 // from S0 a5, the lab's verbs), never a frame's: it blocks on every batch.
+#include "Atmosphere.h"
 #include "EnginePrivate.h"
+#include "GpuScene.h"
 #include "ReferenceTables.h"
 #include "jahshaka/engine/Reference.h"
 
@@ -72,6 +74,9 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
         inst.lightMask = n->lightMask;
         inst.cull = n->faceCull;
         inst.traced = (gpuFlagsFor(*n) & kGpuRayTraced) != 0u;
+        inst.alphaTested = (gpuFlagsFor(*n) & kGpuAlphaTested) != 0u;
+        // the tangent's offset the raster's own decode reads (composeGpuInstance: submesh 0's float4 VES_TANGENT)
+        if (mGpuScene.live()) inst.tangentOffset = mGpuScene.entry(uint32_t(n->itemSlot)).raster[1];
         in.instances.push_back(inst);
     }
     for (const NodeId id : mLightNodes) {
@@ -126,7 +131,12 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     }
     // the ambient the raster applies (the live SH; zeros = none given) and the sky it draws
     if (mAmbientShKnown) std::memcpy(in.ambientSh, mLastAmbientSh, sizeof in.ambientSh);
-    in.skyDrawn = mSkyDesc.mode != SkyMode::NoSky || mEnvDesc.source == EnvironmentSource::Cubemap;
+    in.skyDrawn = mSkyDesc.mode != SkyMode::NoSky || mEnvDesc.source == EnvironmentSource::Cubemap ||
+                  mSkyDesc.clouds.enabled;
+    // THE ATMOSPHERE, READ (S0 a4): the planet's air is the sky, no cloud layer over it, no environment cube in its
+    // place, and its sky-view table made (a frame has run its jobs)
+    in.skyAtmosphere = mSkyDesc.mode == SkyMode::Atmosphere && mAtmoSkyOn && mAtmosphere && mAtmosphere->skyViewLut() &&
+                       !mSkyDesc.clouds.enabled && mEnvDesc.source != EnvironmentSource::Cubemap;
 
     const ReferenceTables tables = buildReferenceTables(in);
     a.refusals = tables.refusals;
@@ -151,7 +161,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     rb.seed = q.seed;
     for (int c = 0; c < 3; ++c) rb.background[c] = q.background[c];
     // THE SUN DISC a camera ray can see (SkyDesc::sun: drawn over whatever sky is bound, a colour's included; never in
-    // the environment an escaping bounce reads): a camera ray inside its cone reaches a sky that is not constant
+    // the environment an escaping bounce reads - the sun's light is its directional light's): read, JahSunDisc_ps.glsl
     if (mSkyDesc.sun.enabled) {
         const float *s = mSkyDesc.sun.dir;
         const float len = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
@@ -159,6 +169,36 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
             for (int c = 0; c < 3; ++c) rb.sunDisc[c] = s[c] / len;
             rb.sunDisc[3] = std::cos(0.5f * mSkyDesc.sun.angularDiameterDeg * 3.14159265f / 180.0f);
         }
+    }
+    if (mSkyDesc.sun.enabled) {
+        rb.sunColour[0] = mSkyDesc.sun.colour.r;
+        rb.sunColour[1] = mSkyDesc.sun.colour.g;
+        rb.sunColour[2] = mSkyDesc.sun.colour.b;
+    }
+    // THE TEXTURES: each binding's TextureGpu (the raster's own, every mip; level 0 read) and its slice of its pool, its
+    // data waited for (a test and tool path: it blocks)
+    for (const uint32_t id : tables.textures) {
+        const auto it = mTextures.find(TextureId(id));
+        if (it == mTextures.end() || !it->second.texture) {
+            mError = "Scene::reference: a material names a texture the scene does not hold";
+            return false;
+        }
+        it->second.texture->waitForData();
+        rb.textures.push_back(it->second.texture);
+        rb.slices.push_back(uint32_t(it->second.texture->getInternalSliceStart()));
+    }
+    // THE ATMOSPHERE as its sky pass reads it (JahAtmosphere::pushQuadConstants, JahAtmosphereSky_ps.glsl)
+    if (tables.skyAtmosphere) {
+        const AtmosphereModel &m = mAtmosphere->model();
+        rb.skyLut = mAtmosphere->skyViewLut();
+        rb.atmoPlanet[0] = m.planetRadiusKm;
+        rb.atmoPlanet[1] = m.planetRadiusKm + m.atmosphereHeightKm;
+        rb.atmoPlanet[2] = m.planetRadiusKm + mAtmosphere->observerKm();
+        rb.atmoPlanet[3] = JahAtmosphere::kApMaxKm;
+        const Ogre::Vector3 toSun = mAtmosphere->sunDir(), e = mAtmosphere->skyRadianceScale();
+        for (int c = 0; c < 3; ++c) { rb.atmoSunDir[c] = toSun[c]; rb.atmoSkyE[c] = e[c]; }
+        rb.atmoLutSize[0] = float(JahAtmosphere::kSkyW);
+        rb.atmoLutSize[1] = float(JahAtmosphere::kSkyH);
     }
     rb.camera[0] = q.camera[0];
     rb.camera[1] = q.camera[1];
@@ -200,7 +240,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
             insideLamps += info[6];
         }
     }
-    if (a.skyEscapes) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::SkyNotConstant, 0u});
+    if (a.skyEscapes) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::SkyNotRead, 0u});
     if (insideLamps) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::InsideLamp, 0u});
     if (a.cutPaths) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::PathsCut, 0u});
     if (a.nonFinite) a.refusals.push_back(ReferenceRefused{ReferenceRefusal::NonFiniteSample, 0u});
