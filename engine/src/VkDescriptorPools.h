@@ -55,15 +55,21 @@ public:
             err = std::string(what) + ": vkCreateDescriptorSetLayout failed";
             return false;
         }
-        add(out, bindings, count, sets);
+        uint32_t variable = 0u;   // (the variable-count binding's upper bound: its descriptorCount)
+        if (bindingFlags)
+            for (uint32_t i = 0; i < bindingFlags->bindingCount && i < count; ++i)
+                if (bindingFlags->pBindingFlags[i] & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)
+                    variable = bindings[i].descriptorCount;
+        add(out, bindings, count, sets, variable);
         return true;
     }
 
     /// `sets` sets of a layout created from `bindings[0..count)` elsewhere — the very
     /// array handed to vkCreateDescriptorSetLayout (makeLayout is the way that
-    /// guarantees it; the suite uses this to build its negative control).
+    /// guarantees it; the suite uses this to build its negative control). `variable`: the
+    /// upper bound of the layout's variable-count binding (0: it has none).
     void add(VkDescriptorSetLayout layout, const VkDescriptorSetLayoutBinding *bindings,
-             uint32_t count, uint32_t sets) {
+             uint32_t count, uint32_t sets, uint32_t variable = 0u) {
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t n = bindings[i].descriptorCount * sets;
             if (n == 0) continue;
@@ -73,6 +79,7 @@ public:
             if (!merged) mSizes.push_back(VkDescriptorPoolSize{ bindings[i].descriptorType, n });
         }
         mLayouts.insert(mLayouts.end(), sets, layout);
+        mVariable.insert(mVariable.end(), sets, variable);
     }
 
     uint32_t maxSets() const { return uint32_t(mLayouts.size()); }
@@ -107,6 +114,15 @@ public:
         dai.descriptorPool = out;
         dai.descriptorSetCount = uint32_t(mLayouts.size());
         dai.pSetLayouts = mLayouts.data();
+        // A variable-count binding is allocated at the count this chain names - without it at 0, not at its planned
+        // upper bound (the validation layer's WARNING-CoreValidation-AllocateDescriptorSets-VariableDescriptorCount): the
+        // proof allocates each such set at its upper bound (an entry of a set with no such binding is ignored).
+        VkDescriptorSetVariableDescriptorCountAllocateInfo vai{};
+        vai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
+        vai.descriptorSetCount = uint32_t(mVariable.size());
+        vai.pDescriptorCounts = mVariable.data();
+        for (uint32_t v : mVariable)
+            if (v != 0u) dai.pNext = &vai;
         r = mLayouts.empty() ? VK_SUCCESS : vkAllocateDescriptorSets(dev, &dai, sets.data());
         if (r == VK_SUCCESS) r = vkResetDescriptorPool(dev, out, 0);
         if (r != VK_SUCCESS) {
@@ -123,6 +139,7 @@ public:
 private:
     std::vector<VkDescriptorPoolSize> mSizes;
     std::vector<VkDescriptorSetLayout> mLayouts;
+    std::vector<uint32_t> mVariable;   // per planned set: its variable-count binding's upper bound, 0 for none
 };
 
 }   // namespace detail

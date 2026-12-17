@@ -11,7 +11,10 @@
 layout( set = JAH_BINDLESS_SET, binding = JAH_BINDLESS_BINDING ) uniform texture2DArray jahBindlessArrays[];
 
 /// The texel `at` (x, y, slice) at mip `lod` of the array named by `arrayId` - an index that may differ lane to lane.
+/// The combined image the fetch reads is itself nonuniformEXT: glslang does not carry the index's NonUniform through the
+/// sampler2DArray constructor, and the fetch's image operand must carry it (VUID-RuntimeSpirv-subgroupSize-10149;
+/// source.bindless_nonuniform_spirv reads the decoration in the built SPIR-V).
 vec4 jahBindlessFetch( uint arrayId, ivec3 at, int lod, sampler s )
 {
-	return texelFetch( sampler2DArray( jahBindlessArrays[nonuniformEXT( arrayId )], s ), at, lod );
+	return texelFetch( nonuniformEXT( sampler2DArray( jahBindlessArrays[nonuniformEXT( arrayId )], s ) ), at, lod );
 }
