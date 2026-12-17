@@ -6498,6 +6498,26 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
         err = "reference: the batch's textures or its sky table do not match its tables";
         return false;
     }
+    // THE TEXTURES' VIEWS (the raster's own images: a material map is a 2D array, its pool's, read at its slice) and the
+    // sky's table, THROUGH THE GUARD (RayInputGuard.h) BEFORE ANYTHING THE BATCH MOVES (the GPU scene's staged rows,
+    // Ogre's layouts, the flush): a take with a texture not resident refuses by name, counted, never traces without it
+    VkImageView texViews[kReferenceMaxTextures + 1u] = {};
+    for (size_t i = 0; i < rb.textures.size(); ++i) {
+        if (rb.textures[i]->getInternalTextureType() != Ogre::TextureTypes::Type2DArray) {
+            err = "reference: a material texture that is not a 2D array";
+            return false;
+        }
+        texViews[i] = textureView(rb.textures[i], RayViewKind::Sampled);
+    }
+    texViews[kReferenceMaxTextures] = rb.skyLut ? textureView(rb.skyLut, RayViewKind::Sampled) : VK_NULL_HANDLE;
+    if (!inputsMade("the reference", texViews, rb.textures.size())) {
+        err = "reference: a material texture has no view (not resident, or no image)";
+        return false;
+    }
+    if (rb.skyLut && !inputsMade("the reference (the sky's table)", &texViews[kReferenceMaxTextures], 1u)) {
+        err = "reference: the sky's table has no view (not resident, or no image)";
+        return false;
+    }
     if (!mRefPipeline) {
         VkDescriptorSetLayoutBinding b[kBindings] = {};
         for (unsigned i = 0; i < kBindings; ++i) {
@@ -6563,21 +6583,8 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     Ogre::UavBufferPacked *geomRows = gs.live() ? gs.geomBuffer() : nullptr;
     const uint32_t geomSlots = geomRows ? uint32_t(sa->geomRowOfSlot.size()) : 0u;
     if (!geomSlots) { err = "reference: the scene's geometry rows are not staged"; return false; }
-    // THE TEXTURES' VIEWS (the raster's own images: a material map is a 2D array, its pool's, read at its slice) and the
-    // stand-in for every binding no texture takes
+    // the stand-in for every binding no texture takes
     if (!ensureDummyImages(err)) return false;
-    VkImageView texViews[kReferenceMaxTextures + 1u] = {};
-    for (size_t i = 0; i < rb.textures.size(); ++i) {
-        if (rb.textures[i]->getInternalTextureType() != Ogre::TextureTypes::Type2DArray) {
-            err = "reference: a material texture that is not a 2D array";
-            return false;
-        }
-        texViews[i] = textureView(rb.textures[i], RayViewKind::Sampled);
-    }
-    texViews[kReferenceMaxTextures] = rb.skyLut ? textureView(rb.skyLut, RayViewKind::Sampled) : VK_NULL_HANDLE;
-    for (size_t i = 0; i < rb.textures.size(); ++i)
-        if (!texViews[i]) { err = "reference: a material texture has no view (not resident)"; return false; }
-    if (rb.skyLut && !texViews[kReferenceMaxTextures]) { err = "reference: the sky's table has no view"; return false; }
     {
         const Ogre::uint8 computeStage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
         Ogre::ResourceTransitionArray trans;
