@@ -19,6 +19,7 @@ enum class RayFact : unsigned {
     SubgroupOps,      ///< compute subgroups with the ballot / vote / arithmetic / shuffle operations (rq_reflect.comp)
     FramesInFlight,   ///< the render system's frames in flight fit the tier's rings
     StorageFormats,   ///< the device stores to the tier's history formats (RGBA16F, RG32UI)
+    DescriptorIndexing,   ///< the device enabled the four descriptor-indexing bits the bindless reads need (PHOTON-S1 a)
     Count
 };
 inline constexpr unsigned kRayFactCount = unsigned(RayFact::Count);
@@ -40,6 +41,9 @@ inline constexpr RayFactText kRayFacts[kRayFactCount] = {
     { "subgroup-ops", JAH_RAY_REFUSAL("its compute subgroups lack the ballot, vote, arithmetic or shuffle operations") },
     { "frames-in-flight", JAH_RAY_REFUSAL("it keeps more frames in flight than the ray tier's rings hold") },
     { "storage-formats", JAH_RAY_REFUSAL("it cannot store to the ray tier's RGBA16F and RG32UI history images") },
+    { "descriptor-indexing", JAH_RAY_REFUSAL("it lacks a descriptor-indexing feature: runtime descriptor arrays, "
+                                             "non-uniform sampled-image indexing, partially bound or variable-count "
+                                             "bindings") },
 };
 #undef JAH_RAY_REFUSAL
 /// ...and the NULL render system's reason (a headless engine renders nothing; it is never refused).

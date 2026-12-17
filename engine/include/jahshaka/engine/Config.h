@@ -161,6 +161,17 @@ struct EngineConfig {
     std::string shaderCacheSeedDir;
 };
 
+/// THE DESCRIPTOR-INDEXING BITS (PHOTON-S1 a): the four a bindless read of texture arrays needs (one unsized, partially
+/// bound, variable-count binding of sampled images indexed by nonuniformEXT) and the sampled-image update-after-bind bit
+/// S1 (b) decides on (never enabled today). All false on a device that never chained the struct (the NULL render system).
+struct DescriptorIndexingBits {
+    bool runtimeDescriptorArray = false;
+    bool sampledImageNonUniformIndexing = false;   ///< shaderSampledImageArrayNonUniformIndexing
+    bool partiallyBound = false;                   ///< descriptorBindingPartiallyBound
+    bool variableDescriptorCount = false;          ///< descriptorBindingVariableDescriptorCount
+    bool sampledImageUpdateAfterBind = false;      ///< descriptorBindingSampledImageUpdateAfterBind
+};
+
 /// The device the engine is actually running on (SESSION_LOG_SPEC §4).
 ///
 /// Every field already existed engine-side — the shader cache's fingerprint has
@@ -182,6 +193,8 @@ struct DeviceInfo {
     std::string driverVersion;   ///< getDriverVersion().toString()
     std::string apiVersion;      ///< scraped; empty when the backend never says
     unsigned long long vramBytes = 0;   ///< the device-local heaps' sum; 0 = not reported (the NULL render system)
+    DescriptorIndexingBits indexingReported;   ///< what the driver reported (PHOTON-S1 a)
+    DescriptorIndexingBits indexingEnabled;    ///< what the device was created with
 };
 
 /// What the monitor is doing. `Review` is the one recording level — the spec's

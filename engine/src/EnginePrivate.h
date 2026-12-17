@@ -9458,6 +9458,7 @@ public:
     bool cardReadParity(Scene *scene, const std::vector<CardReadQuery> &queries,
                         std::vector<CardReadPick> &out) override;
     bool giLaw(GiLaw law, const std::vector<GiLawQuestion> &questions, std::vector<GiLawAnswer> &out) override;
+    bool bindlessLaw(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes) override;
     // ---- The one voxel reader's parity harness (OgreVoxelReaderParity.cpp) ----
     bool voxelReaderParity(Scene *scene, const std::vector<VoxelReaderCone> &cones,
                            std::vector<VoxelReaderAnswer> &fragment,

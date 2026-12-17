@@ -40,11 +40,14 @@ class DescriptorPoolPlan {
 public:
     /// THE LAYOUT AND ITS POOL LINE IN ONE CALL: creates the layout from
     /// `bindings[0..count)` and plans `sets` sets of it. The only way the passes
-    /// make a layout that draws from a planned pool.
+    /// make a layout that draws from a planned pool. `bindingFlags` (PHOTON-S1 a: a partially bound, variable-count
+    /// binding) is chained when given; a variable-count binding is planned at its upper bound.
     bool makeLayout(VkDevice dev, const VkDescriptorSetLayoutBinding *bindings, uint32_t count,
-                    uint32_t sets, VkDescriptorSetLayout &out, std::string &err, const char *what) {
+                    uint32_t sets, VkDescriptorSetLayout &out, std::string &err, const char *what,
+                    const VkDescriptorSetLayoutBindingFlagsCreateInfo *bindingFlags = nullptr) {
         VkDescriptorSetLayoutCreateInfo sli{};
         sli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        sli.pNext = bindingFlags;
         sli.bindingCount = count;
         sli.pBindings = bindings;
         if (vkCreateDescriptorSetLayout(dev, &sli, nullptr, &out) != VK_SUCCESS) {
