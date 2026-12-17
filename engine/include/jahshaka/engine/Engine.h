@@ -1846,6 +1846,11 @@ public:
     /// that measures the DISPLAY (a grade, a dither, a look, a hash) stays on
     /// readPixels.
     virtual bool readPixelsHdr(ImageF &out) = 0;
+    /// THE REFERENCE's CAMERA OF THIS VIEW (PHOTON-REBUILD S0 a5; jahshaka/engine/Reference.h): the pinhole the view's
+    /// camera drew its last frame with - its derived pose and its projection (lens shift and letterbox included) as
+    /// the reference's ray, so Scene::reference sees exactly the pixels readPixelsHdr reads. A TEST AND TOOL read. False
+    /// (lastError) for an orthographic camera or a STEREO view (its eyes are S0 (e)'s read).
+    virtual bool referenceCamera(ReferenceCamera &out) = 0;
     /// Reads this View's REFLECTION texture back in float — the one HlmsPbs
     /// composites into the specular environment term (`envColourS = lerp(
     /// envColourS, rgb, a )`): rgb = the screen-space / ray-traced reflected

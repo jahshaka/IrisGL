@@ -193,5 +193,6 @@ void registerEffectsCommands(Host &host, const Commands &k);
 void registerAtomCommands(Host &host, const Commands &k);
 void registerStatusCommands(Host &host, const Commands &k);
 void registerGiReadCommands(Host &host, const Commands &k);
+void registerReferenceCommands(Host &host, const Commands &k);   // PHOTON-REBUILD S0 a5: engine.reference.trace
 
 }}}  // namespace jahshaka::engine::script

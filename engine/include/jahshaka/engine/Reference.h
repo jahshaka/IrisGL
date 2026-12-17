@@ -5,6 +5,7 @@
 // product path.
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace jahshaka { namespace engine {
@@ -84,9 +85,38 @@ struct ReferenceCamera {
     float z[3] = {0.0f, 0.0f, -1.0f};
 };
 
+/// A REGION's CAMERA (PHOTON-REBUILD S0 a5): the pixels [x0, x1) x [y0, y1) of a width x height picture of `c` as a
+/// picture of their own, (x1 - x0) x (y1 - y0): each of its pixels sees exactly the rays of the same pixel of the whole
+/// picture. A whole-picture ndcX = 2 (x0 + q + u) / width - 1 for the region's q + u = (ndcX' + 1)(x1 - x0) / 2, so
+/// x scales by (x1 - x0) / width and z takes x x ((2 x0 + x1 - x0) / width - 1); y the same, row 0 the top.
+inline ReferenceCamera referenceRegionCamera(const ReferenceCamera &c, unsigned width, unsigned height, unsigned x0,
+                                             unsigned y0, unsigned x1, unsigned y1)
+{
+    ReferenceCamera r = c;
+    const float sx = float(x1 - x0) / float(width), sy = float(y1 - y0) / float(height);
+    const float ox = float(x0 + x1) / float(width) - 1.0f, oy = 1.0f - float(y0 + y1) / float(height);
+    for (int k = 0; k < 3; ++k) {
+        r.x[k] = c.x[k] * sx;
+        r.y[k] = c.y[k] * sy;
+        r.z[k] = c.z[k] + c.x[k] * ox + c.y[k] * oy;
+    }
+    return r;
+}
+
+/// THE CONVERGED SHARE (design § 1 ACCUMULATION): a take converges when this share of its pure pixels carries an SE at
+/// or under the asked target, every channel of the whole picture.
+constexpr double kReferenceConvergedShare = 0.99;
+
 /// THE QUESTION (Scene::reference): the picture, its cameras (two = both eyes in one dispatch), the work, the seed, and
 /// what a camera ray that leaves the scene shows where no sky is drawn: the view's clear colour as linear radiance
 /// (View::setBackground; a bounce that leaves sees the scene's sky).
+/// THE TARGET (S0 a5): `seTargetCodes` 0 traces exactly `batches`. Above 0, `batches` is the CAP: the trace looks at 32,
+/// 64, 128, ... batches (and the cap) and stops at the first look where kReferenceConvergedShare of the pure pixels hold
+/// every channel's SE of the whole picture at or under seTargetCodes x ONE DISPLAY CODE at its mean - the width of the
+/// 8-bit sRGB code the linear value falls in (the rows' own currency: src/referee/displaycode.h, no tonemap, exposure
+/// 1). Looks only at doublings: few looks, so the stop's coupling to any one pixel's noise is negligible.
+/// `key`: THE KEY's parts too (ReferenceAnswer::keyParts - a stored take's; it downloads every traced mesh's geometry);
+/// `keyOnly`: the tables and the key's parts alone, nothing traced.
 struct ReferenceQuestion {
     unsigned width = 64, height = 64;    ///< 1 .. 4096 each
     unsigned cameras = 1;                ///< 1 or 2
@@ -95,6 +125,16 @@ struct ReferenceQuestion {
     unsigned samplesPerBatch = 64;       ///< paths a pixel a batch, 1 .. 4096
     uint32_t seed = 1;
     float background[3] = {0.0f, 0.0f, 0.0f};
+    double seTargetCodes = 0.0;
+    bool key = false;
+    bool keyOnly = false;
+};
+
+/// ONE PART OF THE KEY (src/referee/referencelaw.h THE KEY: the law frames and hashes the parts, in its one order -
+/// materials, lights, sky, instances, cameras, size, kernel, seed): its name and its CONTENT's bytes, never an id.
+struct ReferenceKeyPart {
+    std::string name;
+    std::string bytes;
 };
 
 /// THE FIVE TERMS, kept apart by the event at the primary vertex, and their sum.
@@ -111,8 +151,19 @@ struct ReferenceAnswer {
     unsigned long long skyEscapes = 0;        ///< paths that reached a sky the kernel does not read (above 0 refuses)
     std::vector<double> mean[size_t(ReferenceTerm::Count)];
     std::vector<double> se[size_t(ReferenceTerm::Count)];
+    /// THE EVEN HALF (S0 a5: the STRUCTURE law's two independent halves): each term's mean over the batches 0, 2, 4, ...
+    /// alone; the odd half is 2 x mean - evenMean when `batches` is even (a target's looks and an even cap keep it so)
+    std::vector<double> evenMean[size_t(ReferenceTerm::Count)];
     /// 1 = a PURE pixel: every primary sample on one slot, its normal within 5 degrees of the first sample's
     std::vector<uint8_t> pure;
+    /// THE TARGET's verdict: the share of pure pixels at the target (0 with no pure pixel; 1 with no target asked) and
+    /// whether it reached kReferenceConvergedShare
+    double convergedShare = 1.0;
+    bool converged = true;
+    /// THE KEY's PARTS (ReferenceKeyPart), filled when the question asks for them and the scene is not refused - and
+    /// `keyWhy` names any content they cannot yet hash (then no stored take may stand for this scene)
+    std::vector<ReferenceKeyPart> keyParts;
+    std::string keyWhy;
 };
 
 }}  // namespace jahshaka::engine

@@ -37,6 +37,7 @@
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
+#include "jahshaka/engine/Reference.h"
 
 namespace jahshaka { namespace engine { namespace detail {
 
@@ -2034,6 +2035,38 @@ bool OgreView::readPixelsHdr(ImageF &out) {
         return false;
     }
     return readChainTexture(mChainHandles.radianceTexture, out, "readPixelsHdr");
+}
+
+bool OgreView::referenceCamera(ReferenceCamera &out) {
+    // A READ IS A REQUEST (U3 stage 4a, decision 39 d): the host's call is answered on the engine's side.
+    if (hostPosts()) { bool r{}; mEngine->request([&](Engine &) { r = referenceCamera(out); }, nullptr); return r; }
+    if (!mCamera) { mError = "referenceCamera: View '" + mIdentityName + "' has no camera"; return false; }
+    if (mStereo) {
+        mError = "referenceCamera: View '" + mIdentityName + "' is stereo (its eyes are S0 (e)'s read)";
+        return false;
+    }
+    if (mCamera->getProjectionType() != Ogre::PT_PERSPECTIVE) {
+        mError = "referenceCamera: View '" + mIdentityName + "' is orthographic (a pinhole has one origin)";
+        return false;
+    }
+    // THE PINHOLE FROM THE PROJECTION (the frustum, its offset - a lens shift, an off-centre letterbox - and the aspect
+    // the view drew at): ndcX = (P00 x + P02 z) / -z in eye space, so the eye ray through ndc (nx, ny) is
+    // ((nx + P02) / P00, (ny + P12) / P11, -1) - x = right / P00, y = up / P11, z = forward + right P02 / P00 +
+    // up P12 / P11 in world space (row 0 the top: ndcY +1)
+    const Ogre::Matrix4 P = mCamera->getProjectionMatrix();
+    const Ogre::Quaternion q = mCamera->getDerivedOrientation();
+    const Ogre::Vector3 o = mCamera->getDerivedPosition();
+    const Ogre::Vector3 right = q * Ogre::Vector3::UNIT_X, up = q * Ogre::Vector3::UNIT_Y,
+                        forward = q * Ogre::Vector3::NEGATIVE_UNIT_Z;
+    const Ogre::Vector3 x = right / P[0][0], y = up / P[1][1];
+    const Ogre::Vector3 z = forward + right * (P[0][2] / P[0][0]) + up * (P[1][2] / P[1][1]);
+    for (int k = 0; k < 3; ++k) {
+        out.origin[k] = o[size_t(k)];
+        out.x[k] = x[size_t(k)];
+        out.y[k] = y[size_t(k)];
+        out.z[k] = z[size_t(k)];
+    }
+    return true;
 }
 
 bool OgreView::readReflectionHdr(ImageF &out) {

@@ -210,6 +210,8 @@ class OgreScene;
 constexpr unsigned kReferenceWordsPerPixel = 28u;
 bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatch &batch, std::vector<uint32_t> &sums,
                        std::string &err);
+/// THE KEY's `kernel` part (S0 a5): rq_reference.comp's SPIR-V bytes, then the specular albedo table it reads
+std::string referenceKernelBytes();
 }  // namespace detail
 
 }}  // namespace jahshaka::engine

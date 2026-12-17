@@ -8202,6 +8202,7 @@ public:
 
     bool readPixels(Image &out) override;
     bool readPixelsHdr(ImageF &out) override;
+    bool referenceCamera(ReferenceCamera &out) override;
     bool readReflectionHdr(ImageF &out) override;
     /// Downloads one of this view's chain textures (a local of its scene node)
     /// into float: the radiance readback and the reflection readback share it.
