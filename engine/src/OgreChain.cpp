@@ -3792,6 +3792,8 @@ void setMeterParam(const char *jobName, const char *param, float v) {
 }
 }   // namespace
 
+void setUpscaleSharpness(float scale) { setMeterParam(kUpscaleSharpenJob, "sharpness", scale); }
+
 void setExposure(float exposure, float minAutoExposure, float maxAutoExposure) {
     // Verbatim from HdrUtils::setExposure — the shader wants
     // (1024 * e^(exposure-2), 7.5 - max, 7.5 - min), not the stops themselves.

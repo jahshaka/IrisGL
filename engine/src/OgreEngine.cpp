@@ -1175,6 +1175,8 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // THE MEASUREMENT ARMS (lane TEST-1) take what was set since the last frame:
         // one value of each for the whole of this one.
         mArms.latch();
+        // THE UPSCALE's SHARPEN (UPSCALER-U1 d; the arm upscale.sharpen): its scale, once a frame, on its one job
+        chain::setUpscaleSharpness(float(mArms.value(ArmId::UpscaleSharpen)));
         // THE MISFIT COUNTER'S NEGATIVE CONTROL (stage 5's read W5; the arm shader.forceParamsMisfit): each time the arm
         // comes on, the fork refuses the next compute dispatch as a misfit (HlmsCompute::_jahForceParamsMisfits)
         {

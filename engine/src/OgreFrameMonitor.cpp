@@ -1828,6 +1828,12 @@ constexpr ArmDef kArms[] = {
       "alone; 2 the BRDF draw's hits alone. Each is unbiased for the same quantity: the row proves they agree and that the "
       "combination's variance is within the heuristic's bound. Read at each batch. 0 = shipped.",
       true },
+    { ArmId::UpscaleSharpen, 1.0, 0.0, 1.0,
+      "THE UPSCALE's SHARPEN, A SCALE ON ITS LOBE (UPSCALER-U1 d, a measuring arm; DESIGN-upscaler.md section 2): 1 = "
+      "shipped; 0 = the sharpen's lobe 0, so JahUpscale_cs.glsl's step 2 is the identity and the display picture below "
+      "render scale 1 is the upsample's own - upscale.bounded (L3: the upsample within its four nearest texels) and "
+      "upscale.edge (L4: the upsample's edge width) read it there. Pushed to the job Jahshaka/UpscaleSharpen's "
+      "`sharpness` at each frame's latch (the job is process-wide, as the arm is)." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");

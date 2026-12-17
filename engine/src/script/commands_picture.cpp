@@ -268,6 +268,60 @@ void registerPictureCommands(Host &host, const Commands &k)
               }
               return Value(Value::Object{{"min", Value(mn)}, {"max", Value(mx)}, {"nonFinite", Value(nonFinite)}});
           });
+    // THE UPSAMPLE's BOUND (UPSCALER-U1 d, the law L3): an upsampled picture against the picture it was made from, a
+    // pixel loop (never a script's), by the upscale's own mapping (JahUpscale_cs.glsl step 1)
+    r.add({"engine.radiance.outsideHull",
+           {Access::Reads, {rad, handle("input", kRadiance)}, Kind::Object},
+           "The upsample's bound (UPSCALER-U1 d, L3): for each pixel (x, y) of the radiance picture (an upscale's output) "
+           "the four nearest texels of input (the picture it was upsampled from) by the upscale's own mapping - the centre "
+           "(x + 0.5) x inWidth / outWidth - 0.5 in input texels (and so in y), its floor and the next, clamped to the "
+           "input's edges; a centre within 1e-4 of a whole texel takes both floors' texels (the kernel's float32 floor may "
+           "fall either side). A pixel is OUTSIDE when a channel (r, g, b) lies above their greatest or below their least. "
+           "Answers {pixels, outside, worstAbove, worstBelow}: the largest excess above and below, linear radiance."},
+          [](Call &c) -> Value {
+              const ImageF &out = *c.object<ImageF>(c[0]);
+              const ImageF &in = *c.object<ImageF>(c[1]);
+              if (!in.width || !in.height || !out.width || !out.height) return c.fail("a picture is empty");
+              const auto at = [&in](std::int64_t x, std::int64_t y, int ch) {
+                  x = std::clamp<std::int64_t>(x, 0, std::int64_t(in.width) - 1);
+                  y = std::clamp<std::int64_t>(y, 0, std::int64_t(in.height) - 1);
+                  return in.rgba[size_t((y * std::int64_t(in.width) + x) * 4 + ch)];
+              };
+              // the texel columns (rows) a centre reaches: its floor and the next, and the floor below when it sits
+              // within 1e-4 of a whole texel (or above: the same set from the other side)
+              const auto span = [](std::int64_t o, unsigned nOut, unsigned nIn, std::int64_t &lo, std::int64_t &hi) {
+                  const double pos = (double(o) + 0.5) * double(nIn) / double(nOut) - 0.5;
+                  lo = std::int64_t(std::floor(pos - 1e-4));
+                  hi = std::int64_t(std::floor(pos + 1e-4)) + 1;
+              };
+              std::int64_t outside = 0;
+              double worstAbove = 0.0, worstBelow = 0.0;
+              for (std::int64_t y = 0; y < std::int64_t(out.height); ++y) {
+                  std::int64_t y0, y1;
+                  span(y, out.height, in.height, y0, y1);
+                  for (std::int64_t x = 0; x < std::int64_t(out.width); ++x) {
+                      std::int64_t x0, x1;
+                      span(x, out.width, in.width, x0, x1);
+                      bool off = false;
+                      for (int ch = 0; ch < 3; ++ch) {
+                          float lo = at(x0, y0, ch), hi = lo;
+                          for (std::int64_t ty = y0; ty <= y1; ++ty)
+                              for (std::int64_t tx = x0; tx <= x1; ++tx) {
+                                  lo = std::min(lo, at(tx, ty, ch));
+                                  hi = std::max(hi, at(tx, ty, ch));
+                              }
+                          const float v = out.rgba[size_t((y * std::int64_t(out.width) + x) * 4 + ch)];
+                          if (!(v >= lo && v <= hi)) off = true;   // (a NaN is outside too)
+                          if (v > hi) worstAbove = std::max(worstAbove, double(v) - double(hi));
+                          if (v < lo) worstBelow = std::max(worstBelow, double(lo) - double(v));
+                      }
+                      outside += off ? 1 : 0;
+                  }
+              }
+              return Value(Value::Object{{"pixels", Value(std::int64_t(out.width) * std::int64_t(out.height))},
+                                         {"outside", Value(outside)}, {"worstAbove", Value(worstAbove)},
+                                         {"worstBelow", Value(worstBelow)}});
+          });
 }
 
 }}}  // namespace jahshaka::engine::script
