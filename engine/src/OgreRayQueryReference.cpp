@@ -11,6 +11,7 @@
 #include "ReferenceTables.h"
 #include "jahshaka/engine/Reference.h"
 
+#include <OgreAsyncTextureTicket.h>
 #include <OgreItem.h>
 #include <OgreLight.h>
 #include <OgreMesh2.h>
@@ -18,6 +19,8 @@
 #include <OgreRoot.h>
 #include <OgreSceneNode.h>
 #include <OgreSubMesh2.h>
+#include <OgreTextureGpu.h>
+#include <OgreTextureGpuManager.h>
 #include <Vao/OgreAsyncTicket.h>
 #include <Vao/OgreIndexBufferPacked.h>
 #include <Vao/OgreVertexArrayObject.h>
@@ -218,15 +221,26 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
         const auto put = [](std::string &s, const void *p, size_t n) { s.append(static_cast<const char *>(p), n); };
         std::string materials, lights, sky, instances, cameras, size, seed;
         put(materials, tables.materials.data(), tables.materials.size() * sizeof(ReferenceMaterialRow));
-        // a texture's bytes are content the key must hold; refused today (TextureNotYet), so a scene that binds one
-        // never reaches here - the guard stands for the landing that lifts that refusal
+        // a texture's bytes are content the key must hold and does not yet: a scene that binds one is traced (S0 a4)
+        // but takes no key - no stored take may stand for it
         if (!tables.textures.empty()) a.keyWhy = "the key does not hash texture bytes yet";
         put(lights, tables.lights.data(), tables.lights.size() * sizeof(ReferenceLightRow));
-        const uint32_t skyFlags = (tables.skyConstant ? 1u : 0u) | (tables.skyDrawn ? 2u : 0u);
+        const uint32_t skyFlags =
+            (tables.skyConstant ? 1u : 0u) | (tables.skyDrawn ? 2u : 0u) | (tables.skyAtmosphere ? 4u : 0u);
         put(sky, tables.sky, sizeof tables.sky);
         put(sky, &skyFlags, sizeof skyFlags);
         put(sky, q.background, sizeof q.background);
+        // the sun disc: its cone and its radiance (rb.sunColour, what a camera ray inside the cone reads)
         put(sky, rb.sunDisc, sizeof rb.sunDisc);
+        put(sky, rb.sunColour, sizeof rb.sunColour);
+        // THE ATMOSPHERE the kernel reads (tables.skyAtmosphere): the sky pass's constants here, its sky-view table's
+        // texels downloaded below with the meshes (every byte refSky can read)
+        if (tables.skyAtmosphere) {
+            put(sky, rb.atmoPlanet, sizeof rb.atmoPlanet);
+            put(sky, rb.atmoSunDir, sizeof rb.atmoSunDir);
+            put(sky, rb.atmoSkyE, sizeof rb.atmoSkyE);
+            put(sky, rb.atmoLutSize, sizeof rb.atmoLutSize);
+        }
         // instances: each traced one's slot, its slot word (material row and cull), its world transform's three rows
         // and the index of its mesh in the list that follows; then each mesh's level-0 geometry - every submesh's
         // vertex buffers and index buffer, read back from the device (the bytes the TLAS and the hit rows are built on)
@@ -268,6 +282,17 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                 for (Ogre::VertexBufferPacked *vb : vao->getVertexBuffers()) download(vb);
                 if (Ogre::IndexBufferPacked *ib = vao->getIndexBuffer()) download(ib);
             }
+        // ...the atmosphere's sky-view table, level 0, each row's texels alone (never the ticket's row padding)
+        if (tables.skyAtmosphere && rb.skyLut) {
+            Ogre::TextureGpuManager *tm = mRoot->getRenderSystem()->getTextureGpuManager();
+            Ogre::AsyncTextureTicket *ticket = tm->createAsyncTextureTicket(
+                rb.skyLut->getWidth(), rb.skyLut->getHeight(), 1u, Ogre::TextureTypes::Type2D, rb.skyLut->getPixelFormat());
+            ticket->download(rb.skyLut, 0u, true);
+            const Ogre::TextureBox box = ticket->map(0);
+            for (uint32_t y = 0; y < box.height; ++y) put(sky, box.at(0, y, 0), size_t(box.bytesPerPixel) * box.width);
+            ticket->unmap();
+            tm->destroyAsyncTextureTicket(ticket);
+        }
         put(cameras, &q.cameras, sizeof q.cameras);
         for (unsigned c = 0; c < q.cameras; ++c) put(cameras, &q.camera[c], sizeof(ReferenceCamera));
         const uint32_t wh[2] = {q.width, q.height};
