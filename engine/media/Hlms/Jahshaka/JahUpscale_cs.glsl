@@ -1,10 +1,13 @@
 // Jahshaka - THE SPATIAL UPSCALE (UPSCALER-U1; SPECS/team/architect/DESIGN-upscaler.md section 2): a two-step spatial
 // upscaler (an upsample, then a contrast-adaptive sharpen).
 //
-// THIRD-PARTY CREDIT. Step 1, the edge-adaptive upsample, follows AMD FidelityFX Super Resolution 1.0 (FSR 1), its
-// Edge-Adaptive Spatial Upsampling (EASU, ffx_fsr1.h) closely: its 12-tap footprint and tap order, its tap diagram,
-// its per-tap weight function and that function's parameters, its direction and edge-strength analysis. It is used
-// under AMD's MIT licence, whose notice follows:
+// THIRD-PARTY CREDIT. Both steps follow AMD FidelityFX Super Resolution 1.0 (FSR 1, ffx_fsr1.h) closely:
+//  - step 1, the edge-adaptive upsample, follows FSR 1's Edge-Adaptive Spatial Upsampling (EASU): its 12-tap
+//    footprint and tap order, its tap diagram, its per-tap weight function and that function's parameters, its
+//    direction and edge-strength analysis, its clamp to the four central texels;
+//  - step 2, the sharpen, follows FSR 1's Robust Contrast-Adaptive Sharpening (RCAS): its five-tap cross, its two
+//    limits on the negative lobe, the lobe's floor of -3/16 and the default strength 2^-0.2.
+// They are used under AMD's MIT licence, whose notice follows:
 //
 //   Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
 //
@@ -17,13 +20,15 @@
 //   the Software.
 //
 //   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-//   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
 //   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 //   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 //   IN THE SOFTWARE.
 //
-// Ours in step 1: the taps blended in LINEAR HDR radiance while the analysis reads the luma of the compressed range,
-// the input hygiene, the half-float rounding of the store, both eyes in one dispatch.
+// OURS, added to FSR 1: step 1's taps blended in LINEAR HDR radiance (its analysis on the luma of the compressed
+// range); step 2's reversible compressed range around HDR input and its clamp to the five taps' LINEAR hull (the
+// ADDENDUM's law); the laws L1-L4 and the rows that hold them; the input hygiene; the half-float rounding of both
+// stores; both eyes in one dispatch; the measuring arm upscale.sharpen.
 //
 // WHERE IT RUNS. The 3D frame is drawn at the INTERNAL size (PostFxDesc::renderScale, a side); this kernel takes the
 // chain's last linear picture (the scene result, HDR, internal size) to the DISPLAY size, before bloom, the tonemap and
