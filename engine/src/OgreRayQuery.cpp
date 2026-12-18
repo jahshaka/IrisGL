@@ -71,6 +71,7 @@
 #include "PortalCodec.h"  // the side-share word's facing (REFLECT-ESTIMATOR-1 0a)
 #include "RayQueryViewCache.h"   // the views of Ogre textures, cached per texture (GATHER-HANG-1)
 #include "RayInputGuard.h"       // a job with a null input view refuses its dispatch, said once (GATHER-HANG-1)
+#include "OgreTextureTable.h"    // the scene texture table: the bindless set's arrays (PHOTON-S1 b)
 #include "GpuCheckpoints.h"
 #include "SceneLightList.h"
 #include "photon/voxel/PhotonVoxelMaterial.h"
@@ -568,6 +569,12 @@ public:
     /// and destroyed inside the call, blocking - a suite, never a frame.
     bool bindlessLawBlocking(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes,
                              std::string &err);
+    /// THE SCENE TEXTURE TABLE's BINDLESS SET (PHOTON-S1 b; TextureTable.h): the set jah_bindless.glsl's unsized binding
+    /// reads - ITS OWN SET, binding 0: entry i = the pool master holding logical id i, an id with no pool unwritten
+    /// (partially bound). Called once a frame before the frame's ray jobs; when the table's generation moved, a NEW pool and
+    /// set are made and written, and the old pair goes to the bin (destroyed after the frames in flight: a command buffer
+    /// of an earlier frame may still bind it). The table is told the set's bound (its out-of-set count).
+    void syncTextureTable(TextureTable &table);
     /// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; rq_reference.comp): one dispatch of a batch's paths over the scene's own
     /// TLAS, the reference's tables and the raster's geometry rows - Scene::reference's (OgreRayQueryReference.cpp),
     /// blocking: a tool and a test, never a frame. Its pipeline is made at its first call (no build set, no boot cost).
@@ -1246,12 +1253,25 @@ private:
         /// invalid, and GATHER-0 brought a second one (audit: the old line
         /// hard-coded mReflectPool).
         VkDescriptorPool setPool = VK_NULL_HANDLE;
+        /// ...and a pool destroyed WHOLE with its sets (the texture table's: one pool a set, PHOTON-S1 b).
+        VkDescriptorPool deadPool = VK_NULL_HANDLE;
         /// GATHER-0: an Ogre-owned texture (the gather's full-resolution
         /// irradiance target) whose descriptor sets may still be in flight.
         Ogre::TextureGpu *tex = nullptr;
         uint32_t frame = 0;
     };
     std::vector<Retired> mRetireBin;
+    /// THE TEXTURE TABLE's SET (syncTextureTable): the variable-count binding's UPPER BOUND, fixed at the open because
+    /// every reader's pipeline layout is built against this set layout (it cannot grow with the table) - min(65536,
+    /// maxPerStageDescriptorSampledImages / 2): the other half of the stage's sampled images is the readers' own sets'; a
+    /// small-limit device (MoltenVK, a WebGPU-class limit) gets its own smaller bound by the same formula (the lead's
+    /// ruling, PHOTON-S1 b). An id at or past it is out of the set (TextureTableIds::inSet, counted).
+    uint32_t mTexTableBound = 0u;
+    VkDescriptorSetLayout mTexTableLayout = VK_NULL_HANDLE;
+    VkDescriptorPool mTexTablePool = VK_NULL_HANDLE;
+    VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
+    uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
+    bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
     void retire(RawBuffer &b);
     void retire(VkAccelerationStructureKHR &as, RawBuffer &storage);
     void retireImage(ReflectImage &img);
@@ -2877,6 +2897,7 @@ void RayQueryTier::drainRetired() {
             dropBuffer(mRetireBin[i].buf);
             if (mRetireBin[i].set && mRetireBin[i].setPool)
                 vkFreeDescriptorSets(mVk, mRetireBin[i].setPool, 1, &mRetireBin[i].set);
+            if (mRetireBin[i].deadPool) vkDestroyDescriptorPool(mVk, mRetireBin[i].deadPool, nullptr);
             if (mRetireBin[i].tex) dueTextures.push_back(mRetireBin[i].tex);
             if (mRetireBin[i].view) vkDestroyImageView(mVk, mRetireBin[i].view, nullptr);
             if (mRetireBin[i].img.view) vkDestroyImageView(mVk, mRetireBin[i].img.view, nullptr);
@@ -3005,6 +3026,27 @@ bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
     props2.pNext = &mAsProps;
     vkGetPhysicalDeviceProperties2(mDev->mPhysicalDevice, &props2);
     mAsProps.pNext = nullptr;
+    // THE TEXTURE TABLE's SET LAYOUT (PHOTON-S1 b): one partially bound, variable-count binding of sampled texture
+    // arrays at its fixed bound (mTexTableBound says why); each set's pool is planned when the set is built.
+    mTexTableBound = std::min<uint32_t>(65536u, props.limits.maxPerStageDescriptorSampledImages / 2u);
+    {
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = 0u;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        b.descriptorCount = mTexTableBound;
+        b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        const VkDescriptorBindingFlags flags =
+            VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{};
+        bfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+        bfi.bindingCount = 1u;
+        bfi.pBindingFlags = &flags;
+        DescriptorPoolPlan layoutOnly;   // (no set planned here: syncTextureTable plans each set's own pool)
+        if (!layoutOnly.makeLayout(mVk, &b, 1u, 0u, mTexTableLayout, err, "rayquery/texture-table", &bfi)) {
+            close();
+            return false;
+        }
+    }
 
     // COMPACTED SIZES. One slot per in-flight frame; a BLAS asks for its
     // compacted size in the frame it is built and reads the answer back later
@@ -3438,6 +3480,7 @@ void RayQueryTier::close() {
         if (r.as) mFn.destroyAccelerationStructure(mVk, r.as, nullptr);
         dropBuffer(r.buf);
         if (r.set && r.setPool) vkFreeDescriptorSets(mVk, r.setPool, 1, &r.set);
+        if (r.deadPool) vkDestroyDescriptorPool(mVk, r.deadPool, nullptr);
         if (r.tex && mRs && mRs->getTextureGpuManager())
             mRs->getTextureGpuManager()->destroyTexture(r.tex);
         if (r.view) vkDestroyImageView(mVk, r.view, nullptr);
@@ -3446,6 +3489,11 @@ void RayQueryTier::close() {
         if (r.img.memory) vkFreeMemory(mVk, r.img.memory, nullptr);
     }
     mRetireBin.clear();
+    // THE TEXTURE TABLE's SET: its pool whole (the set with it), then its layout (PHOTON-S1 b).
+    if (mTexTablePool) vkDestroyDescriptorPool(mVk, mTexTablePool, nullptr);
+    if (mTexTableLayout) vkDestroyDescriptorSetLayout(mVk, mTexTableLayout, nullptr);
+    mTexTablePool = VK_NULL_HANDLE; mTexTableSet = VK_NULL_HANDLE; mTexTableLayout = VK_NULL_HANDLE;
+    mTexTableGeneration = ~uint64_t(0);
     // THE HIT WRITE-BACK'S POOL, after the bin's sets that name it are freed.
     if (mCompPool) vkDestroyDescriptorPool(mVk, mCompPool, nullptr);
     if (mCompPipeline) vkDestroyPipeline(mVk, mCompPipeline, nullptr);
@@ -6700,6 +6748,87 @@ bool RayQueryTier::bindlessLawBlocking(const std::vector<float> &arrayCodes, uns
     if (pipeLayout) vkDestroyPipelineLayout(mVk, pipeLayout, nullptr);
     if (setLayout) vkDestroyDescriptorSetLayout(mVk, setLayout, nullptr);
     return ok;
+}
+
+void RayQueryTier::syncTextureTable(TextureTable &table) {
+    TextureTableIds &ids = table.ids();
+    ids.setSetBound(mTexTableBound);
+    if (!mTexTableLayout || ids.generation() == mTexTableGeneration) return;
+    mTexTableGeneration = ids.generation();
+    const char *const kName = "rayquery/texture-table";
+    if (ids.outOfSetCount() && !mTexTableOutSaid) {
+        mTexTableOutSaid = true;
+        Ogre::LogManager::getSingleton().logMessage(
+            "Jahshaka texture table: " + std::to_string(ids.outOfSetCount()) + " texture array(s) past the set's bound " +
+            std::to_string(mTexTableBound) + " - out of the bindless set (RayQueryStatus::textureArraysOutOfSet)");
+    }
+    // The set's count: the ids handed out, within the bound; at least one entry (an empty table's set exists, unwritten)
+    const uint32_t count = std::max(1u, std::min(ids.slotCount(), mTexTableBound));
+    VkDescriptorSetLayoutBinding b{};
+    b.binding = 0u;
+    b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    b.descriptorCount = count;
+    b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    DescriptorPoolPlan plan;
+    plan.add(mTexTableLayout, &b, 1u, 1u, count);
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    std::string err;
+    if (!plan.create(mVk, kName, 0u, pool, err)) {
+        Ogre::LogManager::getSingleton().logMessage("Jahshaka texture table: " + err + " - the set keeps its last build");
+        return;
+    }
+    VkDescriptorSetVariableDescriptorCountAllocateInfo vai{};
+    vai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
+    vai.descriptorSetCount = 1u;
+    vai.pDescriptorCounts = &count;
+    VkDescriptorSetAllocateInfo dai{};
+    dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dai.pNext = &vai;
+    dai.descriptorPool = pool;
+    dai.descriptorSetCount = 1u;
+    dai.pSetLayouts = &mTexTableLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(mVk, &dai, &set) != VK_SUCCESS) {
+        vkDestroyDescriptorPool(mVk, pool, nullptr);
+        Ogre::LogManager::getSingleton().logMessage(
+            "Jahshaka texture table: vkAllocateDescriptorSets failed - the set keeps its last build");
+        return;
+    }
+    // ENTRY i = the master holding id i; an id with no pool (held, free) or no view is left unwritten: partially bound
+    std::vector<VkDescriptorImageInfo> images;
+    std::vector<uint32_t> at;
+    images.reserve(count);
+    at.reserve(count);
+    for (uint32_t id = 0u; id < count; ++id) {
+        Ogre::TextureGpu *master = table.masterAt(id);
+        const VkImageView view = master ? textureView(master, RayViewKind::Sampled) : VK_NULL_HANDLE;
+        if (!view) continue;
+        VkDescriptorImageInfo info{};
+        info.imageView = view;
+        info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        images.push_back(info);
+        at.push_back(id);
+    }
+    std::vector<VkWriteDescriptorSet> writes(images.size());
+    for (size_t i = 0; i < images.size(); ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = 0u;
+        writes[i].dstArrayElement = at[i];
+        writes[i].descriptorCount = 1u;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[i].pImageInfo = &images[i];
+    }
+    if (!writes.empty()) vkUpdateDescriptorSets(mVk, uint32_t(writes.size()), writes.data(), 0u, nullptr);
+    // THE OLD PAIR TO THE BIN: a command buffer of a frame still in flight may bind the old set
+    if (mTexTablePool) {
+        Retired r;
+        r.deadPool = mTexTablePool;
+        r.frame = frameNow();
+        mRetireBin.push_back(r);
+    }
+    mTexTablePool = pool;
+    mTexTableSet = set;
 }
 
 bool OgreEngine::bindlessLaw(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes) {
@@ -15003,6 +15132,8 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     // open used to start all five whether a view needed them or not (the other four start at their consumers' first
     // call: RayQueryTier::aheadReady)
     mRayTier->harvestAhead();
+    // THE SCENE TEXTURE TABLE's BINDLESS SET, current before the frame's ray jobs (PHOTON-S1 b)
+    if (mTextureTable) mRayTier->syncTextureTable(*mTextureTable);
     for (const auto &v : mViews) {
         OgreScene *vs = v ? v->ogreScene() : nullptr;
         if (!vs || !vs->rayTracingResolved() || std::find(drawn.begin(), drawn.end(), vs) == drawn.end()) continue;
@@ -15412,6 +15543,10 @@ RayQueryStatus OgreScene::rayQueryStatus() const {
     mEngine->mRayTier->reflectStatsInto(this, st);
     mEngine->mRayTier->hitStatsInto(this, st);
     mEngine->mRayTier->glassEscapeStatsInto(this, st);
+    if (const TextureTable *tt = mEngine->mTextureTable) {   // (PHOTON-S1 b: the set is the tier's, so with the tier)
+        st.textureArrays = tt->ids().liveCount();
+        st.textureArraysOutOfSet = tt->ids().outOfSetCount();
+    }
     return st;
 }
 

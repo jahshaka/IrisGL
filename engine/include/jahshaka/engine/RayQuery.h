@@ -26,6 +26,10 @@ struct RayQueryStatus {
     /// MoltenVK exposes neither, SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
     bool available = false;
     unsigned long long tierOpens = 0;   ///< the tier's opens this engine attempted (a failed one is latched: never > 1)
+    /// THE SCENE TEXTURE TABLE (PHOTON-S1 b): Ogre's texture pools holding a logical array id now (engine-wide), and
+    /// how many of them are past the bindless set's bound (out of the set: a reader treats them as not resident).
+    unsigned textureArrays = 0;
+    unsigned textureArraysOutOfSet = 0;
     /// Bottom-level structures held — one per unique (mesh, level) the traced
     /// set asks for: the near copies' levels and every mesh's coarsest.
     int  blasCount = 0;

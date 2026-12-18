@@ -18,6 +18,7 @@
 #include <OgreGpuProgram.h>
 #include "AtomPass.h"
 #include "HlmsAtom.h"
+#include "OgreTextureTable.h"   // the scene texture table, the texture manager's listener (PHOTON-S1 b)
 #include "RayPredicate.h"
 
 // The Vulkan render system and its device: the injected frame faults (raiseFrameFault), the OOM counters, the
@@ -4474,6 +4475,10 @@ void OgreEngine::teardown() {
     mInRecordFaultAttached = false;
     if (mRoot && mSplitPublishAttached) mRoot->removeFrameListener(mSplitPublish.get());
     mSplitPublishAttached = false;
+    // THE SCENE TEXTURE TABLE comes off the texture manager (Ogre's default listener back) before Root's teardown
+    // destroys the pools it would hear (PHOTON-S1 b); the ray tier that read it went above.
+    delete mTextureTable;
+    mTextureTable = nullptr;
     if (gProcessExit.load(std::memory_order_acquire)) {
         // THE EXIT-ONLY TEARDOWN (markProcessExit, ProcessExit.h, URGENT #102): everything above ran — the caches are on
         // disk and their writer joined — and Root, with the device and the instance, is left to the OS. Deleting it
@@ -4738,6 +4743,9 @@ void OgreEngine::ensureHlms() {
             if (threads > 0) tm->setMultiLoadPool(threads);
             mMultiLoadThreads = threads;
             mHostMultiLoadThreads = threads;
+            // THE SCENE TEXTURE TABLE (PHOTON-S1 b): the manager's listener from here, before any texture is pooled
+            // (Ogre's default slices kept: it IS the default listener), so every pool's creation is seen.
+            mTextureTable = new detail::TextureTable(tm);
         }
     }
     // THE WAIT'S NO-PROGRESS BUDGET. The default (8 s) is a member initialiser,

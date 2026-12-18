@@ -334,6 +334,8 @@ class OgreEngine;
 /// engine can hold one and the frame can call it; nothing else in this header
 /// knows what a VkAccelerationStructure is.
 class RayQueryTier;
+/// THE SCENE TEXTURE TABLE (PHOTON-S1 b; OgreTextureTable.h): Ogre's pools' logical array ids.
+class TextureTable;
 /// The device's facts the ray tier needs (RayPredicate.h; OgreEngine::deviceRayQuery measures them).
 struct RayDeviceFacts;
 /// True while the surface cache's capture workspace is executing. The one
@@ -9209,6 +9211,9 @@ public:
     bool mRayTierFailed = false;
     /// The tier's opens ATTEMPTED by this engine (RayQueryStatus::tierOpens): 1 on a device that traces, open or failed.
     unsigned long long mRayTierOpens = 0;
+    /// THE SCENE TEXTURE TABLE (PHOTON-S1 b): Ogre's texture manager's listener, made at the boot before any texture is
+    /// pooled and deleted before Root (~OgreEngine). RAW for the same reason as mRayTier: complete only where it is used.
+    TextureTable *mTextureTable = nullptr;
 
     // ---- VR state (all four RAW: the types are incomplete everywhere but
     //      OgreVrSession.cpp, and a unique_ptr would need them complete
