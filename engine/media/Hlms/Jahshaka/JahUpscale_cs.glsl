@@ -1,6 +1,29 @@
-// Jahshaka - THE SPATIAL UPSCALE (UPSCALER-U1; SPECS/team/architect/DESIGN-upscaler.md section 2). Ours: written from
-// the published description of a two-step spatial upscaler (an upsample, then a contrast-adaptive sharpen); no source
-// of anyone's is in this file.
+// Jahshaka - THE SPATIAL UPSCALE (UPSCALER-U1; SPECS/team/architect/DESIGN-upscaler.md section 2): a two-step spatial
+// upscaler (an upsample, then a contrast-adaptive sharpen).
+//
+// THIRD-PARTY CREDIT. Step 1, the edge-adaptive upsample, follows AMD FidelityFX Super Resolution 1.0 (FSR 1), its
+// Edge-Adaptive Spatial Upsampling (EASU, ffx_fsr1.h) closely: its 12-tap footprint and tap order, its tap diagram,
+// its per-tap weight function and that function's parameters, its direction and edge-strength analysis. It is used
+// under AMD's MIT licence, whose notice follows:
+//
+//   Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
+//
+//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+//   documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+//   the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+//   to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+//
+//   The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+//   the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+//   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+//   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//   IN THE SOFTWARE.
+//
+// Ours in step 1: the taps blended in LINEAR HDR radiance while the analysis reads the luma of the compressed range,
+// the input hygiene, the half-float rounding of the store, both eyes in one dispatch.
 //
 // WHERE IT RUNS. The 3D frame is drawn at the INTERNAL size (PostFxDesc::renderScale, a side); this kernel takes the
 // chain's last linear picture (the scene result, HDR, internal size) to the DISPLAY size, before bloom, the tonemap and
@@ -21,7 +44,7 @@
 // work and expand run in 32-bit floats between two half-float pictures, and the sharpen's result is clamped to its
 // five taps' LINEAR hull (step 2's law), the upsample's to its four nearest texels' (step 1's), so a uniform field is
 // a fixed point of both steps, exactly (the law L1).
-// ALPHA is carried, never invented: step 1 blends it with the colour's weights, step 2 keeps the centre's.
+// ALPHA is carried, never invented: step 1 blends it bilinearly from its four central texels, step 2 keeps the centre's.
 // BOTH STORES ROUND TO NEAREST FIRST (jahRoundHalf, the piece JahHalfRound): a half-float image store truncates on this
 // driver (DOCS/traps/engine/gi-feedback-cards-fp16.md), which would take half a step off every upscaled value.
 //
@@ -100,7 +123,7 @@ vec3 jahExpand( vec3 c )
 // picture sits at (x + 0.5) * inSize / outSize - 0.5 in texel-centre units of the input. Around it: the 4 x 4 block of
 // input texels less its corners (12 taps), the four central ones f (0, 0), g (1, 0), j (0, 1), k (1, 1) of the base.
 //
-// THE METHOD (the design's step 1, in our words):
+// THE METHOD (the design's step 1: FSR 1's EASU, the THIRD-PARTY CREDIT at the head of this file):
 //  1. At each central texel, from luma (g + (r + b) / 2 of the COMPRESSED colour: the method's analysis assumes [0, 1)),
 //     the gradient by central differences in x and in y, and an EDGE STRENGTH per axis: the central difference against
 //     the larger of its two one-sided differences - 1 on a clean step, 0 on a flat or a reversal (a thin line's peak is
@@ -109,14 +132,18 @@ vec3 jahExpand( vec3 c )
 //  3. The kernel rotated into that direction's frame; STRETCHED along the edge (by up to sqrt 2 when the edge is
 //     diagonal, the reach of the 4 x 4 footprint) and NARROWED across it, both in proportion to the strength.
 //  4. Each tap weighted by a polynomial stand-in for a windowed Lanczos-2: (25/16 (2/5 d2 - 1)^2 - 9/16) (lob d2 - 1)^2,
-//     d2 the tap's squared distance in the rotated, scaled frame, clipped at 1 / lob; lob from 1/2 (no negative lobe
-//     past the clip, a flat) down to 1/4 - 0.04 (the deepest lobe, a clean edge).
-//  5. The taps' LINEAR radiance blended with those weights and normalised by their sum (the partition of unity: a
-//     uniform field is a fixed point, the law L1; the light of the picture is resampled, never re-weighted by a
-//     tonemap: a blend in the compressed range moves an HDR edge's light - U1-c's premise, its bilinear's note). THE SUM
-//     IS ABOVE 0.82 at every position, direction and strength (spikes/upscaler-u1c/scripts/easu_weight_sweep.py), so the
-//     division is safe. Then CLAMPED to the least and greatest of the four central texels, channel by channel (the law
-//     L3: no ringing, no new extreme).
+//     d2 the tap's squared distance in the rotated, scaled frame, clipped at 1 / lob; lob from 1/2 (a flat) down to
+//     1/4 - 0.04 (a clean edge). THE WEIGHTS ARE NOT ALL NON-NEGATIVE: the first factor is below 0 for 1 < d2 < 4, so
+//     every tap with 1 < d2 < min(4, 1 / lob) carries a NEGATIVE weight (the lobe: shallow and short at lob 1/2, where
+//     1 / lob is 2; deepest and longest at a clean edge, 1 / lob up to 4.76); at the clip, and past it (d2 is clipped), the weight is 0.
+//  5. The taps' LINEAR radiance blended with those weights and normalised by their sum (the light of the picture is
+//     resampled, never re-weighted by a tonemap: a blend in the compressed range moves an HDR edge's light - U1-c's
+//     premise, its bilinear's note). THE SUM IS ABOVE 0.82 at every position, direction and strength
+//     (spikes/upscaler-u1c/scripts/easu_weight_sweep.py), so the division is safe. The negative lobe can ring the
+//     blend past its taps; so the result is CLAMPED to the least and greatest of the four central texels, channel by
+//     channel, which takes that ringing back (the law L3: no ringing, no new extreme). The clamp is also what makes the
+//     law L1 EXACT: a uniform field's four-texel hull is one value, so the output is that value bit for bit whatever
+//     float32 did to aC / aW (the normalisation alone holds it only up to rounding).
 // No local array: the 12 taps are written out (CODING_RULES 2).
 
 float jahLuma( vec3 c ) { return c.y + 0.5 * ( c.x + c.z ); }
