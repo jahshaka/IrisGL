@@ -475,6 +475,14 @@ struct GiQualityFacts {
     /// that is right in open and sealed scenes alike). The Studio tier table's
     /// field column is READ from here (worldmodes::photonDdgi).
     bool fieldDefault = true;
+    // ---- THE RENDER SCALE ROW (UPSCALER-U1 f) ----------------------------------
+    /// THE INTERNAL RESOLUTION a side (PostFxDesc::renderScale, 0.5-1: RenderScaleLaw.h): the 3D frame drawn at this
+    /// times the view's size and upscaled to it. The DESKTOP column is 1 at every tier (the desktop's frame is native);
+    /// the VR column is the scale a headset's eye pair draws at this tier (the mirror hands it to the eye pair's
+    /// description; vr.begin({renderScale}) is a session's measuring arm over it). THE ENGINE IS BUILT FOR THE NATIVE
+    /// PICTURE (PHOTON_REBUILD_SPEC § 9): every tier's VR value is 1 until the lead sets it from the measured frame
+    /// (spikes/upscaler-u1g/REPORT.md "THE OWNER's NUMBERS"); the frame-law rows read it, never a literal.
+    float renderScale = 1.0f;
 };
 
 /// THE TIER TABLE. Hand-edit this and every reader — engine and app — moves
@@ -583,6 +591,9 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         // ...and the GATHER IS THE DESKTOP'S ROW (GiGatherFacts: PHOTON-GA-VR's
         // arithmetic — cheaper per eye than the cone and field diffuse it removes
         // at every tier that has it, Epic's four times the probes included).
+        // ...and THE RENDER SCALE's VR column (renderScale above), Low, Medium, High, Epic: native at every tier.
+        static constexpr float kVrRenderScale[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        f.renderScale = kVrRenderScale[int(quality) & 3];
     }
     return f;
 }

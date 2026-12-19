@@ -490,6 +490,12 @@ struct VrConfig {
     /// process — the suite's mask-off control and the lane's own A/B — which is
     /// the same reason `overrideEyeWidth` is here.
     bool hiddenAreaMask = true;
+    /// THE HELD HEAD (UPSCALER-U1 f; the headset-size frame-law harness, tests/support/vr_frame_law.js): A MEASUREMENT
+    /// OPTION, never a user setting, like `hiddenAreaMask`. The eyes draw the views the runtime located on the session's
+    /// FIRST located frame for the whole session, so every frame of a measurement is one view (a simulated headset
+    /// wobbles and has no still mode, and three sessions saw three poses). It changes only WHICH POSE the eyes draw:
+    /// the frame's work, its pacing, the hands and the submitted layer's pose bookkeeping run as for any frame.
+    bool holdHead = false;
     /// DOES THIS SESSION BIND THE WEARER'S BARE HANDS (lane HANDS-SWITCH-1;
     /// the owner, 2026-09-18, joint: bare-hand work is deferred until the
     /// controllers are right, and hands-or-controllers is the AUTHOR'S choice
@@ -627,6 +633,8 @@ struct VrStatus {
     /// who is mid-stride — a locomotion rule that stopped dead on one skipped
     /// frame would stutter, and one that reset to the origin would teleport.
     bool               posesValid = false;
+    /// THE HELD HEAD (VrConfig::holdHead, a measurement): true while the eyes draw the first located views.
+    bool               headHeld = false;
     /// THE RIG'S ORIGIN, AS THE HOST LAST SET IT (Engine::setVrOrigin): the
     /// world position of the reference space's origin (the floor spot the
     /// wearer stands on, in STAGE) and its heading in DEGREES about +Y.

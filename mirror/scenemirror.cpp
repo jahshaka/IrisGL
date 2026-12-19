@@ -7649,6 +7649,10 @@ void SceneMirror::buildViewPostFx(FrameInputView &part, View *view, bool record,
             // ...AT THE DOCUMENT'S RESOLUTION (REFLECT-MODE-1): Auto the tier's, else the row's full (2) or half (1).
             const int resolution = qBound(0, mSource->reflectionResolution, 2);
             fx.ssr = !traced ? mSource->ssrMode : resolution == 1 ? 2 : resolution == 2 ? 1 : facts.reflectTrace;
+            // THE RENDER SCALE (UPSCALER-U1 f): the eye pair draws at its tier's VR column (GiQualityFacts::renderScale;
+            // a session's vr.begin({renderScale}) arm overrides it in the engine); every other view is native.
+            if (mTarget && mTarget->engine() && view == mTarget->engine()->vrView())
+                fx.renderScale = giQualityFacts(q, GiViewProfile::Vr).renderScale;
         }
         fx.ssrMarchPhase  = qBound(0, mSource->ssrMarch, 2);
         // Refraction "Auto" (the recommended default): the second scene pass and

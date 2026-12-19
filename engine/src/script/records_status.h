@@ -72,7 +72,7 @@ JAH_RECORD_COUNT(ViewFrames, 16);
 JAH_RECORD_COUNT(ViewFrames::ChainTarget, 4);
 JAH_RECORD_COUNT(PublishedEngineFrame, 33);
 JAH_RECORD_COUNT(FrameInputStatus, 23);
-JAH_RECORD_COUNT(VrStatus, 37);
+JAH_RECORD_COUNT(VrStatus, 38);
 JAH_RECORD_COUNT(VrPose, 3);
 JAH_RECORD_COUNT(VrHandState, 15);
 JAH_RECORD_COUNT(VrProfileName, 1);

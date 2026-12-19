@@ -1015,6 +1015,9 @@ private:
     bool        mDrewThisFrame = false;
     XrFrameState mFrameState{ XR_TYPE_FRAME_STATE };
     XrView      mViews[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
+    /// THE HELD HEAD (VrConfig::holdHead, a measurement): the first located views, drawn for the whole session.
+    XrView      mHeldViews[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
+    bool        mHeadHeld = false;
     XrCompositionLayerProjectionView mProjViews[2] = {};
 
     unsigned    mEyeWidth = 0, mEyeHeight = 0;
@@ -2929,6 +2932,12 @@ void VrSession::beginFrame() {
         return;
     }
     mSaidNoPose = false;
+    // THE HELD HEAD (VrConfig::holdHead, a MEASUREMENT): the first located views are kept and every later frame draws
+    // them - only the pose the eyes draw changes; the frame was waited, located and is begun as any other.
+    if (mConfig.holdHead) {
+        if (!mHeadHeld) { mHeldViews[0] = mViews[0]; mHeldViews[1] = mViews[1]; mHeadHeld = true; }
+        mViews[0] = mHeldViews[0]; mViews[1] = mHeldViews[1];
+    }
     mFramePoseSerial = ++mPoseSerial;   // THE POSE THIS FRAME DRAWS (ONE-FRAME-1: PublishedEngineFrame::poseSerial)
     mFrameDisplayTimeNs = (long long)mFrameState.predictedDisplayTime;
     // THE EYES COMPILE AS THEIR SCENE DOES (SHADER-SYSTEM-1 7.6): the host's view of this scene set its mode in this
@@ -3774,7 +3783,8 @@ VrStatus VrSession::status() const {
     s.headPosition = Vec3(mWorldHeadPos.x, mWorldHeadPos.y, mWorldHeadPos.z);
     s.headRotation = Quat(mWorldHeadRot.x, mWorldHeadRot.y, mWorldHeadRot.z, mWorldHeadRot.w);
     s.posesValid = mHavePose;
-    s.origin = Vec3(mOriginPos.x, mOriginPos.y, mOriginPos.z);
+    s.headHeld = mHeadHeld;
+    s.origin =Vec3(mOriginPos.x, mOriginPos.y, mOriginPos.z);
     s.originYaw = mOriginYawDeg;
     s.spaceChanges = mSpaceChanges;
     // THE HIDDEN-AREA MESH (HAM-1). `source` says where the shape came from and

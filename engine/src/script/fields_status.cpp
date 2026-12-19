@@ -1063,6 +1063,7 @@ const Table<VrStatus> &Record<VrStatus>::table()
         JAH_FIELD(VrStatus, headPosition),
         JAH_FIELD(VrStatus, headRotation),
         JAH_FIELD(VrStatus, posesValid),
+        JAH_FIELD(VrStatus, headHeld),
         JAH_FIELD(VrStatus, origin),
         JAH_FIELD(VrStatus, originYaw),
         JAH_FIELD(VrStatus, originSeq),
