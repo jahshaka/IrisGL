@@ -427,4 +427,20 @@ private:
     }
 };
 
+/// A MATERIAL's SURFACE as one derivation holds it (PHOTON-S1 c; Scene::materialTableParity): the ray tier's material
+/// table's row decoded, or the reference's own row (ReferenceTables, from PbrParams). `albedo` is the authored
+/// reflectance (the table's kD x pi, its transparency's alpha^2 undone), `f0` the dielectric F0 (the metallic
+/// workflow's constant 0.04), `specular` kS, the uv transform uv' = R (uv x scale) + bias with R = (cos, -sin; sin,
+/// cos). `baseMaps` bit k: base map k bound, in the order albedo, emissive, roughness, metalness, normal;
+/// `baseMapsInSet` (the table's only) bit k: its array is in the bindless set the ray tier binds.
+struct MaterialRowFields {
+    float albedo[3] = {}; float metalness = 0.0f;
+    float f0[3] = {}; float roughness = 0.0f;
+    float specular[3] = {}; float normalMapWeight = 0.0f;
+    float emissive[3] = {}; float alphaCutoff = 0.0f;
+    bool cutout = false;
+    float uvScale[2] = {}; float uvBias[2] = {}; float uvCos = 1.0f, uvSin = 0.0f;
+    unsigned baseMaps = 0u, baseMapsInSet = 0u;
+};
+
 }}  // namespace jahshaka::engine

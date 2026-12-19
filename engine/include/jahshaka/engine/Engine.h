@@ -1189,6 +1189,13 @@ public:
     /// out of range or the tier cannot trace (render one frame first).
     virtual bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) = 0;
 
+    /// THE MATERIAL TABLE's PARITY (PHOTON-S1 c, engine.material_table_parity): material `material` as the ray tier's
+    /// material table holds it - its row read back from the table's PUBLISHED buffer (the one the ray jobs read by device
+    /// address), decoded (MaterialTable.h) - and as the reference derives it on its own (ReferenceTables, from the
+    /// material's PbrParams). A TEST path: two independent derivations of one material. False (lastError) for an unknown
+    /// or non-PBS material, a closed tier, or a row not uploaded yet (render a frame first).
+    virtual bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) = 0;
+
     /// "This node is an EDITOR HELPER" (REFLECTIONS_ADOPTION_SPEC.md P1b): the
     /// ground grid, light icons, range wires, camera helpers — geometry the
     /// user must see in the viewport and a reflection probe must never capture.

@@ -19,6 +19,7 @@
 #include "AtomPass.h"
 #include "HlmsAtom.h"
 #include "OgreTextureTable.h"   // the scene texture table, the texture manager's listener (PHOTON-S1 b)
+#include "OgreMaterialTable.h"  // the material table, PBS's datablocks' rows (PHOTON-S1 c)
 #include "RayPredicate.h"
 
 // The Vulkan render system and its device: the injected frame faults (raiseFrameFault), the OOM counters, the
@@ -4476,7 +4477,15 @@ void OgreEngine::teardown() {
     if (mRoot && mSplitPublishAttached) mRoot->removeFrameListener(mSplitPublish.get());
     mSplitPublishAttached = false;
     // THE SCENE TEXTURE TABLE comes off the texture manager (Ogre's default listener back) before Root's teardown
-    // destroys the pools it would hear (PHOTON-S1 b); the ray tier that read it went above.
+    // destroys the pools it would hear (PHOTON-S1 b); the ray tier that read it went above. THE MATERIAL TABLE first
+    // (PHOTON-S1 c): PBS stops writing it, then it goes - it names the texture table.
+    if (mMaterialTable) {
+        if (mRoot && mRoot->getHlmsManager())
+            if (auto *pbs = static_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS)))
+                pbs->setMaterialTable(nullptr);
+        delete mMaterialTable;
+        mMaterialTable = nullptr;
+    }
     delete mTextureTable;
     mTextureTable = nullptr;
     if (gProcessExit.load(std::memory_order_acquire)) {
@@ -4748,6 +4757,10 @@ void OgreEngine::ensureHlms() {
             mTextureTable = new detail::TextureTable(tm);
         }
     }
+    // THE MATERIAL TABLE (PHOTON-S1 c): PBS's datablocks write their rows from their next upload on (every datablock is
+    // uploaded at least once, at its slot's request, after this: none is drawn yet).
+    mMaterialTable = new detail::MaterialTable(mTextureTable);
+    static_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS))->setMaterialTable(mMaterialTable);
     // THE WAIT'S NO-PROGRESS BUDGET. The default (8 s) is a member initialiser,
     // not set here, so that a frame rendered before this point still waits; what
     // happens HERE is the env override, read once, beside the pool it belongs

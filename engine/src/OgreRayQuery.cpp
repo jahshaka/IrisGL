@@ -72,6 +72,7 @@
 #include "RayQueryViewCache.h"   // the views of Ogre textures, cached per texture (GATHER-HANG-1)
 #include "RayInputGuard.h"       // a job with a null input view refuses its dispatch, said once (GATHER-HANG-1)
 #include "OgreTextureTable.h"    // the scene texture table: the bindless set's arrays (PHOTON-S1 b)
+#include "OgreMaterialTable.h"   // the material table: its rows' buffer (PHOTON-S1 c)
 #include "GpuCheckpoints.h"
 #include "SceneLightList.h"
 #include "photon/voxel/PhotonVoxelMaterial.h"
@@ -575,6 +576,12 @@ public:
     /// set are made and written, and the old pair goes to the bin (destroyed after the frames in flight: a command buffer
     /// of an earlier frame may still bind it). The table is told the set's bound (its out-of-set count).
     void syncTextureTable(TextureTable &table);
+    /// THE MATERIAL TABLE's BUFFER (PHOTON-S1 c; OgreMaterialTable.h): the rows copied, when the table's serial moved, into
+    /// a ring slot no frame in flight reads (the hit table's rule, updateHitTable), a host-written buffer the ray jobs read
+    /// by device address. Called once a frame before the frame's ray jobs; nothing when the table did not move.
+    void syncMaterialTable(const MaterialTable &table);
+    /// The published slot's row `row` (rayMaterialRow): false when nothing is published or the row is past it.
+    bool publishedMaterialRow(uint32_t row, MaterialTableRow &out) const;
     /// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; rq_reference.comp): one dispatch of a batch's paths over the scene's own
     /// TLAS, the reference's tables and the raster's geometry rows - Scene::reference's (OgreRayQueryReference.cpp),
     /// blocking: a tool and a test, never a frame. Its pipeline is made at its first call (no build set, no boot cost).
@@ -1265,13 +1272,21 @@ private:
     /// every reader's pipeline layout is built against this set layout (it cannot grow with the table) - min(65536,
     /// maxPerStageDescriptorSampledImages / 2): the other half of the stage's sampled images is the readers' own sets'; a
     /// small-limit device (MoltenVK, a WebGPU-class limit) gets its own smaller bound by the same formula (the lead's
-    /// ruling, PHOTON-S1 b). An id at or past it is out of the set (TextureTableIds::inSet, counted).
+    /// ruling, PHOTON-S1 b). An id at or past it is out of the set (TextureTableIds::inBound, counted); an id is IN the
+    /// set only when the last build wrote it (TextureTableIds::inSet, told by syncTextureTable: PHOTON-S1 c).
     uint32_t mTexTableBound = 0u;
     VkDescriptorSetLayout mTexTableLayout = VK_NULL_HANDLE;
     VkDescriptorPool mTexTablePool = VK_NULL_HANDLE;
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
     uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
     bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
+    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last read at (0 never), the one
+    /// published, its rows and the table's serial it holds.
+    RawBuffer mMatRing[kFramesInFlight];
+    uint32_t mMatUntil[kFramesInFlight] = {};
+    int mMatSlot = -1;
+    uint32_t mMatRows = 0u;
+    uint64_t mMatSerial = 0u;
     void retire(RawBuffer &b);
     void retire(VkAccelerationStructureKHR &as, RawBuffer &storage);
     void retireImage(ReflectImage &img);
@@ -3494,6 +3509,11 @@ void RayQueryTier::close() {
     if (mTexTableLayout) vkDestroyDescriptorSetLayout(mVk, mTexTableLayout, nullptr);
     mTexTablePool = VK_NULL_HANDLE; mTexTableSet = VK_NULL_HANDLE; mTexTableLayout = VK_NULL_HANDLE;
     mTexTableGeneration = ~uint64_t(0);
+    // THE MATERIAL TABLE's RING (PHOTON-S1 c)
+    for (unsigned r = 0; r < kFramesInFlight; ++r) { dropBuffer(mMatRing[r]); mMatUntil[r] = 0u; }
+    mMatSlot = -1;
+    mMatRows = 0u;
+    mMatSerial = 0u;
     // THE HIT WRITE-BACK'S POOL, after the bin's sets that name it are freed.
     if (mCompPool) vkDestroyDescriptorPool(mVk, mCompPool, nullptr);
     if (mCompPipeline) vkDestroyPipeline(mVk, mCompPipeline, nullptr);
@@ -6820,6 +6840,8 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
         writes[i].pImageInfo = &images[i];
     }
     if (!writes.empty()) vkUpdateDescriptorSets(mVk, uint32_t(writes.size()), writes.data(), 0u, nullptr);
+    // WHAT THIS SET WROTE is what a reader may name (TextureTableIds law 4': in the set = written in the set it binds)
+    ids.setBuilt(at);
     // THE OLD PAIR TO THE BIN: a command buffer of a frame still in flight may bind the old set
     if (mTexTablePool) {
         Retired r;
@@ -6829,6 +6851,54 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     }
     mTexTablePool = pool;
     mTexTableSet = set;
+}
+
+void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
+    const uint32_t now = frameNow();
+    const std::vector<MaterialTableRow> &rows = table.rows();
+    if ((mMatSlot >= 0 && table.serial() == mMatSerial) || rows.empty()) {
+        if (mMatSlot >= 0) mMatUntil[mMatSlot] = now;   // (still the one this frame reads)
+        return;
+    }
+    // A SLOT NO FRAME IN FLIGHT CAN READ: its last reader u retired once now - u >= framesInFlight() (updateHitTable's
+    // rule, decision 14.7); two writes inside one frame's window take a fresh buffer, the old one retired behind the fence
+    int pick = -1;
+    for (unsigned r = 0; r < kFramesInFlight && pick < 0; ++r)
+        if (int(r) != mMatSlot && (mMatUntil[r] == 0u || now - mMatUntil[r] >= framesInFlight())) pick = int(r);
+    if (pick < 0) {
+        pick = (mMatSlot + 1) % int(kFramesInFlight);
+        retire(mMatRing[pick]);
+    }
+    RawBuffer &buf = mMatRing[pick];
+    const VkDeviceSize bytes = VkDeviceSize(rows.size()) * sizeof(MaterialTableRow);
+    if (!buf.buffer || buf.size < bytes) {
+        retire(buf);
+        VkDeviceSize cap = 64u * sizeof(MaterialTableRow);
+        while (cap < bytes) cap *= 2u;
+        std::string err;
+        if (!makeBuffer(cap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true, buf, err)) {
+            Ogre::LogManager::getSingleton().logMessage("rayquery: the material table: " + err);
+            return;   // (the published slot stays; the next frame tries again: the serial did not move to it)
+        }
+    }
+    std::memcpy(buf.mapped, rows.data(), size_t(bytes));
+    // THE LEAVING SLOT's last reader is the previous frame (this frame's jobs read the new one)
+    if (mMatSlot >= 0) mMatUntil[mMatSlot] = now ? now - 1u : 0u;
+    mMatSlot = pick;
+    mMatUntil[pick] = now;
+    mMatRows = uint32_t(rows.size());
+    mMatSerial = table.serial();
+}
+
+bool RayQueryTier::publishedMaterialRow(uint32_t row, MaterialTableRow &out) const {
+    if (mMatSlot < 0 || row >= mMatRows || !mMatRing[mMatSlot].mapped) return false;
+    std::memcpy(&out, static_cast<const char *>(mMatRing[mMatSlot].mapped) + size_t(row) * sizeof(MaterialTableRow),
+                sizeof out);
+    return true;
+}
+
+bool rayMaterialRow(const RayQueryTier *tier, uint32_t row, MaterialTableRow &out) {
+    return tier && tier->publishedMaterialRow(row, out);
 }
 
 bool OgreEngine::bindlessLaw(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes) {
@@ -15142,6 +15212,8 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     mRayTier->harvestAhead();
     // THE SCENE TEXTURE TABLE's BINDLESS SET, current before the frame's ray jobs (PHOTON-S1 b)
     if (mTextureTable) mRayTier->syncTextureTable(*mTextureTable);
+    // ...AND THE MATERIAL TABLE's BUFFER, when a datablock's upload moved it (PHOTON-S1 c)
+    if (mMaterialTable) mRayTier->syncMaterialTable(*mMaterialTable);
     for (const auto &v : mViews) {
         OgreScene *vs = v ? v->ogreScene() : nullptr;
         if (!vs || !vs->rayTracingResolved() || std::find(drawn.begin(), drawn.end(), vs) == drawn.end()) continue;

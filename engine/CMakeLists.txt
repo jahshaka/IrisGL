@@ -35,6 +35,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ComputeRecord.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreTextureCache.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreTextureTable.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreMaterialTable.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreLogBridge.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreOverlayHud.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreClips.cpp

@@ -13,9 +13,14 @@
 //       (OgreVulkanVaoManager.cpp flushGpuDelayedBlocks, `( frameCount - frameIdx ) >= mDynamicBufferMultiplier`).
 //       Unsigned arithmetic: the frame counter wraps, the elapsed count is right while the gap is small.
 //   (3) REUSE: a new pool takes the SMALLEST id whose hold has passed (the set stays dense), else the next new id.
-//   (4) THE SET's BOUND: the backend's set holds ids [0, bound) (the ray tier's, the lead's ruling for PHOTON-S1 b: a
-//       variable-count binding's layout has a fixed upper bound); an id at or past it is NOT IN THE SET - a reader treats
-//       it as not resident - and the live ids out of the set are COUNTED (RayQueryStatus::textureArraysOutOfSet).
+//   (4) THE SET's BOUND: the backend's set can hold ids [0, bound) (the ray tier's, the lead's ruling for PHOTON-S1 b: a
+//       variable-count binding's layout has a fixed upper bound); the live ids at or past it are COUNTED
+//       (RayQueryStatus::textureArraysOutOfSet).
+//   (4') IN THE SET = WRITTEN IN THE SET THE READER BINDS (the lead's ruling for PHOTON-S1 c, from (b)'s final read): an
+//       id is in the set only when the backend's LAST BUILT set wrote its descriptor (below that set's variable count, its
+//       master given a view) and its pool still lives - never by `id < bound` alone. A pool created after the build (its
+//       id past the built count, or a free id the build left unwritten), a master with no view and a destroyed pool are
+//       NOT in the set; a reader's input guard refuses them (treats the map as not resident).
 //   (5) THE GENERATION moves on every create and destroy: the backend rebuilds its set when it moved.
 // Ogre's pools never grow at this pin (OgreTextureGpuManager.cpp `TODO_grow_pool`): a full pool means a new pool, so a
 // growth is a create. No Ogre or Vulkan type here: a pool is its master's address (TextureTable, OgreTextureTable.cpp,
@@ -67,6 +72,7 @@ public:
         mIdOf.erase(it);
         mPoolAt[id] = nullptr;
         mFreedAt[id] = frame;
+        if (id < mWritten.size()) mWritten[id] = 0u;   // law 4': a destroyed pool is no longer in the set
         ++mGeneration;
     }
 
@@ -89,16 +95,25 @@ public:
     /// The pools the table holds now.
     uint32_t liveCount() const { return uint32_t(mIdOf.size()); }
 
-    /// Law 4: the backend's set holds ids [0, bound).
+    /// Law 4: the backend's set can hold ids [0, bound).
     void setSetBound(uint32_t bound) { mBound = bound; }
     uint32_t setBound() const { return mBound; }
-    bool inSet(uint32_t id) const { return id < mBound; }
+    bool inBound(uint32_t id) const { return id < mBound; }
     /// The live ids the set cannot hold (law 4's count).
     uint32_t outOfSetCount() const {
         uint32_t n = 0u;
-        for (const auto &kv : mIdOf) n += inSet(kv.second) ? 0u : 1u;
+        for (const auto &kv : mIdOf) n += inBound(kv.second) ? 0u : 1u;
         return n;
     }
+    /// Law 4': the backend built its set and wrote exactly the descriptors of `written` (each an id); the set before it
+    /// is forgotten.
+    void setBuilt(const std::vector<uint32_t> &written) {
+        mWritten.assign(mPoolAt.size(), 0u);
+        for (const uint32_t id : written)
+            if (id < mWritten.size()) mWritten[id] = 1u;
+    }
+    /// Law 4': written in the set the reader binds (the last build) and its pool alive.
+    bool inSet(uint32_t id) const { return id < mWritten.size() && mWritten[id] != 0u; }
 
     /// Law 5: moves on every create and destroy.
     uint64_t generation() const { return mGeneration; }
@@ -109,6 +124,7 @@ private:
     uint64_t mGeneration = 0u;
     std::vector<const void *> mPoolAt;   // per id: its pool; null once its pool went (held, then free)
     std::vector<uint32_t> mFreedAt;      // per id: the frame its pool went
+    std::vector<uint8_t> mWritten;       // per id: 1 when the last built set wrote it and its pool lives (law 4')
     std::unordered_map<const void *, uint32_t> mIdOf;
 };
 

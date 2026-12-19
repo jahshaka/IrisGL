@@ -336,6 +336,8 @@ class OgreEngine;
 class RayQueryTier;
 /// THE SCENE TEXTURE TABLE (PHOTON-S1 b; OgreTextureTable.h): Ogre's pools' logical array ids.
 class TextureTable;
+/// THE MATERIAL TABLE (PHOTON-S1 c; OgreMaterialTable.h): one row a PBS material word.
+class MaterialTable;
 /// The device's facts the ray tier needs (RayPredicate.h; OgreEngine::deviceRayQuery measures them).
 struct RayDeviceFacts;
 /// True while the surface cache's capture workspace is executing. The one
@@ -4226,7 +4228,17 @@ public:
         for (Ogre::ConstBufferPoolUser *u : mDirtyUsers)
             f(static_cast<const Ogre::HlmsPbsDatablock *>(u));
     }
+    /// THE MATERIAL TABLE (PHOTON-S1 c; OgreMaterialTable.h): every datablock this Hlms makes writes its row there at
+    /// its upload while a table is set (OgreEngine's, set at the boot and taken off before it dies).
+    void setMaterialTable(MaterialTable *table) { mMaterialTable = table; }
+    MaterialTable *materialTable() const { return mMaterialTable; }
+    /// The rows a const-buffer pool holds (ConstBufferPool's protected count): a word's row (materialRowOf).
+    uint32_t slotsPerPool() const { return mSlotsPerPool; }
 protected:
+    /// ...every datablock a TablePbsDatablock (OgreMaterialTable.cpp)
+    Ogre::HlmsDatablock *createDatablockImpl(Ogre::IdString datablockName, const Ogre::HlmsMacroblock *macroblock,
+                                             const Ogre::HlmsBlendblock *blendblock,
+                                             const Ogre::HlmsParamVec &paramVec) override;
     /// HASH TIME (PHOTON-SCENE-SWITCH-2): HlmsPbs reads the planar pointer here
     /// per renderable, outside any pass (OgreHlmsPbs.cpp:1081-1084) — so the
     /// renderable's OWN scene's PlanarReflections is bound for the call and the
@@ -4248,6 +4260,7 @@ public:
 private:
     std::vector<HashNote> mHashNotes;
     bool mHashNotesOverflow = false;
+    MaterialTable *mMaterialTable = nullptr;
 };
 
 /// Returns an index buffer that belongs to no VAO to the VaoManager that made it
@@ -5184,6 +5197,7 @@ public:
     bool traceRays(const std::vector<float> &rays, std::vector<float> &hits) override;
     /// THE REFERENCE (PHOTON-REBUILD S0 a3): defined in OgreRayQueryReference.cpp.
     bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) override;
+    bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) override;
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message
         JAH_HOST_CALL("Scene::refreshGiLighting"); return mPhoton.refreshGiLighting(); }
@@ -9215,6 +9229,9 @@ public:
     /// THE SCENE TEXTURE TABLE (PHOTON-S1 b): Ogre's texture manager's listener, made at the boot before any texture is
     /// pooled and deleted before Root (~OgreEngine). RAW for the same reason as mRayTier: complete only where it is used.
     TextureTable *mTextureTable = nullptr;
+    /// THE MATERIAL TABLE (PHOTON-S1 c; OgreMaterialTable.h): ScenePbs's datablocks' rows, made beside the texture table
+    /// and deleted before it (RAW: the same rule).
+    MaterialTable *mMaterialTable = nullptr;
 
     // ---- VR state (all four RAW: the types are incomplete everywhere but
     //      OgreVrSession.cpp, and a unique_ptr would need them complete

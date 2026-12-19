@@ -41,6 +41,7 @@ enum class PbrAlphaMode;
 enum class ShadingModel;
 enum class FaceCull;
 struct PbrParams;
+struct MaterialRowFields;
 struct BillboardInstance;
 enum class BillboardLayer;
 enum class ParticleEmitterShape;
