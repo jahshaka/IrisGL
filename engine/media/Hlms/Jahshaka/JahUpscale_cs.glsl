@@ -6,7 +6,9 @@
 //    footprint and tap order, its tap diagram, its per-tap weight function and that function's parameters, its
 //    direction and edge-strength analysis, its clamp to the four central texels;
 //  - step 2, the sharpen, follows FSR 1's Robust Contrast-Adaptive Sharpening (RCAS): its five-tap cross, its two
-//    limits on the negative lobe, the lobe's floor of -3/16 and the default strength 2^-0.2.
+//    limits on the negative lobe, the lobe's floor of -3/16 and the default strength 2^-0.2;
+//  - the range both steps reason in follows FSR 1's Simple Reversible Tone-Mapper (SRTM, FsrSrtmF / FsrSrtmInvF):
+//    jahCompress is FsrSrtmF, c / (1 + max(r, g, b)), and jahExpand is FsrSrtmInvF, c / (1 - max(r, g, b)).
 // They are used under AMD's MIT licence, whose notice follows:
 //
 //   Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
@@ -25,10 +27,9 @@
 //   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 //   IN THE SOFTWARE.
 //
-// OURS, added to FSR 1: step 1's taps blended in LINEAR HDR radiance (its analysis on the luma of the compressed
-// range); step 2's reversible compressed range around HDR input and its clamp to the five taps' LINEAR hull (the
-// ADDENDUM's law); the laws L1-L4 and the rows that hold them; the input hygiene; the half-float rounding of both
-// stores; both eyes in one dispatch; the measuring arm upscale.sharpen.
+// OURS, added to FSR 1: step 1's taps blended in LINEAR HDR radiance (its analysis on the luma of the SRTM range);
+// step 2's clamp to the five taps' LINEAR hull (the ADDENDUM's law); the laws L1-L4 and the rows that hold them; the
+// input hygiene; the half-float rounding of both stores; both eyes in one dispatch; the measuring arm upscale.sharpen.
 //
 // WHERE IT RUNS. The 3D frame is drawn at the INTERNAL size (PostFxDesc::renderScale, a side); this kernel takes the
 // chain's last linear picture (the scene result, HDR, internal size) to the DISPLAY size, before bloom, the tonemap and
@@ -41,7 +42,8 @@
 // are based on the output UAV, whose depth is its layer count) and each eye is a whole picture of its own.
 //
 // THE RANGE. The sharpen's limit reasons about values in [0, 1); the picture here is linear HDR (before the tonemap). So
-// the sharpen takes its taps into a REVERSIBLE compressed range, c' = c / (1 + max(r, g, b)), works there and expands
+// the sharpen takes its taps into a REVERSIBLE compressed range (FSR 1's SRTM, the credit above),
+// c' = c / (1 + max(r, g, b)), works there and expands
 // its result back by c = c' / (1 - max(r', g', b')): an exact pair of inverses (max(c') = m / (1 + m) when max(c) = m,
 // so 1 - max(c') = 1 / (1 + m)). The upsample works in linear radiance (its note).
 // Both stored pictures are LINEAR radiance (RGBA16F): the intermediate is never held in the compressed range, whose
@@ -115,11 +117,17 @@ vec3 jahCompress( vec3 c )
 	return c / ( 1.0 + max( c.x, max( c.y, c.z ) ) );
 }
 
-// Back from the compressed range. max(c') < 1 by construction (c <= 65504 gives max(c') <= 65504 / 65505; in float32
-// that bound expands to 65535, finite: step 2's hull clamp brings it back inside [0, 65504]).
+// Back from the compressed range: FsrSrtmInvF, its denominator floored so c' = 1 (a rounding step at the top) stays
+// finite. AMD's floor is 1/32768, which caps the output at 32768 c' (safe for FP16 in their use); our picture runs to the
+// half float's 65504, and that floor would cut a highlight above 32768 by up to half (a 65504 pixel beside 100 read
+// 32767.5: spikes/upscaler-u1f/trial/floor_trial.txt). Ours is 1 / (1 + 65504), the least 1 - max(c') a hygienic tap
+// can give (max(c') <= 65504 / 65505): it binds only at the top tap's own float32 rounding (65505 c' = 65504 there)
+// and caps c' = 1 at 65505, which step 2's hull clamp brings back inside [0, 65504]. The row source.upscale_srtm_inverse
+// evaluates this function's text at c' = 1 and on the round trip.
+const float c_srtmFloor = 1.0 / ( 1.0 + c_halfMax );
 vec3 jahExpand( vec3 c )
 {
-	return c / ( 1.0 - max( c.x, max( c.y, c.z ) ) );
+	return c / max( c_srtmFloor, 1.0 - max( c.x, max( c.y, c.z ) ) );
 }
 
 @property( !upscale_sharpen )
@@ -265,7 +273,7 @@ void main()
 // pixel that is its cross's extreme always leaves the hull (e = mx, the four's sum < 4 mx, w < 0: out > mx), so the clamp
 // makes the sharpen a no-op at extremes and steepens only the ramp's pixels - the de-blurring of an upsampled edge.
 // THE CONSTANT LAW, EXACT: a uniform field's hull is [e, e], so the output is e bit for bit whatever the float32 path
-// did (the compress / expand pair drifts more than a half step above ~11750 and can round to +Inf from ~65184 on).
+// did (the compress / expand pair drifts more than a half step above ~11750).
 // THE RANGE LAW, EXACT: every tap is in [0, 65504] (INPUT HYGIENE), so the output is.
 const float c_sharpness = 0.87055056;   // 2^-0.2
 const float c_lobeFloor = -0.1875;      // -3 / 16
@@ -306,8 +314,7 @@ void main()
 	const float w = clamp( max( lim.x, max( lim.y, lim.z ) ), c_lobeFloor, 0.0 ) * c_sharpness * sharpness;
 
 	const vec3 s = ( e + w * ( b + d + f + h ) ) / ( 1.0 + 4.0 * w );
-	// (s lies inside [0, 1) by the limit; this clamp keeps a rounding step from reaching 1, so the expansion is finite)
-	const vec3 sc = clamp( s, vec3( 0.0 ), vec3( c_halfMax / ( 1.0 + c_halfMax ) ) );
-	jahDstStore( p, vec4( jahRoundHalf( clamp( jahExpand( sc ), hullMin, hullMax ) ), e4.w ) );
+	// (s lies inside [0, 1) by the limit; a rounding step that reaches 1 is jahExpand's floor's, so the expansion is finite)
+	jahDstStore( p, vec4( jahRoundHalf( clamp( jahExpand( max( s, vec3( 0.0 ) ) ), hullMin, hullMax ) ), e4.w ) );
 }
 @end
