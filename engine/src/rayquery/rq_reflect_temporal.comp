@@ -36,6 +36,9 @@
 //   DELETED with the old pass: the distrust of an arriving mover's hit, the two-miss departure, a moving reflector's
 //   1/8 floor (the clamp and the confidence and MaxFrames 12 cover them - Lumen has none), and the moving hit's
 //   reflected-image history with its mover age (rq_reflect.comp).
+//   THE PUBLISHED ERROR (PHOTON-S2 (a)): every texel the moving rule stores is counted for its view, and a texel AT ITS
+//   CAP adds its mean's standard error (jah_reflect_ema.glsl: v / ( 2 ( N - 1 ) ), unbiased) in display codes - the
+//   view's worst, its 99th percentile and its capped count (RayQueryStatus::reflectErrors).
 //
 // AT REST (the settle rebuild, sub-steps A and C): ONE ACCUMULATOR a texel, seeded from the moving history and
 // windowed (jah_reflect_rest.glsl), converging until the stop's law settles or caps it (main(), "AT REST"). A RESUMING
@@ -97,6 +100,8 @@ float gExposure = 1.0;
 layout( std430, set = 0, binding = 28 ) buffer JahHitBuf { uint jahHitBuf[]; };
 #include "jah_reflect_state.glsl"
 #include "jah_reflect_draw.glsl"
+/// the history's count, its variance's fold and its mean's published error (PHOTON-S2 (a))
+#include "jah_reflect_ema.glsl"
 
 /// The box's half-extent in standard deviations (Lumen's r.Lumen.Reflections.Temporal.NeighborhoodClampScale, 1).
 const float kClampSigma = 1.0;
@@ -247,11 +252,41 @@ int jahPickSlotT( ivec2 tc )
 	const ivec2 px = ivec2( int( w & 4095u ), int( ( w >> 12u ) & 4095u ) );
 	return all( equal( px / scale, tc ) ) ? int( ( w >> 24u ) & 63u ) : -1;
 }
+/// THE VIEW's PUBLISHED ERROR (binding 62, OgreRayQuery.cpp kReflectErrorBinding; PHOTON-S2 (a)): the texels this pass
+/// stored a moving history in, both eyes of the dispatch - [0] their count, [1] those AT THEIR CAP (the count N at the
+/// lobe's MaxFrames), [2] the largest standard error of a capped texel's mean (jah_reflect_ema.glsl jahReflectSe2, in
+/// DISPLAY CODES at the texel's mean, a float's bits: positive floats order as their bits), [3] unused, then
+/// kErrorBuckets counts of the capped texels by their SE: bucket 0 an SE of exactly 0 (a deterministic lobe), bucket k
+/// the float bits' [21:30] (exponent and two mantissa bits: a quarter of an octave, within 25 % above) less
+/// kErrorBucketBase, plus one, clamped - the host's 99th percentile is its bucket's top edge. Zeroed by the host before
+/// the dispatch and copied to its ring after (RayQueryStatus::reflectErrors). A group sums in shared memory and adds its
+/// non-zero words once (the global atomics a group: at most 3 + the buckets it touched).
+layout( std430, set = 0, binding = 62 ) buffer JahReflectError { uint jahReflectError[]; };
+const int kErrorBuckets = 128;
+const int kErrorBucketBase = 459;   // (2^-12 codes' bits >> 21 is 460: bucket 1 from there, 127 from 1.5 x 2^19 up)
+const uint kErrorHeadWords = 4u;
+shared uint sErrTexels, sErrCapped, sErrWorst;
+shared uint sErrHist[kErrorBuckets];
 /// THE STORE: the mean (linear) and its luma's variance into this half, the count and the throw in the state - and, for
 /// a texel RESUMING at rest, into the frozen half too (H = M: its rest restarts from here). The instrument takes the
-/// mean's standard error, sqrt( variance / count ), in display codes (0 with no count).
-void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool resumed, JahReflectState st )
+/// mean's standard error, sqrt( variance / count ), in display codes (0 with no count). THE VIEW's ERROR counts the
+/// texel, and at its cap `capFrames` (the lobe's MaxFrames) its mean's standard error (jahReflectSe2) in display codes.
+void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool resumed, JahReflectState st,
+				float capFrames )
 {
+	atomicAdd( sErrTexels, 1u );
+	if( count >= capFrames )
+	{
+		const float lD = jahDenoiseLuma( meanD );
+		const float seD = sqrt( jahReflectSe2( max( var, 0.0 ), count ) );
+		const float se = jahDisplayCodes( jahDenoiseLuma( jahFromDenoise( max( meanD, vec3( 0.0 ) ) ) ),
+										  seD * jahDenoiseSlopeAt( lD ) );
+		const uint bits = floatBitsToUint( finite1( se ) ? min( se, 1e30 ) : 1e30 );
+		atomicAdd( sErrCapped, 1u );
+		atomicMax( sErrWorst, bits );
+		const int b = se > 0.0 ? clamp( int( bits >> 21u ) - kErrorBucketBase, 1, kErrorBuckets - 1 ) : 0;
+		atomicAdd( sErrHist[b], 1u );
+	}
 	{
 		const uint i = ( uint( gEye ) * uint( p.resolution.y ) + uint( tc.y ) ) * uint( p.resolution.x ) + uint( tc.x );
 		if( i < uint( movingSe.length() ) )
@@ -278,7 +313,8 @@ void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool r
 	}
 }
 
-void main()
+/// ONE TEXEL's temporal step (main's): every invocation reaches its tile's barrier before any return.
+void temporalTexel()
 {
 	const ivec2 traceRes = ivec2( p.resolution.xy );
 	const ivec2 tc = ivec2( gl_GlobalInvocationID.xy );
@@ -535,7 +571,7 @@ void main()
 			imageStore( stateCur, ivec3( tc, gEye ), uvec4( jahStatePack( st ), 0u, 0u ) );
 			return;
 		}
-		storeMean( tc, hs.d, hs.var, hs.n, hs.hitT, resumed, st );
+		storeMean( tc, hs.d, hs.var, hs.n, hs.hitT, resumed, st, maxFrames );
 		return;
 	}
 	// ---- THE BOX: the 21 resolved taps (Lumen's GetNeighborhood: the centre always, the neighbours by validity) ----
@@ -563,7 +599,7 @@ void main()
 	{
 		// NO HISTORY (a disocclusion, a new surface, a first frame): the current answer, N = 0 (Lumen's) - the spatial
 		// filter widens over it.
-		storeMean( tc, curD, 0.0, 0.0, resolved.w, resumed, st );
+		storeMean( tc, curD, 0.0, 0.0, resolved.w, resumed, st, maxFrames );
 		return;
 	}
 	// ---- THE PICK, THE CLAMP AND THE CONFIDENCE (Lumen's step 5) ----
@@ -584,17 +620,46 @@ void main()
 	// the centre ray every frame takes its ray as it does live (the old radiance is wrong at the new pose).
 	if( p.rest.x > 0.5 && maxFrames > 1.0 )
 	{
-		storeMean( tc, jahFromYCoCg( hY ), histVar, histN, histT, resumed, st );
+		storeMean( tc, jahFromYCoCg( hY ), histVar, histN, histT, resumed, st, maxFrames );
 		return;
 	}
 	float confidence = clamp( 1.0 - length( abs( hYc - hY ) / max( extent, vec3( kExtentFloor ) ) ), 0.0, 1.0 );
 	confidence = 0.75 * confidence + 0.25;
-	const float frames = min( histN * confidence + 1.0, maxFrames );
+	const float frames = jahReflectFrames( histN, confidence, maxFrames );
 	const float blend = 1.0 / frames;
 	// THE VARIANCE'S UPDATE, centred (the exponential mean's exact identity: with the mean m' = m + b ( x - m ), the
-	// variance s'^2 = ( 1 - b ) ( s^2 + b ( x - m )^2 ) - about the history's kept mean, the clamped one)
+	// variance s'^2 = ( 1 - b ) ( s^2 + b ( x - m )^2 ) - about the history's kept mean, the clamped one;
+	// jah_reflect_ema.glsl, engine.ema_se_law's recurrence)
 	const float lKept = jahDenoiseLuma( jahFromYCoCg( hYc ) );
-	storeMean( tc, mix( jahFromYCoCg( hYc ), curD, blend ),
-			   ( 1.0 - blend ) * ( histVar + blend * ( curLuma - lKept ) * ( curLuma - lKept ) ), frames,
-			   mix( histT, resolved.w, blend ), resumed, st );
+	storeMean( tc, mix( jahFromYCoCg( hYc ), curD, blend ), jahReflectVarFold( histVar, curLuma, lKept, blend ), frames,
+			   mix( histT, resolved.w, blend ), resumed, st, maxFrames );
+}
+
+void main()
+{
+	// THE VIEW's ERROR (binding 62): the group's sums start at zero - ordered before any store by the tile's barrier
+	for( int i = int( gl_LocalInvocationIndex ); i < kErrorBuckets; i += 64 )
+		sErrHist[i] = 0u;
+	if( gl_LocalInvocationIndex == 0u )
+	{
+		sErrTexels = 0u;
+		sErrCapped = 0u;
+		sErrWorst = 0u;
+	}
+	temporalTexel();
+	// ...and added once a group, its non-zero words only
+	barrier();
+	for( int i = int( gl_LocalInvocationIndex ); i < kErrorBuckets; i += 64 )
+		if( sErrHist[i] != 0u )
+			atomicAdd( jahReflectError[kErrorHeadWords + uint( i )], sErrHist[i] );
+	if( gl_LocalInvocationIndex == 0u )
+	{
+		if( sErrTexels != 0u )
+			atomicAdd( jahReflectError[0], sErrTexels );
+		if( sErrCapped != 0u )
+		{
+			atomicAdd( jahReflectError[1], sErrCapped );
+			atomicMax( jahReflectError[2], sErrWorst );
+		}
+	}
 }

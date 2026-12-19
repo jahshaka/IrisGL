@@ -321,7 +321,7 @@ constexpr unsigned kReflectRestTailDivisor = 8u;
 /// Bindings in rq_reflect.comp's set 0: the trace's fifteen, then the card
 /// read's four (jah_rq_card_bindings.glsl at JAH_CARD_BINDING_BASE 15 — the
 /// card table, the instance table, the Depth and Radiance layers).
-constexpr unsigned kReflectBindings = 62u;
+constexpr unsigned kReflectBindings = 63u;
 constexpr unsigned kReflectCardBinding = 15u;
 /// ...then the hit's geometric normal (PHOTON-CARDS-2 fix round): the per-slot
 /// geometry-row table the TLAS writer fills (19) and the GPU scene's geometry
@@ -420,8 +420,14 @@ constexpr unsigned kColourPickSlots = 256u, kColourPickWords = 128u;
 /// crosses one of its segments, or a light region or a changed brick lies at one of its hits (rq_reflect.comp).
 constexpr unsigned kReflectRegionsBinding = kReflectPickBinding + 1u;
 constexpr unsigned kReflectBricksBinding = kReflectRegionsBinding + 1u;
-static_assert(kReflectBindings == kReflectBricksBinding + GatherRestInputs::kCascades,
-              "the brick masks are the reflection set's last bindings");
+/// ...and THE VIEW's PUBLISHED ERROR (62, PHOTON-S2 (a); rq_reflect_temporal.comp jahReflectError): the temporal pass'
+/// reduction of its moving history - the texels it stored, those at their cap, the capped texels' largest standard error
+/// and their histogram by it (kReflectErrorWords) - zeroed before the pass and copied to a host ring after
+/// (RayQueryStatus::reflectErrors).
+constexpr unsigned kReflectErrorBinding = kReflectBricksBinding + GatherRestInputs::kCascades;
+constexpr unsigned kReflectErrorHeadWords = 4u, kReflectErrorBuckets = 128u, kReflectErrorBucketBase = 459u;
+constexpr unsigned kReflectErrorWords = kReflectErrorHeadWords + kReflectErrorBuckets;
+static_assert(kReflectBindings == kReflectErrorBinding + 1u, "the view's error is the reflection set's last binding");
 /// THE COMPACT PATH'S BOUND L (the lead's ruling): 16,384 texels - at or below this count last frame the rest's tail runs
 /// one warp a texel, its samples dealt over that warp's lanes, so the busiest warp is one texel's (clustered edge
 /// texels made it ceil( m k / 32 ) rounds, the dispatch's critical path on a near-idle GPU). The path's ENTRY bound,
@@ -1568,6 +1574,21 @@ private:
         RawBuffer movingSe;
         RawBuffer seReadback;
         std::vector<float> histHostSe;
+        /// THE VIEW's PUBLISHED ERROR (binding 62, PHOTON-S2 (a)): the temporal pass' reduction (device-local,
+        /// kReflectErrorWords, zeroed before the pass), its host ring (a slot a traced frame, the state's slot) and the
+        /// newest retired slot decoded (RayQueryStatus::ReflectError).
+        RawBuffer error;
+        RawBuffer errorReadback;
+        struct ErrorPending {
+            uint32_t frame = 0u;      ///< frameNow() at the copy
+            bool     live = false;
+            unsigned traced = 0u;     ///< which traced frame (the view's `frame` counter) it reduced
+        };
+        ErrorPending errorPending[kReflectRing];
+        bool errorRead = false;       ///< a slot has been decoded (the fields below hold a frame's reduction)
+        unsigned errorFrame = 0u;
+        unsigned long long errorTexels = 0ull, errorCapped = 0ull;
+        float errorWorst = 0.0f, errorP99 = 0.0f;
         /// THE PICK (binding 56, the arm reflect.pick): the ring the passes write the picked texel into
         RawBuffer pick;
         uint32_t pickFrames[64] = {};   ///< each slot's dispatch frame (the lab orders the ring by it)
@@ -1589,6 +1610,9 @@ private:
     void dropReflect(ReflectView &rv);
     /// The history-count readback (PHOTON-2 stage 0): decode the retired copies, copy this frame's.
     void readReflectHistory(ReflectView &rv, VkCommandBuffer cmd);
+    /// The view's published error (PHOTON-S2 (a)): decode the newest retired copy, zero the reduction before the
+    /// temporal pass (`before`) or copy it to its slot after it.
+    void readReflectError(ReflectView &rv, VkCommandBuffer cmd, bool before);
 
     std::unordered_map<const ReflectPassListener *, ReflectView> mReflects;
     /// THE SHOT-VIEW FOLD (PHOTON-7 stage 10-3): a screenshot's shot view is destroyed right after its readback, and
@@ -7631,6 +7655,7 @@ constexpr VkDescriptorType kReflectTypes[kReflectBindings] = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 59 ...1
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 60 ...2
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 61 ...3
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 62 the view's published error (PHOTON-S2 (a))
     };
 static_assert(kReflectTypes[kReflectIdBinding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
               "the id image is sampled (the writer binds it as a sampler)");
@@ -7932,6 +7957,9 @@ void RayQueryTier::dropReflect(ReflectView &rv) {
     retire(rv.movingSe);
     retire(rv.pick);
     retire(rv.seReadback);
+    retire(rv.error);
+    retire(rv.errorReadback);
+    for (ReflectView::ErrorPending &p : rv.errorPending) p = ReflectView::ErrorPending();
     for (ReflectView::HistPending &p : rv.histPending) p = ReflectView::HistPending();
     rv.histHost.clear();
     rv.imagesReady = false;
@@ -7981,6 +8009,18 @@ void RayQueryTier::reflectStatsInto(const OgreScene *scene, RayQueryStatus &st) 
             st.reflectPickFrames.assign(kv.second.pickFrames, kv.second.pickFrames + kReflectPickSlots);
         }
         st.reflectFrame = std::max(st.reflectFrame, kv.second.frame);
+        // THE VIEW's PUBLISHED ERROR (PHOTON-S2 (a)): its newest decoded reduction
+        if (kv.second.errorRead) {
+            const ReflectView &ev = kv.second;
+            RayQueryStatus::ReflectError e;
+            e.eyes = ev.layers;
+            e.frame = ev.errorFrame;
+            e.texels = ev.errorTexels;
+            e.capped = ev.errorCapped;
+            e.seWorst = ev.errorWorst;
+            e.seP99 = ev.errorP99;
+            st.reflectErrors.push_back(e);
+        }
         // THE REST (R1, G6)
         const ReflectView &rv = kv.second;
         st.reflectRestFrames = rv.restFrames;
@@ -8970,6 +9010,19 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     movingSeInfo.range = VK_WHOLE_SIZE;
     w[kReflectMovingSeBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     w[kReflectMovingSeBinding].pBufferInfo = &movingSeInfo;
+    // THE VIEW's PUBLISHED ERROR (62): the reduction, device-local, zeroed by finishReflect before each temporal pass
+    if (!rv.error.buffer) {
+        std::string eerr;
+        if (!makeBuffer(VkDeviceSize(kReflectErrorWords) * 4u,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                        false, false, rv.error, eerr)) { bail("the view's error reduction could not be made"); return; }
+    }
+    VkDescriptorBufferInfo errorInfo{};
+    errorInfo.buffer = rv.error.buffer;
+    errorInfo.range = VK_WHOLE_SIZE;
+    w[kReflectErrorBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    w[kReflectErrorBinding].pBufferInfo = &errorInfo;
     // THE PICK (56): the ring, host-visible and zeroed at its making (written only while the arm names a texel)
     if (!rv.pick.buffer) {
         std::string perr;
@@ -10524,6 +10577,7 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
                              &resolved, 0, nullptr, 0, nullptr);
     }
+    readReflectError(rv, cmd, true);   // (the view's error: zeroed for this pass)
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mTemporalPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mReflectPipeLayout, 0, 1,
                             &rv.sets[ring], 0, nullptr);
@@ -10532,6 +10586,7 @@ void RayQueryTier::finishReflect(const ReflectPassListener *key) {
         JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
         vkCmdDispatch(cmd, (traceW + 7u) / 8u, (traceH + 7u) / 8u, rv.layers);   // z = the eye
     }
+    readReflectError(rv, cmd, false);   // (...and its reduction on its way to the host)
     {
         VkMemoryBarrier meanBlended{};
         meanBlended.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -10704,6 +10759,104 @@ void RayQueryTier::readReflectHistory(ReflectView &rv, VkCommandBuffer cmd) {
     p.layers = rv.layers;
     p.traced = rv.frame - 1u;   // the trace's ++rv.frame ran before this half
     p.se = seCopied;
+}
+
+namespace {
+/// THE 99th PERCENTILE of the capped texels' SE from the temporal pass' buckets (rq_reflect_temporal.comp kErrorBuckets):
+/// bucket 0 holds the SEs of exactly 0, bucket k >= 1 the floats whose bits >> 21 is base + k (a quarter octave) - the
+/// answer is the TOP EDGE of the bucket holding the ceil( 0.99 n )-th texel in order, never above the worst (exact when
+/// the worst lies in that bucket); 0 with no texel.
+float reflectErrorP99(const uint32_t *buckets, unsigned count, unsigned base, float worst) {
+    unsigned long long n = 0ull;
+    for (unsigned k = 0; k < count; ++k) n += buckets[k];
+    if (n == 0ull) return 0.0f;
+    const unsigned long long rank = (99ull * n + 99ull) / 100ull;   // ceil( 0.99 n ), >= 1
+    unsigned long long seen = 0ull;
+    for (unsigned k = 0; k < count; ++k) {
+        seen += buckets[k];
+        if (seen < rank) continue;
+        if (k == 0u) return 0.0f;
+        if (k + 1u == count) return worst;
+        const uint32_t top = (base + k + 1u) << 21u;
+        float edge = 0.0f;
+        std::memcpy(&edge, &top, sizeof(float));
+        return std::min(edge, worst);
+    }
+    return worst;
+}
+}   // namespace
+
+// THE VIEW's PUBLISHED ERROR TO THE HOST (PHOTON-S2 (a); rq_reflect_temporal.comp jahReflectError). BEFORE the temporal
+// pass: the newest retired copy decoded (a slot is reused only after its frame retired) - its 99th percentile is the top
+// edge of the bucket the 99th percentile's texel falls in (reflectErrorP99) - and the reduction zeroed, ordered
+// after last frame's pass and copy. AFTER it: the reduction copied into the ring slot of the frame's state, ordered
+// before the host's read and before next frame's zeroing. A held frame runs neither (no temporal pass): the newest
+// traced frame's reduction stands.
+void RayQueryTier::readReflectError(ReflectView &rv, VkCommandBuffer cmd, bool before) {
+    const VkDeviceSize slotBytes = VkDeviceSize(kReflectErrorWords) * 4u;
+    if (!rv.error.buffer) return;
+    if (before) {
+        const uint32_t now = frameNow(), inFlight = framesInFlight();
+        int newest = -1;
+        for (unsigned i = 0; i < kReflectRing; ++i) {
+            ReflectView::ErrorPending &p = rv.errorPending[i];
+            if (!p.live || !rv.errorReadback.mapped || uint32_t(now - p.frame) < inFlight) continue;
+            if (newest < 0 || int32_t(p.frame - rv.errorPending[newest].frame) > 0) newest = int(i);
+            p.live = false;
+        }
+        if (newest >= 0) {
+            const uint32_t *w = reinterpret_cast<const uint32_t *>(static_cast<const char *>(rv.errorReadback.mapped) +
+                                                                   size_t(newest) * slotBytes);
+            rv.errorRead = true;
+            rv.errorFrame = rv.errorPending[newest].traced;
+            rv.errorTexels = w[0];
+            rv.errorCapped = w[1];
+            std::memcpy(&rv.errorWorst, &w[2], sizeof(float));
+            rv.errorP99 = reflectErrorP99(w + kReflectErrorHeadWords, kReflectErrorBuckets, kReflectErrorBucketBase,
+                                          rv.errorWorst);
+        }
+        VkMemoryBarrier toFill{};
+        toFill.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        toFill.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+        toFill.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toFill, 0, nullptr, 0, nullptr);
+        vkCmdFillBuffer(cmd, rv.error.buffer, 0u, slotBytes, 0u);
+        VkMemoryBarrier filled{};
+        filled.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        filled.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        filled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &filled, 0,
+                             nullptr, 0, nullptr);
+        return;
+    }
+    if (!rv.errorReadback.buffer) {
+        std::string err;
+        if (!makeBuffer(slotBytes * kReflectRing, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false, rv.errorReadback, err))
+            return;
+    }
+    const unsigned slot = rv.finishRing % kReflectRing;
+    if (rv.errorPending[slot].live) return;   // (a slot still in flight is never overwritten)
+    VkMemoryBarrier toCopy{};
+    toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toCopy, 0,
+                         nullptr, 0, nullptr);
+    VkBufferCopy region{};
+    region.dstOffset = VkDeviceSize(slot) * slotBytes;
+    region.size = slotBytes;
+    vkCmdCopyBuffer(cmd, rv.error.buffer, rv.errorReadback.buffer, 1, &region);
+    VkMemoryBarrier toHost{};
+    toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
+                         nullptr);
+    ReflectView::ErrorPending &p = rv.errorPending[slot];
+    p.frame = frameNow();
+    p.live = true;
+    p.traced = rv.frame - 1u;   // the trace's ++rv.frame ran before this half
 }
 
 // ---------------------------------------------------------------------------

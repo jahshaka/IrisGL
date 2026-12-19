@@ -743,6 +743,7 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, reflectHistoryH),
         JAH_FIELD(RayQueryStatus, reflectHistoryFrame),
         JAH_FIELD(RayQueryStatus, reflectFrame),
+        JAH_FIELD(RayQueryStatus, reflectErrors),
         JAH_FIELD(RayQueryStatus, reflectRestFrames),
         JAH_FIELD(RayQueryStatus, reflectHeld),
         JAH_FIELD(RayQueryStatus, reflectRestActive),
@@ -783,6 +784,19 @@ const Table<RayQueryStatus::HitListView> &Record<RayQueryStatus::HitListView>::t
         JAH_FIELD(RayQueryStatus::HitListView, capacity),
         JAH_FIELD(RayQueryStatus::HitListView, records),
         JAH_FIELD(RayQueryStatus::HitListView, dropped),
+    });
+    return t;
+}
+
+const Table<RayQueryStatus::ReflectError> &Record<RayQueryStatus::ReflectError>::table()
+{
+    static const Table<RayQueryStatus::ReflectError> t({
+        JAH_FIELD(RayQueryStatus::ReflectError, eyes),
+        JAH_FIELD(RayQueryStatus::ReflectError, frame),
+        JAH_FIELD(RayQueryStatus::ReflectError, texels),
+        JAH_FIELD(RayQueryStatus::ReflectError, capped),
+        JAH_FIELD(RayQueryStatus::ReflectError, seWorst),
+        JAH_FIELD(RayQueryStatus::ReflectError, seP99),
     });
     return t;
 }
