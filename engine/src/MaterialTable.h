@@ -130,6 +130,7 @@ inline MaterialRowFields decodeMaterialRow(const MaterialTableRow &r) {
     o.normalMapWeight = f(record::kNormalWeight);
     o.alphaCutoff = f(record::kAlphaThreshold);
     o.cutout = ((perm >> kPermAlphaCmpShift) & kPermAlphaCmpMask) != kCmpAlwaysPass;
+    o.emissiveAsLightmap = (perm & kPermEmissiveAsLightmap) != 0u;
     o.uvScale[0] = f(record::kUvScaleBias + 0u);
     o.uvScale[1] = f(record::kUvScaleBias + 1u);
     o.uvBias[0] = f(record::kUvScaleBias + 2u);

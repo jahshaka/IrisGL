@@ -189,6 +189,10 @@ inline double msSince(const Clock::time_point &t0) {
 /// Three is Ogre's own dynamic-buffer multiplier, i.e. the depth of the
 /// pipeline this work rides.
 constexpr unsigned kFramesInFlight = 3u;
+/// THE HOST-WRITTEN TABLES' RINGS (the hit table, the material table; FrameRing.h): one slot more than the frames in
+/// flight, so a table turning every frame under an early reader never takes a fresh buffer (the lead's ruling, PHOTON-S1
+/// d piece 3).
+constexpr unsigned kTableRingSlots = kFramesInFlight + 1u;
 /// HOW MANY VIEWS the reflect pool plans descriptor rings for (it used to be
 /// the timestamp pools' ceiling; the tier keeps no timestamp pool since lane
 /// TEST-1 — every GPU time is a monitor CacheScope row).
@@ -715,13 +719,12 @@ private:
         /// the scene's lights (the one light list, world space, the injection's packing) and
         /// the voxeliser's material rows (PhotonVoxelMaterial::getRowWords, the row
         /// GpuInstance::ids.y names). Re-made only when its words change.
-        RawBuffer hitTable[kFramesInFlight];        // a frame ring (W1 of the read): written in place
-        uint32_t hitTableCap[kFramesInFlight] = {};  // each slot's capacity in words
-        VkDeviceAddress hitTableAddress = 0;         // the slot published this frame
-        /// THE LAST FRAME EACH SLOT WAS BOUND IN, AND THE ONE PUBLISHED (decision 14.7; FrameRing.h): a
-        /// frame in flight reads the slot published when its job recorded - so a write takes a slot no
-        /// frame still in flight bound. Mutable: hitTableOf, the readers' one door, stamps its bind.
-        mutable FrameRingSlots<kFramesInFlight> hitSlots;
+        RawBuffer hitTable[kTableRingSlots];        // a frame ring (W1 of the read): written in place
+        uint32_t hitTableCap[kTableRingSlots] = {};  // each slot's capacity in words
+        /// THE LAST FRAME EACH SLOT WAS BOUND IN, THE ONE PUBLISHED AND ITS ADDRESS (decision 14.7; FrameRing.h): a
+        /// frame in flight reads the slot published when its job recorded - so a write takes a slot no frame still
+        /// in flight bound. Mutable: hitTableOf binds through its one door (bind: the stamp and the address).
+        mutable FrameRingSlots<kTableRingSlots> hitSlots;
         std::vector<uint32_t> hitWords, hitScratch;
         /// THE TABLES' CONTENT GENERATIONS (DETERMINISM-1, C4): bumped when the alpha table's or the hit table's words
         /// change (each re-made then: a fresh buffer, a fresh address). The reflection's rest key folds THESE, never an
@@ -1289,14 +1292,14 @@ private:
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
     uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
     bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
-    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last bound in and the one published
-    /// (FrameRing.h's law: a reader's bind stamps it), the rows each holds and the table's serial it was filled at (a
-    /// slot lacks the rows written after it: PHOTON-S1 d), the published rows and serial, and the rows the last sync
-    /// copied (RayQueryStatus::materialRowsCopied).
-    RawBuffer mMatRing[kFramesInFlight];
-    FrameRingSlots<kFramesInFlight> mMatSlots;
-    uint32_t mMatSlotRows[kFramesInFlight] = {};
-    uint64_t mMatSlotSerial[kFramesInFlight] = {};
+    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last bound in, the one published and
+    /// its address (FrameRing.h's law: a reader binds through the ring's one door, which stamps), the rows each holds and
+    /// the table's serial it was filled at (a slot lacks the rows written after it: PHOTON-S1 d), the published rows and
+    /// serial, and the rows the last sync copied (RayQueryStatus::materialRowsCopied).
+    RawBuffer mMatRing[kTableRingSlots];
+    FrameRingSlots<kTableRingSlots> mMatSlots;
+    uint32_t mMatSlotRows[kTableRingSlots] = {};
+    uint64_t mMatSlotSerial[kTableRingSlots] = {};
     uint32_t mMatRows = 0u;
     uint64_t mMatSerial = 0u;
     uint32_t mMatRowsCopied = 0u;
@@ -3414,7 +3417,7 @@ void RayQueryTier::releaseScene(OgreScene *scene) {
     dropBuffer(sa.tlasOut);
     for (unsigned r = 0; r < kFramesInFlight; ++r) dropBuffer(sa.tlasIn[r]);
     dropBuffer(sa.alphaTable);
-    for (unsigned r = 0; r < kFramesInFlight; ++r) dropBuffer(sa.hitTable[r]);
+    for (unsigned r = 0; r < kTableRingSlots; ++r) dropBuffer(sa.hitTable[r]);
     // THE SKIN CACHES, destroyed outright (the device is idle); the GpuScene
     // side is not touched — the tables die with the scene, which is closing
     // the tier or going itself.
@@ -3541,7 +3544,7 @@ void RayQueryTier::close() {
     mTexTablePool = VK_NULL_HANDLE; mTexTableSet = VK_NULL_HANDLE; mTexTableLayout = VK_NULL_HANDLE;
     mTexTableGeneration = ~uint64_t(0);
     // THE MATERIAL TABLE's RING (PHOTON-S1 c)
-    for (unsigned r = 0; r < kFramesInFlight; ++r) {
+    for (unsigned r = 0; r < kTableRingSlots; ++r) {
         dropBuffer(mMatRing[r]);
         mMatSlotRows[r] = 0u;
         mMatSlotSerial[r] = 0u;
@@ -3802,8 +3805,8 @@ void RayQueryTier::forgetScene(OgreScene *scene) {
     }
     retire(sa.alphaTable);
     sa.alphaAddress = 0;
-    for (unsigned r = 0; r < kFramesInFlight; ++r) { retire(sa.hitTable[r]); sa.hitTableCap[r] = 0u; }
-    sa.hitTableAddress = 0;
+    for (unsigned r = 0; r < kTableRingSlots; ++r) { retire(sa.hitTable[r]); sa.hitTableCap[r] = 0u; }
+    sa.hitSlots.reset();   // (every buffer retired: none published; a new one is made fresh)
     // THE SKIN CACHES (PHOTON-SKIN-1): each hands back its structure, its buffer
     // and its row block, and clears its node's override — the rows stop naming
     // a posed copy nobody will update again.
@@ -6895,15 +6898,14 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     const uint32_t now = frameNow();
     const std::vector<MaterialTableRow> &rows = table.rows();
     mMatRowsCopied = 0u;
-    if ((mMatSlots.published >= 0 && table.serial() == mMatSerial) || rows.empty()) {
-        mMatSlots.bound(now);   // (still the one this frame reads)
-        return;
-    }
-    // A SLOT NO FRAME IN FLIGHT CAN READ (FrameRing.h's law 3, updateHitTable's rule, decision 14.7); two writes inside
-    // one frame's window take a fresh buffer, the old one retired behind the fence
+    // (nothing to write: the published slot stays, and is stamped by the binds that read it - a sync binds nothing)
+    if ((mMatSlots.published() >= 0 && table.serial() == mMatSerial) || rows.empty()) return;
+    // A SLOT NO FRAME IN FLIGHT CAN READ (FrameRing.h's law 3, updateHitTable's rule, decision 14.7); a write the ring's
+    // slots cannot take (a frame-in-flight count above the ring's) takes a fresh buffer, the old one retired behind
+    // the fence
     int pick = mMatSlots.pick(now, framesInFlight());
     if (pick < 0) {
-        pick = (mMatSlots.published + 1) % int(kFramesInFlight);
+        pick = (mMatSlots.published() + 1) % int(kTableRingSlots);
         retire(mMatRing[pick]);
     }
     RawBuffer &buf = mMatRing[pick];
@@ -6933,13 +6935,13 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     mMatSlotSerial[pick] = table.serial();
     // THE LEAVING SLOT KEEPS ITS STAMP (FrameRing.h's law 2: the last frame that bound it - this one when a job recorded
     // before this sync bound it); this frame's jobs after the sync read the new one
-    mMatSlots.publish(pick, now);
+    mMatSlots.publish(pick, now, uint64_t(addressOf(buf.buffer)));
     mMatRows = uint32_t(rows.size());
     mMatSerial = table.serial();
 }
 
 bool RayQueryTier::publishedMaterialRow(uint32_t row, MaterialTableRow &out) const {
-    const int slot = mMatSlots.published;
+    const int slot = mMatSlots.published();
     if (slot < 0 || row >= mMatRows || !mMatRing[slot].mapped) return false;
     std::memcpy(&out, static_cast<const char *>(mMatRing[slot].mapped) + size_t(row) * sizeof(MaterialTableRow),
                 sizeof out);
@@ -9845,11 +9847,9 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
         // teardown re-created never repeats an older store's value (decision 14.7).
         const unsigned long long rows = storeGate ? storeGate->getRowsSerial() : 0ull;
         const unsigned long long edits = scene->photon().materialEditSerial();
-        if (sa.hitTableAddress && lights == sa.hitLightSerial && removed == sa.hitLightsRemoved &&
-            rows == sa.hitRowsSerial && edits == sa.hitMaterialSerial && !sa.emitterDirty) {
-            sa.hitSlots.bound(frameNow());
-            return;
-        }
+        if (sa.hitSlots.published() >= 0 && lights == sa.hitLightSerial && removed == sa.hitLightsRemoved &&
+            rows == sa.hitRowsSerial && edits == sa.hitMaterialSerial && !sa.emitterDirty)
+            return;   // (the published slot stays; its binds stamp it - FrameRing.h)
         sa.hitLightSerial = lights;
         sa.hitLightsRemoved = removed;
         sa.hitRowsSerial = rows;
@@ -10041,23 +10041,20 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
     w[5] = emitterWords;
     w[6] = uint32_t(sa.emitterWords.size() / kEmitterWords) + images;
     const uint32_t nowFrame = frameNow();
-    if (w == sa.hitWords && sa.hitTableAddress) {
-        sa.hitSlots.bound(nowFrame);
-        return;
-    }
+    if (w == sa.hitWords && sa.hitSlots.published() >= 0) return;   // (its binds stamp the published slot)
     // A SLOT NO FRAME IN FLIGHT CAN READ (decision 14.7; FrameRing.h). frameNow() is Ogre's VaoManager frame
     // count, the counter its frame fence retires dynamic buffers on (+1 a submitted frame): a slot whose last
     // binder was frame u is free once nowFrame - u >= framesInFlight(). The slot `frameNow() % 3` this
     // used was safe only while the table was written EVERY frame - the stage-3 gate leaves it unwritten
     // for frames, and a write 3k frames on landed in the slot the frames still in flight read. Under one
-    // write a frame with no job recorded before it the slots' last binders are this frame - 1 (the leaving
-    // one), - 2 and - 3: the third is free (3 >= framesInFlight() 3), so the ring re-makes nothing (the lamp
-    // arm counts it); a frame whose early job (the GI step's voxel sides) bound the leaving slot keeps it
-    // this frame's, and the write then takes a fresh buffer.
+    // write a frame the slots' last binders are at most this frame (the leaving one, when an early job - the GI
+    // step's voxel sides - bound it), - 1 and - 2: the ring's fourth slot (kTableRingSlots) was last bound at
+    // - 3 or before and is free (3 >= framesInFlight() 3), so the ring re-makes nothing (the lamp arm counts it).
     int pick = sa.hitSlots.pick(nowFrame, framesInFlight());
     if (pick < 0) {
-        // Two writes inside one frame's window: a fresh buffer (the old one retires behind the fence).
-        pick = (sa.hitSlots.published + 1) % int(kFramesInFlight);
+        // Every slot held (a frame-in-flight count above the ring's): a fresh buffer (the old one retires behind
+        // the fence).
+        pick = (sa.hitSlots.published() + 1) % int(kTableRingSlots);
         retire(sa.hitTable[pick]);
         sa.hitTableCap[pick] = 0u;
     }
@@ -10072,7 +10069,7 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
         ++sa.st.hitTableBuffers;
         if (!makeBuffer(VkDeviceSize(cap) * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true, buf, err)) {
             Ogre::LogManager::getSingleton().logMessage("rayquery: the hit table: " + err);
-            sa.hitTableAddress = 0;
+            sa.hitSlots.withdraw();   // (no table: the hit reads the store whole; the stamps stay)
             sa.hitTableCap[ring] = 0u;
             w.clear();
             ++sa.hitGen;   // (C4)
@@ -10082,13 +10079,12 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
         sa.hitTableCap[ring] = cap;
     }
     std::memcpy(buf.mapped, w.data(), words * 4u);
-    sa.hitTableAddress = addressOf(buf.buffer);
     sa.st.hitLights = nLights;
     sa.st.hitMaterialRows = nRows;
     // THE LEAVING SLOT KEEPS ITS STAMP (FrameRing.h's law 2: the PREVIOUS frame's when nothing bound it earlier in
     // this one - decision 16.2's - or this frame's when an early job did; the stamp "now - 1" given here before let
     // the host rewrite a slot that frame still read)
-    sa.hitSlots.publish(int(ring), nowFrame);
+    sa.hitSlots.publish(int(ring), nowFrame, uint64_t(addressOf(buf.buffer)));
     ++sa.hitGen;   // (C4: the words changed - the rest key's input)
     sa.hitWords.swap(w);
 }
@@ -10098,10 +10094,9 @@ uint64_t RayQueryTier::hitTableOf(const OgreScene *scene) const {
     if (!arm(ArmId::GiHitDirect, true)) return 0u;
     const SceneAs *sa = asOf(scene);
     if (!sa) return 0u;
-    // THE BIND STAMPS THE SLOT (FrameRing.h's law 1): a job recorded before this frame's updateHitTable (the GI
-    // step's voxel sides) binds the slot that update may leave
-    if (sa->hitTableAddress) sa->hitSlots.bound(frameNow());
-    return uint64_t(sa->hitTableAddress);
+    // THE BIND STAMPS THE SLOT, THROUGH THE RING's ONE DOOR (FrameRing.h's law 1: the address is bind()'s alone): a
+    // job recorded before this frame's updateHitTable (the GI step's voxel sides) binds the slot that update may leave
+    return sa->hitSlots.bind(frameNow());
 }
 
 RayQueryTier::HitSurfaceInputs RayQueryTier::hitSurfaceInputsOf(const OgreScene *scene) const {
@@ -10239,7 +10234,7 @@ void RayQueryTier::hitSetOf(OgreScene *scene, const SceneAs &sa, HitSetSources &
     // ---- THE HIT'S OWN SURFACE (FAR-SUN-2), the alpha table (REFLECT-MOVERS-2), the movers (MOVER-OCCLUSION-1)
     out.hitTable = hitTableOf(scene);
     // THE COUNT's ABSOLUTE CEILING (jah_rq_hit_direct.glsl jahHitLightCount): the light records the live slot's buffer holds
-    const int liveSlot = sa.hitSlots.published;
+    const int liveSlot = sa.hitSlots.published();
     out.hitTableLightsMax = out.hitTable && liveSlot >= 0 && sa.hitTableCap[liveSlot] > kHitHeaderWords
                                 ? (sa.hitTableCap[liveSlot] - kHitHeaderWords) / kHitLightWords : 0u;
     {
