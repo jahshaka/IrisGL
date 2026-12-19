@@ -30,6 +30,9 @@ struct RayQueryStatus {
     /// how many of them are past the bindless set's bound (out of the set: a reader treats them as not resident).
     unsigned textureArrays = 0;
     unsigned textureArraysOutOfSet = 0;
+    /// THE MATERIAL TABLE (PHOTON-S1 d): the rows the last frame's publish copied (engine-wide) - only those written
+    /// since the ring slot's own copy; 0 on a frame no material uploaded.
+    unsigned materialRowsCopied = 0;
     /// Bottom-level structures held — one per unique (mesh, level) the traced
     /// set asks for: the near copies' levels and every mesh's coarsest.
     int  blasCount = 0;

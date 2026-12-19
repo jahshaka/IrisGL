@@ -40,14 +40,15 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
     const uint32_t row = materialRowOf(word, slotsPerPool);
     if (row >= mRows.size()) {
         mRows.resize(size_t(row) + 1u);
+        mRowSerial.resize(size_t(row) + 1u, 0u);
         mLive.resize(size_t(row) + 1u, 0u);
     }
     MaterialTableRow &r = mRows[row];
     std::memset(r.record, 0, sizeof r.record);
     std::memcpy(r.record, record, recordBytes);
     for (uint32_t i = 0; i < kMaterialMaps; ++i) {
-        const Ogre::TextureGpu *map = db->getTexture(Ogre::uint8(i));
-        r.arrayIds[i] = map && mTextures ? mTextures->refOf(map).arrayId : kMaterialNoArray;
+        Ogre::TextureGpu *map = db->getTexture(Ogre::uint8(i));
+        r.arrayIds[i] = map && mTextures ? mTextures->enter(map).arrayId : kMaterialNoArray;
     }
     for (uint32_t i = kMaterialMaps; i < kMaterialIdWords; ++i) r.arrayIds[i] = kMaterialNoArray;
     r.permutation[0] = (uint32_t(db->getWorkflow()) & kPermWorkflowMask) |
@@ -61,7 +62,7 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
         r.permutation[1u + i / 8u] |=
             (uint32_t(db->getTextureUvSource(Ogre::PbsTextureTypes(i))) & 15u) << (4u * (i % 8u));
     mLive[row] = 1u;
-    ++mSerial;
+    mRowSerial[row] = ++mSerial;
 }
 
 void TablePbsDatablock::uploadToConstBuffer(char *dstPtr, Ogre::uint8 dirtyFlags) {
@@ -134,6 +135,43 @@ bool OgreScene::materialTableParity(MaterialId material, MaterialRowFields &tabl
                                  (q.textures >> 24) & 0xFFu, q.bits & 0xFFu};
     for (uint32_t k = 0; k < 5u; ++k)
         if (binding[k] != kReferenceNoTexture) reference.baseMaps |= 1u << k;
+    return true;
+}
+
+bool OgreScene::materialSetterSchedules(MaterialId material, unsigned setter, bool &scheduled) {
+    if (hostPosts()) { bool r = false; requestOnEngine([&] { r = materialSetterSchedules(material, setter, scheduled); }); return r; }
+    JAH_HOST_CALL("Scene::materialSetterSchedules");
+    scheduled = false;
+    const auto mit = mMaterials.find(material);
+    if (mit == mMaterials.end() || mit->second.unlit || !mRoot || setter > 3u) {
+        mError = "Scene::materialSetterSchedules: no such PBS material, or a setter past 3";
+        return false;
+    }
+    auto *pbs = static_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS));
+    auto *db = dynamic_cast<Ogre::HlmsPbsDatablock *>(pbs->getDatablock(Ogre::IdString(mit->second.datablockName)));
+    if (!db) { mError = "Scene::materialSetterSchedules: not a PBS material"; return false; }
+    if (pbs->uploadScheduled(db)) {
+        mError = "Scene::materialSetterSchedules: the datablock already waits for an upload (render a frame first)";
+        return false;
+    }
+    switch (setter) {
+    case 0:
+        db->setWorkflow(db->getWorkflow() == Ogre::HlmsPbsDatablock::MetallicWorkflow
+                            ? Ogre::HlmsPbsDatablock::SpecularWorkflow
+                            : Ogre::HlmsPbsDatablock::MetallicWorkflow);
+        break;
+    case 1:
+        db->setAlphaTest(db->getAlphaTest() == Ogre::CMPF_LESS ? Ogre::CMPF_GREATER : Ogre::CMPF_LESS,
+                         db->getAlphaTestShadowCasterOnly(), db->getUseAlphaFromTextures());
+        break;
+    case 2:
+        db->setTextureUvSource(Ogre::PBSM_DIFFUSE, db->getTextureUvSource(Ogre::PBSM_DIFFUSE) == 1u ? 0u : 1u);
+        break;
+    default:
+        db->setUseDiffuseMapAsGrayscale(!db->getUseDiffuseMapAsGrayscale());
+        break;
+    }
+    scheduled = pbs->uploadScheduled(db);
     return true;
 }
 

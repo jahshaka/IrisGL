@@ -576,12 +576,15 @@ public:
     /// set are made and written, and the old pair goes to the bin (destroyed after the frames in flight: a command buffer
     /// of an earlier frame may still bind it). The table is told the set's bound (its out-of-set count).
     void syncTextureTable(TextureTable &table);
-    /// THE MATERIAL TABLE's BUFFER (PHOTON-S1 c; OgreMaterialTable.h): the rows copied, when the table's serial moved, into
-    /// a ring slot no frame in flight reads (the hit table's rule, updateHitTable), a host-written buffer the ray jobs read
-    /// by device address. Called once a frame before the frame's ray jobs; nothing when the table did not move.
+    /// THE MATERIAL TABLE's BUFFER (PHOTON-S1 c; OgreMaterialTable.h): when the table's serial moved, the rows a ring slot
+    /// no frame in flight reads (the hit table's rule, updateHitTable) lacks - those written after the slot's own copy
+    /// (PHOTON-S1 d) - copied into it, a host-written buffer the ray jobs read by device address. Called once a frame
+    /// before the frame's ray jobs, after the frame's PBS upload; nothing when the table did not move.
     void syncMaterialTable(const MaterialTable &table);
     /// The published slot's row `row` (rayMaterialRow): false when nothing is published or the row is past it.
     bool publishedMaterialRow(uint32_t row, MaterialTableRow &out) const;
+    /// The rows this frame's syncMaterialTable copied (0 when the table did not move).
+    uint32_t materialRowsCopied() const { return mMatRowsCopied; }
     /// THE REFERENCE's BATCH (PHOTON-REBUILD S0 a3; rq_reference.comp): one dispatch of a batch's paths over the scene's own
     /// TLAS, the reference's tables and the raster's geometry rows - Scene::reference's (OgreRayQueryReference.cpp),
     /// blocking: a tool and a test, never a frame. Its pipeline is made at its first call (no build set, no boot cost).
@@ -1280,13 +1283,17 @@ private:
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
     uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
     bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
-    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last read at (0 never), the one
-    /// published, its rows and the table's serial it holds.
+    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last read at (0 never), the rows
+    /// each holds and the table's serial it was filled at (a slot lacks the rows written after it: PHOTON-S1 d), the
+    /// one published, its rows and serial, and the rows the last sync copied (RayQueryStatus::materialRowsCopied).
     RawBuffer mMatRing[kFramesInFlight];
     uint32_t mMatUntil[kFramesInFlight] = {};
+    uint32_t mMatSlotRows[kFramesInFlight] = {};
+    uint64_t mMatSlotSerial[kFramesInFlight] = {};
     int mMatSlot = -1;
     uint32_t mMatRows = 0u;
     uint64_t mMatSerial = 0u;
+    uint32_t mMatRowsCopied = 0u;
     void retire(RawBuffer &b);
     void retire(VkAccelerationStructureKHR &as, RawBuffer &storage);
     void retireImage(ReflectImage &img);
@@ -3510,10 +3517,16 @@ void RayQueryTier::close() {
     mTexTablePool = VK_NULL_HANDLE; mTexTableSet = VK_NULL_HANDLE; mTexTableLayout = VK_NULL_HANDLE;
     mTexTableGeneration = ~uint64_t(0);
     // THE MATERIAL TABLE's RING (PHOTON-S1 c)
-    for (unsigned r = 0; r < kFramesInFlight; ++r) { dropBuffer(mMatRing[r]); mMatUntil[r] = 0u; }
+    for (unsigned r = 0; r < kFramesInFlight; ++r) {
+        dropBuffer(mMatRing[r]);
+        mMatUntil[r] = 0u;
+        mMatSlotRows[r] = 0u;
+        mMatSlotSerial[r] = 0u;
+    }
     mMatSlot = -1;
     mMatRows = 0u;
     mMatSerial = 0u;
+    mMatRowsCopied = 0u;
     // THE HIT WRITE-BACK'S POOL, after the bin's sets that name it are freed.
     if (mCompPool) vkDestroyDescriptorPool(mVk, mCompPool, nullptr);
     if (mCompPipeline) vkDestroyPipeline(mVk, mCompPipeline, nullptr);
@@ -6774,7 +6787,7 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     TextureTableIds &ids = table.ids();
     ids.setSetBound(mTexTableBound);
     if (!mTexTableLayout || ids.generation() == mTexTableGeneration) return;
-    mTexTableGeneration = ids.generation();
+    // (the generation is taken only by a set that was built: a failed build is tried again next frame - (b)'s read)
     const char *const kName = "rayquery/texture-table";
     if (ids.outOfSetCount() && !mTexTableOutSaid) {
         mTexTableOutSaid = true;
@@ -6814,7 +6827,9 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
             "Jahshaka texture table: vkAllocateDescriptorSets failed - the set keeps its last build");
         return;
     }
-    // ENTRY i = the master holding id i; an id with no pool (held, free) or no view is left unwritten: partially bound
+    mTexTableGeneration = ids.generation();
+    // ENTRY i = the array holding id i (a pool master, or a texture entered as its own array: its own Type2DArray view);
+    // an id with no array (held, free) or no view (not resident) is left unwritten: partially bound
     std::vector<VkDescriptorImageInfo> images;
     std::vector<uint32_t> at;
     images.reserve(count);
@@ -6856,6 +6871,7 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
 void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     const uint32_t now = frameNow();
     const std::vector<MaterialTableRow> &rows = table.rows();
+    mMatRowsCopied = 0u;
     if ((mMatSlot >= 0 && table.serial() == mMatSerial) || rows.empty()) {
         if (mMatSlot >= 0) mMatUntil[mMatSlot] = now;   // (still the one this frame reads)
         return;
@@ -6873,6 +6889,7 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     const VkDeviceSize bytes = VkDeviceSize(rows.size()) * sizeof(MaterialTableRow);
     if (!buf.buffer || buf.size < bytes) {
         retire(buf);
+        mMatSlotRows[pick] = 0u;   // (a new buffer holds no row)
         VkDeviceSize cap = 64u * sizeof(MaterialTableRow);
         while (cap < bytes) cap *= 2u;
         std::string err;
@@ -6881,7 +6898,18 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
             return;   // (the published slot stays; the next frame tries again: the serial did not move to it)
         }
     }
-    std::memcpy(buf.mapped, rows.data(), size_t(bytes));
+    // ONLY THE ROWS THIS SLOT LACKS (PHOTON-S1 d): the ones written after the serial it was filled at, and the ones past
+    // the rows it holds - a scrolling material (a user value every frame) copies its own row, never the table
+    const uint64_t had = mMatSlotSerial[pick];
+    const uint32_t held = mMatSlotRows[pick];
+    auto *dst = static_cast<MaterialTableRow *>(buf.mapped);
+    for (uint32_t r = 0; r < uint32_t(rows.size()); ++r)
+        if (r >= held || table.rowSerial(r) > had) {
+            dst[r] = rows[r];
+            ++mMatRowsCopied;
+        }
+    mMatSlotRows[pick] = uint32_t(rows.size());
+    mMatSlotSerial[pick] = table.serial();
     // THE LEAVING SLOT's last reader is the previous frame (this frame's jobs read the new one)
     if (mMatSlot >= 0) mMatUntil[mMatSlot] = now ? now - 1u : 0u;
     mMatSlot = pick;
@@ -15210,9 +15238,16 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     // open used to start all five whether a view needed them or not (the other four start at their consumers' first
     // call: RayQueryTier::aheadReady)
     mRayTier->harvestAhead();
+    // THE MATERIALS FIRST (PHOTON-S1 d): PBS's upload of the frame's edits - after the frame's PBS drain
+    // (applyShadowCacheDirties, which read the dirty list as it reads it every frame) and before the tables below - so
+    // the rows the ray jobs read are the records the raster shades with in this frame (a map a record names enters the
+    // texture table here, before its set is built)
+    if (mMaterialTable && mRoot->getHlmsManager())
+        if (auto *pbs = dynamic_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS)))
+            pbs->uploadScheduledMaterials();
     // THE SCENE TEXTURE TABLE's BINDLESS SET, current before the frame's ray jobs (PHOTON-S1 b)
     if (mTextureTable) mRayTier->syncTextureTable(*mTextureTable);
-    // ...AND THE MATERIAL TABLE's BUFFER, when a datablock's upload moved it (PHOTON-S1 c)
+    // ...AND THE MATERIAL TABLE's BUFFER: the rows its uploads wrote since the slot's own copy (PHOTON-S1 c, d)
     if (mMaterialTable) mRayTier->syncMaterialTable(*mMaterialTable);
     for (const auto &v : mViews) {
         OgreScene *vs = v ? v->ogreScene() : nullptr;
@@ -15627,6 +15662,7 @@ RayQueryStatus OgreScene::rayQueryStatus() const {
         st.textureArrays = tt->ids().liveCount();
         st.textureArraysOutOfSet = tt->ids().outOfSetCount();
     }
+    st.materialRowsCopied = mEngine->mRayTier->materialRowsCopied();
     return st;
 }
 
