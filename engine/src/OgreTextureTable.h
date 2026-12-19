@@ -33,6 +33,10 @@ public:
     /// A material map's (logical array id, slice): its pool's id and Ogre's getInternalSliceStart; no array when the
     /// map has no pool (not resident, or not pooled).
     TextureRef refOf(const Ogre::TextureGpu *map) const;
+    /// ...and a map OUTSIDE Ogre's pools (a Type2DArray that is not automatically batched: Scene::createTexture's) is
+    /// ENTERED as its own array, slice 0, and held until its Deleted (TextureTable.h "EVERY MATERIAL MAP HAS AN ID"). A
+    /// pooled map not resident yet, or a map of another type (the cube reflection), has no array.
+    TextureRef enter(Ogre::TextureGpu *map);
     /// The pool master holding `id` now (null: free, or held after its pool went).
     Ogre::TextureGpu *masterAt(uint32_t id) const;
 

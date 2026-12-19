@@ -651,6 +651,7 @@ const Table<RayQueryStatus> &Record<RayQueryStatus>::table()
         JAH_FIELD(RayQueryStatus, tierOpens),
         JAH_FIELD(RayQueryStatus, textureArrays),
         JAH_FIELD(RayQueryStatus, textureArraysOutOfSet),
+        JAH_FIELD(RayQueryStatus, materialRowsCopied),
         JAH_FIELD(RayQueryStatus, blasCount),
         JAH_FIELD(RayQueryStatus, instances),
         JAH_FIELD(RayQueryStatus, skinnedInstances),

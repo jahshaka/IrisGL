@@ -4234,6 +4234,18 @@ public:
     MaterialTable *materialTable() const { return mMaterialTable; }
     /// The rows a const-buffer pool holds (ConstBufferPool's protected count): a word's row (materialRowOf).
     uint32_t slotsPerPool() const { return mSlotsPerPool; }
+    /// THE FRAME's MATERIAL UPLOAD BEFORE ITS RAY JOBS (PHOTON-S1 d, the lead's ruling): PBS's own upload of every
+    /// datablock scheduled since the last one (ConstBufferPool::uploadDirtyDatablocks - what the frame's first pass
+    /// would do in preparePassHash), run by OgreEngine::updateRayQuery after the frame's PBS drain and before the ray
+    /// tier publishes the material table: a material edit or a new datablock on a reused slot is in the table the
+    /// frame's ray jobs read, the frame the raster shades it. The pass's own call then finds nothing to upload.
+    void uploadScheduledMaterials() { uploadDirtyDatablocks(); }
+    /// Whether `db` waits for an upload (the pool's dirty list).
+    bool uploadScheduled(const Ogre::HlmsDatablock *db) const {
+        for (const Ogre::ConstBufferPoolUser *u : mDirtyUsers)
+            if (static_cast<const Ogre::HlmsPbsDatablock *>(u) == db) return true;
+        return false;
+    }
 protected:
     /// ...every datablock a TablePbsDatablock (OgreMaterialTable.cpp)
     Ogre::HlmsDatablock *createDatablockImpl(Ogre::IdString datablockName, const Ogre::HlmsMacroblock *macroblock,
@@ -5198,6 +5210,7 @@ public:
     /// THE REFERENCE (PHOTON-REBUILD S0 a3): defined in OgreRayQueryReference.cpp.
     bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) override;
     bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) override;
+    bool materialSetterSchedules(MaterialId material, unsigned setter, bool &scheduled) override;
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message
         JAH_HOST_CALL("Scene::refreshGiLighting"); return mPhoton.refreshGiLighting(); }

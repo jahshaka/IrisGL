@@ -19,8 +19,9 @@ class TextureTable;
 
 class MaterialTable {
 public:
-    /// `textures` names each map's array (it outlives the table: OgreEngine's teardown order).
-    explicit MaterialTable(const TextureTable *textures) : mTextures(textures) {}
+    /// `textures` names each map's array (it outlives the table: OgreEngine's teardown order); a map outside Ogre's
+    /// pools is entered there at its first upload (TextureTable::enter).
+    explicit MaterialTable(TextureTable *textures) : mTextures(textures) {}
     MaterialTable(const MaterialTable &) = delete;
     MaterialTable &operator=(const MaterialTable &) = delete;
 
@@ -34,12 +35,16 @@ public:
     /// Whether row `row` holds an uploaded material.
     bool live(uint32_t row) const { return row < mLive.size() && mLive[row] != 0u; }
     uint32_t slotsPerPool() const { return mSlotsPerPool; }
-    /// Moves on every row written or emptied.
+    /// Moves on every row written (a row is never emptied: a released slot keeps its last record).
     uint64_t serial() const { return mSerial; }
+    /// The serial row `row` was last written at (0 never): a copy taken at serial S lacks exactly the rows written
+    /// after S (RayQueryTier::syncMaterialTable copies those alone - a scrolling material re-uploads its own row).
+    uint64_t rowSerial(uint32_t row) const { return row < mRowSerial.size() ? mRowSerial[row] : 0u; }
 
 private:
-    const TextureTable *mTextures;
+    TextureTable *mTextures;
     std::vector<MaterialTableRow> mRows;
+    std::vector<uint64_t> mRowSerial;
     std::vector<uint8_t> mLive;
     uint32_t mSlotsPerPool = 0u;
     uint64_t mSerial = 0u;

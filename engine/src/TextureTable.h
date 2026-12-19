@@ -22,10 +22,19 @@
 //       id past the built count, or a free id the build left unwritten), a master with no view and a destroyed pool are
 //       NOT in the set; a reader's input guard refuses them (treats the map as not resident).
 //   (5) THE GENERATION moves on every create and destroy: the backend rebuilds its set when it moved.
-// Ogre's pools never grow at this pin (OgreTextureGpuManager.cpp `TODO_grow_pool`): a full pool means a new pool, so a
-// growth is a create. No Ogre or Vulkan type here: a pool is its master's address (TextureTable, OgreTextureTable.cpp,
-// feeds it from Ogre's TextureGpuManagerListener). Not thread-safe: Ogre's texture manager and the ray tier run on the
-// thread that records the frame.
+//   (6) A RESIDENCY MOVE of a held array (its images re-made or dropped) moves the generation too, and a lost one
+//       leaves the set at once (the view the last build wrote is retired with its image): the next build writes the
+//       array's new view, or leaves it unwritten while it has none (PHOTON-S1 d; (b)'s final read: a master with no
+//       view at a build stayed out until another pool event).
+// EVERY MATERIAL MAP HAS AN ID (the lead's ruling for PHOTON-S1 d): a texture outside Ogre's pools (Scene::createTexture's
+// one-slice Type2DArray, a ManualTexture) is entered as its OWN array, slice 0, at its first material upload
+// (TextureTable::enter) and leaves at its Deleted - the same id laws, its own address the key.
+// A POOL NEVER GROWS IN PLACE at this pin: `TODO_grow_pool` (OgreTextureGpuManager.cpp) is an empty macro, and a master's
+// resolution, slices, format and mips are set only before its first residency (_reserveSlotForTexture, reservePoolId) -
+// a full pool means a new pool, so a growth is a create; an image re-made in place is (6). No Ogre or Vulkan type here:
+// an array is its master's (or entered texture's) address (TextureTable, OgreTextureTable.cpp, feeds it from Ogre's
+// TextureGpuManagerListener). Not thread-safe: Ogre's texture manager and the ray tier run on the thread that records
+// the frame.
 
 #include <cstdint>
 #include <unordered_map>
@@ -76,6 +85,14 @@ public:
         ++mGeneration;
     }
 
+    /// Law 6: a held pool's images were re-made (`resident`) or dropped; a pool the table does not hold changes nothing.
+    void residencyMoved(const void *pool, bool resident) {
+        const auto it = mIdOf.find(pool);
+        if (it == mIdOf.end()) return;
+        if (!resident && it->second < mWritten.size()) mWritten[it->second] = 0u;
+        ++mGeneration;
+    }
+
     /// The pool's id, kNoTextureArray when the table does not hold it.
     uint32_t idOf(const void *pool) const {
         const auto it = mIdOf.find(pool);
@@ -115,7 +132,7 @@ public:
     /// Law 4': written in the set the reader binds (the last build) and its pool alive.
     bool inSet(uint32_t id) const { return id < mWritten.size() && mWritten[id] != 0u; }
 
-    /// Law 5: moves on every create and destroy.
+    /// Law 5: moves on every create and destroy (and law 6: a residency move).
     uint64_t generation() const { return mGeneration; }
 
 private:
