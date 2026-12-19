@@ -301,6 +301,22 @@ struct RayQueryStatus {
     unsigned reflectHistoryW = 0u, reflectHistoryH = 0u;
     unsigned reflectHistoryFrame = 0u;
     unsigned reflectFrame = 0u;
+    /// THE REFLECTION's PUBLISHED ERROR (PHOTON-S2 (a); rq_reflect_temporal.comp, jah_reflect_ema.glsl), one entry per
+    /// live reflection view of the scene that has read one back, in no fixed order: its traced frame `frame` (the view's
+    /// counter, read several frames late), `eyes` (2 = a stereo view: both eyes reduced together), `texels` the trace
+    /// texels its moving history was stored in that frame (0 on a frame at rest: the rest's accumulator is not the moving
+    /// history), `capped` those AT THEIR CAP (the count N at the lobe's MaxFrames: 12 for a stochastic lobe, 1 for a sharp
+    /// mirror's), and of the capped texels the largest and the 99th percentile (its quarter-octave bucket's top edge, at
+    /// most the largest) of THE MEAN's STANDARD ERROR, in DISPLAY CODES at the texel's mean: SE^2 = v / ( 2 ( N - 1 ) ),
+    /// v the history's luma variance - the capped running mean's own error, unbiased (0 for N = 1, a deterministic lobe).
+    struct ReflectError {
+        unsigned eyes = 1u;
+        unsigned frame = 0u;
+        unsigned long long texels = 0ull;
+        unsigned long long capped = 0ull;
+        float seWorst = 0.0f, seP99 = 0.0f;
+    };
+    std::vector<ReflectError> reflectErrors;
     /// THE REFLECTION'S REST (PHOTON-2 round 2: R1, G6) - a view's (the last in the map's order): its consecutive rest
     /// frames (0 = moving or broken), the frame was HELD (nothing traced), the newest read-back count of its texels
     /// still converging at rest (-1: none read for this rest since it began or a moved instance last crossed it), the
