@@ -1196,10 +1196,10 @@ public:
     /// or non-PBS material, a closed tier, or a row not uploaded yet (render a frame first).
     virtual bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) = 0;
     /// THE PERMUTATION SETTERS SCHEDULE AN UPLOAD (PHOTON-S1 d, the fork's commit; engine.material_table_frame): calls
-    /// ONE of PBS's four setters that change only the permutation - `setter` 0 the workflow, 1 the alpha test's
-    /// compare, 2 a map's uv set, 3 the diffuse map as grayscale - with a value the material does not hold, on its
-    /// datablock, and says whether the datablock then waits for an upload (`scheduled`). A TEST path (the value stays
-    /// set). False (lastError) for an unknown or non-PBS material, a setter past 3, or a datablock already waiting.
+    /// ONE of PBS's five permutation-only setters - `setter` 0 the workflow, 1 the alpha test's compare, 2 a map's uv
+    /// set, 3 the diffuse map as grayscale, 4 the emissive map as a lightmap - with a value the material does not hold,
+    /// and says whether its datablock then waits for an upload (`scheduled`). A TEST path (the value stays set). False
+    /// (lastError) for an unknown or non-PBS material, a setter past 4, or a datablock already waiting.
     virtual bool materialSetterSchedules(MaterialId material, unsigned setter, bool &scheduled) = 0;
 
     /// "This node is an EDITOR HELPER" (REFLECTIONS_ADOPTION_SPEC.md P1b): the

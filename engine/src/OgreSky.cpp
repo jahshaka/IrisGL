@@ -1689,8 +1689,9 @@ Ogre::TextureGpu *OgreScene::buildCubeFromWorldFaces(Ogre::TextureGpu *const tex
 // still ALIVE when the new one is allocated and bound, and dies only once every
 // holder has BAKED its new set: a datablock leaves the cube's listener list at
 // setTexture, but its stale DescriptorSetTexture is released only in
-// bakeTextures (HlmsPbs::preparePassHash -> uploadDirtyDatablocks, at the first
-// colour pass of the frame after the rebind). The reap therefore waits for an
+// bakeTextures (uploadDirtyDatablocks, in the frame after the rebind: from
+// updateRayQuery's uploadScheduledMaterials while the ray tier is open, else
+// HlmsPbs::preparePassHash at its first colour pass). The reap therefore waits for an
 // empty listener list AND for two frame tops after the swap
 // (reapRetiredReflections), by which time a whole frame of passes has drained
 // every dirty datablock. destroyReflection, which has no

@@ -73,6 +73,7 @@
 #include "RayInputGuard.h"       // a job with a null input view refuses its dispatch, said once (GATHER-HANG-1)
 #include "OgreTextureTable.h"    // the scene texture table: the bindless set's arrays (PHOTON-S1 b)
 #include "OgreMaterialTable.h"   // the material table: its rows' buffer (PHOTON-S1 c)
+#include "FrameRing.h"           // the host-written rings' slot law (the hit table's, the material table's)
 #include "GpuCheckpoints.h"
 #include "SceneLightList.h"
 #include "photon/voxel/PhotonVoxelMaterial.h"
@@ -711,11 +712,10 @@ private:
         RawBuffer hitTable[kFramesInFlight];        // a frame ring (W1 of the read): written in place
         uint32_t hitTableCap[kFramesInFlight] = {};  // each slot's capacity in words
         VkDeviceAddress hitTableAddress = 0;         // the slot published this frame
-        /// THE LAST FRAME EACH SLOT WAS THE PUBLISHED ONE (decision 14.7): a frame in flight reads the
-        /// slot published when it was recorded, which is not its own frame's slot once the table goes
-        /// unwritten for frames - so a write takes a slot no frame still in flight can read.
-        uint32_t hitSlotUntil[kFramesInFlight] = {};
-        int hitSlot = -1;
+        /// THE LAST FRAME EACH SLOT WAS BOUND IN, AND THE ONE PUBLISHED (decision 14.7; FrameRing.h): a
+        /// frame in flight reads the slot published when its job recorded - so a write takes a slot no
+        /// frame still in flight bound. Mutable: hitTableOf, the readers' one door, stamps its bind.
+        mutable FrameRingSlots<kFramesInFlight> hitSlots;
         std::vector<uint32_t> hitWords, hitScratch;
         /// THE TABLES' CONTENT GENERATIONS (DETERMINISM-1, C4): bumped when the alpha table's or the hit table's words
         /// change (each re-made then: a fresh buffer, a fresh address). The reflection's rest key folds THESE, never an
@@ -1283,14 +1283,14 @@ private:
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
     uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
     bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
-    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last read at (0 never), the rows
-    /// each holds and the table's serial it was filled at (a slot lacks the rows written after it: PHOTON-S1 d), the
-    /// one published, its rows and serial, and the rows the last sync copied (RayQueryStatus::materialRowsCopied).
+    /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last bound in and the one published
+    /// (FrameRing.h's law: a reader's bind stamps it), the rows each holds and the table's serial it was filled at (a
+    /// slot lacks the rows written after it: PHOTON-S1 d), the published rows and serial, and the rows the last sync
+    /// copied (RayQueryStatus::materialRowsCopied).
     RawBuffer mMatRing[kFramesInFlight];
-    uint32_t mMatUntil[kFramesInFlight] = {};
+    FrameRingSlots<kFramesInFlight> mMatSlots;
     uint32_t mMatSlotRows[kFramesInFlight] = {};
     uint64_t mMatSlotSerial[kFramesInFlight] = {};
-    int mMatSlot = -1;
     uint32_t mMatRows = 0u;
     uint64_t mMatSerial = 0u;
     uint32_t mMatRowsCopied = 0u;
@@ -3519,11 +3519,10 @@ void RayQueryTier::close() {
     // THE MATERIAL TABLE's RING (PHOTON-S1 c)
     for (unsigned r = 0; r < kFramesInFlight; ++r) {
         dropBuffer(mMatRing[r]);
-        mMatUntil[r] = 0u;
         mMatSlotRows[r] = 0u;
         mMatSlotSerial[r] = 0u;
     }
-    mMatSlot = -1;
+    mMatSlots.reset();
     mMatRows = 0u;
     mMatSerial = 0u;
     mMatRowsCopied = 0u;
@@ -6872,17 +6871,15 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     const uint32_t now = frameNow();
     const std::vector<MaterialTableRow> &rows = table.rows();
     mMatRowsCopied = 0u;
-    if ((mMatSlot >= 0 && table.serial() == mMatSerial) || rows.empty()) {
-        if (mMatSlot >= 0) mMatUntil[mMatSlot] = now;   // (still the one this frame reads)
+    if ((mMatSlots.published >= 0 && table.serial() == mMatSerial) || rows.empty()) {
+        mMatSlots.bound(now);   // (still the one this frame reads)
         return;
     }
-    // A SLOT NO FRAME IN FLIGHT CAN READ: its last reader u retired once now - u >= framesInFlight() (updateHitTable's
-    // rule, decision 14.7); two writes inside one frame's window take a fresh buffer, the old one retired behind the fence
-    int pick = -1;
-    for (unsigned r = 0; r < kFramesInFlight && pick < 0; ++r)
-        if (int(r) != mMatSlot && (mMatUntil[r] == 0u || now - mMatUntil[r] >= framesInFlight())) pick = int(r);
+    // A SLOT NO FRAME IN FLIGHT CAN READ (FrameRing.h's law 3, updateHitTable's rule, decision 14.7); two writes inside
+    // one frame's window take a fresh buffer, the old one retired behind the fence
+    int pick = mMatSlots.pick(now, framesInFlight());
     if (pick < 0) {
-        pick = (mMatSlot + 1) % int(kFramesInFlight);
+        pick = (mMatSlots.published + 1) % int(kFramesInFlight);
         retire(mMatRing[pick]);
     }
     RawBuffer &buf = mMatRing[pick];
@@ -6910,17 +6907,17 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
         }
     mMatSlotRows[pick] = uint32_t(rows.size());
     mMatSlotSerial[pick] = table.serial();
-    // THE LEAVING SLOT's last reader is the previous frame (this frame's jobs read the new one)
-    if (mMatSlot >= 0) mMatUntil[mMatSlot] = now ? now - 1u : 0u;
-    mMatSlot = pick;
-    mMatUntil[pick] = now;
+    // THE LEAVING SLOT KEEPS ITS STAMP (FrameRing.h's law 2: the last frame that bound it - this one when a job recorded
+    // before this sync bound it); this frame's jobs after the sync read the new one
+    mMatSlots.publish(pick, now);
     mMatRows = uint32_t(rows.size());
     mMatSerial = table.serial();
 }
 
 bool RayQueryTier::publishedMaterialRow(uint32_t row, MaterialTableRow &out) const {
-    if (mMatSlot < 0 || row >= mMatRows || !mMatRing[mMatSlot].mapped) return false;
-    std::memcpy(&out, static_cast<const char *>(mMatRing[mMatSlot].mapped) + size_t(row) * sizeof(MaterialTableRow),
+    const int slot = mMatSlots.published;
+    if (slot < 0 || row >= mMatRows || !mMatRing[slot].mapped) return false;
+    std::memcpy(&out, static_cast<const char *>(mMatRing[slot].mapped) + size_t(row) * sizeof(MaterialTableRow),
                 sizeof out);
     return true;
 }
@@ -9797,7 +9794,7 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
         const unsigned long long edits = scene->photon().materialEditSerial();
         if (sa.hitTableAddress && lights == sa.hitLightSerial && removed == sa.hitLightsRemoved &&
             rows == sa.hitRowsSerial && edits == sa.hitMaterialSerial && !sa.emitterDirty) {
-            if (sa.hitSlot >= 0) sa.hitSlotUntil[sa.hitSlot] = frameNow();
+            sa.hitSlots.bound(frameNow());
             return;
         }
         sa.hitLightSerial = lights;
@@ -9992,23 +9989,22 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
     w[6] = uint32_t(sa.emitterWords.size() / kEmitterWords) + images;
     const uint32_t nowFrame = frameNow();
     if (w == sa.hitWords && sa.hitTableAddress) {
-        if (sa.hitSlot >= 0) sa.hitSlotUntil[sa.hitSlot] = nowFrame;
+        sa.hitSlots.bound(nowFrame);
         return;
     }
-    // A SLOT NO FRAME IN FLIGHT CAN READ (decision 14.7). frameNow() is Ogre's VaoManager frame count,
-    // the counter its frame fence retires dynamic buffers on (+1 a submitted frame): a slot whose last
-    // reader was frame u is free once nowFrame - u >= framesInFlight(). The slot `frameNow() % 3` this
+    // A SLOT NO FRAME IN FLIGHT CAN READ (decision 14.7; FrameRing.h). frameNow() is Ogre's VaoManager frame
+    // count, the counter its frame fence retires dynamic buffers on (+1 a submitted frame): a slot whose last
+    // binder was frame u is free once nowFrame - u >= framesInFlight(). The slot `frameNow() % 3` this
     // used was safe only while the table was written EVERY frame - the stage-3 gate leaves it unwritten
     // for frames, and a write 3k frames on landed in the slot the frames still in flight read. Under one
-    // write a frame the slots' last readers are this frame - 1 (the leaving one), - 2 and - 3: the third
-    // is free (3 >= framesInFlight() 3), so the ring re-makes nothing (the lamp arm counts it).
-    int pick = -1;
-    for (unsigned r = 0; r < kFramesInFlight && pick < 0; ++r)
-        if (int(r) != sa.hitSlot && (sa.hitSlotUntil[r] == 0u || nowFrame - sa.hitSlotUntil[r] >= framesInFlight()))
-            pick = int(r);
+    // write a frame with no job recorded before it the slots' last binders are this frame - 1 (the leaving
+    // one), - 2 and - 3: the third is free (3 >= framesInFlight() 3), so the ring re-makes nothing (the lamp
+    // arm counts it); a frame whose early job (the GI step's voxel sides) bound the leaving slot keeps it
+    // this frame's, and the write then takes a fresh buffer.
+    int pick = sa.hitSlots.pick(nowFrame, framesInFlight());
     if (pick < 0) {
         // Two writes inside one frame's window: a fresh buffer (the old one retires behind the fence).
-        pick = (sa.hitSlot + 1) % int(kFramesInFlight);
+        pick = (sa.hitSlots.published + 1) % int(kFramesInFlight);
         retire(sa.hitTable[pick]);
         sa.hitTableCap[pick] = 0u;
     }
@@ -10036,12 +10032,10 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
     sa.hitTableAddress = addressOf(buf.buffer);
     sa.st.hitLights = nLights;
     sa.st.hitMaterialRows = nRows;
-    // THE LEAVING SLOT's last reader is the PREVIOUS frame (this frame's traces read the new one: the table is
-    // written before them) - stamped with it (decision 16.2: stamped with this frame, a slot was never old
-    // enough again under one write a frame and every frame from the fourth re-made its buffer).
-    if (sa.hitSlot >= 0) sa.hitSlotUntil[sa.hitSlot] = nowFrame ? nowFrame - 1u : 0u;
-    sa.hitSlot = int(ring);
-    sa.hitSlotUntil[ring] = nowFrame;
+    // THE LEAVING SLOT KEEPS ITS STAMP (FrameRing.h's law 2: the PREVIOUS frame's when nothing bound it earlier in
+    // this one - decision 16.2's - or this frame's when an early job did; the stamp "now - 1" given here before let
+    // the host rewrite a slot that frame still read)
+    sa.hitSlots.publish(int(ring), nowFrame);
     ++sa.hitGen;   // (C4: the words changed - the rest key's input)
     sa.hitWords.swap(w);
 }
@@ -10050,7 +10044,11 @@ uint64_t RayQueryTier::hitTableOf(const OgreScene *scene) const {
     // The arm "gi.hitDirect" = 0 (the measuring arm): no table, the hit reads the store whole.
     if (!arm(ArmId::GiHitDirect, true)) return 0u;
     const SceneAs *sa = asOf(scene);
-    return sa ? uint64_t(sa->hitTableAddress) : 0u;
+    if (!sa) return 0u;
+    // THE BIND STAMPS THE SLOT (FrameRing.h's law 1): a job recorded before this frame's updateHitTable (the GI
+    // step's voxel sides) binds the slot that update may leave
+    if (sa->hitTableAddress) sa->hitSlots.bound(frameNow());
+    return uint64_t(sa->hitTableAddress);
 }
 
 RayQueryTier::HitSurfaceInputs RayQueryTier::hitSurfaceInputsOf(const OgreScene *scene) const {
@@ -10188,8 +10186,9 @@ void RayQueryTier::hitSetOf(OgreScene *scene, const SceneAs &sa, HitSetSources &
     // ---- THE HIT'S OWN SURFACE (FAR-SUN-2), the alpha table (REFLECT-MOVERS-2), the movers (MOVER-OCCLUSION-1)
     out.hitTable = hitTableOf(scene);
     // THE COUNT's ABSOLUTE CEILING (jah_rq_hit_direct.glsl jahHitLightCount): the light records the live slot's buffer holds
-    out.hitTableLightsMax = out.hitTable && sa.hitSlot >= 0 && sa.hitTableCap[sa.hitSlot] > kHitHeaderWords
-                                ? (sa.hitTableCap[sa.hitSlot] - kHitHeaderWords) / kHitLightWords : 0u;
+    const int liveSlot = sa.hitSlots.published;
+    out.hitTableLightsMax = out.hitTable && liveSlot >= 0 && sa.hitTableCap[liveSlot] > kHitHeaderWords
+                                ? (sa.hitTableCap[liveSlot] - kHitHeaderWords) / kHitLightWords : 0u;
     {
         const HitSurfaceInputs hs = hitSurfaceInputsOf(scene);
         out.hitPool = hs.pool;
@@ -13073,6 +13072,15 @@ void RayQueryTier::foldVoxelSideCounts(VoxelSideView &v) {
 }
 
 int RayQueryTier::gatherVoxelSides(OgreScene *scene, const Ogre::PhotonVoxelSideTrace &job, unsigned cascade) {
+    // RECORDED BEFORE THE FRAME's RAY UPDATE, sometimes (PHOTON-S1 d; the lead's ruling of 2026-12-19): the GI step
+    // (OgreEngine.cpp runFrame: OgreView::updateGi -> updateGiTracking -> PhotonComponent::recordFrame -> recordCascades
+    // -> rebuildCascade / serviceRegions -> injectCascade; and applyPendingGiDeferrable -> applyPendingGiFlush ->
+    // rebuildVct -> buildCascadeArm -> injectCascade) calls this through PhotonVoxelLighting's side tracer, synchronously,
+    // BEFORE applyShadowCacheDirties -> updateRayQuery uploads the frame's materials and publishes its tables (runLateGi's
+    // calls come after it). Such a gather reads the PREVIOUS frame's material rows, as it reads the previous frame's
+    // TLAS: ACCEPTED - it feeds the voxel store, a slow cache that converges by feedback and is DELETED in S4 (its last
+    // reader; the 64 x 64 pool goes with it). Its binds stamp the slots they read (FrameRing.h's law 1), so the host
+    // never rewrites a slot this frame still reads.
     // THE TIER: a pass whose structure is not there - the scene not traced this frame, a gather that failed to build
     // (published below) - WAITS (counted: the pass writes nothing and the store keeps its last value)
     if (!scene) return 2;

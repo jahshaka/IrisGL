@@ -56,7 +56,8 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
                        ((uint32_t(db->getAlphaTest()) & kPermAlphaCmpMask) << kPermAlphaCmpShift) |
                        ((uint32_t(db->getTransparencyMode()) & kPermTransparencyMask) << kPermTransparencyShift) |
                        (db->getUseAlphaFromTextures() ? kPermAlphaFromTextures : 0u) |
-                       (db->getUseDiffuseMapAsGrayscale() ? kPermDiffuseGrayscale : 0u);
+                       (db->getUseDiffuseMapAsGrayscale() ? kPermDiffuseGrayscale : 0u) |
+                       (db->getUseEmissiveAsLightmap() ? kPermEmissiveAsLightmap : 0u);
     r.permutation[1] = r.permutation[2] = r.permutation[3] = 0u;
     for (uint32_t i = 0; i < kMaterialUvMaps; ++i)
         r.permutation[1u + i / 8u] |=
@@ -143,8 +144,8 @@ bool OgreScene::materialSetterSchedules(MaterialId material, unsigned setter, bo
     JAH_HOST_CALL("Scene::materialSetterSchedules");
     scheduled = false;
     const auto mit = mMaterials.find(material);
-    if (mit == mMaterials.end() || mit->second.unlit || !mRoot || setter > 3u) {
-        mError = "Scene::materialSetterSchedules: no such PBS material, or a setter past 3";
+    if (mit == mMaterials.end() || mit->second.unlit || !mRoot || setter > 4u) {
+        mError = "Scene::materialSetterSchedules: no such PBS material, or a setter past 4";
         return false;
     }
     auto *pbs = static_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS));
@@ -167,8 +168,11 @@ bool OgreScene::materialSetterSchedules(MaterialId material, unsigned setter, bo
     case 2:
         db->setTextureUvSource(Ogre::PBSM_DIFFUSE, db->getTextureUvSource(Ogre::PBSM_DIFFUSE) == 1u ? 0u : 1u);
         break;
-    default:
+    case 3:
         db->setUseDiffuseMapAsGrayscale(!db->getUseDiffuseMapAsGrayscale());
+        break;
+    default:
+        db->setUseEmissiveAsLightmap(!db->getUseEmissiveAsLightmap());
         break;
     }
     scheduled = pbs->uploadScheduled(db);

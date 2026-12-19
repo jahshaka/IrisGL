@@ -4220,9 +4220,10 @@ public:
         mHashNotesOverflow = false;
     }
     /// ...AND THE EDITS NOT HASHED YET: a texture or sampler swap moves the
-    /// datablock's pointers at once and its hash only at the next pass' upload
+    /// datablock's pointers at once and its hash only at the next upload
     /// (ConstBufferPool::uploadDirtyDatablocks -> updateDescriptorSets ->
-    /// flushRenderables). The pool's dirty list is PROTECTED state of our own base
+    /// flushRenderables: updateRayQuery's uploadScheduledMaterials while the ray
+    /// tier is open, else the next pass'). The pool's dirty list is PROTECTED state of our own base
     /// class — read here, never written. Every entry is one of this Hlms' datablocks.
     template <class F> void forEachDirtyDatablock(F &&f) const {
         for (Ogre::ConstBufferPoolUser *u : mDirtyUsers)

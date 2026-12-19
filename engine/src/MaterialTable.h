@@ -55,7 +55,8 @@ constexpr uint32_t kEmissive = 40u, kNormalWeight = 43u, kUvScaleBias = 48u, kUv
 
 /// Word 84: the workflow (HlmsPbsDatablock::Workflows' values), F0's three channels, the alpha test's compare
 /// (Ogre::CompareFunction's values), the transparency mode (TransparencyModes' values), alpha from the textures,
-/// the diffuse map as grayscale. OgreMaterialTable.cpp asserts each value against Ogre's enum.
+/// the diffuse map as grayscale, the emissive map as a lightmap. OgreMaterialTable.cpp asserts each value against
+/// Ogre's enum.
 constexpr uint32_t kPermWorkflowMask = 3u;   ///< bits 0-1
 constexpr uint32_t kWorkflowSpecular = 0u, kWorkflowSpecularAsFresnel = 1u, kWorkflowMetallic = 2u;
 constexpr uint32_t kPermSeparateF0 = 1u << 2;
@@ -66,6 +67,9 @@ constexpr uint32_t kTransparencyNone = 0u, kTransparencyTransparent = 1u, kTrans
                    kTransparencyRefractive = 3u;
 constexpr uint32_t kPermAlphaFromTextures = 1u << 9;
 constexpr uint32_t kPermDiffuseGrayscale = 1u << 10;
+/// The emissive map is a LIGHTMAP: the raster reads it at its uv set UNTRANSFORMED (JahFog_piece_vs_piece_ps.any's
+/// UV_EMISSIVE: the uv transform applies only when it is off), so a ray reader does the same.
+constexpr uint32_t kPermEmissiveAsLightmap = 1u << 11;
 
 struct MaterialTableRow {
     uint32_t record[kMaterialRecordWords] = {};
