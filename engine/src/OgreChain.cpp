@@ -1652,15 +1652,34 @@ void applyLodHysteresis(Ogre::CompositorNodeDef *n, float band) {
 /// The render scale, ON THE TEXTURE DEFINITIONS (the one place it enters: Ogre sizes each relative texture as
 /// ceil(target x factor), OgreTextureDefinition.cpp:363): each internal target's factors times `s`. A fixed-size texture
 /// (a 1 x 1, the hit list) is no picture and keeps its size. Run once, after every texture of the node is defined.
+/// THE MIP BIAS (UPSCALER-U1 e): every scene pass that draws into an internal target (its render target view's first
+/// colour attachment, else its depth: the texture behind the view, whatever the view is called) samples its material
+/// textures at log2(s) on the level of detail (the fork's CompositorPassSceneDef::mTextureMipBias), so the 3D frame keeps
+/// the texture detail of the display it is upscaled to; the overlay pass on the display target keeps 0.
 void applyRenderScale(Ogre::CompositorNodeDef *n, float s) {
+    const auto internal = [](Ogre::IdString name) {
+        for (const char *k : kInternalTargets)
+            if (name == Ogre::IdString(k)) return true;
+        return false;
+    };
     for (auto &td : n->getLocalTextureDefinitionsNonConst()) {
         if (td.width != 0u || td.height != 0u) continue;
-        for (const char *name : kInternalTargets) {
-            if (td.getName() != Ogre::IdString(name)) continue;
-            td.widthFactor *= s;
-            td.heightFactor *= s;
-            break;
-        }
+        if (!internal(td.getName())) continue;
+        td.widthFactor *= s;
+        td.heightFactor *= s;
+    }
+    const float bias = std::log2(s);
+    for (size_t t = 0; t < n->getNumTargetPasses(); ++t) {
+        Ogre::CompositorTargetDef *target = n->getTargetPass(t);
+        if (!target) continue;
+        const Ogre::RenderTargetViewDef *rtv = n->getRenderTargetViewDefNonConstNoThrow(target->getRenderTargetName());
+        if (!rtv) continue;
+        const Ogre::IdString drawn = rtv->colourAttachments.empty() ? rtv->depthAttachment.textureName
+                                                                    : rtv->colourAttachments[0].textureName;
+        if (!internal(drawn)) continue;
+        for (Ogre::CompositorPassDef *p : target->getCompositorPasses())
+            if (p && p->getType() == Ogre::PASS_SCENE)
+                static_cast<Ogre::CompositorPassSceneDef *>(p)->mTextureMipBias = bias;
     }
 }
 

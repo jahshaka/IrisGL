@@ -889,7 +889,14 @@
 	// engine's affine UV transform) is applied to the pixel's uv and to the uv one
 	// analytic step away, so any affine modifier is honoured without a copy of it.
 	#undef OGRE_SampleArray2DF16
+@property( texture_mip_bias )
+	// THE RENDER SCALE's MIP BIAS (UPSCALER-U1 e; PBS's own biased redirect is replaced here): a pass drawn below
+	// the display's resolution scales both gradients by exp2 of the bias, which is the level of detail plus the
+	// bias exactly.
+	#define OGRE_SampleArray2DF16( tex, samplerState, uv, arrayIdx ) OGRE_SampleArray2DGradF16( tex, samplerState, uv, arrayIdx, exp2( passBuf.textureMipBias ) * ( UV_DIFFUSE( inPs.uv0.xy + atomDdxUV ) - UV_DIFFUSE( inPs.uv0.xy ) ), exp2( passBuf.textureMipBias ) * ( UV_DIFFUSE( inPs.uv0.xy + atomDdyUV ) - UV_DIFFUSE( inPs.uv0.xy ) ) )
+@else
 	#define OGRE_SampleArray2DF16( tex, samplerState, uv, arrayIdx ) OGRE_SampleArray2DGradF16( tex, samplerState, uv, arrayIdx, ( UV_DIFFUSE( inPs.uv0.xy + atomDdxUV ) - UV_DIFFUSE( inPs.uv0.xy ) ), ( UV_DIFFUSE( inPs.uv0.xy + atomDdyUV ) - UV_DIFFUSE( inPs.uv0.xy ) ) )
+@end
 @end
 
 // THE ONE REPLACED PIECE. Upstream reads the material index from the per-draw
