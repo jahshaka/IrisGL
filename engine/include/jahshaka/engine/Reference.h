@@ -3,6 +3,8 @@
 // Qt or GL. THE REFERENCE (PHOTON-REBUILD S0, SPECS/team/architect/DESIGN-photon-S0.md § 1): an independent progressive
 // path tracer over the same acceleration structure and the scene's real materials - tests and tools only, never a
 // product path.
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -107,14 +109,25 @@ inline ReferenceCamera referenceRegionCamera(const ReferenceCamera &c, unsigned 
 /// or under the asked target, every channel of the whole picture.
 constexpr double kReferenceConvergedShare = 0.99;
 
+/// ONE DISPLAY CODE AT A LEVEL - THE ONE HOME (PHOTON-S0R; the referee's currency, src/referee/displaycode.h forwards
+/// here, and the take's target below reads it, so the target and the law's half-code floor are one function): the
+/// display's 8-bit sRGB step at linear radiance L - the WIDTH of the code L falls in (the encode's own quantum there;
+/// never the distance to the next code's edge, which shrinks to 0 just below it), derived from the encoding, never picked.
+inline double referenceSrgbEncode(double L) { return L <= 0.0031308 ? 12.92 * L : 1.055 * std::pow(L, 1.0 / 2.4) - 0.055; }
+inline double referenceSrgbDecode(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
+inline double referenceOneCode(double L)
+{
+    const double code = std::min(std::floor(referenceSrgbEncode(std::max(L, 0.0)) * 255.0), 254.0);
+    return referenceSrgbDecode((code + 1.0) / 255.0) - referenceSrgbDecode(code / 255.0);
+}
+
 /// THE QUESTION (Scene::reference): the picture, its cameras (two = both eyes in one dispatch), the work, the seed, and
 /// what a camera ray that leaves the scene shows where no sky is drawn: the view's clear colour as linear radiance
 /// (View::setBackground; a bounce that leaves sees the scene's sky).
 /// THE TARGET (S0 a5): `seTargetCodes` 0 traces exactly `batches`. Above 0, `batches` is the CAP: the trace looks at 32,
 /// 64, 128, ... batches (and the cap) and stops at the first look where kReferenceConvergedShare of the pure pixels hold
 /// every channel's SE of the whole picture at or under seTargetCodes x ONE DISPLAY CODE at its mean - the width of the
-/// 8-bit sRGB code the linear value falls in (the rows' own currency: src/referee/displaycode.h, no tonemap, exposure
-/// 1). Looks only at doublings: few looks, so the stop's coupling to any one pixel's noise is negligible.
+/// 8-bit sRGB code the linear value falls in (the rows' own currency: referenceOneCode above, no tonemap, exposure 1). Looks only at doublings: few looks, so the stop's coupling to any one pixel's noise is negligible.
 /// `key`: THE KEY's parts too (ReferenceAnswer::keyParts - a stored take's; it downloads every traced mesh's geometry);
 /// `keyOnly`: the tables and the key's parts alone, nothing traced.
 struct ReferenceQuestion {
@@ -156,6 +169,10 @@ struct ReferenceAnswer {
     std::vector<double> evenMean[size_t(ReferenceTerm::Count)];
     /// 1 = a PURE pixel: every primary sample on one slot, its normal within 5 degrees of the first sample's
     std::vector<uint8_t> pure;
+    /// THE LAMP HITS (PHOTON-S0R, the hit-count floor): each pixel's EXPECTED number of BRDF draws that meet a sized lamp
+    /// over the take - the kernel's sum of p_B / p_L at its visible sized-lamp NEE samples (the importance estimate of the
+    /// chance a BRDF draw meets that lamp, Poisson-free), camera-major then row then column. 0: no lamp a draw can meet.
+    std::vector<double> lampHits;
     /// THE TARGET's verdict: the share of pure pixels at the target (0 with no pure pixel; 1 with no target asked) and
     /// whether it reached kReferenceConvergedShare
     double convergedShare = 1.0;

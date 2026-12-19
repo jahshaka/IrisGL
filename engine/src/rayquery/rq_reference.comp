@@ -676,6 +676,7 @@ void main()
 	vec3 firstN = vec3( 0.0 );
 	bool impure = false;
 	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u, inside = 0u;
+	float hitChance = 0.0;   // THE LAMP HITS: the sum of p_B / p_L at the visible sized-lamp NEE samples (MIS only)
 
 	gPixel = pixel;
 	gSeed = p.seeds.x;
@@ -942,8 +943,14 @@ void main()
 					continue;
 				// the sample over its density: a delta's 1; NEE alone 1 / p_L; the balance heuristic's w / p_L =
 				// 1 / (p_L + p_B), p_B the draw's mixture density of L (the BRDF hit below weighs by p_B / (p_L + p_B))
-				const float g = pL == 0.0 ? 1.0 : strategy == kStrategyNee ? 1.0 / pL :
-								1.0 / ( pL + ps * vndfPdf( lb.a, N, V, L ) + ( 1.0 - ps ) * muL / kPi );
+				const float pV = ps * vndfPdf( lb.a, N, V, L ), pC = ( 1.0 - ps ) * muL / kPi;
+				const float g = pL == 0.0 ? 1.0 : strategy == kStrategyNee ? 1.0 / pL : 1.0 / ( pL + pV + pC );
+				const float pB = pV + pC;
+				// THE LAMP HITS (the referee's hit-count floor): E[p_B / p_L] over NEE's draw is the integral of p_B over
+				// the lamp's VISIBLE solid angle - the chance the BRDF draw from x meets it - with no Poisson noise
+				// (from the fourth vertex the roulette may end the path before that draw: there it reads high)
+				if( pL > 0.0 && strategy != kStrategyNee && strategy != kStrategyBrdf )
+					hitChance += pB / pL;
 				const vec3 cLi = muL * Li * g;
 				if( v == 0u )
 				{
@@ -1029,6 +1036,6 @@ void main()
 	o.indirectD = vec4( sIndD, 0.0 );
 	o.indirectS = vec4( sIndS, 0.0 );
 	o.info = uvec4( firstSlot, impure ? 1u : 0u, cuts, nonFinite );
-	o.more = uvec4( strays, escapes, inside, 0u );
+	o.more = uvec4( strays, escapes, inside, floatBitsToUint( hitChance ) );
 	sums[pixel] = o;
 }

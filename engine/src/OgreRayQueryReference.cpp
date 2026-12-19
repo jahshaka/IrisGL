@@ -39,15 +39,6 @@ namespace {
 
 constexpr unsigned kTerms = 5u;   // the five a batch carries; Whole is their sum, folded per batch
 
-/// ONE DISPLAY CODE AT A LEVEL (ReferenceQuestion's target): the width of the 8-bit sRGB code the linear value L falls
-/// in - src/referee/displaycode.h's oneCodeAt, the rows' currency (the engine cannot include Studio's src/).
-double oneDisplayCode(double L) {
-    const auto encode = [](double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055; };
-    const auto decode = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-    const double code = std::min(std::floor(encode(std::max(L, 0.0)) * 255.0), 254.0);
-    return decode((code + 1.0) / 255.0) - decode(code / 255.0);
-}
-
 }   // namespace
 
 bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
@@ -319,6 +310,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     }
     std::vector<uint32_t> firstSlot(pixels, 0xFFFFFFFFu);
     std::vector<uint8_t> impure(pixels, 0u);
+    a.lampHits.assign(pixels, 0.0);
     std::vector<uint32_t> words;
     unsigned long long insideLamps = 0;   // path vertices inside a lamp's sphere (above 0 refuses: InsideLamp)
     const double invS = 1.0 / double(q.samplesPerBatch);
@@ -349,8 +341,11 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                 sum2[kTerms][i * 3u + c] += whole[c] * whole[c];
                 if (!(b & 1u)) sumEven[kTerms][i * 3u + c] += whole[c];
             }
-            // (first slot, impure, cut, non-finite), (strays, sky escapes, vertices inside a lamp)
+            // (first slot, impure, cut, non-finite), (strays, sky escapes, vertices inside a lamp, the lamp hits' chance)
             const uint32_t *info = &w[kTerms * 4u];
+            float hitChance;
+            std::memcpy(&hitChance, &info[7], sizeof hitChance);
+            a.lampHits[i] += double(hitChance);
             if (b == 0u) firstSlot[i] = info[0];
             if (info[1] != 0u || info[0] != firstSlot[i]) impure[i] = 1u;
             a.cutPaths += info[2];
@@ -372,7 +367,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                 for (unsigned c = 0; c < 3u && ok; ++c) {
                     const double m = sum[kTerms][i * 3u + c] / n;
                     const double var = std::max(0.0, (sum2[kTerms][i * 3u + c] - n * m * m) / (n - 1.0));
-                    ok = std::sqrt(var / n) <= q.seTargetCodes * oneDisplayCode(m);
+                    ok = std::sqrt(var / n) <= q.seTargetCodes * referenceOneCode(m);
                 }
                 if (ok) ++at;
             }
