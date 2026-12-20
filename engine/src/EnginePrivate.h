@@ -5147,6 +5147,8 @@ public:
     /// Every reflection reader of the scene HELD (RayQueryTier::reflectReadersHeld; the arbiter's stage 2 report). True
     /// without a ray tier.
     bool reflectReadersHeld() const;
+    /// "CONVERGED"'s reflection and area-visibility parts (PHOTON-S2 (b): RayQueryTier's); not live without a ray tier.
+    void rayConvergedInto(GiConvergedPart &reflect, GiConvergedPart &areaVis) const;
     /// The test-and-tool knobs (Engine.h's `setGatherTuning`): every zero means
     /// "what the tier derives", so the default is the shipped configuration.
     void setGatherTuning(const GatherTuning &t) override {
@@ -6882,6 +6884,14 @@ private:
     };
     SettleArbiter mSettle;
     void stepSettle(GiStatus &st);
+    /// "CONVERGED" (PHOTON-S2 (b); GiStatus::converged): stepped once a frame by publishFrame BEFORE the arbiter (it reads
+    /// the screen's report of this frame, which stepSettle clears) - the frames the stores have owed nothing, and the
+    /// frames the smoothed SMAA drew open since every part below reached its cap (the arbiter's stage 3 count, re-keyed).
+    struct ConvergedState {
+        unsigned storesFrames = 0u, screenFrames = 0u;
+    };
+    ConvergedState mConverged;
+    void stepConverged(GiStatus &st);
     unsigned long long mGiSettleStart = 0, mGiSettles = 0, mGiSettleLast = 0, mGiSettleTotal = 0, mGiSettleMax = 0;
     /// Planar reflectors asked for on DOCUMENT nodes this frame, armed at the drain once their poses landed.
     std::vector<NodeId> mReflectorsToArm;

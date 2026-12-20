@@ -170,8 +170,14 @@ static_assert(kTraceBindings == kHitSetBindings + 9u,
 /// The filter's five: params, records, the raw atlas, the eye's depth (its taps' depth walk, PHOTON-2 stage 2's tail)
 /// and the prefiltered maps it stores (PHOTON-7 stage 7, 7-3: the rough specular's source).
 /// ...and the cells' state (5, PHOTON-7 stage 8B, B1): a probe the trace skipped is not filtered.
-constexpr unsigned kFilterBindings = 6u;
+/// ...and THE GATHER's PUBLISHED ERROR (6, PHOTON-S2 (b)): its reduction over the probes (rq_probe_filter.comp).
+constexpr unsigned kFilterBindings = 7u;
 constexpr unsigned kFilterCellStateBinding = 5u;
+constexpr unsigned kFilterErrorBinding = 6u;
+/// THE GATHER's PUBLISHED ERROR's WORDS (rq_probe_filter.comp jahProbeError): the probes that published, the worst's
+/// bits, those with none, one unused, then the reflection's bucketing (ReadbackDecode.h errorBucketsP99).
+constexpr unsigned kProbeErrorHeadWords = 4u, kProbeErrorBuckets = 128u, kProbeErrorBucketBase = 459u;
+constexpr unsigned kProbeErrorWords = kProbeErrorHeadWords + kProbeErrorBuckets;
 /// The integrate's eighteen: params, records, normals, depth, the irradiance, the
 /// history's two halves (one packed texel each, PHOTON-GA-VR), the rest mean,
 /// the photon view's overlay (PHOTON-VIEW-1), the frame's counter, the
@@ -349,8 +355,10 @@ constexpr size_t kRegionBlockBytes = (2u + 2u * kGiRegionCap) * 16u;
 constexpr unsigned kCellStateWords = 12u;   // jah_probe_rest.glsl kCellWords (B3: the hand-over's two words)
 constexpr unsigned kCellStoreWords = 130u;
 constexpr unsigned kClockWords = 8u;
-/// THE READ-BACK RING'S SLOT: the placement's and the integrate's four words, then the clock's eight.
-constexpr unsigned kReadbackSlotBytes = 24u + 4u * kClockWords;   // (+ word 4: the longest hand-over begun, B3; + word 5: the restarts, RLH1-S4)
+/// THE READ-BACK RING'S SLOT: the placement's and the integrate's four words, then the clock's eight, then the
+/// published error's (PHOTON-S2 (b): kReadbackErrorOffset).
+constexpr unsigned kReadbackErrorOffset = 24u + 4u * kClockWords;   // (+ word 4: the longest hand-over begun, B3; + word 5: the restarts, RLH1-S4)
+constexpr unsigned kReadbackSlotBytes = kReadbackErrorOffset + 4u * kProbeErrorWords;
 /// THE BLOCKS' SIDE, the least (the ring's least reach 2: 2 (2 + 1) + 1) - the clock buffer is sized for it.
 constexpr unsigned kLeastBlockSide = 7u;
 VkDeviceSize clockWordsOf(unsigned gridW, unsigned gridH) {
@@ -522,6 +530,7 @@ bool ScreenProbeGather::makePipelines(std::string &err) {
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,   // 3 depth (the taps' depth walk)
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,            // 4 the prefiltered maps (7-3)
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 5 the cells' state (8B, B1)
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,           // 6 the published error (PHOTON-S2 (b))
         };
         if (!makeLayout(kFilterBindings, t, nullptr, mFilterLayout, "filter")) return false;
     }
@@ -786,6 +795,13 @@ bool ScreenProbeGather::ensureTargets(View &v, const GatherInputs &in, unsigned 
     if (!mHost.gatherMakeBuffer(kFramesInFlight * kReadbackSlotBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true,
                                 v.readback, v.readbackMemory, &v.readbackMapped, err))
         return false;
+    // THE PUBLISHED ERROR's REDUCTION (PHOTON-S2 (b); rq_probe_filter.comp): zeroed at each frame's head with the counter,
+    // copied into the read-back ring's slot after the integrate
+    if (!mHost.gatherMakeBuffer(4u * kProbeErrorWords,
+                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                false, v.probeError, v.probeErrorMemory, nullptr, err))
+        return false;
     // THE CELLS' REST (PHOTON-7 stage 8B, B1; jah_probe_rest.glsl): a cell of the uniform grid each - its state and
     // ring words, its distance store (520 B), and the view's clock - device-local, zeroed by the first frame's
     // commands (every cell active, the clock at 0: cellsCleared).
@@ -937,6 +953,12 @@ void ScreenProbeGather::drop(View &v) {
     mHost.gatherRetireBuffer(v.counter, v.counterMemory);
     mHost.gatherRetireBuffer(v.args, v.argsMemory);
     mHost.gatherRetireBuffer(v.readback, v.readbackMemory);
+    mHost.gatherRetireBuffer(v.probeError, v.probeErrorMemory);
+    v.probeError = VK_NULL_HANDLE;
+    v.probeErrorMemory = VK_NULL_HANDLE;
+    v.errorRead = false;
+    v.errorFrame = v.errorProbes = v.errorNone = 0u;
+    v.errorWorst = v.errorP99 = 0.0f;
     mHost.gatherRetireBuffer(v.irrReadback, v.irrReadbackMemory);
     mHost.gatherRetireBuffer(v.recReadback, v.recReadbackMemory);
     v.recReadback = VK_NULL_HANDLE;
@@ -1025,6 +1047,19 @@ void ScreenProbeGather::readPending(View &v) {
             std::memcpy(&restarts, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 20u,
                         sizeof(restarts));
             v.ownSurfaceRestarts += restarts;
+            // ...and THE PUBLISHED ERROR of that frame (PHOTON-S2 (b)): the newest traced frame's
+            if (!v.errorRead || int32_t(v.pending[i].gatherFrame - v.errorFrame) > 0) {
+                uint32_t ew[kProbeErrorWords] = {};
+                std::memcpy(ew, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + kReadbackErrorOffset,
+                            sizeof(ew));
+                v.errorRead = true;
+                v.errorFrame = v.pending[i].gatherFrame;
+                v.errorProbes = ew[0];
+                v.errorNone = ew[2];
+                std::memcpy(&v.errorWorst, &ew[1], sizeof(float));
+                v.errorP99 = detail::errorBucketsP99(ew + kProbeErrorHeadWords, kProbeErrorBuckets, kProbeErrorBucketBase,
+                                                     v.errorWorst);
+            }
             uint32_t handoverM = 0u;   // (B3: the longest hand-over the frame began)
             std::memcpy(&handoverM, static_cast<const char *>(v.readbackMapped) + i * kReadbackSlotBytes + 16u,
                         sizeof(handoverM));
@@ -1507,6 +1542,13 @@ void ScreenProbeGather::statsInto(const detail::OgreScene *scene, unsigned long 
         out.starvedDiffuse = std::max(out.starvedDiffuse, o.starvedDiffuse);
         out.starvedRough = std::max(out.starvedRough, o.starvedRough);
         out.cameraCuts = std::max(out.cameraCuts, o.cameraCuts);
+        if (o.errorRead) {   // THE PUBLISHED ERROR (PHOTON-S2 (b)): the latest views' worst
+            out.errorFrame = std::max(out.errorFrame, o.errorFrame);
+            out.errorProbes = std::max(out.errorProbes, o.errorProbes);
+            out.errorNone = std::max(out.errorNone, o.errorNone);
+            out.errorWorst = std::max(out.errorWorst, o.errorWorst);
+            out.errorP99 = std::max(out.errorP99, o.errorP99);
+        }
         const unsigned since = o.restartKey == restartKey ? o.sinceRestart : 0u;
         out.sinceRestart = std::min(out.sinceRestart, since);
         if (o.lastTemporal && since < n) out.settled = false;
@@ -2353,6 +2395,11 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
         w[4].pImageInfo = &filterStored;
         w[kFilterCellStateBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[kFilterCellStateBinding].pBufferInfo = &cellStateInfo;
+        VkDescriptorBufferInfo errorInfo{};
+        errorInfo.buffer = v.probeError;
+        errorInfo.range = VK_WHOLE_SIZE;
+        w[kFilterErrorBinding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        w[kFilterErrorBinding].pBufferInfo = &errorInfo;
         vkUpdateDescriptorSets(mHost.gatherDevice(), kFilterBindings, w, 0, nullptr);
     }
 
@@ -2667,6 +2714,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     }
     const uint32_t argsInit[4] = { std::min(v.uniformProbes, maxGroups), 1u, 1u, 0u };
     vkCmdFillBuffer(cmd, v.counter, 0, VK_WHOLE_SIZE, 0u);   // the demand and every tile's count
+    vkCmdFillBuffer(cmd, v.probeError, 0, VK_WHOLE_SIZE, 0u);   // the published error's reduction (PHOTON-S2 (b))
     vkCmdUpdateBuffer(cmd, v.args, 0, sizeof(argsInit), argsInit);
     // THE CELLS' FIRST FRAME (PHOTON-7 stage 8B, B1): every cell active, the clock at 0 (the store is emptied by the
     // finalize, which this frame - not still - runs over every cell); then each frame the test's two words (any
@@ -2900,6 +2948,11 @@ void ScreenProbeGather::finish(const void *key) {
         clockRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + 24u;
         clockRegion.size = kClockWords * 4u;
         vkCmdCopyBuffer(cmd, v.clock, v.readback, 1, &clockRegion);
+        // ...and THE PUBLISHED ERROR the filter reduced (PHOTON-S2 (b)): its words after the clock's
+        VkBufferCopy errorRegion{};
+        errorRegion.dstOffset = VkDeviceSize(v.frame % kFramesInFlight) * kReadbackSlotBytes + kReadbackErrorOffset;
+        errorRegion.size = 4u * kProbeErrorWords;
+        vkCmdCopyBuffer(cmd, v.probeError, v.readback, 1, &errorRegion);
         VkMemoryBarrier h{};
         h.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         h.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;

@@ -400,7 +400,7 @@ constexpr unsigned kReflectWindowBinding = kReflectExposureBinding + 1u;
 /// the atomics' order).
 constexpr unsigned kReflectCompactBinding = kReflectWindowBinding + 1u;
 /// ...and THE MOVING SE INSTRUMENT (53, PHOTON-7 stage 6, the lag law's row): a float a trace texel - the temporal pass'
-/// standard error of the texel's moving mean in DISPLAY CODES (its luma variance over its frames, carried through the
+/// standard error of the texel's moving mean in DISPLAY CODES (jah_reflect_ema.glsl jahReflectSe2, carried through the
 /// denoiser space's slope to the display table) - copied beside the state by the history readback (the arm
 /// reflect.historyReadback) into RayQueryStatus::reflectHistorySe. Sized only while the arm is on: a 16-byte stand-in
 /// else, and the pass writes nothing past its length.
@@ -1524,6 +1524,9 @@ private:
         unsigned restFrames = 0u;
         unsigned long long restKey = 0ull, restParams = 0ull;
         bool restKnown = false;
+        /// "CONVERGED"'s PART (PHOTON-S2 (b)): the frames since the view's last input change (both eyes, its reads, its
+        /// parameters - stereo too) and its moving window (kReflectMaxFrames or the arm's) at its last record
+        unsigned convergedFrames = 0u, convergedWindow = 0u;
         /// The rest's serial (one a rest begun), the rest frame a moved instance last crossed it (0: none), and the
         /// latch "a rest frame since then counted no active texel" (the hit list's third counter word, read late).
         unsigned restSession = 0u, restListFrame = 0u;
@@ -1765,6 +1768,9 @@ public:
     /// (ScreenProbeGather::kReaderStaleFrames), nor one that cannot rest. RayQueryStatus::reflectHeld is ONE view's (the
     /// last in the map's order), never the scene's.
     bool reflectReadersHeld(const OgreScene *scene) const;
+    /// "CONVERGED"'s reflection and area-visibility parts (PHOTON-S2 (b); OgreScene::stepConverged): folded into `part`.
+    void reflectConvergedInto(const OgreScene *scene, GiConvergedPart &part) const;
+    void areaVisConvergedInto(const OgreScene *scene, GiConvergedPart &part) const;
     /// The readers' demand span L = N + the due, as cardReadersRestComplete last derived it (0: none yet - stamp always):
     /// a reader stamps its rest indices [1, L] alone (JAH_HIT_PARAMS.cards.z).
     mutable unsigned mDemandSpan = 0u;
@@ -8747,6 +8753,13 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
         rv.recordedDraw = rv.scene ? rv.scene->drawSerial() : 0u;
         const bool wasResting = rv.restFrames > 0u;
         rv.restFrames = still ? std::min(rv.restFrames + 1u, (1u << 20) - 1u) : 0u;
+        // "CONVERGED"'s PART (PHOTON-S2 (b); OgreScene::stepConverged): the frames since the view's last input change -
+        // its eye (both, bit for bit), its reads and its parameters, the still test's terms without its `!stereo` - against
+        // its moving window: in a headset as on the desktop
+        const bool sameInputs = sameEye && std::memcmp(&rv.prev[1], &eyeB[1], sizeof(EyeBasisF)) == 0 && rv.restKnown &&
+                                restKey == rv.restKey && paramsKey == rv.restParams;
+        rv.convergedFrames = sameInputs ? std::min(rv.convergedFrames + 1u, 1u << 20) : 0u;
+        rv.convergedWindow = reflectWindow;
         rv.restKey = restKey;
         rv.restParams = paramsKey;
         rv.restKnown = true;
@@ -10756,34 +10769,9 @@ void RayQueryTier::readReflectHistory(ReflectView &rv, VkCommandBuffer cmd) {
     p.se = seCopied;
 }
 
-namespace {
-/// THE 99th PERCENTILE of the capped texels' SE from the temporal pass' buckets (rq_reflect_temporal.comp kErrorBuckets):
-/// bucket 0 holds the SEs of exactly 0, bucket k >= 1 the floats whose bits >> 21 is base + k (a quarter octave) - the
-/// answer is the TOP EDGE of the bucket holding the ceil( 0.99 n )-th texel in order, never above the worst (exact when
-/// the worst lies in that bucket); 0 with no texel.
-float reflectErrorP99(const uint32_t *buckets, unsigned count, unsigned base, float worst) {
-    unsigned long long n = 0ull;
-    for (unsigned k = 0; k < count; ++k) n += buckets[k];
-    if (n == 0ull) return 0.0f;
-    const unsigned long long rank = (99ull * n + 99ull) / 100ull;   // ceil( 0.99 n ), >= 1
-    unsigned long long seen = 0ull;
-    for (unsigned k = 0; k < count; ++k) {
-        seen += buckets[k];
-        if (seen < rank) continue;
-        if (k == 0u) return 0.0f;
-        if (k + 1u == count) return worst;
-        const uint32_t top = (base + k + 1u) << 21u;
-        float edge = 0.0f;
-        std::memcpy(&edge, &top, sizeof(float));
-        return std::min(edge, worst);
-    }
-    return worst;
-}
-}   // namespace
-
 // THE VIEW's PUBLISHED ERROR TO THE HOST (PHOTON-S2 (a); rq_reflect_temporal.comp jahReflectError). BEFORE the temporal
 // pass: the newest retired copy decoded (a slot is reused only after its frame retired) - its 99th percentile is the top
-// edge of the bucket the 99th percentile's texel falls in (reflectErrorP99) - and the reduction zeroed, ordered
+// edge of the bucket the 99th percentile's texel falls in (ReadbackDecode.h errorBucketsP99) - and the reduction zeroed, ordered
 // after last frame's pass and copy. AFTER it: the reduction copied into the ring slot of the frame's state, ordered
 // before the host's read and before next frame's zeroing. A held frame runs neither (no temporal pass): the newest
 // traced frame's reduction stands.
@@ -10807,8 +10795,8 @@ void RayQueryTier::readReflectError(ReflectView &rv, VkCommandBuffer cmd, bool b
             rv.errorTexels = w[0];
             rv.errorCapped = w[1];
             std::memcpy(&rv.errorWorst, &w[2], sizeof(float));
-            rv.errorP99 = reflectErrorP99(w + kReflectErrorHeadWords, kReflectErrorBuckets, kReflectErrorBucketBase,
-                                          rv.errorWorst);
+            rv.errorP99 = detail::errorBucketsP99(w + kReflectErrorHeadWords, kReflectErrorBuckets,
+                                                  kReflectErrorBucketBase, rv.errorWorst);
         }
         VkMemoryBarrier toFill{};
         toFill.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -10916,6 +10904,39 @@ bool RayQueryTier::cardReadersRestComplete(const OgreScene *scene, unsigned rest
         if (!rv.held && rv.restFrames < mDemandSpan) complete = false;
     }
     return complete;
+}
+
+// "CONVERGED"'s REFLECTION PART (PHOTON-S2 (b); OgreScene::stepConverged): over every view of the scene that recorded
+// lately, stereo or not - the fewest frames since an input change, the longest window, the worst published error at the
+// cap (display codes; the newest retired reduction: on a desktop view at rest the moving rule stores nothing and none is
+// published until (d1) - the part reads its frames, never that count).
+void RayQueryTier::reflectConvergedInto(const OgreScene *scene, GiConvergedPart &part) const {
+    for (const auto &kv : mReflects) {
+        const ReflectView &rv = kv.second;
+        if (rv.sceneId != scene->historyId()) continue;
+        if (uint32_t(scene->drawSerial() - rv.recordedDraw) > ScreenProbeGather::kReaderStaleFrames) continue;
+        part.frames = part.live ? std::min(part.frames, rv.convergedFrames) : rv.convergedFrames;
+        part.cap = std::max(part.cap, rv.convergedWindow);
+        part.live = true;
+        if (rv.errorRead && rv.errorCapped > 0u) {
+            part.seWorst = std::max(part.seWorst, rv.errorWorst);
+            part.seP99 = std::max(part.seP99, rv.errorP99);
+        }
+    }
+}
+
+// "CONVERGED"'s AREA VISIBILITY PART (PHOTON-S2 (b)): over the scene's live views (mono: a stereo view declines), the
+// fewest frames since a change - the camera, the lights, a mover's list (its rest's own count past its last listing) -
+// against n^2, the strata's every one once. No error is published in (b).
+void RayQueryTier::areaVisConvergedInto(const OgreScene *scene, GiConvergedPart &part) const {
+    for (const auto &kv : mAreaVis) {
+        const AreaVisView &av = kv.second;
+        if (av.sceneId != scene->historyId() || !av.ran || av.ranDraw + 1u < scene->drawSerial()) continue;
+        const unsigned since = av.st.restFrames > av.st.restListAt ? av.st.restFrames - av.st.restListAt : 0u;
+        part.frames = part.live ? std::min(part.frames, since) : since;
+        part.cap = std::max(part.cap, av.st.strata * av.st.strata);
+        part.live = true;
+    }
 }
 
 bool RayQueryTier::reflectReadersHeld(const OgreScene *scene) const {
@@ -15627,6 +15648,55 @@ void OgreScene::stepSettle(GiStatus &st) {
     mSettle.stage = stage;
     st.settleStage = stage;
     st.giAtRest = stage == SettleArbiter::kHeld;
+}
+
+void OgreScene::rayConvergedInto(GiConvergedPart &reflect, GiConvergedPart &areaVis) const {
+    if (!mEngine || !mEngine->mRayTier) return;
+    mEngine->mRayTier->reflectConvergedInto(this, reflect);
+    mEngine->mRayTier->areaVisConvergedInto(this, areaVis);
+}
+
+// "CONVERGED" (PHOTON-S2 (b), SPECS/PHOTON_S2_DESIGN.md; GiStatus::converged, its one home): EVERY PART's running mean AT
+// ITS CAP, each counted in frames since its own last input change - the headset's way on every view (no rest, no hold,
+// no stereo exception) - and the frame complete. It replaces the arbiter's "held" when its readers move ((c), (z));
+// until then nobody reads it. A part publishes its error beside its count where it has one (the reflection's, the
+// gather's); the gate is the frame count, never the error (a capped mean's error is its floor, not a bar to reach).
+void OgreScene::stepConverged(GiStatus &st) {
+    const auto count = [](unsigned long long n) { return unsigned(std::min<unsigned long long>(n, 1ull << 20)); };
+    // THE STORES: the chain's and the field's owed work (giInputsOwed: the arbiter's stage 0 terms, WITHOUT the cards'
+    // rest decision readersHoldOwed waits on - the readers no longer rest); and THE FRAME COMPLETE (COLD-BOOT-1 item 3)
+    GiConvergedPart &stores = st.convergedStores;
+    mConverged.storesFrames = mPhoton.giInputsOwed() ? 0u : count(mConverged.storesFrames + 1ull);
+    stores.live = true;
+    stores.cap = 1u;
+    stores.frames = mConverged.storesFrames;
+    st.frameComplete = !frameIncomplete();
+    // THE GATHER: its history's floor h (Lumen's 10) past its last restart (GatherStatus::sinceRestart) and past the
+    // field's last write (a fallback pixel reads the field: its history forgets that write in the same h); its error the
+    // filter's per probe (relative)
+    const GatherStatus &g = st.gather;
+    GiConvergedPart &gather = st.convergedGather;
+    gather.live = g.running;
+    gather.cap = g.temporal ? std::max(g.historyFrames, 1u) : 1u;
+    gather.frames = std::min(g.sinceRestart, count(mPhoton.fieldWriteAge()));
+    if (g.errorProbes > 0u) {
+        gather.seWorst = g.errorWorst;
+        gather.seP99 = g.errorP99;
+    }
+    // THE REFLECTION (every live view its moving window past its last input change) and AREA VISIBILITY (n^2 frames)
+    rayConvergedInto(st.convergedReflect, st.convergedAreaVis);
+    // THE SCREEN's OWN FILTER (the arbiter's stage 3 law, SettleArbiter::smaaConvergeFrames): the frames a smoothed SMAA
+    // drew open since every part below reached its cap; a frame drawn shut took its decision whole (the count anew)
+    const bool below = st.frameComplete && stores.atCap() && gather.atCap() && st.convergedReflect.atCap() &&
+                       st.convergedAreaVis.atCap();
+    mConverged.screenFrames = !below || mSettle.screenShut ? 0u
+                                                           : count(mConverged.screenFrames + (mSettle.screenDrew ? 1u : 0u));
+    GiConvergedPart &screen = st.convergedScreen;
+    screen.live = mSettle.screenSeen &&
+                  uint32_t(mDrawSerial - mSettle.screenOpenDraw) <= ScreenProbeGather::kReaderStaleFrames;
+    screen.cap = SettleArbiter::smaaConvergeFrames();
+    screen.frames = mConverged.screenFrames;
+    st.converged = below && screen.atCap();
 }
 
 /// HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the row, held inside its band.

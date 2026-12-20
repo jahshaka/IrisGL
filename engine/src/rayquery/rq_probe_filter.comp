@@ -101,8 +101,8 @@
 //    re-adds the moment WITH the distance's variance as a third, and blends the virtual point's history against the
 //    surface's by the parallax error that spread predicts against the lobe's footprint - continuous, no box.)
 //
-// WHAT IT WRITES: the record's SH and its E/pi at the probe's own normal, and the
-// prefiltered maps.
+// WHAT IT WRITES: the record's SH and its E/pi at the probe's own normal, the
+// prefiltered maps, and the probe's published error (PHOTON-S2 (b): binding 6).
 #extension GL_GOOGLE_include_directive : require
 
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
@@ -121,8 +121,21 @@ layout( r11f_g11f_b10f, set = 0, binding = 4 ) uniform writeonly image2DArray pr
 layout( std430, set = 0, binding = 5 ) readonly buffer JahCellState { uint jahCellState[]; };
 const uint kFilterCellHeld = 1u;
 const uint kFilterCellWords = 12u;   // jah_probe_rest.glsl kCellWords
+/// THE GATHER's PUBLISHED ERROR (binding 6, OgreScreenProbeGather.cpp kProbeErrorWords; PHOTON-S2 (b), jah_probe_error.glsl):
+/// over the probes this dispatch answered, both eyes - [0] those that published an error, [1] the largest RELATIVE
+/// standard error of a probe's capped history (a float's bits: positive floats order as their bits), [2] those answered
+/// with none to publish (no texel with two taps, or no light), [3] unused, then kProbeErrorBuckets counts by the error:
+/// bucket 0 an error of exactly 0, bucket k the float bits' [21:30] less kProbeErrorBucketBase, plus one, clamped (the
+/// reflection's bucketing, rq_reflect_temporal.comp: the host's 99th percentile is its bucket's top edge). Zeroed by
+/// the host at the frame's head and copied to its readback ring after the integrate; one lane a probe adds its words.
+layout( std430, set = 0, binding = 6 ) buffer JahProbeError { uint jahProbeError[]; };
+const int kProbeErrorBuckets = 128;
+const int kProbeErrorBucketBase = 459;
+const uint kProbeErrorHeadWords = 4u;
+const vec3 kErrLuma = vec3( 0.2126390059, 0.7151686788, 0.0721923154 );   // (Rec. 709, jah_reflect_denoise.glsl's)
 #include "jah_reproject.glsl"
 #include "jah_probe_seen.glsl"
+#include "jah_probe_error.glsl"
 
 
 /// Eight vec4 of partial sums per lane: 27 SH floats (coefficient k, channel c
@@ -159,6 +172,10 @@ shared vec3 gTexD[64];
 /// reduced beside the SH sums; over the cosine-weighted hemisphere it is the probe's measured sky visibility, kept in
 /// the record's free 28th float (sh[6].w) for the integrate's jahSkyVis.
 shared float gMiss[64];
+/// THE PROBE's ERROR SUMS (PHOTON-S2 (b), jah_probe_error.glsl), reduced beside the SH sums in the same fixed-order tree:
+/// a texel's w^2 Var(mu) where its taps' spread was read (x) and its w^2 there (y), its w^2 wherever it sampled (z);
+/// w = cos dOmega, the anchor's own weight.
+shared vec4 gErr[64];
 /// The most roughness levels the prefilter writes (the image's layers; p.roughLevels.z).
 const int kRoughLevelsMax = 3;
 
@@ -284,6 +301,7 @@ void main()
 	// keep their history instead (rq_probe_integrate.comp), exactly as for a probe that lost every ray.
 	bool sampled = false;
 	bool missed = false;   // (the texel's own ray met nothing: the sky - R11's sky share)
+	float tapVar = -1.0;   // (the filtered texel's luma variance from its taps' spread: jahTapMeanVar; -1 none)
 
 	if( onSurface && lane < rays )
 	{
@@ -307,6 +325,9 @@ void main()
 			atomicAdd( gUnsampled, 1u );
 		vec3 sum = sampled ? own.xyz : vec3( 0.0 );
 		float wsum = sampled ? 1.0 : 0.0;
+		// (THE ERROR's running sums over the same taps, the luma's: sum a^2, sum a s, sum a s^2 - jah_probe_error.glsl)
+		const float ownL = sampled && finite3( own.xyz ) ? dot( own.xyz, kErrLuma ) : 0.0;
+		float tapA2 = wsum, tapAs = ownL, tapAs2 = ownL * ownL;
 
 		// (a texel with no sample takes no neighbour either: the parallax test reads its own ray's length)
 		if( sampled && p.knobs4.z > 0.5 )
@@ -364,9 +385,15 @@ void main()
 					continue;
 				sum += s.xyz * w;
 				wsum += w;
+				const float sL = dot( s.xyz, kErrLuma );
+				tapA2 += w * w;
+				tapAs += w * sL;
+				tapAs2 += w * sL * sL;
 			}
 		}
 		filtered = sampled ? sum / wsum : vec3( 0.0 );
+		if( sampled )
+			tapVar = jahTapMeanVar( wsum, tapA2, jahTapSpread( wsum, tapAs, tapAs2 ) );
 	}
 
 	// ---- THE PREFILTERED MAPS (7-3; the header's job 3) ----------------------
@@ -467,6 +494,11 @@ void main()
 	gSum[6][lane] = vec4( filtered.x * c8, filtered.y * c8, filtered.z * c8, cosine * dw );
 	gSum[7][lane] = vec4( dw, filtered * ( cosine * dw ) );
 	gMiss[lane] = missed ? cosine * dw : 0.0;
+	{
+		const float w2 = ( cosine * dw ) * ( cosine * dw );
+		const bool measured = finite1( tapVar ) && tapVar >= 0.0;
+		gErr[lane] = vec4( measured ? w2 * tapVar : 0.0, measured ? w2 : 0.0, w2, 0.0 );
+	}
 	// The fixed-order tree: lane k adds lane k+s for s = 32, 16, 8, 4, 2, 1.
 	for( uint s = 32u; s > 0u; s >>= 1u )
 	{
@@ -476,6 +508,7 @@ void main()
 			for( int v = 0; v < 8; ++v )
 				gSum[v][lane] += gSum[v][lane + s];
 			gMiss[lane] += gMiss[lane + s];
+			gErr[lane] += gErr[lane + s];
 		}
 	}
 	barrier();
@@ -556,5 +589,22 @@ void main()
 		// keep their history rather than read a part of the hemisphere or hand the frame to the fallback); 0 no answer.
 		const bool noSample = onSurface && gUnsampled > 0u;
 		records.r[probe].irradiance = vec4( e, noSample ? -1.0 : answered ? 1.0 : 0.0 );
+		// THE PROBE's PUBLISHED ERROR (jah_probe_error.glsl): its capped history's relative SE - h the history's floor
+		// (knobs5.y = 1 / h; no history: one frame)
+		if( answered && !noSample )
+		{
+			const float h = p.knobs5.z > 0.5 ? 1.0 / max( p.knobs5.y, 1e-3 ) : 1.0;
+			const float rel = jahProbeRelSe( gErr[0].x, gErr[0].y, gErr[0].z, cosSum, dot( e, kErrLuma ), h );
+			if( rel >= 0.0 && finite1( rel ) )
+			{
+				const uint bits = floatBitsToUint( min( rel, 1e30 ) );
+				atomicAdd( jahProbeError[0], 1u );
+				atomicMax( jahProbeError[1], bits );
+				const int b = rel > 0.0 ? clamp( int( bits >> 21u ) - kProbeErrorBucketBase, 1, kProbeErrorBuckets - 1 ) : 0;
+				atomicAdd( jahProbeError[kProbeErrorHeadWords + uint( b )], 1u );
+			}
+			else
+				atomicAdd( jahProbeError[2], 1u );
+		}
 	}
 }

@@ -156,6 +156,13 @@ const Table<GiStatus> &Record<GiStatus>::table()
         JAH_FIELD(GiStatus, ifdIntegrations),
         JAH_FIELD(GiStatus, giAtRest),
         JAH_FIELD(GiStatus, settleStage),
+        JAH_FIELD(GiStatus, converged),
+        JAH_FIELD(GiStatus, frameComplete),
+        JAH_FIELD(GiStatus, convergedStores),
+        JAH_FIELD(GiStatus, convergedGather),
+        JAH_FIELD(GiStatus, convergedReflect),
+        JAH_FIELD(GiStatus, convergedAreaVis),
+        JAH_FIELD(GiStatus, convergedScreen),
         JAH_FIELD(GiStatus, chainOwed),
         JAH_FIELD(GiStatus, regionFrame),
         JAH_FIELD(GiStatus, regionCount),
@@ -335,6 +342,11 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, settleFrames),
         JAH_FIELD(GatherStatus, historyFrames),
         JAH_FIELD(GatherStatus, restLength),
+        JAH_FIELD(GatherStatus, errorFrame),
+        JAH_FIELD(GatherStatus, errorProbes),
+        JAH_FIELD(GatherStatus, errorNone),
+        JAH_FIELD(GatherStatus, errorWorst),
+        JAH_FIELD(GatherStatus, errorP99),
         JAH_FIELD(GatherStatus, settled),
         JAH_FIELD(GatherStatus, held),
         JAH_FIELD(GatherStatus, cellsReached),
@@ -784,6 +796,18 @@ const Table<RayQueryStatus::HitListView> &Record<RayQueryStatus::HitListView>::t
         JAH_FIELD(RayQueryStatus::HitListView, capacity),
         JAH_FIELD(RayQueryStatus::HitListView, records),
         JAH_FIELD(RayQueryStatus::HitListView, dropped),
+    });
+    return t;
+}
+
+const Table<GiConvergedPart> &Record<GiConvergedPart>::table()
+{
+    static const Table<GiConvergedPart> t({
+        JAH_FIELD(GiConvergedPart, live),
+        JAH_FIELD(GiConvergedPart, frames),
+        JAH_FIELD(GiConvergedPart, cap),
+        JAH_FIELD(GiConvergedPart, seWorst),
+        JAH_FIELD(GiConvergedPart, seP99),
     });
     return t;
 }

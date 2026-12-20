@@ -93,6 +93,16 @@ struct GiBrickMask {
 /// change the store can hold is never read below its quantum (R3).
 constexpr float kGiBrickFloor = 5.9604645e-08f / 0.01f;
 
+/// ONE PART OF "CONVERGED" (PHOTON-S2 (b); GiStatus::converged): whether it runs in the scene (a part not live is at its
+/// cap), the frames since its last input change (counted, capped at 2^20) against the frames its history needs, and its
+/// published error at its cap where it publishes one (the reflection's in display codes, the gather's relative; -1 none).
+struct GiConvergedPart {
+    bool live = false;
+    unsigned frames = 0u, cap = 0u;
+    float seWorst = -1.0f, seP99 = -1.0f;
+    bool atCap() const { return !live || frames >= cap; }
+};
+
 /// What GI is ACHIEVING, as opposed to what GiParams requested — the same
 /// "the renderer beats the request" contract as View::sampleCount() and
 /// Scene::activePlanarReflectors().
@@ -233,6 +243,16 @@ struct GiStatus {
     /// own filter is converging (the smoothed SMAA's weights, JahSmaaSmooth_ps.glsl); 4 held. A stage's stop windows
     /// are open only at a stage at least its own (the reflection's at 2).
     unsigned settleStage = 4;
+    /// "CONVERGED" (PHOTON-S2 (b); OgreScene::stepConverged its one home; read by nobody yet): EVERY PART's running mean AT
+    /// ITS CAP - counted in frames since its last input change, as a headset's are (no rest, no hold) - and the frame
+    /// complete: the stores owe nothing, the gather's history its floor h past its restart and the field's last write,
+    /// every live reflection view its moving window past its last input change (its eye, its reads, its parameters),
+    /// area visibility its n^2 frames past its last change, then the smoothed SMAA its derived bound past the frame every
+    /// part below reached its cap. A still scene reads true within T_stores + the largest cap + the SMAA bound; the
+    /// picture keeps running at its noise floor (each part's published error).
+    bool converged = false;
+    bool frameComplete = true;
+    GiConvergedPart convergedStores, convergedGather, convergedReflect, convergedAreaVis, convergedScreen;
     /// THE CHAIN STILL OWES VOXEL WORK (PHOTON-7 stage 1's voxel door): a rebuild, a re-voxelisation, a cascade step or an
     /// injection (a light tick, a settle step, a bounce series being measured) - giAtRest's predicate without the
     /// irradiance field's integration. A readback of the voxels (giVoxelVolume, giVoxelStats) taken while it is false

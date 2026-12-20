@@ -688,6 +688,14 @@ private:
         VkBuffer readback = VK_NULL_HANDLE;
         VkDeviceMemory readbackMemory = VK_NULL_HANDLE;
         void *readbackMapped = nullptr;
+        /// THE PUBLISHED ERROR (PHOTON-S2 (b); rq_probe_filter.comp): the filter's reduction over the probes (device-local,
+        /// zeroed at the frame's head, copied into the read-back ring's slot), and the newest retired one decoded - its
+        /// gather frame, the probes that published and those with none, the worst and the 99th percentile (relative)
+        VkBuffer probeError = VK_NULL_HANDLE;
+        VkDeviceMemory probeErrorMemory = VK_NULL_HANDLE;
+        bool errorRead = false;
+        unsigned errorFrame = 0u, errorProbes = 0u, errorNone = 0u;
+        float errorWorst = 0.0f, errorP99 = 0.0f;
 
         VkImage atlas = VK_NULL_HANDLE;
         VkDeviceMemory atlasMemory = VK_NULL_HANDLE;

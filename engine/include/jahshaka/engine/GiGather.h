@@ -142,6 +142,12 @@ struct GatherStatus {
     /// 1/h (kHistoryFrames, or the arm gather.historyFrames); R = restLengthOf (the settle, or gather.restFrames when set);
     /// each the latest views' largest, as settleFrames is (= settleFramesOf(historyFrames)). 0 = no view gathered.
     unsigned historyFrames = 0u, restLength = 0u;
+    /// THE PUBLISHED ERROR (PHOTON-S2 (b), ruling 4; rq_probe_filter.comp, jah_probe_error.glsl): per probe, its capped
+    /// history's RELATIVE standard error (SE / E at its own E/pi luma) from the filter's own rays - an upper estimate -
+    /// over the probes of both eyes the latest views' newest retired traced frame answered (a few frames late): those
+    /// that published one and those with none to publish, the worst and the 99th percentile (a bucket's top edge).
+    unsigned errorFrame = 0u, errorProbes = 0u, errorNone = 0u;
+    float errorWorst = 0.0f, errorP99 = 0.0f;
     bool settled = true;
     /// THE HOLD ITSELF: EVERY CELL of every latest view of the scene holds (PHOTON-7 stage 8B, B1: the rest is per
     /// screen cell - a cell an input reached resumes, every other cell keeps its rest picture; the view's rest clock

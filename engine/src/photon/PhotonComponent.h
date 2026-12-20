@@ -751,6 +751,8 @@ public:
     bool giInputsOwed() const;
     /// The field's last write is at least `frames` writer frames old (no field: true) - the gather's settle after it.
     bool fieldWriteSettled(unsigned frames) const;
+    /// ...the writer frames since that write (no field: the most a count holds) - "converged"'s gather part (PHOTON-S2 (b)).
+    unsigned long long fieldWriteAge() const;
     /// The chain's own owed work, the field aside (GiStatus::chainOwed; giInputsOwed = it or the field busy).
     bool chainWorkOwed() const;
     /// EVERY MATERIAL EDIT the scene's writer reports (noteMaterialChanged), counted (ENGINE-UPGRADE-U5

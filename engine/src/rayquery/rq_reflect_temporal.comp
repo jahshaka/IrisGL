@@ -269,7 +269,7 @@ shared uint sErrTexels, sErrCapped, sErrWorst;
 shared uint sErrHist[kErrorBuckets];
 /// THE STORE: the mean (linear) and its luma's variance into this half, the count and the throw in the state - and, for
 /// a texel RESUMING at rest, into the frozen half too (H = M: its rest restarts from here). The instrument takes the
-/// mean's standard error, sqrt( variance / count ), in display codes (0 with no count). THE VIEW's ERROR counts the
+/// mean's standard error by THE ONE LAW (jahReflectSe2: under the cap or at it), in display codes. THE VIEW's ERROR counts the
 /// texel, and at its cap `capFrames` (the lobe's MaxFrames) its mean's standard error (jahReflectSe2) in display codes.
 void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool resumed, JahReflectState st,
 				float capFrames )
@@ -278,7 +278,7 @@ void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool r
 	if( count >= capFrames )
 	{
 		const float lD = jahDenoiseLuma( meanD );
-		const float seD = sqrt( jahReflectSe2( max( var, 0.0 ), count ) );
+		const float seD = sqrt( jahReflectSe2( max( var, 0.0 ), count, capFrames ) );
 		const float se = jahDisplayCodes( jahDenoiseLuma( jahFromDenoise( max( meanD, vec3( 0.0 ) ) ) ),
 										  seD * jahDenoiseSlopeAt( lD ) );
 		const uint bits = floatBitsToUint( finite1( se ) ? min( se, 1e30 ) : 1e30 );
@@ -292,7 +292,7 @@ void storeMean( ivec2 tc, vec3 meanD, float var, float count, float hitT, bool r
 		if( i < uint( movingSe.length() ) )
 		{
 			const float lD = jahDenoiseLuma( meanD );
-			const float seD = count >= 1.0 ? sqrt( max( var, 0.0 ) / count ) : 0.0;
+			const float seD = sqrt( jahReflectSe2( max( var, 0.0 ), count, capFrames ) );
 			movingSe[i] = jahDisplayCodes( jahDenoiseLuma( jahFromDenoise( max( meanD, vec3( 0.0 ) ) ) ),
 										   seD * jahDenoiseSlopeAt( lD ) );
 		}

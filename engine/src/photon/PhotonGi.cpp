@@ -6855,7 +6855,11 @@ bool PhotonComponent::giInputsOwed() const {
 // the last write the readback saw - the held picture is then a mean of the finished field only (pool.world_sky_b's
 // height_fog: two at-rest shots 1.4e-4 apart without it).
 bool PhotonComponent::fieldWriteSettled(unsigned frames) const {
-    return !mIfd || giWriterFrame() - mIfdWriteFrame >= frames;
+    return fieldWriteAge() >= frames;
+}
+
+unsigned long long PhotonComponent::fieldWriteAge() const {
+    return mIfd ? giWriterFrame() - mIfdWriteFrame : ~0ull;
 }
 
 // THE CHAIN'S OWN OWED WORK (GiStatus::chainOwed, PHOTON-7 stage 1's voxel door): a rebuild, a re-voxelisation or an

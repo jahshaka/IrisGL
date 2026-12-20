@@ -768,6 +768,7 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     back.sceneSeconds = sceneSeconds();
     back.frameSceneSeconds = mClock.dt;
     back.gi = mPhoton.giStatus();
+    stepConverged(back.gi);   // "CONVERGED" (PHOTON-S2 (b)): before the arbiter, which clears the screen's report
     stepSettle(back.gi);   // THE ARBITER (giAtRest, settleStage): once a frame, here
     // THE SETTLE (USAGE-STATS-1 stage 3): stamp A, the start, moves to this frame when it broke the rest (a view's
     // gather restart or moved frame, the field's write: noteGiRestBroken) or the rest's true -> false edge; stamp B,

@@ -50,4 +50,23 @@ void decodeReflectHistory(const uint32_t *src, unsigned w, unsigned h, unsigned 
         }
 }
 
+float errorBucketsP99(const uint32_t *buckets, unsigned count, unsigned base, float worst) {
+    unsigned long long n = 0ull;
+    for (unsigned k = 0; k < count; ++k) n += buckets[k];
+    if (n == 0ull) return 0.0f;
+    const unsigned long long rank = (99ull * n + 99ull) / 100ull;   // ceil( 0.99 n ), >= 1
+    unsigned long long seen = 0ull;
+    for (unsigned k = 0; k < count; ++k) {
+        seen += buckets[k];
+        if (seen < rank) continue;
+        if (k == 0u) return 0.0f;
+        if (k + 1u == count) return worst;
+        const uint32_t top = (base + k + 1u) << 21u;
+        float edge = 0.0f;
+        std::memcpy(&edge, &top, sizeof(float));
+        return std::min(edge, worst);
+    }
+    return worst;
+}
+
 }}}
