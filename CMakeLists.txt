@@ -625,3 +625,7 @@ install(TARGETS IrisGL
 install(DIRECTORY core document import DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/irisgl
         FILES_MATCHING PATTERN "*.h")
 install(FILES irisgl.h irisglfwd.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/irisgl)
+
+# jahlab — the engine-only harness (LAB-1, lab/CMakeLists.txt): the engine + irisgl, nothing of Studio's src/. It links
+# JahshakaEngine and JahshakaScript by name (resolved at generate time); its binary dir is the one it always had.
+add_subdirectory(lab ${CMAKE_BINARY_DIR}/lab)

@@ -207,7 +207,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     rb.camera[0] = q.camera[0];
     rb.camera[1] = q.camera[1];
 
-    // ---- THE KEY's PARTS (S0 a5; src/referee/referencelaw.h THE KEY: every part its CONTENT, in the law's order) ---
+    // ---- THE KEY's PARTS (S0 a5; irisgl/referee/referencelaw.h THE KEY: every part its CONTENT, in the law's order) ---
     if (q.key || q.keyOnly) {
         const auto put = [](std::string &s, const void *p, size_t n) { s.append(static_cast<const char *>(p), n); };
         std::string materials, lights, sky, instances, cameras, size, seed;

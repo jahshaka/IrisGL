@@ -369,7 +369,7 @@ IRIS_DOCUMENT_API float defaultExposureChain();
 /// I = 9 x 2.69392 / pi = 7.7175 -> 7.72. (The DRAWN card returns more: its coupled lobe at the default view, 1.053 x the
 /// bare light - tests/scripting/scripts/e2e_new_scene.js measures it every run, 0.36764 at intensity 1 - as the drawn card
 /// under the sun returns +0.126 stop.) THE EDITOR'S NEW LAMP and the importer's lamp-only anchor (import/scenelights.cpp)
-/// only: a physics fixture keeps its own lamp (src/lab/envs: the fixture's lamp, its rows measured with it - ruling 3).
+/// only: a physics fixture keeps its own lamp (irisgl/lab/envs: the fixture's lamp, its rows measured with it - ruling 3).
 constexpr float kDefaultLampIntensity = 7.72f;
 /// The chain exposure zero stops corresponds to — `defaultExposureChain()`.
 IRIS_DOCUMENT_API float exposureAnchorChain();

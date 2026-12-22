@@ -109,7 +109,7 @@ inline ReferenceCamera referenceRegionCamera(const ReferenceCamera &c, unsigned 
 /// or under the asked target, every channel of the whole picture.
 constexpr double kReferenceConvergedShare = 0.99;
 
-/// ONE DISPLAY CODE AT A LEVEL - THE ONE HOME (PHOTON-S0R; the referee's currency, src/referee/displaycode.h forwards
+/// ONE DISPLAY CODE AT A LEVEL - THE ONE HOME (PHOTON-S0R; the referee's currency, irisgl/referee/displaycode.h forwards
 /// here, and the take's target below reads it, so the target and the law's half-code floor are one function): the
 /// display's 8-bit sRGB step at linear radiance L - the WIDTH of the code L falls in (the encode's own quantum there;
 /// never the distance to the next code's edge, which shrinks to 0 just below it), derived from the encoding, never picked.
@@ -143,7 +143,7 @@ struct ReferenceQuestion {
     bool keyOnly = false;
 };
 
-/// ONE PART OF THE KEY (src/referee/referencelaw.h THE KEY: the law frames and hashes the parts, in its one order -
+/// ONE PART OF THE KEY (irisgl/referee/referencelaw.h THE KEY: the law frames and hashes the parts, in its one order -
 /// materials, lights, sky, instances, cameras, size, kernel, seed): its name and its CONTENT's bytes, never an id.
 struct ReferenceKeyPart {
     std::string name;
