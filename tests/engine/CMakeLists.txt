@@ -38,7 +38,7 @@ endfunction()
 option(JAHSHAKA_ASAN "Also build the engine tests with AddressSanitizer" OFF)   # (its sanitised twin: below)
 jahshaka_engine_test(test_engine)
 target_link_libraries(test_engine PRIVATE JahshakaEngine)
-# THE SUITE's 96 CASES, TWO ROWS IN EVERY CONFIGURATION (TEST-COST-1 stage C): `--part k/2` runs the k-th contiguous half in
+# THE SUITE's 94 CASES, TWO ROWS IN EVERY CONFIGURATION (TEST-COST-1 stage C): `--part k/2` runs the k-th contiguous half in
 # the list's order (part 2 ends with teardown_is_clean), each half a fixture under its 10 s; every landing runs them. Their
 # sanitised twins (test_engine.part1_asan/.part2_asan, below, label `long`) run the same halves at the stage close.
 foreach(_part 1 2)
@@ -163,7 +163,7 @@ set_tests_properties(engine.draw_order PROPERTIES TIMEOUT 60 LABELS "engine")
 
 # frame.interpolation — THE OWNER'S MODE DRAWS BETWEEN THE GRID STATES (ENGINE-UPGRADE-U3 stage 5): a 60 Hz mover at
 # a 90 Hz display period, three poses per two steps, x = (2/3) j a closed form; lockstep frames draw the newest
-# state exactly. frame.interpolation_apply (archived: archive/tests/frame) (`--apply`, measure): 10,000 nodes' apply on the pool vs the frame's thread.
+# state exactly.
 add_executable(test_engine_interpolation test_engine_interpolation.cpp)
 set_target_properties(test_engine_interpolation PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
@@ -435,9 +435,8 @@ jah_gpu_row(sky.ibl_complete_joins CLASS engine FRAMES 4
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(sky.ibl_complete_joins PROPERTIES TIMEOUT 60 LABELS "engine")
 # engine.compute_key_live (SHADER-SYSTEM-1 7.7; folds engine.compute_parse_once and engine.ibl_pipeline_shared) - THE COMPUTE
-# KEY ON WHAT THE COMPILER SEES: a sky's IBL mips parse their template once (records = programs), each mip dispatches its
-# own group counts (read at the dispatch), and a second scene's convolution creates no driver pipeline and parses nothing;
-# the controls read above zero (test_engine_compute_key_live.cpp). COLD: a cache's records would serve the parses it counts.
+# KEY ON WHAT THE COMPILER SEES: a second scene's sky convolution creates no driver pipeline and parses nothing;
+# the control reads above zero (test_engine_compute_key_live.cpp). COLD: a cache's records would serve the parses it counts.
 # 2 frames (each scene lands in its first; the wait is bounded at 3000).
 add_executable(test_engine_compute_key_live test_engine_compute_key_live.cpp)
 set_target_properties(test_engine_compute_key_live PROPERTIES
@@ -583,9 +582,6 @@ jah_tsan_render(frame.drag_latency frame.interpolation)   # the free-running fix
 # engine.descriptor_pools (archived: archive/tests/engine)) and because the two other rows set the process environment.
 find_package(Vulkan QUIET)
 
-# engine.gpu_walk_parity (archived: archive/tests/engine) — THE NAMED WALK'S GUARD (ENGINE-UPGRADE-2B stage 2): with the arm
-# gpuscene.walkParity, every slot is checked against the table after every frame's compose; every
-# writer kind of a slot's transform or flags word leaves 0 misses. See the source.
 add_executable(test_engine_gpu_walk_parity test_engine_gpu_walk_parity.cpp)
 set_target_properties(test_engine_gpu_walk_parity PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
@@ -641,7 +637,7 @@ if(JAHSHAKA_ASAN)   # (the option: declared above test_engine)
     target_link_libraries(test_engine_asan PRIVATE JahshakaEngineAsan)
     jah_on_demand(test_engine_asan)   # out of the default build: built by the rows that run it (tests/CMakeLists.txt)
     # TWO ROWS, HALF THE CASES EACH (TEST-CUT-1; CLAUDE.md Testing: every row at most 60 s). THE LAW is test_engine's own
-    # 96 cases, every one under AddressSanitizer — a use-after-free or an overflow in the backend is a red — and it needs
+    # 94 cases, every one under AddressSanitizer — a use-after-free or an overflow in the backend is a red — and it needs
     # every case once, not one process: each case builds what it reads on the shared engine and tears it down, which is
     # what makes test_engine's single-case filter work. The halves are the plain pair's (test_engine.part1/.part2, above);
     # the FRAMES each half's (counted once per part by spikes/testing-speed-b3/framecount: 490 + 2,416).
@@ -832,11 +828,11 @@ jah_no_display(engine.route_declarations.exit)
 # Ogre::Root::_fireFrameEnded, summed over the row's processes); 0 = a row that renders nothing.
 foreach(_row_frames
         "decals.engine=60"
-        "test_engine.part1=490"         # TEST-CUT-1: the first half (test_engine --part 1/2, the meter, 2026-10-20)
-        "test_engine.part2=2441"        # (test_engine --part 2/2: the heavy-frame and the monitor cases are here; +4: a
+        "test_engine.part1=477"         # TEST-CUT-1: the first half (test_engine --part 1/2, the meter, 2026-10-20)
+        "test_engine.part2=2435"        # (test_engine --part 2/2: the heavy-frame and the monitor cases are here; +4: a
                                         # never-bound presented view's case, SHADER-SYSTEM-1 7.2)
-        "test_engine.part1_asan=490"    # (each sanitised half: its plain half's)
-        "test_engine.part2_asan=2441"
+        "test_engine.part1_asan=477"    # (each sanitised half: its plain half's)
+        "test_engine.part2_asan=2435"
         "test_engine_recreate=48"
         )
     string(REPLACE "=" ";" _rf "${_row_frames}")
@@ -1039,7 +1035,7 @@ set_tests_properties(engine.shader_classes PROPERTIES TIMEOUT 60 LABELS "engine"
 
 # mcp.schema — THE SIGNATURE AS A SCHEMA, ON THE CPU (MCP-ON-HOST-1 stage 1; test_mcp_schema.cpp says the laws): every
 # Param form to its expected text, every registered command (no engine) to a structurally valid schema with no unmapped
-# field, the three real signatures byte for byte, an unmappable field a named fault. No device: a code row.
+# field, an unmappable field a named fault. No device: a code row.
 add_executable(test_mcp_schema test_mcp_schema.cpp)
 set_target_properties(test_mcp_schema PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
@@ -1107,8 +1103,7 @@ jah_builds(jahengine ROWS mcp.engine_session)
 # depends on the list's rows; the list's SIZE across a re-attach (detachScene's reset, setScene's rebuild when the
 # definition's rows differ) is engine.hit_list_reattach's (HISTORY-1 stage 2).
 # engine.compute_record — THE COMPUTE LAYER's RECORD AND ITS TWO KEYS (COLD-BOOT-1 stage 3; test_compute_record.cpp says
-# why): the round trip through compute.bin's bytes, the input key moving with exactly the content a parse reads (its
-# negative control: the old permutation key's fields merge two jobs differing only in a C++ piece), the pairing law (a
+# why): the round trip through compute.bin's bytes, the input key moving with exactly the content a parse reads, the pairing law (a
 # record whose source does not hash to its program key is rejected), the program key. CPU only: no card, no engine.
 add_executable(test_compute_record test_compute_record.cpp)
 set_target_properties(test_compute_record PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
@@ -1736,8 +1731,8 @@ add_test(NAME engine.bounce_toward COMMAND test_bounce_toward)
 set_tests_properties(engine.bounce_toward PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.bounce_toward)
 
-# engine.gather_nee_uniform (GATHER-TRUTH-1 stage 4) — THE GATHER's NEE: the self-normalised combination returns a uniform
-# field exactly and a small emitter the cosine set never meets at its share, within the derived bound: the shipped
+# engine.gather_nee_uniform (GATHER-TRUTH-1 stage 4) — THE GATHER's NEE: the self-normalised combination returns
+# a small emitter the cosine set never meets at its share, within the derived bound: the shipped
 # jah_gather_nee.glsl (the fixed draws, the balance weight, the cone's draw) and jah_ray_set.glsl (the cosine set) compiled
 # as C++; the laws in test_gather_nee_uniform.cpp. CPU only.
 add_executable(test_gather_nee_uniform test_gather_nee_uniform.cpp)

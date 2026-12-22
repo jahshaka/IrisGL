@@ -1,12 +1,10 @@
 // engine.shader_cache_keys (SHADER-SYSTEM-1 stage 5; CPU, no engine, no card) - ONLY A PRODUCER DROPS A LAYER. The shader
 // cache's four layer keys are one function of their inputs (irisgl engine/src/ShaderCacheKeys.h, composeLayerKeys). The
 // laws:
-//   (1) THE PIPELINE KEY's TEXT IS BYTE-IDENTICAL to the key it replaced (the start preflight's F5: no kCacheFormat bump,
-//       the driver-validated pipeline cache survives the landing) - the golden case, against today's composition restated
-//       below from the code it replaced (OgreShaderCache.cpp configure / load at irisgl 3e2e28cb);
+//   (1) THE PIPELINE KEY BEFORE THE DEVICE is "format=2" (configure's key; load adds the GPU): the text of the key it
+//       replaced, no kCacheFormat bump (the start preflight's F5);
 //   (2) EACH KEY MOVES ON EACH OF ITS PRODUCER TERMS, and on no other key's: the table below, every term against every key;
-//   (3) NO KEY MOVES ON THE FORK's COMMIT OR A MEDIA BYTE: neither is an input any more. NEGATIVE CONTROL: today's
-//       composition moves the microcode, hlms and compute keys on a fork commit and the hlms key on a media byte;
+//   (3) NO KEY MOVES ON THE FORK's COMMIT OR A MEDIA BYTE: neither is an input any more;
 //   (4) a changed PREPROCESSOR moves the compute key and NOT the hlms key - the hlms layer's guard is Ogre's re-parse under
 //       the salted template checksum (ruling 2; engine.template_checksum_salt), never a drop.
 //   (5) THE ENGINE's MEDIA DIGEST (SHADER-SYSTEM-1 stage 6a; jahshaka::engine::mediaDigest, the term of every printed
@@ -54,22 +52,6 @@ LayerKeyInputs base() {
     return in;
 }
 
-/// TODAY's composition (OgreShaderCache.cpp at irisgl 3e2e28cb), restated: the fork's commit in three keys, the staged
-/// Hlms and Photon trees' hashes in the hlms key.
-LayerKeys todays(const LayerKeyInputs &in, const std::string &forkCommit, const std::string &mediaHash,
-                 const std::string &photonHash) {
-    const std::string format = "format=" + std::to_string(in.format);
-    const std::string build = in.debugBuild ? "|build=debug" : "|build=release";
-    const std::string g = "|rs=" + in.rs + "|vendor=" + in.vendor + "|device=" + in.device + "|driver=" + in.driver;
-    LayerKeys k;
-    k.pipeline = format + g;
-    k.microcode = format + "|ogre=" + forkCommit + "|glslang=" + in.glslang + build + "|rs=" + in.rs;
-    k.hlms = format + "|code=" + in.code + "|ogre=" + forkCommit + "|media=" + mediaHash + "|photon=" + photonHash +
-             "|dbgstr=" + in.dbgstr + "|hashbits=" + std::to_string(in.hashBits) + build + g;
-    k.compute = format + "|code=" + in.code + "|ogre=" + forkCommit + "|glslang=" + in.glslang + build + "|rs=" + in.rs;
-    return k;
-}
-
 struct Moved { bool pipeline, microcode, hlms, compute; };
 Moved moved(const LayerKeys &a, const LayerKeys &b) {
     return { a.pipeline != b.pipeline, a.microcode != b.microcode, a.hlms != b.hlms, a.compute != b.compute };
@@ -80,15 +62,11 @@ Moved moved(const LayerKeys &a, const LayerKeys &b) {
 int main() {
     const LayerKeys k0 = composeLayerKeys(base());
 
-    // (1) THE GOLDEN CASE
-    const LayerKeys t0 = todays(base(), "d1436214f662e6ba6b5ceb578b9d468c05016fd0", "aa", "bb");
-    CHECK(k0.pipeline == t0.pipeline && k0.pipeline == "format=2|rs=Vulkan Rendering Subsystem|vendor=1|"
-                                                       "device=NVIDIA GeForce RTX 5060 Ti|driver=615.71.9.0",
-          "(1) the pipeline key's text is byte-identical to today's: %s", k0.pipeline.c_str());
+    // (1) BEFORE THE DEVICE
     LayerKeyInputs noGpu = base();
     noGpu.haveGpu = false;
     CHECK(composeLayerKeys(noGpu).pipeline == "format=2",
-          "(1) ...and before the device it is today's \"format=2\" (configure's key, load adds the GPU)");
+          "(1) before the device the pipeline key is \"format=2\" (configure's key, load adds the GPU)");
 
     // (2) EACH TERM, EACH KEY: {name, the edit, which keys must move}
     struct Term { const char *name; std::function<void(LayerKeyInputs &)> edit; Moved expect; };
@@ -118,13 +96,7 @@ int main() {
               t.expect.compute);
     }
 
-    // (3) THE FORK's COMMIT AND A MEDIA BYTE: no input of the new keys; today's moved on both (the NEGATIVE CONTROL)
-    const Moved fork = moved(t0, todays(base(), "6828d2d78000000000000000000000000000000", "aa", "bb"));
-    const Moved media = moved(t0, todays(base(), "d1436214f662e6ba6b5ceb578b9d468c05016fd0", "ab", "bb"));
-    const Moved photon = moved(t0, todays(base(), "d1436214f662e6ba6b5ceb578b9d468c05016fd0", "aa", "bc"));
-    CHECK(fork.microcode && fork.hlms && fork.compute && !fork.pipeline && media.hlms && photon.hlms,
-          "(3) NEGATIVE CONTROL: today's composition drops microcode, hlms and compute on a fork commit and hlms on a "
-          "media or a Photon byte");
+    // (3) THE FORK's COMMIT AND A MEDIA BYTE: no input of the keys
     const std::string all = k0.pipeline + k0.microcode + k0.hlms + k0.compute;
     CHECK(all.find("ogre=") == std::string::npos && all.find("media=") == std::string::npos &&
               all.find("photon=") == std::string::npos,

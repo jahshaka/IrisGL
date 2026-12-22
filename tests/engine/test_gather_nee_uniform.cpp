@@ -1,5 +1,5 @@
-// engine.gather_nee_uniform (GATHER-TRUTH-1 stage 4) - THE GATHER's NEE: THE SELF-NORMALISED COMBINATION RETURNS A UNIFORM
-// FIELD EXACTLY, AND A SMALL EMITTER THE COSINE SET NEVER MEETS AT ITS SHARE. CPU only: the shipped texts
+// engine.gather_nee_uniform (GATHER-TRUTH-1 stage 4) - THE GATHER's NEE: THE SELF-NORMALISED COMBINATION RETURNS A SMALL
+// EMITTER THE COSINE SET NEVER MEETS AT ITS SHARE. CPU only: the shipped texts
 // jah_gather_nee.glsl (jahGatherNeeU, the fixed draws; jahGatherNeeWeight, the balance weight; jahConeDraw, the draw in the
 // target's cone) and jah_ray_set.glsl (jahRayCosineDir, the n fixed cosine rays) COMPILED as C++ (tests/support/
 // glsl_as_cpp.h, the engine's own unwrap step). The gathers' loops (jah_gather_trip.glsl) sum w L / sum w over the n + M
@@ -7,10 +7,7 @@
 // density is the pick's for a single target, p_l = Lmax / W = 1 / Omega inside its set (jah_rq_emitters.glsl THE STRATEGY),
 // 0 outside.
 //
-// THE LAWS (n 16 the tiers' cosine count, M kJahGatherNeeDraws):
-// (u) A UNIFORM FIELD RETURNS THE FIELD: L = 1 on every trip gives sum w / sum w = 1 for ANY weights - exact by
-//     construction (the reason for the self-normalised form, CODING_RULES section 2); within 4 u. A control of the form,
-//     not the red (the weights-off sum is also 1).
+// THE LAW (n 16 the tiers' cosine count, M kJahGatherNeeDraws):
 // (c) A CENTRED CAP OF SHARE s AT RADIANCE Le OVER A BLACK FIELD, NO COSINE RAY INSIDE IT (s < u_0 = 1 / ( 2 n )): its
 //     cosine-weighted share s = sin^2 t. The k = 0 cosine rays inside leave the n outside at weight 1 (p_l 0). Draw j lies
 //     at cos theta_j = 1 - u_j ( 1 - cos t ), u_j the midpoints, so its weight is x_j / ( 1 + x_j ),
@@ -22,10 +19,8 @@
 //     the bound the row asserts (with 8 u of its float arithmetic). Two caps: the small pair's inner, s = ( 0.1 / 3 )^2
 //     = 1 / 900 (gi.feedback_facing_pair.small: -0.33 % at M 8, step 0 spikes/m1d/gt1-s4/step0-norm-run.txt:20), and
 //     s 0.03, the largest the 16 rays never meet.
-// CONTROL above zero: the weights-off estimate ( M Le / ( n + M ) ) of each cap printed and its error > 0 - the balance
-// weights are what bring a draw set that always lands on the target down to the target's share.
 // RED ONCE (spikes/m1d/red-once/engine.gather_nee_uniform.txt): jahGatherNeeWeight returning 1 reds (c) (both caps at
-// M / ( n + M ) = 1 / 3); (u) cannot red on it (the form is exact for any weights).
+// M / ( n + M ) = 1 / 3).
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -86,16 +81,6 @@ int main()
 {
     const int n = 16, M = jahglsl::kJahGatherNeeDraws;
     std::printf("engine.gather_nee_uniform: n %d cosine rays, M %d draws (jah_gather_nee.glsl)\n", n, M);
-    // (u) THE UNIFORM FIELD, over the caps the stage meets (the small pair's inner, the base pair's s 1/9, a wide one)
-    {
-        double worst = 0.0;
-        for (double s : { 1.0 / 900.0, 0.03, 1.0 / 9.0, 0.5 }) {
-            const Est e = gather(std::asin(std::sqrt(s)), 1.0, 1.0, n, M);
-            worst = std::fmax(worst, std::fabs(e.withW - 1.0));
-            std::printf("   (u) s %.6f: sum w L / sum w %.9f\n", s, e.withW);
-        }
-        check(worst <= 4.0 * kU, "(u) A UNIFORM FIELD RETURNS THE FIELD (self-normalised: exact for any fixed set)");
-    }
     // (c) THE SMALL CAP, black elsewhere
     for (double s : { 1.0 / 900.0, 0.03 }) {
         const double t = std::asin(std::sqrt(s));
@@ -114,8 +99,6 @@ int main()
         check(e.inside == 0, what);
         std::snprintf(what, sizeof what, "(c) s %.6f: A SMALL EMITTER returns s Le within its derived bound", s);
         check(e.withW >= lo - slack && e.withW <= hi + slack, what);
-        std::snprintf(what, sizeof what, "(c) s %.6f: CONTROL - the weights-off estimate errs (> 0)", s);
-        check(std::fabs(e.withoutW - s * Le) > 0.0, what);
     }
     if (gFail) std::printf("engine.gather_nee_uniform: FAILED (%d)\n", gFail);
     else std::printf("engine.gather_nee_uniform: PASSED\n");

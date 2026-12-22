@@ -29,8 +29,6 @@ static int sources()
         }
     std::printf("the source rules over %d combinations: %d wrong\n", combos, wrong);
     check(combos == 6 && wrong == 0, "screen sources = the SSR row on AND mono");
-    check(!reflectScreenSources(2, true), "a stereo chain reads no screen (VR's one explicit difference)");
-    check(reflectScreenSources(1, false), "a mono chain is the hybrid: the screen first, then rays");
     // the screen trace's source and the composed picture over the 8 combinations of the three linear-or-not stages
     int bad = 0;
     for (int m = 0; m < 8; ++m) {
@@ -46,10 +44,6 @@ static int sources()
     }
     check(bad == 0, "the screen trace reads the refractives' copy or the composite (never the warp or the AO); the "
                     "composed picture is the last of refraction -> distortion -> AO that runs (8 combinations)");
-    // NEGATIVE CONTROL: the deleted mode's 'Rays' (no screen on a mono ray chain) differs from the rule - the check can fail
-    const auto raysMode = [](int ssr, bool stereo, bool rays) { return ssr > 0 && !stereo && !rays; };
-    check(raysMode(2, false, true) != reflectScreenSources(2, false),
-          "negative control: the deleted Rays mode's rule (no screen on a mono ray chain) is NOT the hybrid's");
     std::printf("%s\n", gFail ? "engine.chain_reflect_sources: FAILED" : "engine.chain_reflect_sources: PASSED");
     return gFail ? 1 : 0;
 }

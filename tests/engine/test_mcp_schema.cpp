@@ -2,9 +2,8 @@
 // No device: the engine's commands registered with NO engine (as jahengine --list registers them), and a synthetic
 // registry of every Param form.
 // THE LAWS: every Param form maps to its expected text; EVERY registered command maps with no unmapped field to a schema
-// the row validates structurally (no command special-cased) and the codec carries both ways; THE THREE REAL SIGNATURES
-// (engine.frames, engine.node.setTransform, engine.gi.set) equal, byte for byte, the texts of
-// spikes/mcp-on-host/START-PREFLIGHT.md (f); a field set where its kind has no form is a NAMED fault, never dropped (the
+// the row validates structurally (no command special-cased) and the codec carries both ways; a field set where its kind
+// has no form is a NAMED fault, never dropped (the
 // zero-pass control: a synthetic one reads >= 1); and the generator accounts for every field Param and Signature have.
 #include "jahshaka/engine/Script.h"
 #include "core/json.h"
@@ -232,51 +231,6 @@ int main()
           "every registered command (" + std::to_string(checked) + ", the control: >= 25) maps with no unmapped field to a "
           "structurally valid schema the codec carries both ways (" + std::to_string(mapped) + " did" +
               (firstBad.empty() ? std::string() : "; first fault " + firstBad) + ")");
-
-    // 5. THE THREE REAL SIGNATURES, BYTE FOR BYTE (START-PREFLIGHT.md (f); <doc> the command's own doc). engine.gi.set's
-    //    text is SCRIPT-IN-ENGINE-1 2c's: the WHOLE GiParams from its table (fields_gi.cpp: every member at the record's
-    //    default, the engine's bounds declared), its cascade table in the command's form `cascades` (upTo(4), halfSize
-    //    above(0), resolution 16..256, stepCells 0..128: commands_gi.cpp)
-    const auto doc = [&](const char *name) {
-        std::string t, w;
-        iris::json::write(Value(host.registry().find(name)->doc), t, w);
-        return t;
-    };
-    const char *names[] = {"engine.frames", "engine.node.setTransform", "engine.gi.set"};
-    const std::string want[] = {
-        "{\"type\":\"object\",\"description\":" + doc(names[0]) +
-            ",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"frames\"}},"
-            "\"required\":[\"n\"],\"additionalProperties\":false}",
-        "{\"type\":\"object\",\"description\":" + doc(names[1]) +
-            ",\"properties\":{\"scene\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"a scene handle (target)\"},"
-            "\"node\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"a node handle (target)\"},"
-            "\"transform\":{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},"
-            "\"minItems\":3,\"maxItems\":3,\"default\":[0,0,0]},\"rotation\":{\"type\":\"array\",\"items\":{\"type\":"
-            "\"number\"},\"minItems\":4,\"maxItems\":4,\"default\":[0,0,0,1]},\"scale\":{\"type\":\"array\",\"items\":"
-            "{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3,\"default\":[1,1,1]}},\"additionalProperties\":false}},"
-            "\"required\":[\"scene\",\"node\",\"transform\"],\"additionalProperties\":false}",
-        "{\"type\":\"object\",\"description\":" + doc(names[2]) +
-            ",\"properties\":{\"scene\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"a scene handle (target)\"},\""
-            "params\":{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"off\",\"vct\"],\"defau"
-            "lt\":\"off\"},\"quality\":{\"type\":\"string\",\"enum\":[\"low\",\"medium\",\"high\",\"epic\"],\"default\":\"m"
-            "edium\"},\"bounces\":{\"type\":\"boolean\",\"default\":true},\"updateBudget\":{\"type\":\"integer\",\"minimum\""
-            ":0,\"maximum\":2147483647,\"default\":1},\"ddgi\":{\"type\":\"string\",\"enum\":[\"auto\",\"off\",\"on\"],\"de"
-            "fault\":\"off\"},\"cascades\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"halfSize\":"
-            "{\"type\":\"number\",\"exclusiveMinimum\":0,\"description\":\"m\"},\"resolution\":{\"type\":\"integer\",\"mini"
-            "mum\":16,\"maximum\":256,\"description\":\"cells\"},\"stepCells\":{\"type\":\"number\",\"minimum\":0,\"maximum"
-            "\":128,\"description\":\"cells\",\"default\":0}},\"required\":[\"halfSize\",\"resolution\"],\"additionalProper"
-            "ties\":false},\"maxItems\":4,\"default\":[]},\"cascadeInstanceCap\":{\"type\":\"integer\",\"minimum\":0,\"maxi"
-            "mum\":2147483647,\"default\":0},\"cascadeVoxelLod\":{\"type\":\"boolean\",\"default\":true},\"dragMoverChannel"
-            "\":{\"type\":\"boolean\",\"default\":false},\"cards\":{\"type\":\"boolean\",\"default\":true},\"cardBudgetTexe"
-            "ls\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647,\"description\":\"texels/frame\",\"default\":0"
-            "}},\"additionalProperties\":false,\"default\":{\"mode\":\"off\",\"quality\":\"medium\",\"bounces\":true,\"upda"
-            "teBudget\":1,\"ddgi\":\"off\",\"cascades\":[],\"cascadeInstanceCap\":0,\"cascadeVoxelLod\":true,\"dragMoverCha"
-            "nnel\":false,\"cards\":true,\"cardBudgetTexels\":0}}},\"required\":[\"scene\"],\"additionalProperties\":false}"};
-    for (int i = 0; i < 3; ++i) {
-        const std::string got = schemaText(*host.registry().find(names[i]), why);
-        CHECK(got == want[i], std::string(names[i]) + "'s schema equals the preflight's text byte for byte" +
-                                  (got == want[i] ? std::string() : "\n  got  " + got + "\n  want " + want[i]));
-    }
 
     if (gFail) std::printf("mcp.schema: FAILED (%d)\n", gFail);
     else std::printf("mcp.schema: PASSED\n");

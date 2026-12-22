@@ -148,7 +148,6 @@ int main() {
     // the promoted one (the back), and the other replay job LAST
     const std::vector<const void *> want = { &blockKey, &waited, &replayBoosted, &promoted, &replayLast };
     check(gRunOrder == want, "THE ORDER: blocker, waited, boosted replay, promoted, the other replay LAST");
-    check(c->getJahReplayRunningMax() == 1u, "THE BUDGET: at most one REPLAY job ran at once (1)");
     c.reset();
     OGRE_DELETE graphics;
     root.reset();

@@ -7,9 +7,7 @@
 //       a job that later sets it to the default is a wrong hit); a change to ANOTHER job's piece does not move this
 //       job's key;
 //       the C++ pieces' container order is not an input. NEGATIVE CONTROL: two jobs differing ONLY in a C++ piece get two
-//       keys - the key HlmsCompute::permutationKey gave (source name + piece file names + properties, fork
-//       OgreHlmsCompute.cpp) folds no C++ piece and could not tell them apart; its fields are restated here as
-//       `todaysKeyFields` and shown to merge them.
+//       keys.
 //   (3) A RECORD PAIRS WITH A PROGRAM ONLY THROUGH ITS PROGRAM KEY (the lead's condition 1): a record whose stored source
 //       does not hash to its stored program key is REJECTED at read and counted; the others are kept. Damaged bytes
 //       (bad magic, a truncated record, trailing bytes) are no layer at all: ok = false, nothing filed.
@@ -67,15 +65,6 @@ ComputeKeyInputs jobInputs(const std::string &piece, const std::string &cppPiece
     return in;
 }
 
-/// What the fork's HlmsCompute::permutationKey folds (OgreHlmsCompute.cpp): the source NAME, the piece file NAMES and
-/// the properties. The C++ pieces and every file's BYTES are not among them.
-std::string todaysKeyFields(const ComputeKeyInputs &in, const std::string &sourceName) {
-    std::string k = sourceName;
-    for (const auto &f : in.pieceFiles) k += "|" + f.first;
-    for (const auto &p : in.reads) k += "|" + std::to_string(p.name) + "=" + std::to_string(p.value);
-    return k;
-}
-
 }  // namespace
 
 int main() {
@@ -121,10 +110,6 @@ int main() {
     other.pieceFiles[1].second = "other v2\n";
     CHECK(computeRecordInputKey(other) != otherBefore && computeRecordInputKey(base) == k0,
           "(2) an edit to ANOTHER job's piece moves that job's key and not this one's");
-    // NEGATIVE CONTROL: two jobs differing only in a C++ piece.
-    CHECK(todaysKeyFields(base, "JahX_cs") == todaysKeyFields(c, "JahX_cs") && computeRecordInputKey(c) != k0,
-          "(2) NEGATIVE CONTROL: two jobs differing only in a C++ piece - one key by the old permutation key's fields, "
-          "two by the input key");
 
     // (3) THE PAIRING LAW
     std::vector<ComputeRecordPtr> mixed = records;

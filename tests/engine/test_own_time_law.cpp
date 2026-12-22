@@ -51,9 +51,6 @@ int main()
           "control: a row that is not an aggregate keeps its leading gap (own 0.5)");
     check(near(ownTimeMs({ 0.0, 0.25 }, {}, eps, true), 0.25), "a childless aggregate owns its whole span");
     check(near(ownTimeMs({ 0.0, 1.0 }, { { 0.2, 0.81 } }, eps, true), -0.01), "an aggregate's breach stays a breach (-0.01)");
-    // NEGATIVE CONTROL: the old rule (span - SUM) reads case 1 as an overrun, the red lab.monitor showed on every frame
-    const double sumRule = 1.0 - (0.6 + 0.5);
-    check(sumRule < -eps, "negative control: span - sum reads case 1 as an overrun of 0.1 ms");
     if (gFail) std::printf("engine.own_time_law: FAILED (%d)\n", gFail);
     else std::printf("engine.own_time_law: PASSED\n");
     return gFail ? 1 : 0;

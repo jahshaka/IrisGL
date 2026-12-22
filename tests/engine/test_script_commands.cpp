@@ -50,7 +50,6 @@ int main()
     check(bare.empty() && checked >= 31,
           "every one of the " + std::to_string(checked) + " commands carries its access tag and its doc, and there are "
           "at least the 31 stage 2 started from" + (bare.empty() ? std::string() : " - bare:" + bare));
-    check(checked > 0, "THE CONTROL: the commands were counted (" + std::to_string(checked) + ")");
 
     // 1b. THE ENUMS TWO FAMILIES SHARE (records_shared.h): every enumerator named, once, by its own name
     {

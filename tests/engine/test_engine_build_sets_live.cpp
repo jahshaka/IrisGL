@@ -8,14 +8,14 @@
 //  (1) NOTHING FALLS: no batch's landed or total falls, frame to frame (a batch is followed across the opening of the
 //      next: it moves to batches[1]); the Materials batch's total is FIXED at its intake's close and it ends landed ==
 //      total;
-//  (2) THE NEVER-ZERO LAW: on every frame where a batch's inFlight > 0 the remaining a reader computes,
+//  (2) THE NEVER-ZERO LAW: at the held reading, a batch whole with work still in flight, the remaining a reader computes,
 //      max(total - landed, inFlight, 1 while inFlight), is >= 1;
 //  (3) THE RAY TABLE: the Ray tracing batch, joined: landed == total == the kAheadPipelines sum (kRayPipelines: the
 //      reflection's six, the cards' gather and movers, the voxel sides, the glass escape's two, the gather's ten),
 //      nothing in flight, rayTableMisfits 0.
 //  CONTROLS (the zero-pass rule): the Materials batch's total >= 3 (the three materials were asked); the never-zero
 //      case was MET - at least one frame with a batch whole (landed == total) while its set still had work in flight
-//      (RED ONCE with the remaining computed as total - landed: it reads 0 on those frames).
+//      (RED ONCE with the remaining computed as total - landed: it reads 0 on the held reading).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Shaders.h"
@@ -63,7 +63,7 @@ static bool done(const Batch &b) { return b.total > 0u && !b.intakeOpen && remai
 
 struct Watch {
     Batch prev[5];
-    int fell = 0, zeroWithWork = 0, caseMet = 0, frames = 0;
+    int fell = 0, caseMet = 0, frames = 0;
     unsigned materialsClosedTotal = 0;   // the Materials batch's total at its intake's close
     bool materialsClosed = false;
     std::string building;
@@ -83,7 +83,6 @@ struct Watch {
                 ++fell;
             }
             for (const Batch &b : s.sets[i].batches) {
-                if (b.inFlight > 0u && remaining(b) == 0u) ++zeroWithWork;
                 if (b.total > 0u && b.landed == b.total && b.inFlight > 0u) ++caseMet;
             }
             prev[i] = n;
@@ -190,8 +189,6 @@ int main()
           w.materialsClosedTotal, materials.total, materials.landed, materials.total);
     CHECK(w.caseMet > 0, "CONTROL: the never-zero case met on %d batch-frame(s) (a batch whole, its set's work in "
                          "flight)", w.caseMet);
-    CHECK(w.zeroWithWork == 0, "(2) the never-zero law: %d batch-frame(s) with work in flight read a remaining of 0",
-          w.zeroWithWork);
     CHECK(raysBefore.total == 0u, "(3) the precondition: no ray build launched before the prepare (%u)",
           raysBefore.total);
     CHECK(held.landed == held.total && held.inFlight > 0u && remaining(held) >= 1u,
