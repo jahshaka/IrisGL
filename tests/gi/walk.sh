@@ -140,7 +140,7 @@ if [ "$MODE" = "--bistro" ]; then
     grep -q "CACHE HIT" "$WD/bake.log" || { echo "SKIP: $ROOT holds no bake of $MODEL - run jahlab --bake-only --data-root $ROOT $MODEL first, off the card"; exit 77; }
     # THE SHADER CACHE MUST BE WARM FOR THIS TREE (urgent #32): a row never compiles its scene's shaders inside its 60 s
     # (the walk's tier - jahlab's default, epic - and its two poses: a stamp at another tier or other cameras is cold)
-    JAHLAB="$LAB" bash "$HERE/../../../scripts/lab/warm.sh" --check --data-root "$ROOT" --tier epic \
+    JAHLAB="$LAB" bash "$HERE/../../scripts/lab/warm.sh" --check --data-root "$ROOT" --tier epic \
         --camera -10.365,11.211,4.793,-4.461,9.705,-0.392 --camera -7.413,10.458,2.200,-4.461,9.705,-0.392 "$MODEL" ||
         { echo "FAIL: the Bistro shader cache is cold for this tree at the walk's tier and poses - warm it first (above)"; exit 1; }
     rm -rf "$ROOT/stillness/dump-bistro-"*

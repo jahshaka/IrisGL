@@ -423,7 +423,7 @@ bool addBasicWorld(const iris::ScenePtr &doc, const QString &binDir, const QStri
     worldmodes::setMode(doc, worldmodes::Mode::Epic);   // a new scene starts on Epic (POST_CHAIN_SPEC §12 decision 8)
 
     // THE FLOOR: the shipped cube (a 2 m cube about its centre) through the same bake as any model.
-    const QString cube = QDir(binDir).filePath(QStringLiteral("app/content/primitives/cube.obj"));
+    const QString cube = QDir(binDir).filePath(QStringLiteral("lab/content/cube.obj"));
     LoadReport fr;
     iris::SceneNodePtr floorFrag = loadModel(cube, dataRoot, fr);
     if (!floorFrag || floorFrag->getSceneNodeType() != iris::SceneNodeType::Mesh) {
@@ -441,7 +441,7 @@ bool addBasicWorld(const iris::ScenePtr &doc, const QString &binDir, const QStri
         auto m = iris::PbrMaterial::create();
         m->setValue("baseColor", iris::colourToValue(iris::SrgbColor(255, 255, 255)));
         m->setValue("baseColorMap",
-                    iris::Material::textureRef(QDir(binDir).filePath(QStringLiteral("app/content/textures/tile.png")).toStdString(), std::string()));
+                    iris::Material::textureRef(QDir(binDir).filePath(QStringLiteral("lab/content/tile.png")).toStdString(), std::string()));
         m->setValue("textureScale", 25.0f);
         m->setValue("roughness", 1.0f);
         m->setValue("metallic", 0.0f);

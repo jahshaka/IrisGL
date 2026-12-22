@@ -245,7 +245,7 @@ set_tests_properties(lab.js_watched_no_checks PROPERTIES TIMEOUT 60 LABELS "lab"
 # expectation at each dolly stop (22 / 88 / 177 / 354 m), every value a finite number. CPU only.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# lab.dolly_matches_probe (stage 3) — scripts/lab/dolly.sh on the kit-bashed box set at two stops: the dolly's table
+# lab.dolly_matches_probe (stage 3) — irisgl/scripts/lab/dolly.sh on the kit-bashed box set at two stops: the dolly's table
 # equals the engine's AtomDrawStatus at each stop (cut triangles, clusters, occluded objects) and the cut probe's drawn
 # triangles equal that cut, +- 0. On the rig's display; the dolly takes the card's lock (re-entrant under a holder).
 jah_gpu_row(lab.dolly_matches_probe CLASS engine FRAMES 30

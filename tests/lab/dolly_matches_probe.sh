@@ -1,5 +1,5 @@
 #!/bin/bash
-# lab.dolly_matches_probe (LAB-1 stage 3): scripts/lab/dolly.sh on the kit-bashed box set at two stops — the dolly's
+# lab.dolly_matches_probe (LAB-1 stage 3): irisgl/scripts/lab/dolly.sh on the kit-bashed box set at two stops — the dolly's
 # table equals the engine's own readouts at each stop, +- 0: the table's cut triangles are the engine's AtomDrawStatus
 # (Scene::atomDrawStatus, the status line jahlab writes at the stop), and the cut probe's drawn triangles — the table's
 # hidden-share denominator, summed over the objects the probe read — equal that same cut (a settled stop: the probe's
@@ -8,7 +8,6 @@
 set -u
 LAB=${1:?jahlab}; WD=${2:?work dir}
 HERE=$(cd "$(dirname "$0")" && pwd)
-TREE=$(cd "$HERE/../../.." && pwd)
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "$WD"; mkdir -p "$WD"
 python3 -I "$HERE/kitbash_obj.py" "$WD/kitbash.obj" || exit 1
@@ -16,7 +15,7 @@ cat > "$WD/stops.txt" <<'S'
 camera 2.85,3,5,2.85,1.35,0   # near
 camera 2.85,40,300,2.85,1.35,0  # far
 S
-JAHLAB="$LAB" "$TREE/scripts/lab/dolly.sh" --size 960x540 --data-root "$WD/data" "$WD/kitbash.obj" "$WD/stops.txt" "$WD/out"
+JAHLAB="$LAB" "$HERE/../../scripts/lab/dolly.sh" --size 960x540 --data-root "$WD/data" "$WD/kitbash.obj" "$WD/stops.txt" "$WD/out"
 rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: dolly.sh exited $rc"; tail -20 "$WD/out/dolly.log"; exit 1; }
 python3 -I - "$WD/out" <<'PY'

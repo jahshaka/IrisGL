@@ -51,7 +51,7 @@ struct Options
     /// --shader-cache-from: a shader cache directory (the box's root entry: `warm-app-cache.sh --where engine`) copied
     /// into the data root's own cache when that holds nothing yet; never written
     QString shaderCacheFrom;
-    QString binDir;            ///< the binary's directory (media, app/content)
+    QString binDir;            ///< the binary's directory (media, lab/content)
     bool headless = false;     ///< an OFFSCREEN Vulkan view, no window (never EngineConfig::headless; DISPLAY still needed)
     bool readStdin = true;
     /// --no-idle-frames: the window draws no frame unasked (it waits on stdin as --headless does) - a card row's

@@ -1,4 +1,4 @@
-# scripts/shadercache — the shader cache's tools
+# irisgl/scripts/shadercache — the shader cache's tools
 
 `make-seed.sh <cache-dir> <seed-dir>` makes THE SHIPPED MICROCODE SEED (COLD-BOOT-1 S1) from a warm shader cache; its
 header says what a seed is and how the engine reads it (irisgl `engine/src/OgreShaderCache.cpp`, `readSeed`). A build

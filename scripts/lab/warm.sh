@@ -1,5 +1,5 @@
 #!/bin/bash
-# scripts/lab/warm.sh — THE SHADER CACHE WARMED FOR A SCENE, BEFORE A ROW BOOTS ON IT (urgent #32, the lead's ruling: a
+# irisgl/scripts/lab/warm.sh — THE SHADER CACHE WARMED FOR A SCENE, BEFORE A ROW BOOTS ON IT (urgent #32, the lead's ruling: a
 # row on a model never compiles its scene's shaders inside its 60 s - a cold Bistro cache cost a 60 s run, gi.walk_bistro
 # timing out at its first session). Not a test: no 60 s cap, its own --run-timeout.
 #
@@ -28,7 +28,11 @@
 # copies it into a data root whose cache holds nothing yet; with no box root (--where exit 3) nothing is handed.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
-tree="$(cd "$here/../.." && pwd)"
+tree="$here"   # THE ROW HARNESS (rig.sh, gpu-exclusive.sh, warm-app-cache.sh): the nearest directory above that holds scripts/display-guard.sh
+while [ ! -f "$tree/scripts/display-guard.sh" ]; do
+    [ "$tree" != / ] || { echo "warm.sh: no row harness above $here" >&2; exit 2; }
+    tree="$(dirname "$tree")"
+done
 lab="${JAHLAB:-$tree/build-linux/bin/jahlab}"
 dataroot="${HOME}/.local/share/jahlab" size=960x540 tier="" timeout=900 env="" file="" check=0
 cams=()
@@ -59,7 +63,7 @@ fi
 # THE TREE'S KEY: what the scene's compiled shaders are a function of
 treekey() {
     local bin; bin="$(cd "$(dirname "$lab")" && pwd)"
-    local fork; fork="$(git -C "$tree/irisgl/thirdparty/ogre-next" rev-parse HEAD 2>/dev/null || echo nofork)"
+    local fork; fork="$(git -C "$here/../../thirdparty/ogre-next" rev-parse HEAD 2>/dev/null || echo nofork)"
     { sha256sum < "$lab"; (cd "$bin/media" && find . -type f -print0 | sort -z | xargs -0 sha256sum); echo "$fork"; } |
         sha256sum | cut -c1-64
 }
@@ -81,7 +85,7 @@ if [ "$check" = 1 ]; then
     subject="$file"; [ -n "$env" ] && subject="--env $env"
     camargs=""; for c in "${cams[@]}"; do camargs="$camargs --camera $c"; done
     echo "warm.sh: the shader cache in $dataroot is COLD for $scene at tier $stier${cams[*]:+ and these cameras} on this tree - run first, off any row:" >&2
-    echo "  scripts/lab/warm.sh --data-root $dataroot --tier $stier$camargs $subject" >&2
+    echo "  irisgl/scripts/lab/warm.sh --data-root $dataroot --tier $stier$camargs $subject" >&2
     exit 3
 fi
 

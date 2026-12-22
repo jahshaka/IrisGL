@@ -1,5 +1,5 @@
 #!/bin/bash
-# scripts/lab/dolly.sh — THE DOLLY AS ONE COMMAND (LAB-1 stage 3; DOCS/LAB.md): jahlab, offscreen, on an Xvfb, under the
+# irisgl/scripts/lab/dolly.sh — THE DOLLY AS ONE COMMAND (LAB-1 stage 3; DOCS/LAB.md): jahlab, offscreen, on an Xvfb, under the
 # card's lock, through a stops file; its output is THE TABLE the Atom specs quote (per stop: the cut's triangles, the
 # hidden objects' triangles and share, the visible Atom pixels, the occluded objects) and, on an environment, each
 # predicted quantity beside its measured value (jahlab `measure`).
@@ -20,7 +20,11 @@
 # measured; 4 = the bake failed).
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
-tree="$(cd "$here/../.." && pwd)"
+tree="$here"   # THE ROW HARNESS (rig.sh, gpu-exclusive.sh, warm-app-cache.sh): the nearest directory above that holds scripts/display-guard.sh
+while [ ! -f "$tree/scripts/display-guard.sh" ]; do
+    [ "$tree" != / ] || { echo "dolly.sh: no row harness above $here" >&2; exit 2; }
+    tree="$(dirname "$tree")"
+done
 lab="${JAHLAB:-$tree/build-linux/bin/jahlab}"
 tier=epic size=1920x1080 dataroot="${HOME}/.local/share/jahlab" seed=1 env="" file=""
 usage() { echo "usage: dolly.sh [--tier T] [--size WxH] [--data-root DIR] [--seed N] <file | --env NAME> <stops-file> <out-dir>" >&2; exit 64; }

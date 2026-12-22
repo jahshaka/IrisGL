@@ -45,7 +45,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core)
 # THE SHIPPED MICROCODE SEED (COLD-BOOT-1 S1; EngineConfig::shaderCacheSeedDir, <exe dir>/shadercache-seed): a build's
 # own warm microcode layer, read only when a launch's cache holds none at this build's key, never written.
 # shadercache.seed — the CONTRACT at the engine, every branch an engine cycle on real directories (test_shader_seed.cpp's
-# header): off / made by scripts/shadercache/make-seed.sh / loaded (0 compiled) / unused / stale / corrupt / absent, the
+# header): off / made by irisgl/scripts/shadercache/make-seed.sh / loaded (0 compiled) / unused / stale / corrupt / absent, the
 # seed byte-identical after them all. 6 cycles x 3 frames.
 add_executable(test_shader_seed test_shader_seed.cpp)
 set_target_properties(test_shader_seed PROPERTIES
@@ -55,7 +55,7 @@ set_target_properties(test_shader_seed PROPERTIES
 target_compile_definitions(test_shader_seed PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/"
-    JAHSHAKA_TEST_SOURCE_DIR="${JAH_HARNESS_DIR}/..")
+    JAHSHAKA_TEST_IRISGL_DIR="${JAH_IRISGL_DIR}")
 target_link_libraries(test_shader_seed PRIVATE JahshakaEngine libzstd_static)   # (zstd: irisgl/tests/support/shadercache_layer.h)
 add_dependencies(test_shader_seed JahshakaEngineMedia)
 jah_gpu_row(shadercache.seed CLASS engine FRAMES 18

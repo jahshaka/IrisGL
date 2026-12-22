@@ -57,7 +57,7 @@ bool bakeCached(const QString &path, const QString &dataRoot, QString &missing);
 /// The Basic template's world (src/services/scenetemplatebuilder.cpp, its document half): the World Mode Epic, the
 /// realistic sky with the height fog, the 100 x 1 x 100 m floor (the shipped cube, through the same bake, top at y = 0,
 /// the tile, casting no shadow), the Sky Light — and the default sun only when `wantSun` (the file's own directional
-/// is the sun otherwise: the app's one-sun rule). `binDir` resolves app/content beside the binary.
+/// is the sun otherwise: the app's one-sun rule). `binDir` resolves lab/content beside the binary.
 bool addBasicWorld(const iris::ScenePtr &doc, const QString &binDir, const QString &dataRoot, bool wantSun,
                    QString &error);
 

@@ -53,3 +53,18 @@ target_link_libraries(jahlab PRIVATE IrisGL JahshakaEngine JahshakaScript Qt6::G
 # THE STILLNESS DOOR'S CLASS IMAGE AT -O2 IN DEBUG (PHOTON-2 stage 0; labclasses.h says why).
 set_source_files_properties(labclasses.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 add_dependencies(jahlab JahshakaEngineMedia)
+
+# THE BASIC WORLD's CONTENT, THE LAB's OWN (WORKSPACE-CLEANUP 4B.6; labscene.cpp addBasicWorld): the floor cube and its tile, staged
+# beside the binary. Cut byte-identical from the app's shipped pair on 2026-12-22, and free to change apart from it since:
+#   cube.obj  sha256 6216002d1f152b15db0aba43c85e05489756ce1580ffdc7d1999918e027801ea
+#   tile.png  sha256 0eea2048730b00e891757b3d7808fa243f741224f7437cbd7d95ba8281c8e871
+set(_lab_content)
+foreach(_f cube.obj tile.png)
+    set(_out "${CMAKE_BINARY_DIR}/bin/lab/content/${_f}")
+    add_custom_command(OUTPUT "${_out}"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/content/${_f}" "${_out}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/content/${_f}" VERBATIM)
+    list(APPEND _lab_content "${_out}")
+endforeach()
+add_custom_target(JahlabContent DEPENDS ${_lab_content})
+add_dependencies(jahlab JahlabContent)

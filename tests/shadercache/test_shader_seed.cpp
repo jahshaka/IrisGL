@@ -7,7 +7,7 @@
 // frames of an empty scene — the low-level materials and the compositor chain, ~40 shaders — save, destroy) against
 // real directories:
 //   cold     no seed: "off", the cycle compiles its set (C, the cold count) and saves a microcode layer;
-//   made     scripts/shadercache/make-seed.sh turns that directory into a seed (the ship's producer);
+//   made     irisgl/scripts/shadercache/make-seed.sh turns that directory into a seed (the ship's producer);
 //   loaded   an empty directory + the seed: "loaded", the map is the seed's, glslang compiles NOTHING, and the
 //            directory saves no microcode layer of its own (nothing new compiled: the seed stays its fallback);
 //   unused   the cold cycle's directory (its own layer) + the seed: "unused", the seed not read;
@@ -130,7 +130,7 @@ int main()
     CHECK(C > 0 && fs::exists(dirCold + "/microcode.cache"), "the cold cycle compiled its set (%u) and saved a microcode layer", C);
 
     // ---- made: the ship's producer -------------------------------------------------------------------------------
-    const std::string mk = std::string("sh '") + JAHSHAKA_TEST_SOURCE_DIR + "/scripts/shadercache/make-seed.sh' '" +
+    const std::string mk = std::string("sh '") + JAHSHAKA_TEST_IRISGL_DIR + "/scripts/shadercache/make-seed.sh' '" +
                            dirCold + "' '" + seed + "'";
     const int mkRc = std::system(mk.c_str());
     CHECK(mkRc == 0 && fs::exists(seed + "/microcode.cache") && fs::exists(seed + "/cache-manifest.txt"),
