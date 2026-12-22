@@ -350,10 +350,6 @@ bool OgreEngine::adoptScene(std::unique_ptr<OgreScene> scene, unsigned workerThr
 bool OgreEngine::adoptScene(std::unique_ptr<OgreScene> adopted, unsigned workerThreads, const std::string &name) {
     // A SCENE BEFORE ANY VIEW: the backend's one-time preparation happens here (prepareDevice).
     if (!mHlmsRegistered && !prepareDevice()) return false;
-    if (!mHlmsRegistered) {
-        mLastError = "createScene('" + name + "'): no View exists yet — create a View first";
-        return false;
-    }
     // THE HOST'S NAME RECORD IS THE LAW when the host's calls are records (decision 45, D2): a destroy and a re-create
     // of one name in one record drain create-first (the destroy is late), so the engine must not refuse the new one.
     if (!mHostRecords || !adopted)

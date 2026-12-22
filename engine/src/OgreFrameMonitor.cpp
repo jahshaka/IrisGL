@@ -1567,7 +1567,7 @@ constexpr ArmDef kArms[] = {
     { ArmId::GiVoxelAreaStrata, 0.0, 0.0, 32.0,
       "The voxels' area light visibility at the next injections: n x n stratified marches over the rectangle, "
       "the ratio of their form-factor weights (0 = the shipped one march to its centre). A measuring arm "
-      "(PHOTON-7 stage 5's 5-3 fix: gi.card_lamp_shadow (5), the bounce the centre march leaves)." },
+      "(PHOTON-7 stage 5's 5-3 fix: the bounce the centre march leaves)." },
     { ArmId::GiRefuseGeometry, 0.0, 0.0, 1.0,
       "THE REFUSAL HOOK (a test door, gi.voxel_resident case 5): a voxel build runs with NO geometry "
       "source - the state of a device with no buffer device addresses - and must build an empty "

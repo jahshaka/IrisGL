@@ -883,38 +883,6 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     // ...committed with the engine's half, the frame's whole set under one lock (RenderThread::publish).
 }
 
-bool OgreScene::setNodeParent(NodeId id, NodeId parent) {
-    if (postScene([=](OgreScene &s) { return s.setNodeParent(id, parent); })) return true;   // U3 4a: a message
-    JAH_HOST_CALL("Scene::setNodeParent");
-    JAH_TRY {
-        Node *rec = record(id);                                  // one lookup each (F9)
-        Ogre::SceneNode *n = rec ? rec->node : nullptr;
-        if (!n) { mError = "setNodeParent: unknown node"; return false; }
-        // A DOCUMENT node's place in the tree is the document's: the frame record is its one writer.
-        if (rec->document) { mError = "setNodeParent: a document node — the frame record drives it"; return false; }
-        Node *prec = parent ? record(parent) : nullptr;
-        Ogre::SceneNode *p = parent ? (prec ? prec->node : nullptr)
-                                    : mSceneMgr->getRootSceneNode(Ogre::SCENE_DYNAMIC);
-        if (!p) { mError = "setNodeParent: unknown parent"; return false; }
-        if (n->getParent() == p) return true;
-        if (n->getParent()) n->getParent()->removeChild(n);
-        p->addChild(n);
-        // ...and the same record as createNode's (it is a COUNT that only ever
-        // grows: a node that once had an engine-owned child keeps walking its
-        // children, which costs a lookup per child on a node that has had one
-        // and is never wrong).
-        if (prec) ++prec->ownedChildren;
-        // A move under a hidden parent hides the subtree, a move out from
-        // under one shows it again (as far as each node's own flag allows).
-        bool giChanged = false;
-        applyShownSubtree(n, inheritedShown(n), giChanged);
-        // A REPARENT IS A VISIBILITY EDGE HERE TOO (DRAG-1): the node moved
-        // under or out from under a hidden parent. Nothing died.
-        if (giChanged) invalidateGiCachesListed(subtreeItemBox(n));   // (stage 3's read F3: the subtree's box)
-        return true;
-    } JAH_CATCH(mError, false);
-}
-
 void OgreScene::setNodeTransform(NodeId id, const Vec3 &pos, const Quat &rot, const Vec3 &scale) {
     // THE HOST'S CALL IS A MESSAGE of the scene's stream (U3 stage 4a, decision 39), applied at the drain.
     // (its POSTED body answers the outcome: an unknown node or a document node is a published refusal - 2e e1)
@@ -1257,7 +1225,7 @@ void OgreScene::applyShownSubtree(Ogre::SceneNode *sn, Node *rec, bool inherited
     //
     //   * an ENGINE-OWNED registered child (createNode — a gizmo slot, a
     //     selection wire, a bone-overlay bone). Nothing pushes visibility for
-    //     those from a document walk; setNodeVisible / setNodeParent on their
+    //     those from a document walk; setNodeVisible on their
     //     engine-owned parent is the only thing that reaches them, which is the
     //     contract tests/shadow and tests/engine drive directly.
     //   * the TWO unregistered helper children this engine creates under a
@@ -1270,8 +1238,8 @@ void OgreScene::applyShownSubtree(Ogre::SceneNode *sn, Node *rec, bool inherited
     // Everything else below a registered node belongs to the document, and the
     // document's host owns its visibility.
     // AND THE LOOKUP PER CHILD GOES WITH IT (ledger 179). The whitelist above is
-    // a closed set: engine-owned registered children (createNode / setNodeParent
-    // put them there, and `ownedChildren` records that they did — sticky, never
+    // a closed set: engine-owned registered children (createNode
+    // put them there, and `ownedChildren` records that it did — sticky, never
     // cleared, so it can only over-approximate) and the two unregistered helper
     // children this engine makes, both of which the record names by pointer. A
     // node with neither has nothing below it this walk may touch, and asking the

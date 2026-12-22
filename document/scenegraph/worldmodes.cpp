@@ -349,8 +349,8 @@ std::vector<Row> buildRows()
         // `ssr.engine`.
         //
         // THE TIERS ARE THE MEASUREMENT, not a guess. On the RTX 4080 SUPER
-        // baseline, offscreen 1x, a 62-object fixture (tests/ssr with
-        // JAH_SSR_BENCH=1):
+        // baseline, offscreen 1x, a 62-object fixture (measured once by
+        // the bench tests/ssr carried, deleted):
         //     1920x1080   passthrough 0.41 ms   half-res +0.07..0.10   full-res +0.11..0.13
         //     3840x2160   passthrough 0.44 ms   half-res +0.11         full-res +0.54
         //     1920x1080, 602 objects              half-res +0.13        full-res +0.15

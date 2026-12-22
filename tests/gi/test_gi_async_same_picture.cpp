@@ -20,9 +20,9 @@
 // service drained - before the next frame: S's frames still defer (no frame joins), and its arrival is a function of its
 // frames (each wait lands one level of every dependency chain), never of the service's speed.
 // WHY LAW (1) IS A SETTLED PICTURE, NOT A FIXED FRAME (the lead's ruling, 2026-11-29): a ray scene's views gather, and
-// the gather is a ray consumer under P1's door (RayAheadDoor.h:35): a scene on the service whose route's landed set is
+// the gather is a ray consumer under P1's door (rayahead::door): a scene on the service whose route's landed set is
 // not built is refused at any pace, and the landed set is PER SCENE (RayQueryTier::routeSetBuilt, OgreRayQuery.cpp:
-// 3094-3098), while a synchronous scene never reads it (RayAheadDoor.h:31). So S's fresh scene reads term 4 on its first
+// 3094-3098), while a synchronous scene never reads it (rayahead::door). So S's fresh scene reads term 4 on its first
 // frames (measured: frames 2 and 3) after the priming landed every ray build, and its gather starts later than R's: at a
 // fixed frame the two differ by the door's design (2432 of 4096 px at frame 8, measured). The law the row stands for:
 // ASYNCHRONOUS BUILDING CHANGES WHEN THE PICTURE ARRIVES, NEVER WHICH PICTURE.

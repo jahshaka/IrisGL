@@ -260,13 +260,12 @@ public:
     /// root) whose LOCAL transform, parent and graph class (SCENE_STATIC) arrive through the frame record
     /// (FrameInputScene::nodes, NodeRecord) and are applied at the top of the frame, before the change set. Everything
     /// else on this interface (attachMesh, setLight, decals, clips, particles, sockets) works on it as on any node;
-    /// setNodeTransform and setNodeParent on it are REFUSED — the record is its one writer. Its document children are
+    /// setNodeTransform on it is REFUSED — the record is its one writer. Its document children are
     /// the document's: the visibility cascade does not descend into them (their host pushes each, parent-first).
     /// removeNode() destroys it; its children are re-parented to the scene root.
     virtual NodeId      createDocumentNode(NodeId id, NodeId parent = 0) = 0;   ///< `id` = the document's (reserveNodeId); refused when 0 or taken
     /// WHAT THIS SCENE PUBLISHED for the frame the engine last drew (PublishedFrame): read without asking.
     virtual const PublishedFrame &published() const = 0;
-    virtual bool        setNodeParent(NodeId, NodeId parent) = 0;
     /// Absolute LOCAL transform (relative to the parent). The document owns the
     /// numbers; the engine composes the hierarchy.
     virtual void        setNodeTransform(NodeId, const Vec3 &position, const Quat &rotation,

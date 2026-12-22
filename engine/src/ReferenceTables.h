@@ -96,7 +96,7 @@ struct ReferenceSceneIn {
 
 /// WHAT THE TABLES NEITHER READ NOR REFUSE, because it is NOT A PROPERTY OF LIGHT TRANSPORT (the sweep of the public
 /// API, 2026-12-14; spikes/photon-s0a/REPORT.md holds the table):
-/// - the GEOMETRY and its pose (setNodeTransform, setNodeParent, attachMesh, updateMeshVertices, the skeleton verbs):
+/// - the GEOMETRY and its pose (setNodeTransform, attachMesh, updateMeshVertices, the skeleton verbs):
 ///   the shared TLAS the kernel traces, near copy level 0 with a rigged slot's skin cache (rq_tlas_write.comp);
 /// - the raster's LEVEL CHOICE (setLodBias, setPixelTolerance): an approximation of that level-0 geometry;
 /// - EVERY ESTIMATOR's SETTING (setGlobalIllumination, setGiTuning, setGatherTuning, setGiPlacementPin, setSunContact,

@@ -4691,7 +4691,6 @@ public:
     /// Called by the drain after applyNodeRecords: a planar reflector asked for on a DOCUMENT node is measured and
     /// armed at the pose its record just landed (a refusal names itself in the error sink).
     void armDeferredReflectors();
-    bool setNodeParent(NodeId id, NodeId parent) override;
     void setNodeTransform(NodeId id, const Vec3 &pos, const Quat &rot, const Vec3 &scale) override;
     void setNodeVisible(NodeId id, bool visible) override;
     void setNodeVisibleUnder(NodeId id, bool visible, bool parentShown) override;
@@ -5759,7 +5758,7 @@ private:
         /// kVisibleBit is gone, and the helper flag can be toggled afterwards.
         bool                      materialDistortion = false;
         /// ENGINE-OWNED REGISTERED CHILDREN this node has ever been given
-        /// (createNode with a parent, setNodeParent onto it): a gizmo slot, a
+        /// (createNode with a parent): a gizmo slot, a
         /// selection wire, a bone-overlay bone. The visibility walk descends
         /// into those and into the two unregistered helper children named
         /// above, and into nothing else — so a node with none of them needs no

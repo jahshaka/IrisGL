@@ -3192,8 +3192,7 @@ bool RayQueryTier::aheadReady(AheadId id, OgreScene *scene) {
     const unsigned bit = 1u << unsigned(id);
     const rayahead::Door door =
         rayahead::door(a.started && !a.joined, !a.done.load(std::memory_order_acquire) || aheadHeld(id),
-                       scene && scene->computeOnService(), scene && scene->framePace() == FramePace::Complete,
-                       routeSetBuilt(id, scene));
+                       scene && scene->computeOnService(), routeSetBuilt(id, scene));
     if (door == rayahead::Door::NotThisFrame) {
         // ...AND A CONSUMER REFUSED STILL OWES ITS TERM (COLD-BOOT-1 item 3; every consumer: SHADER-SYSTEM-1 stage 7): its
         // scene noted until the build lands - and, refused for its LANDED SET (P3), until the set is built: the scene
