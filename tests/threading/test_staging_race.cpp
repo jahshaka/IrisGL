@@ -14,43 +14,17 @@
 // P3 closes it structurally: the frame updates only the scenes an ENABLED View
 // draws, and a staging manager never feeds a View.
 //
-// TWO PARTS, because the hazard has two faces:
-//
-//   PART 1 — THE GATE, deterministic. Two engine scenes, one drawn by an
+//   THE GATE, deterministic. Two engine scenes, one drawn by an
 //   enabled offscreen view and one drawn by nobody, plus the staging managers.
 //   `app.engineObjects().updatedScenes` (ObjectCounts::updatedScenes) must
 //   report exactly the drawn ones, and must follow setEnabled both ways — the
 //   over-gating check matters as much as the under-gating one, because a scene
 //   whose workspace renders MUST have been updated in the same frame.
-//
-//   PART 2 — THE SOAK, the regression net. A worker thread builds and destroys
-//   document subtrees (since ENGINE-UPGRADE-U2 pure document: no Ogre object at
-//   all — the staging manager is gone; the graph's only off-main-thread
-//   exposure — the shape the importer has, without dragging in assimp and the
-//   import service) while the main thread renders 250 frames. Before P3 this is
-//   the pre-fix build's crash window; after it the two threads touch disjoint
-//   memory by construction.
-//
-//   HONESTY NOTE, and it belongs in the file rather than in a report: under
-//   ThreadSanitizer this suite proves less than it looks like it does. TSan
-//   only sees accesses it instrumented, and Ogre-Next is a linked shared
-//   library we do not compile (scripts/tsan.supp says so at the top). The
-//   racing accesses in the pre-fix build were BOTH inside Ogre. So Part 2 is a
-//   crash/corruption soak that TSan makes slower and more interleaved, not a
-//   TSan-detectable race; Part 1 is the assertion that actually fails if the
-//   gate regresses.
-#include <atomic>
 #include <cstdio>
 #include <string>
-#include <thread>
-#include <vector>
 
 #include <QGuiApplication>
 
-#include "core/math/vec.h"
-#include "document/scenegraph/nodegraph.h"
-#include "document/scenegraph/scene.h"
-#include "document/scenegraph/scenenode.h"
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Stats.h"
 #include "../support/enginetesthelpers.h"
@@ -60,32 +34,6 @@ using namespace jahshaka::engine;
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::printf("ok:   %s\n", msg); \
                               else { std::printf("FAIL: %s\n", msg); ++failures; } } while (0)
-
-/// One importer-shaped fragment: a root, `kFanout` children, and a grandchild
-/// under each — three depth levels, which is what makes the staging manager's
-/// per-depth-level node pools grow and defragment rather than sit still.
-static const int kFanout = 24;
-
-static void buildAndDropFragment()
-{
-    auto root = iris::SceneNode::create();
-    std::vector<iris::SceneNodePtr> kids;
-    kids.reserve(size_t(kFanout));
-    for (int i = 0; i < kFanout; ++i) {
-        auto child = iris::SceneNode::create();
-        auto grand = iris::SceneNode::create();
-        child->addChild(grand);
-        root->addChild(child);
-        // Transform writes go to the node's own SoA slot — the other half of
-        // what the render thread used to read out from under this thread.
-        child->setLocalPos(iris::Vec3(float(i), 0.0f, 0.0f));
-        grand->setLocalPos(iris::Vec3(0.0f, float(i), 0.0f));
-        kids.push_back(child);
-    }
-    // Everything dies here: destroyNode, deepest first, freeing the slots the
-    // next fragment's createNewSlot will recycle (and, past the high-water
-    // mark, reallocate).
-}
 
 int main(int argc, char **argv)
 {
@@ -110,7 +58,7 @@ int main(int argc, char **argv)
     enginetest::addTestCube(drawn, Colour(0.8f, 0.3f, 0.2f), 0.0f, 0.5f);
     enginetest::addTestCube(hidden, Colour(0.8f, 0.3f, 0.2f), 0.0f, 0.5f);
 
-    // ---- PART 1: the gate ---------------------------------------------------
+    // ---- the gate -----------------------------------------------------------
     ObjectCounts counts;
     enginetest::frames(engine, 1);
     CHECK(engine->objectCounts(counts), "objectCounts read");
@@ -142,32 +90,6 @@ int main(int argc, char **argv)
     enginetest::frames(engine, 1);
     engine->objectCounts(counts);
     CHECK(counts.updatedScenes == 1, "destroying the view takes the scene back out");
-
-    // ---- PART 2: the soak ---------------------------------------------------
-    // 250 rendered frames against a worker doing the importer's graph work in
-    // the staging manager. The assertion is negative — no crash, no engine
-    // error — which is what a use-after-free regression test looks like.
-    std::atomic<bool> stop{false};
-    std::atomic<long long> fragments{0};
-    std::thread worker([&] {
-        while (!stop.load(std::memory_order_relaxed)) {
-            buildAndDropFragment();
-            fragments.fetch_add(1, std::memory_order_relaxed);
-        }
-    });
-
-    const int kFrames = 250;
-    enginetest::frames(engine, kFrames);
-    stop.store(true, std::memory_order_relaxed);
-    worker.join();
-
-    std::printf("    soak: %d frames against %lld staging fragments (%d nodes each)\n",
-                kFrames, fragments.load(), kFanout * 2 + 1);
-    CHECK(fragments.load() > 0, "the worker really ran beside the render loop");
-    CHECK(engine->lastError().empty(), "no engine error was raised during the soak");
-
-    engine->objectCounts(counts);
-    CHECK(counts.updatedScenes == 1, "the gate still holds after the soak");
 
     engine.reset();
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);

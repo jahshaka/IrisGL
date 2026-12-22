@@ -21,7 +21,7 @@ set_tests_properties(chain.hzb PROPERTIES TIMEOUT 60 LABELS "engine")
 # JAHSHAKA_TEST_FRAMES, measured 2026-10-12 at the lane's tip by spikes/testing-speed-b3/framecount (an LD_PRELOAD meter of
 # Ogre::Root::_fireFrameEnded, summed over the row's processes); 0 = a row that renders nothing.
 foreach(_row_frames
-        "chain.hzb=68"
+        "chain.hzb=44"
         )
     string(REPLACE "=" ";" _rf "${_row_frames}")
     list(GET _rf 0 _r)

@@ -22,15 +22,7 @@ using namespace jahshaka::engine;
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::printf("ok:   %s\n", msg); else { std::printf("FAIL: %s\n", msg); ++failures; } } while (0)
 
-/// `--shadow-vao` runs ONE cycle and only the shadow-VAO arm, so the alias
-/// assertions have a ctest name of their own (`meshbake.shadow_vao_alias` (archived: archive/tests/meshbake)) that
-/// gate-scope can select. The default run does all three cycles AND the arm — the
-/// arm's whole subject is a destroy that used to throw, so it belongs in the suite
-/// that destroys three engines as well as in a suite of its own.
-static bool gShadowVaoOnly = false;
-
-/// THE SHADOW-VAO LIST OF A LOD CHAIN (ATOM P1's AT-A11; PHOTON-SCENE-SWITCH-1) —
-/// the body of `meshbake.shadow_vao_alias` (archived: archive/tests/meshbake), and a case of this suite as well.
+/// THE SHADOW-VAO LIST OF A LOD CHAIN (ATOM P1's AT-A11; PHOTON-SCENE-SWITCH-1).
 ///
 /// EVERY LEVEL IS SHRUNK, over ONE position-only vertex buffer: Ogre builds a
 /// pass's pipeline from the FIRST VAO's vertex layout (OgreHlms.cpp:2939-2942), so
@@ -107,11 +99,6 @@ static bool runOnce(int iteration) {
     enginetest::setNodeScale(s, cube, Vec3(1.2f, 1.2f, 1.2f));
     enginetest::testCameraLookAt(v, Vec3(2.2f, 1.8f, 2.6f), Vec3(0, 0, 0));
     enginetest::frames(e, 3);
-
-    if (gShadowVaoOnly) { shadowVaoArm(e.get(), s, iteration); e->destroyView(v); e->destroyScene(s);
-                          e.reset();
-                          CHECK(!Engine::isAlive(), "engine destroyed, none alive");
-                          return true; }
 
     Image img;
     CHECK(v->readPixels(img) && img.width == 96, "readPixels");
@@ -196,14 +183,10 @@ static bool runOnce(int iteration) {
     return true;
 }
 
-int main(int argc, char **argv) {
-    for (int i = 1; i < argc; ++i)
-        if (std::string(argv[i]) == "--shadow-vao") gShadowVaoOnly = true;
-    const int cycles = gShadowVaoOnly ? 1 : 3;
-    for (int i = 1; i <= cycles; ++i)
+int main() {
+    for (int i = 1; i <= 3; ++i)
         if (!runOnce(i)) break;
     if (failures) std::printf("RESULT: %d FAILURE(S)\n", failures);
-    else if (gShadowVaoOnly) std::printf("RESULT: PASS (the per-level shrunk shadow-VAO list)\n");
     else std::printf("RESULT: PASS (3 create/render/destroy cycles)\n");
     return failures ? 1 : 0;
 }

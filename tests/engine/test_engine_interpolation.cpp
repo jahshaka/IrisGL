@@ -11,7 +11,6 @@
 #include "../support/enginetesthelpers.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -43,81 +42,8 @@ static FrameInput record(Scene *scene, NodeId node, unsigned long long step, flo
     return in;
 }
 
-// frame.interpolation_apply (archived: archive/tests/frame) (`--apply`, a MEASURE row): the apply of 10,000 moved nodes per free frame, on the scene's
-// pool against the frame's thread (engine.arm "interp.serial"), median of 30 frames each — printed, never a bar.
-static int applyMeasure()
+int main()
 {
-    EngineConfig cfg = enginetest::testEngineConfig("test-interpolation-apply-ogre.log");
-    cfg.renderThread = true;
-    std::string err;
-    auto engine = Engine::create(cfg, err);
-    if (!engine) { std::printf("FAIL: engine create (%s)\n", err.c_str()); return 1; }
-    Engine *e = engine.get();
-    const inspect::EngineEcho *echo = inspect::engine(e);
-    View *view = e->createOffscreenView("interp-apply", 64, 64, Colour(0, 0, 0), jahshaka::engine::OffscreenContract::Live);
-    Scene *scene = e->createScene("interp-apply", 8u);
-    if (!view || !scene) { std::printf("FAIL: view/scene\n"); return 1; }
-    view->setScene(scene);
-    const int N = 10000;
-    std::vector<NodeId> nodes;
-    for (int i = 0; i < N; ++i) nodes.push_back(scene->createDocumentNode(reserveNodeId()));
-    e->setDisplayPeriod(1.0f / 90.0f);
-    unsigned long long step = 1;
-    const auto submitAll = [&](float x) {
-        FrameInput in = record(scene, nodes[0], step, x);
-        for (int i = 1; i < N; ++i) {
-            NodeRecord r = in.scenes[0].nodes[0];
-            r.id = nodes[size_t(i)];
-            in.scenes[0].nodes.push_back(r);
-            in.scenes[0].changes.moved.push_back(r.id);
-        }
-        e->submitFrame(in);
-    };
-    submitAll(0.0f);
-    enginetest::frames(e, 2);
-    const auto arm = [&](double v) { e->request([&](Engine &x) { x.setArm("interp.serial", v); }); };
-    double lastNaming = 0.0, lastFrame = 0.0;
-    const auto measure = [&](const char *tag) {
-        std::vector<double> us, names, frameUs;
-        for (int f = 0; f < 30; ++f) {
-            ++step;
-            submitAll(float(step));
-            const auto f0 = std::chrono::steady_clock::now();
-            const_cast<inspect::EngineEcho *>(echo)->presentationFrame();
-            frameUs.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - f0).count());
-            unsigned n = 0; double m = 0.0, nm = 0.0;
-            echo->lastInterpolation(scene, n, m, nm);
-            if (n == unsigned(N)) { us.push_back(m); names.push_back(nm); }
-        }
-        std::sort(us.begin(), us.end());
-        std::sort(names.begin(), names.end());
-        const double med = us.empty() ? -1.0 : us[us.size() / 2];
-        const double nmed = names.empty() ? -1.0 : names[names.size() / 2];
-        std::printf("    the apply of %d nodes, %s: median %.1f us (+ %.1f us naming them to the scans) over %zu free "
-                    "frames\n", N, tag, med, nmed, us.size());
-        std::sort(frameUs.begin(), frameUs.end());
-        lastFrame = frameUs.empty() ? -1.0 : frameUs[frameUs.size() / 2];
-        std::printf("    the whole free frame (drain + apply + naming + draw), %s: median %.1f us\n", tag, lastFrame);
-        lastNaming = nmed;
-        return med;
-    };
-    arm(0.0);
-    const double parallel = measure("on the scene's pool (8 workers + the frame's thread)");
-    const double parallelFrame = lastFrame;
-    arm(1.0);
-    const double serial = measure("on the frame's thread (interp.serial)");
-    std::printf("INTERP_APPLY nodes=%d parallel_us=%.1f serial_us=%.1f speedup=%.2f naming_us=%.1f frame_us=%.1f\n", N,
-                parallel, serial, parallel > 0.0 ? serial / parallel : 0.0, lastNaming, parallelFrame);
-    view->setScene(nullptr);
-    e->destroyScene(scene);
-    e->destroyView(view);
-    enginetest::frames(e, 1);
-    return parallel > 0.0 && serial > 0.0 ? 0 : 1;
-}
-
-int main(int argc, char **argv)
-{
-    if (argc > 1 && std::string(argv[1]) == "--apply") return applyMeasure();
     std::printf("== frame.interpolation: a 60 Hz mover drawn at 90 Hz, three poses per two steps, a closed form\n");
     EngineConfig cfg = enginetest::testEngineConfig("test-interpolation-ogre.log");
     cfg.renderThread = true;
