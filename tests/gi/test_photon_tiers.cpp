@@ -29,8 +29,11 @@
 //
 // No display: the tables are pure functions (the engine's is header-only).
 #include <QGuiApplication>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "irisglfwd.h"
 #include "document/scenegraph/scene.h"
@@ -82,15 +85,14 @@ static void testEveryCell()
     std::printf("   %d rows, %d cells\n", rows, cells);
     CHECK(bad == 0, "every cell of every row is a value the row can hold");
     // The Photon rows are the table's own columns, cell by cell.
-    QStringList ids;
-    for (const std::string &id : worldmodes::photonRowIds()) ids << QString::fromStdString(id);
+    const std::vector<std::string> ids = worldmodes::photonRowIds();
     CHECK(ids.size() == 4, "four Photon-tiered rows (technique, quality, field, bounces)");
-    for (const QString &id : ids) {
-        const worldmodes::Row *r = worldmodes::row(id.toStdString());
+    for (const std::string &id : ids) {
+        const worldmodes::Row *r = worldmodes::row(id);
         CHECK(r && r->tierSpace == worldmodes::TierSpace::Photon,
-              qPrintable(QStringLiteral("%1 is a Photon row").arg(id)));
+              (id + " is a Photon row").c_str());
     }
-    CHECK(worldmodes::row((QStringLiteral("giCascades")).toStdString()) == nullptr,
+    CHECK(worldmodes::row("giCascades") == nullptr,
           "no cascade row: the chain always runs (the single volume is deleted)");
 }
 
@@ -112,7 +114,7 @@ static void testSentences()
 static void testSsrRow()
 {
     std::printf("\n-- 3. the SSR row at a ray tier --\n");
-    const worldmodes::Row *ssr = worldmodes::row((QStringLiteral("ssr")).toStdString());
+    const worldmodes::Row *ssr = worldmodes::row("ssr");
     CHECK(ssr != nullptr, "the SSR row exists");
     if (!ssr) return;
     for (PhotonTier t : kTiers) {
@@ -189,7 +191,7 @@ static void testSsrRow()
 static void testGatherRow()
 {
     std::printf("\n-- 4. the gather has no row --\n");
-    CHECK(worldmodes::row((QStringLiteral("giGather")).toStdString()) == nullptr,
+    CHECK(worldmodes::row("giGather") == nullptr,
           "no row turns the screen-probe gather off (PHOTON-7 7-5)");
     for (PhotonTier t : kTiers) {
         const auto gf = worldmodes::photonGather(t);
@@ -222,7 +224,7 @@ static void testTriState()
         auto s = iris::Scene::create();
         s->giMode = iris::GiMode::VCT;   // a voxel technique: the field has something to be fed by
         CHECK(s->giDdgi == -1, "a bare document holds -1 (the tier's)");
-        const worldmodes::Row *r = worldmodes::row((QStringLiteral("giDdgi")).toStdString());
+        const worldmodes::Row *r = worldmodes::row("giDdgi");
         CHECK(r && r->get(s) == 1, "...and the row resolves it to the tier's answer, ON, never OFF");
         worldmodes::setPhoton(s, true, t);
         CHECK(s->giDdgi == -1 && r &&
@@ -239,7 +241,7 @@ static void testTriState()
     // everywhere today — fieldDefault is ON at every quality — so this pins the
     // PATH: a per-quality default could not part the two.)
     {
-        const worldmodes::Row *r = worldmodes::row((QStringLiteral("giDdgi")).toStdString());
+        const worldmodes::Row *r = worldmodes::row("giDdgi");
         int checked = 0, agree = 0;
         for (PhotonTier t : kTiers)
             for (int q = 0; q < 4; ++q) {
@@ -281,22 +283,22 @@ static void testOffscreenContract()
 {
     std::printf("\n-- 7. the offscreen picture contract --\n");
     const std::vector<worldmodes::OffscreenPicture> &kinds = worldmodes::offscreenPictures();
-    QStringList names;
+    std::vector<std::string> names;
     for (const worldmodes::OffscreenPicture &k : kinds) {
-        names << QString::fromStdString(k.kind);
+        names.push_back(k.kind);
         std::printf("   %-22s %s%s\n", k.kind.c_str(), k.tierPicture ? "the tier's picture" : "DECLARED LOWER: ",
                     k.tierPicture ? "" : k.renders.c_str());
         CHECK(k.tierPicture || !k.renders.empty(),
-              qPrintable(QStringLiteral("%1: a lower picture says what it renders").arg(k.kind)));
+              (k.kind + ": a lower picture says what it renders").c_str());
     }
     for (const char *want : { "viewport", "screenshot.scene", "screenshot.viewport", "screenshot.plain",
                               "screenshot.tonemap", "projectTile", "cardCapture" })
-        CHECK(names.contains(QLatin1String(want)),
-              qPrintable(QStringLiteral("the table declares %1").arg(QLatin1String(want))));
+        CHECK(std::find(names.begin(), names.end(), want) != names.end(),
+              (std::string("the table declares ") + want).c_str());
     for (const worldmodes::OffscreenPicture &k : kinds)
-        if (k.kind == QLatin1String("viewport") || k.kind == QLatin1String("screenshot.scene") ||
-            k.kind == QLatin1String("screenshot.viewport"))
-            CHECK(k.tierPicture, qPrintable(QStringLiteral("%1 renders the tier's picture").arg(k.kind)));
+        if (k.kind == "viewport" || k.kind == "screenshot.scene" ||
+            k.kind == "screenshot.viewport")
+            CHECK(k.tierPicture, (k.kind + " renders the tier's picture").c_str());
 }
 
 static void testRenderScaleColumn()

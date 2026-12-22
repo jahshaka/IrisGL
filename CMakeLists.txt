@@ -626,6 +626,32 @@ install(DIRECTORY core document import DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/i
         FILES_MATCHING PATTERN "*.h")
 install(FILES irisgl.h irisglfwd.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/irisgl)
 
+# THE ENGINE (owner decision 2026-08-30: Studio = the app; IrisGL = document + engine). A library of its own, the document never
+# links it; its binary dir is <build>/engine, the one the tools name. ALONE (WORKSPACE-CLEANUP 4B.6: `cmake -S irisgl`) irisgl
+# resolves Ogre-Next itself; under Studio its root has, in the scope tests/ reads.
+if(NOT _jah_has_parent)
+    include(${CMAKE_CURRENT_LIST_DIR}/cmake/IncludeOgre.cmake)
+endif()
+add_subdirectory(engine ${CMAKE_BINARY_DIR}/engine)
+if(_jah_has_parent)   # what the engine's configure found, for Studio's tests/
+    set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
+    set(JAHSHAKA_ENGINE_SCRIPT_SOURCES "${JAHSHAKA_ENGINE_SCRIPT_SOURCES}" PARENT_SCOPE)
+    set(JAH_RQ_GEN_DIR "${JAH_RQ_GEN_DIR}" PARENT_SCOPE)
+    set(JAH_RAY_QUERY_OK "${JAH_RAY_QUERY_OK}" PARENT_SCOPE)
+    set(OGRE_NEXT_VULKAN_RS_LIB "${OGRE_NEXT_VULKAN_RS_LIB}" PARENT_SCOPE)
+    set(JAH_VR_OK "${JAH_VR_OK}" PARENT_SCOPE)
+    set(JAH_OPENXR_LOADER "${JAH_OPENXR_LOADER}" PARENT_SCOPE)
+    set(JAH_OPENXR_INCLUDE_DIR "${JAH_OPENXR_INCLUDE_DIR}" PARENT_SCOPE)
+    set(JAHSHAKA_ENGINE_BUILD_ID_DIR "${JAHSHAKA_ENGINE_BUILD_ID_DIR}" PARENT_SCOPE)
+    set(JAHSHAKA_OGRE_FORK_COMMIT "${JAHSHAKA_OGRE_FORK_COMMIT}" PARENT_SCOPE)
+endif()
+
 # jahlab — the engine-only harness (LAB-1, lab/CMakeLists.txt): the engine + irisgl, nothing of Studio's src/. It links
 # JahshakaEngine and JahshakaScript by name (resolved at generate time); its binary dir is the one it always had.
 add_subdirectory(lab ${CMAKE_BINARY_DIR}/lab)
+
+# THE ENGINE SUITE is Studio's tests/ to add (one build, one ctest); alone, irisgl adds it here, and it BUILDS there: its rows
+# run under the row harness, which is Studio's scripts/ (tests/cmake/rows.cmake), so no enable_testing() - ctest lists none.
+if(NOT _jah_has_parent)
+    add_subdirectory(tests ${CMAKE_BINARY_DIR}/tests/irisgl)
+endif()

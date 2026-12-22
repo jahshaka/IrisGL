@@ -13,6 +13,10 @@
 // hierarchy IS the scene-node hierarchy for an imported model). buildArmRig
 // builds both, exactly as iris::loadAsSceneFragment's _buildScene would.
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "core/math/mat4.h"
 #include "document/srgbcolor.h"
 #include "core/math/quat.h"
@@ -88,10 +92,10 @@ inline iris::AnimationPtr buildSwingClip(float degrees, float length = 1.0f)
 /// A complete rig fragment: the MeshNode plus the two bone SceneNodes the FBX/
 /// glTF path would create. `mesh` is passed in so several fragments can share
 /// ONE mesh asset — the shape MeshNode::createDuplicate produces.
-inline iris::MeshNodePtr buildArmNode(const iris::MeshPtr &mesh, const QString &name = "arm")
+inline iris::MeshNodePtr buildArmNode(const iris::MeshPtr &mesh, const std::string &name = "arm")
 {
     auto arm = iris::MeshNode::create();
-    arm->setName(name.toStdString());
+    arm->setName(name);
     arm->setMesh(mesh);
     auto mat = iris::PbrMaterial::create();
     mat->setBaseColor(iris::SrgbColor(255, 0, 0));
@@ -120,10 +124,10 @@ inline iris::MeshNodePtr buildArmNode(const iris::MeshPtr &mesh, const QString &
 /// between its two keys.
 struct ArmPose { iris::Vec3 pos; iris::Quat rot; iris::Vec3 scale{1, 1, 1}; };
 
-inline QVector<ArmPose> swingLocalPoses(float degrees, float t, float length = 1.0f)
+inline std::vector<ArmPose> swingLocalPoses(float degrees, float t, float length = 1.0f)
 {
-    const float u = length > 0.0f ? qBound(0.0f, t / length, 1.0f) : 0.0f;
-    QVector<ArmPose> out(2);
+    const float u = length > 0.0f ? std::clamp(t / length, 0.0f, 1.0f) : 0.0f;
+    std::vector<ArmPose> out(2);
     out[1].pos = iris::Vec3(0, 1, 0);
     out[1].rot = iris::Quat::slerp(iris::Quat(),
                                     iris::Quat::fromAxisAndAngle(0, 0, 1, degrees), u);
@@ -134,10 +138,10 @@ inline QVector<ArmPose> swingLocalPoses(float degrees, float t, float length = 1
 /// vertex shader multiplies a vertex by:
 ///     derived_i = derived_parent * local_i ;  skin_i = derived_i * inverseBind_i
 /// with jointRoot binding at the mesh origin and jointTip one unit up.
-inline QVector<iris::Mat4> swingSkinMatrices(float degrees, float t, float length = 1.0f)
+inline std::vector<iris::Mat4> swingSkinMatrices(float degrees, float t, float length = 1.0f)
 {
-    const QVector<ArmPose> local = swingLocalPoses(degrees, t, length);
-    QVector<iris::Mat4> derived(2), skin(2);
+    const std::vector<ArmPose> local = swingLocalPoses(degrees, t, length);
+    std::vector<iris::Mat4> derived(2), skin(2);
     for (int i = 0; i < 2; ++i) {
         iris::Mat4 m;
         m.translate(local[i].pos);

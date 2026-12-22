@@ -33,7 +33,7 @@ find_package(Qt6 REQUIRED COMPONENTS Gui)
 
 # The fingerprint the result file records. Resolved at CONFIGURE time — a
 # record whose commit is unknown says nothing about which build it measured.
-execute_process(COMMAND git -C "${JAH_HARNESS_DIR}" rev-parse --short=8 HEAD
+execute_process(COMMAND git -C "${JAH_IRISGL_DIR}" rev-parse --short=8 HEAD
                 OUTPUT_VARIABLE JAH_BENCH_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
                 ERROR_QUIET)
 if(NOT JAH_BENCH_COMMIT)
@@ -53,7 +53,7 @@ set_target_properties(bench_rigperf PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
-target_include_directories(bench_rigperf PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_include_directories(bench_rigperf PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_compile_definitions(bench_rigperf PRIVATE
     JAHSHAKA_SOURCE_DIR="${JAH_IRISGL_DIR}"
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"

@@ -43,7 +43,6 @@ set_target_properties(jahlab PROPERTIES
     INSTALL_RPATH "$ORIGIN")
 target_include_directories(jahlab PRIVATE
     ${JAH_IRISGL_DIR}
-    ${JAH_IRISGL_DIR}/..   # the mirror spells its includes "irisgl/..." from irisgl's parent (mirror/scenemirror.h:33); removed by 4B.6
     ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_compile_definitions(jahlab PRIVATE
     JAHLAB_OGRE_PLUGIN_DIR_DEFAULT="${OGRE_NEXT_PLUGIN_DIR}"

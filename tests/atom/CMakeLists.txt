@@ -11,7 +11,7 @@ add_executable(test_atom_cut_laws test_atom_cut_laws.cpp cluster_fixtures.cpp
 set_target_properties(test_atom_cut_laws PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-target_include_directories(test_atom_cut_laws PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_include_directories(test_atom_cut_laws PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_link_libraries(test_atom_cut_laws PRIVATE IrisGL Qt6::Gui)
 # (the independent measure's branch and bound, irisgl/tests/support/surfacedistance.h, is the no-pop rows' CPU half: optimised, so
 # the rows keep the CPU row's 10 s budget in a Debug tree - test_gi_mirror_closed_form's precedent)
@@ -42,7 +42,7 @@ add_executable(test_atom_no_pop_picture test_atom_no_pop_picture.cpp cluster_fix
 set_target_properties(test_atom_no_pop_picture PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-target_include_directories(test_atom_no_pop_picture PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_include_directories(test_atom_no_pop_picture PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_link_libraries(test_atom_no_pop_picture PRIVATE IrisGL Qt6::Gui)
 target_compile_options(test_atom_no_pop_picture PRIVATE -O2)
 jah_document_graph(test_atom_no_pop_picture)
@@ -178,7 +178,7 @@ set_tests_properties(atom.masked_coverage atom.masked_coverage.clamp PROPERTIES 
 add_executable(test_atom_cut_overflow test_atom_cut_overflow.cpp cluster_fixtures.cpp
     ${JAH_IRISGL_DIR}/mirror/scenemirror.cpp)
 jah_atom_engine_target(test_atom_cut_overflow)
-target_include_directories(test_atom_cut_overflow PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_include_directories(test_atom_cut_overflow PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_link_libraries(test_atom_cut_overflow PRIVATE IrisGL Qt6::Gui)
 set_source_files_properties(test_atom_cut_overflow.cpp PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS)
 jah_document_graph(test_atom_cut_overflow)

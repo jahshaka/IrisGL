@@ -10,10 +10,9 @@
 # THE LAST LINE AND THE EXIT: `referee: PASSED` 0 | `referee: FAILED (<n>)` 1, n laws failed (whatever else was refused) |
 # `referee: REFUSED (<n>)` 3, no law failed and n environments were not judged | 2 = the job did not start (usage, no jahlab).
 # THE PICTURE: 256x256, the size the law's tiles were measured at (referencelaw.h TILES); compared once the scene is at rest.
-# The binary: $JAHLAB, else build-linux/bin/jahlab beside irisgl. The takes and logs live in one mktemp folder, removed at the end.
+# The binary: $JAHLAB, else build-linux/bin/jahlab of the tree it is run from (a card job's). The takes and logs live in one mktemp folder, removed at the end.
 set -u
-irisgl=$(cd "$(dirname "$0")/.." && pwd)
-lab=${JAHLAB:-$irisgl/../build-linux/bin/jahlab}
+lab=${JAHLAB:-$PWD/build-linux/bin/jahlab}
 [ "$#" -eq 1 ] && [ -n "$1" ] || { sed -n '4,6p' "$0" >&2; exit 2; }
 [ -x "$lab" ] || { echo "referee-job: no jahlab at $lab (build the tree, or set JAHLAB)" >&2; exit 2; }
 work=$(mktemp -d) || exit 2

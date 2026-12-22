@@ -41,7 +41,9 @@
 //    are: the mirror caches meshes and materials by pointer, so four characters
 //    hold five meshes and twenty Items.
 
-#include <QVector>
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include "document/srgbcolor.h"
 
 #include "core/math/mat4.h"
@@ -64,9 +66,9 @@ namespace multipiece {
 struct BoneSpec { const char *name; const char *parent; float x, y, z; };
 
 /// The character rig — the UNION every piece is a subset of.
-inline const QVector<BoneSpec> &bones()
+inline const std::vector<BoneSpec> &bones()
 {
-    static const QVector<BoneSpec> kBones = {
+    static const std::vector<BoneSpec> kBones = {
         { "root", nullptr,  0.0f, 0.0f,  0.0f },
         { "spine", "root",  0.0f, 1.0f,  0.0f },
         { "neck", "spine",  0.0f, 2.0f,  0.0f },
@@ -79,12 +81,12 @@ inline const QVector<BoneSpec> &bones()
     return kBones;
 }
 
-struct PieceSpec { const char *name; QVector<const char *> bones; };
+struct PieceSpec { const char *name; std::vector<const char *> bones; };
 
 /// The five pieces, each naming its bones IN ITS OWN ORDER.
-inline const QVector<PieceSpec> &pieces()
+inline const std::vector<PieceSpec> &pieces()
 {
-    static const QVector<PieceSpec> kPieces = {
+    static const std::vector<PieceSpec> kPieces = {
         { "body",     { "root", "spine", "neck", "armL", "armR" } },
         { "headMesh", { "head", "neck" } },
         { "eyeLMesh", { "eyeL", "head" } },
@@ -139,9 +141,9 @@ inline const char *nearestPresentParent(const PieceSpec &piece, const char *name
 /// index, plus the piece's own subset skeleton.
 inline iris::MeshPtr buildPieceMesh(const PieceSpec &piece)
 {
-    const int n = piece.bones.size();
-    QVector<float> positions, normals, boneIdx, boneW;
-    QVector<unsigned> indices;
+    const int n = int(piece.bones.size());
+    std::vector<float> positions, normals, boneIdx, boneW;
+    std::vector<unsigned> indices;
     const float hw = 0.12f;
     for (int b = 0; b < n; ++b) {
         const BoneSpec *bs = boneSpec(piece.bones[b]);
@@ -150,20 +152,20 @@ inline iris::MeshPtr buildPieceMesh(const PieceSpec &piece)
         const float quad[4][3] = { { x - hw, y, z }, { x + hw, y, z },
                                    { x - hw, y + 0.4f, z }, { x + hw, y + 0.4f, z } };
         for (const auto &v : quad) {
-            positions << v[0] << v[1] << v[2];
-            normals << 0.0f << 0.0f << 1.0f;
-            boneIdx << float(b) << 0.0f << 0.0f << 0.0f;
-            boneW << 1.0f << 0.0f << 0.0f << 0.0f;
+            positions.insert(positions.end(), { v[0], v[1], v[2] });
+            normals.insert(normals.end(), { 0.0f, 0.0f, 1.0f });
+            boneIdx.insert(boneIdx.end(), { float(b), 0.0f, 0.0f, 0.0f });
+            boneW.insert(boneW.end(), { 1.0f, 0.0f, 0.0f, 0.0f });
         }
-        indices << base << base + 1 << base + 3 << base << base + 3 << base + 2;
+        indices.insert(indices.end(), { base, base + 1, base + 3, base, base + 3, base + 2 });
     }
 
     auto mesh = iris::Mesh::create();
-    auto addBuf = [&mesh](iris::VertexAttribUsage usage, const QVector<float> &data, int comps) {
+    auto addBuf = [&mesh](iris::VertexAttribUsage usage, const std::vector<float> &data, int comps) {
         iris::VertexLayout layout;
         layout.addAttrib(usage, iris::AttribTypeFloat, comps, comps * int(sizeof(float)));
         auto vb = iris::VertexBuffer::create(layout);
-        vb->setData(const_cast<float *>(data.constData()), unsigned(data.size() * sizeof(float)));
+        vb->setData(const_cast<float *>(data.data()), unsigned(data.size() * sizeof(float)));
         mesh->addVertexBuffer(vb);
     };
     addBuf(iris::VertexAttribUsage::Position, positions, 3);
@@ -171,13 +173,13 @@ inline iris::MeshPtr buildPieceMesh(const PieceSpec &piece)
     addBuf(iris::VertexAttribUsage::BoneIndices, boneIdx, 4);
     addBuf(iris::VertexAttribUsage::BoneWeights, boneW, 4);
     auto ib = iris::IndexBuffer::create();
-    ib->setData(const_cast<unsigned *>(indices.constData()), unsigned(indices.size() * sizeof(unsigned)));
+    ib->setData(const_cast<unsigned *>(indices.data()), unsigned(indices.size() * sizeof(unsigned)));
     mesh->setIndexBuffer(ib);
     mesh->setVertexCount(positions.size() / 3);
 
     auto skel = iris::Skeleton::create();
     for (const char *bn : piece.bones) {
-        auto bone = iris::Bone::create(QString::fromLatin1(bn).toStdString());
+        auto bone = iris::Bone::create(bn);
         bone->meshSpacePoseMatrix = bindMeshSpace(bn);
         bone->inverseMeshSpacePoseMatrix = bone->meshSpacePoseMatrix.inverted();
         skel->addBone(bone);
@@ -186,7 +188,7 @@ inline iris::MeshPtr buildPieceMesh(const PieceSpec &piece)
     for (const char *bn : piece.bones) {
         const char *parent = nearestPresentParent(piece, bn);
         if (!parent) continue;
-        skel->getBone(QString::fromLatin1(parent).toStdString())->addChild(skel->getBone(QString::fromLatin1(bn).toStdString()));
+        skel->getBone(parent)->addChild(skel->getBone(bn));
     }
     mesh->setSkeleton(skel);
     return mesh;
@@ -194,11 +196,11 @@ inline iris::MeshPtr buildPieceMesh(const PieceSpec &piece)
 
 /// The five piece meshes, built ONCE and shared by every character (the shape
 /// an imported character duplicated four times has).
-inline const QVector<iris::MeshPtr> &sharedPieceMeshes()
+inline const std::vector<iris::MeshPtr> &sharedPieceMeshes()
 {
-    static QVector<iris::MeshPtr> meshes;
-    if (meshes.isEmpty())
-        for (const PieceSpec &p : pieces()) meshes.append(buildPieceMesh(p));
+    static std::vector<iris::MeshPtr> meshes;
+    if (meshes.empty())
+        for (const PieceSpec &p : pieces()) meshes.push_back(buildPieceMesh(p));
     return meshes;
 }
 
@@ -206,43 +208,43 @@ inline const QVector<iris::MeshPtr> &sharedPieceMeshes()
 /// the five skinned MeshNodes.
 struct Character {
     iris::SceneNodePtr root;
-    QVector<iris::MeshNodePtr> pieces;
-    QHash<QString, iris::SceneNodePtr> boneNodes;
+    std::vector<iris::MeshNodePtr> pieces;
+    std::unordered_map<std::string, iris::SceneNodePtr> boneNodes;
 };
 
-inline Character buildCharacter(const QString &name)
+inline Character buildCharacter(const std::string &name)
 {
     Character c;
     c.root = iris::SceneNode::create();
-    c.root->setName(name.toStdString());
+    c.root->setName(name);
 
     // The bone scene nodes: ONE tree per character, under the root, named after
     // the union bones — ClipExtractor resolves a clip's channels through these.
     for (const BoneSpec &b : bones()) {
         auto node = iris::SceneNode::create();
-        node->setName(QString::fromLatin1(b.name).toStdString());
+        node->setName(b.name);
         const BoneSpec *parent = b.parent ? boneSpec(b.parent) : nullptr;
         node->setLocalPos(iris::Vec3(b.x - (parent ? parent->x : 0.0f),
                                      b.y - (parent ? parent->y : 0.0f),
                                      b.z - (parent ? parent->z : 0.0f)));
-        c.boneNodes.insert(QString::fromStdString(node->getName()), node);
+        c.boneNodes[node->getName()] = node;
     }
     for (const BoneSpec &b : bones()) {
-        const iris::SceneNodePtr &node = c.boneNodes[QString::fromLatin1(b.name)];
-        if (b.parent) c.boneNodes[QString::fromLatin1(b.parent)]->addChild(node, false);
+        const iris::SceneNodePtr &node = c.boneNodes[b.name];
+        if (b.parent) c.boneNodes[b.parent]->addChild(node, false);
         else c.root->addChild(node, false);
     }
 
-    const QVector<iris::MeshPtr> &meshes = sharedPieceMeshes();
-    for (int i = 0; i < pieces().size(); ++i) {
+    const std::vector<iris::MeshPtr> &meshes = sharedPieceMeshes();
+    for (int i = 0; i < int(pieces().size()); ++i) {
         auto mn = iris::MeshNode::create();
-        mn->setName(QString::fromLatin1(pieces()[i].name).toStdString());
+        mn->setName(pieces()[i].name);
         mn->setMesh(meshes[i]);                     // clones the rig template per node
         auto mat = iris::PbrMaterial::create();
         mat->setBaseColor(iris::SrgbColor(220, 60, 60));
         mn->setMaterial(mat);
         c.root->addChild(mn, false);                // identity local: every piece at the root
-        c.pieces.append(mn);
+        c.pieces.push_back(mn);
     }
     return c;
 }
@@ -261,7 +263,7 @@ inline iris::AnimationPtr buildCharacterClip(float length = 1.0f)
         ba->rotKeys->addKey(iris::Quat::fromAxisAndAngle(x, y, z, deg), length);
         ba->scaleKeys->addKey(iris::Vec3(1, 1, 1), 0.0f);
         ba->scaleKeys->addKey(iris::Vec3(1, 1, 1), length);
-        skelAnim->addBoneAnimation(QString::fromLatin1(bone).toStdString(), ba);
+        skelAnim->addBoneAnimation(bone, ba);
     };
     swing("spine", iris::Vec3(0, 1, 0), 0, 0, 1, 25.0f);
     swing("head", iris::Vec3(0, 0.5f, 0), 1, 0, 0, 20.0f);

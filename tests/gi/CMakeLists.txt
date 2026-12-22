@@ -574,8 +574,9 @@ set_target_properties(test_gi_reference PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-# (reference/lobe.h spells "irisgl/lab/ggx_albedo.h", and its bytes are the references' law: the root above irisgl)
-target_include_directories(test_gi_reference PRIVATE ${JAH_IRISGL_DIR}/.. ${CMAKE_CURRENT_SOURCE_DIR})
+# (reference/lobe.h spells "irisgl/lab/ggx_albedo.h", and its bytes are the references' law: a header of that name forwards it)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lobe_spelling/irisgl/lab/ggx_albedo.h" CONTENT "#include \"lab/ggx_albedo.h\"\n")
+target_include_directories(test_gi_reference PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/lobe_spelling ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(test_gi_reference PRIVATE JAH_SOURCE_DIR="${JAH_IRISGL_DIR}")
 # (the generator's solves at -O2, so the row keeps its budget in a Debug tree; its OpenMP pragmas run single-threaded)
 target_compile_options(test_gi_reference PRIVATE -O2 -Wno-unknown-pragmas)

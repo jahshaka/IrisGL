@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <future>
@@ -150,14 +151,14 @@ static PartitionFaults partitionFaults(const clusterfix::Fixture &f, const Clust
     }
     std::vector<unsigned> cover(f.triangles, 0u);
     for (unsigned c : cut)
-        for (quint32 t : f.stats.clusterRegions.at(int(c)))
+        for (uint32_t t : f.stats.clusterRegions.at(int(c)))
             if (t < cover.size()) ++cover[t];
     // under an AFFORDABLE EMPTY group (no output clusters) nothing is the right cover: the object vanishes there
     std::vector<unsigned char> vanished(f.triangles, 0u);
     for (size_t c = 0; c < d.clusters.size(); ++c) {
         const int g = d.clusters[c].group;
         if (hasOutput[size_t(g)] || !clusterGroupVerdict(d.clusterGroups[size_t(g)], v)) continue;
-        for (quint32 t : f.stats.clusterRegions.at(int(c)))
+        for (uint32_t t : f.stats.clusterRegions.at(int(c)))
             if (t < vanished.size()) vanished[t] = 1;
     }
     for (size_t t = 0; t < cover.size(); ++t) p.coverage += (vanished[t] ? cover[t] == 0u : cover[t] == 1u) ? 0u : 1u;
@@ -659,7 +660,7 @@ static void rowNoPopCorner()
 static void rowNoPopEveryTier()
 {
     measureChecks();
-    const worldmodes::Row *row = worldmodes::row((QStringLiteral("atomPixelError")).toStdString());
+    const worldmodes::Row *row = worldmodes::row("atomPixelError");
     check(row != nullptr, "the tier row atomPixelError exists");
     if (!row) return;
     const char *names[4] = { "Low", "Medium", "High", "Epic" };

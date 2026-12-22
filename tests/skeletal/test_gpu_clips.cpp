@@ -14,7 +14,6 @@
 #include "core/math/quat.h"
 #include "core/math/vec.h"
 #include <QGuiApplication>
-#include <QImage>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -425,12 +424,12 @@ int main(int argc, char **argv)
         // jointRoot is SHARED (must split 0.5/0.5) and jointTip is Swing's
         // alone (must get ALL of Swing at any split) — G5's exact shape.
         iris::ExtractedClip partial = extracted;
-        partial.name = (QStringLiteral("RootOnly")).toStdString();
+        partial.name = "RootOnly";
         partial.tracks.clear();
         {
             iris::ClipBoneTrack t;
             t.bone = 0;
-            t.boneName = (QStringLiteral("jointRoot")).toStdString();
+            t.boneName = "jointRoot";
             iris::ClipBoneKey k0; k0.time = 0.0f; k0.scale = iris::Vec3(1, 1, 1);
             iris::ClipBoneKey k1 = k0; k1.time = length;
             k1.rotation = iris::Quat::fromAxisAndAngle(0, 0, 1, 20.0f);

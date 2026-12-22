@@ -3,7 +3,7 @@
 #include "core/math/quat.h"
 #include "core/math/vec.h"
 #include "core/color.h"
-#include "irisgl/mirror/scenemirror.h"
+#include "mirror/scenemirror.h"
 
 #include <cstring>
 #include <algorithm>
@@ -15,32 +15,32 @@
 #include <set>
 #include <array>
 
-#include "irisgl/document/scenegraph/nodegraph.h"
-#include "irisgl/document/scenegraph/scene.h"
-#include "irisgl/document/scenegraph/skybake.h"
-#include "irisgl/document/scenegraph/simulationclock.h"
-#include "irisgl/document/scenegraph/scenenode.h"
-#include "irisgl/document/scenegraph/meshnode.h"
-#include "irisgl/document/scenegraph/lightnode.h"
-#include "irisgl/document/scenegraph/decalnode.h"
-#include "irisgl/document/scenegraph/cameranode.h"
-#include "irisgl/document/scenegraph/looks.h"
-#include "irisgl/document/scenegraph/particlesystemnode.h"
-#include "irisgl/document/assets/mesh.h"
-#include "irisgl/document/assets/skeleton.h"
-#include "irisgl/document/animation/animation.h"
-#include "irisgl/document/animation/clipextractor.h"
-#include "irisgl/document/animation/locomotion.h"   // the N-clip push's source (Stage 5)
-#include "irisgl/document/assets/vertexlayout.h"
-#include "irisgl/document/assets/vertexbuffer.h"     // VertexBuffer / IndexBuffer (CPU copies)
-#include "irisgl/document/materials/material.h"
-#include "irisgl/document/materials/pbrmaterial.h"
-#include "irisgl/document/properties/property.h"
-#include "irisgl/core/math/trs.h"
-#include "irisgl/document/assets/livetextures.h"
-#include "irisgl/document/assets/texture2d.h"
-#include "irisgl/document/scenegraph/shadowmap.h"
-#include "irisgl/document/assets/shippedmeshes.h"   // the VR controller models (SHIPPED-BAKES-1)
+#include "document/scenegraph/nodegraph.h"
+#include "document/scenegraph/scene.h"
+#include "document/scenegraph/skybake.h"
+#include "document/scenegraph/simulationclock.h"
+#include "document/scenegraph/scenenode.h"
+#include "document/scenegraph/meshnode.h"
+#include "document/scenegraph/lightnode.h"
+#include "document/scenegraph/decalnode.h"
+#include "document/scenegraph/cameranode.h"
+#include "document/scenegraph/looks.h"
+#include "document/scenegraph/particlesystemnode.h"
+#include "document/assets/mesh.h"
+#include "document/assets/skeleton.h"
+#include "document/animation/animation.h"
+#include "document/animation/clipextractor.h"
+#include "document/animation/locomotion.h"   // the N-clip push's source (Stage 5)
+#include "document/assets/vertexlayout.h"
+#include "document/assets/vertexbuffer.h"     // VertexBuffer / IndexBuffer (CPU copies)
+#include "document/materials/material.h"
+#include "document/materials/pbrmaterial.h"
+#include "document/properties/property.h"
+#include "core/math/trs.h"
+#include "document/assets/livetextures.h"
+#include "document/assets/texture2d.h"
+#include "document/scenegraph/shadowmap.h"
+#include "document/assets/shippedmeshes.h"   // the VR controller models (SHIPPED-BAKES-1)
 #include <QFileInfo>
 #include <functional>
 #include <chrono>

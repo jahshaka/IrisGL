@@ -13,16 +13,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 check=0
 if [ "${1:-}" = "check" ]; then check=1; shift; fi
 out=${1:-$here}
-root=$(cd "$here/../../../.." && pwd)
+irisgl=$(cd "$here/../../.." && pwd)
 mkdir -p "$out"
 work=$(mktemp -d)
 log=$out/run.log
 : > "$log"
 cpu="taskset -c 10-19 nice -n 19"
 export OMP_NUM_THREADS=10
-sha=$(cat "$here"/lobe.h "$here"/quad.h "$here"/expand.h "$here"/pair.h "$here"/box.h "$here"/linalg.h "$here"/ref_cells.h "$here"/lobe_reference.cpp "$root"/irisgl/lab/ggx_albedo.h | sha256sum | cut -c1-16)
+sha=$(cat "$here"/lobe.h "$here"/quad.h "$here"/expand.h "$here"/pair.h "$here"/box.h "$here"/linalg.h "$here"/ref_cells.h "$here"/lobe_reference.cpp "$irisgl"/lab/ggx_albedo.h | sha256sum | cut -c1-16)
 echo "sources sha256 $sha" | tee -a "$log"
-$cpu g++ -O3 -march=native -fopenmp -std=c++20 -I"$root" "$here"/lobe_reference.cpp -o "$work"/lobe_reference
+ln -s "$irisgl" "$work"/irisgl   # lobe.h spells "irisgl/lab/ggx_albedo.h", and its bytes are the references' law
+$cpu g++ -O3 -march=native -fopenmp -std=c++20 -I"$work" "$here"/lobe_reference.cpp -o "$work"/lobe_reference
 status=$?
 if [ $status -ne 0 ]; then echo "BUILD FAILED"; exit 1; fi
 bin=$work/lobe_reference

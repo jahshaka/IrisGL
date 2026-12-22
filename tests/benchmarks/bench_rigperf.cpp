@@ -66,6 +66,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -210,14 +211,14 @@ int main(int argc, char **argv)
     auto doc = iris::Scene::create();
     std::vector<multipiece::Character> cast;
     for (int i = 0; i < characters; ++i) {
-        multipiece::Character c = multipiece::buildCharacter(QString("char%1").arg(i));
+        multipiece::Character c = multipiece::buildCharacter("char" + std::to_string(i));
         if (noShare) {
             // A millimetre apart: above the mirror's world-transform tolerance,
             // so no piece may share the master's instance (Ogre's shared bones
             // carry the MASTER's node transform, so a piece that is not where
             // the master is may not use them). One instance and one clip push
             // per piece — the pre-program cost.
-            for (int p = 0; p < c.pieces.size(); ++p)
+            for (int p = 0; p < int(c.pieces.size()); ++p)
                 c.pieces[p]->setLocalPos(iris::Vec3(0.001f * float(p + 1), 0, 0));
         }
         c.root->setLocalPos(iris::Vec3(float(i) * 1.5f - float(characters - 1) * 0.75f, 0, 0));
@@ -247,7 +248,7 @@ int main(int argc, char **argv)
         }
     const RigStats rs = es->published().rigs;
     recordCounter("scene.characters", double(characters));
-    recordCounter("scene.pieces", double(characters * multipiece::pieces().size()));
+    recordCounter("scene.pieces", double(characters * int(multipiece::pieces().size())));
     recordCounter("r.rigged_nodes", double(rigged));
     recordCounter("r.instances", double(rs.instances));
     recordCounter("r.shared", double(rs.shared));
@@ -272,7 +273,7 @@ int main(int argc, char **argv)
     // that Ogre's addAnimationsFromSkeleton cannot go stale under a playing
     // clip). What this metric is about is the STEADY state — the per-frame cost
     // — so it is measured where the steady state is.
-    quint64 pushesBefore = 0;
+    uint64_t pushesBefore = 0;
     float t = 0.0f;
     for (int i = 0; i < warmup + iters; ++i) {
         t += 1.0f / 60.0f;

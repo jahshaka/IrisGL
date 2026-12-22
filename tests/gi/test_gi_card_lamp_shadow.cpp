@@ -239,7 +239,7 @@ int main(int argc, char **argv)
         // light factor: the card holds the direct at the MEAN VIEW, where the view factor (1 - Es(N.V)) / (1 - Es-bar)
         // averages 1 (jah_card_view.glsl); Es the default dielectric's at roughness 0.9 by direct integration
         // (irisgl/lab/ggx_albedo.h); the falloff the Karis window with the 0.1 m source clamp)
-        const auto qOf = [](double R) { return R > 0.0 ? std::ldexp(1.0, int(std::floor(std::log2(R))) - 10) : 0.0; };
+        const auto stepOf = [](double R) { return R > 0.0 ? std::ldexp(1.0, int(std::floor(std::log2(R))) - 10) : 0.0; };
         // the half step of the Indirect and Flat layers - RGBA16F rounded to nearest since REDS-1 (they were R11G11B10F,
         // a 6-bit mantissa): half a step of the half float's 10-bit mantissa
         const auto halfLayer = [](double v) {
@@ -266,7 +266,7 @@ int main(int argc, char **argv)
                 bool over = false;
                 for (int c = 0; c < 3; ++c) {
                     const double direct = double(cs.radiance[c]) - cs.indirect[c] - cs.flat[c];
-                    const double bar = qOf(cs.radiance[c]) + halfLayer(cs.indirect[c]) + halfLayer(cs.flat[c]);
+                    const double bar = stepOf(cs.radiance[c]) + halfLayer(cs.indirect[c]) + halfLayer(cs.flat[c]);
                     over = over || std::fabs(direct) > bar;
                     umbraWorst = std::max(umbraWorst, std::fabs(direct) / std::max(bar, 1e-12));
                 }
@@ -286,11 +286,11 @@ int main(int argc, char **argv)
                     "points, the direct half's mean %.6f against the analytic %.6f (%+.4f %%, %.2f q; the worst point "
                     "%.3f %%)\n", rest0, g0.cards.cardsResident, (unsigned long long)g0.cards.lampTraces, ok0, pts.size(),
                     umbraN, umbraOver, umbraWorst, litN, litMeanGot, litMeanRef, 100.0 * (litMeanGot / litMeanRef - 1.0),
-                    std::fabs(litMeanGot - litMeanRef) / std::max(qOf(litMeanRef), 1e-12), 100.0 * litWorst);
+                    std::fabs(litMeanGot - litMeanRef) / std::max(stepOf(litMeanRef), 1e-12), 100.0 * litWorst);
         CHECK(rest0 >= 0 && umbraN > 40 && litN > 40, "the floor comes to rest carded and its points read");
         CHECK(umbraOver == 0u, "(1a) BOTH SHADOWS ARE ON THE CARD: every umbra point's direct half 0 within the stores' "
                                "steps (q of the radiance, the RGBA16F halves' half steps)");
-        CHECK(litN > 40 && std::fabs(litMeanGot - litMeanRef) <= qOf(litMeanRef),
+        CHECK(litN > 40 && std::fabs(litMeanGot - litMeanRef) <= stepOf(litMeanRef),
               "(1b) ...and the lit points' direct half the lamp's closed form: its mean within q of the analytic");
 
         // (2) THE MOVED MOVER, against a whole re-solve

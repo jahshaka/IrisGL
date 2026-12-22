@@ -903,7 +903,6 @@ jah_no_display(script.commands)
 # the ten node setters, the VR node lists, a missing IES profile and colour ramp in lockstep; the ten POSTED
 # (EngineConfig::hostRecords) published as refusals.
 add_executable(test_setters_refuse test_setters_refuse.cpp)
-target_include_directories(test_setters_refuse PRIVATE ${JAH_IRISGL_DIR}/..)
 set_target_properties(test_setters_refuse PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")

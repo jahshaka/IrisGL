@@ -4,10 +4,13 @@
 #
 # Included FIRST by whichever suite is configured first; the functions are global, the variables are inherited by the
 # directories below it. THE ROW HARNESS (the card's lock, the display guard, the warm-up) is Studio's scripts/: its directory is
-# JAH_HARNESS_DIR, set by the includer before this file (D7).
+# JAH_HARNESS_DIR, set by the includer before this file (D7); irisgl configured alone has none: the suite builds, no row is registered.
 include_guard(GLOBAL)
 # THE ONE ROOT (D1): every path of the engine suite is spelled from it or from CMAKE_CURRENT_*
 get_filename_component(JAH_IRISGL_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+if(NOT JAH_HARNESS_DIR)
+    message(STATUS "irisgl/tests: no row harness (JAH_HARNESS_DIR): the engine suite builds, ctest lists no row")
+endif()
 set(JAH_GPU_EXCLUSIVE "${JAH_HARNESS_DIR}/gpu-exclusive.sh")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
@@ -778,17 +781,48 @@ function(jah_scope_path_defines _dir)
 endfunction()
 
 # jah_engine_suite_close() - THE END OF THE ENGINE SUITE's CMakeLists: every row registered under irisgl/tests carries the
-# label engine_suite (D11). It runs after every row directory's own list and its deferred labels.
+# label engine_suite (D11), after every row directory's own list and its deferred labels; and THE TARGET GROUP engine_suite
+# builds what the suite needs, nothing of the app (THE ENGINE GATE: `card --targets engine_suite -- ctest -L engine_suite
+# -LE '^(measure|long)$'`): every executable and library under irisgl/tests in the default build, jahlab, jahengine and the
+# staged media. The on-demand targets (jah_on_demand) are the job's rows step's. A row that declares no target (jah_builds)
+# declares this group: a script of the suite may run any binary of the suite and none of the app's - undeclared, it would cost
+# its call the whole default build (scripts/row_targets.py). The group's artefacts are its targets' own files (JAH_ARTEFACT).
 function(_jah_engine_suite_label _dir)
     get_property(_tests DIRECTORY "${_dir}" PROPERTY TESTS)
     foreach(_t IN LISTS _tests)
         set_property(TEST ${_t} DIRECTORY "${_dir}" APPEND PROPERTY LABELS engine_suite)
+        get_property(_declared TEST ${_t} DIRECTORY "${_dir}" PROPERTY JAH_BUILD_TARGETS SET)
+        if(NOT _declared)
+            set_property(TEST ${_t} DIRECTORY "${_dir}" PROPERTY JAH_BUILD_TARGETS engine_suite)
+        endif()
     endforeach()
     get_property(_subs DIRECTORY "${_dir}" PROPERTY SUBDIRECTORIES)
     foreach(_sub IN LISTS _subs)
         _jah_engine_suite_label("${_sub}")
     endforeach()
 endfunction()
+function(_jah_engine_suite_targets _dir)
+    get_property(_targets DIRECTORY "${_dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_t IN LISTS _targets)
+        get_target_property(_type ${_t} TYPE)
+        get_target_property(_out ${_t} EXCLUDE_FROM_ALL)
+        if(_type MATCHES "^(EXECUTABLE|(STATIC|SHARED|MODULE|OBJECT)_LIBRARY)$" AND NOT _out)
+            add_dependencies(engine_suite ${_t})
+            if(NOT _type STREQUAL "OBJECT_LIBRARY")
+                set_property(TARGET engine_suite APPEND PROPERTY JAH_ARTEFACT "$<TARGET_FILE:${_t}>")
+            endif()
+        endif()
+    endforeach()
+    get_property(_subs DIRECTORY "${_dir}" PROPERTY SUBDIRECTORIES)
+    foreach(_sub IN LISTS _subs)
+        _jah_engine_suite_targets("${_sub}")
+    endforeach()
+endfunction()
 function(jah_engine_suite_close)
     _jah_engine_suite_label("${CMAKE_CURRENT_SOURCE_DIR}")
+    add_custom_target(engine_suite ALL)   # (in the default build, whose stamp then covers a row that names it)
+    add_dependencies(engine_suite jahlab jahengine JahshakaEngineMedia)
+    get_target_property(_media JahshakaEngineMedia JAH_ARTEFACT)
+    set_property(TARGET engine_suite PROPERTY JAH_ARTEFACT "$<TARGET_FILE:jahlab>" "$<TARGET_FILE:jahengine>" "${_media}")
+    _jah_engine_suite_targets("${CMAKE_CURRENT_SOURCE_DIR}")
 endfunction()

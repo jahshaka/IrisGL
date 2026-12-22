@@ -15,7 +15,7 @@ set_target_properties(test_gpu_clips PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
-target_include_directories(test_gpu_clips PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_include_directories(test_gpu_clips PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
 target_compile_definitions(test_gpu_clips PRIVATE
     JAHSHAKA_TEST_SOURCE_DIR="${JAH_IRISGL_DIR}"
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}" JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")

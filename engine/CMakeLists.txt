@@ -5,7 +5,7 @@
 # the script host's) are exported so the sanitised copy in tests/engine builds
 # exactly the same sources.
 # THE SPIR-V RULES READ GLSLANG'S DEPFILES (below) as CMake transforms them for Ninja (3.20's CMP0116; this directory is
-# added from Studio's root, whose 3.16 minimum leaves it unset).
+# added from irisgl's root, whose 3.16 minimum leaves it unset).
 if(POLICY CMP0116)
     cmake_policy(SET CMP0116 NEW)
 endif()

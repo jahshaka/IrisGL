@@ -53,7 +53,7 @@ add_executable(test_shadow_lamp_still_caster test_shadow_lamp_still_caster.cpp
 set_target_properties(test_shadow_lamp_still_caster PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-target_include_directories(test_shadow_lamp_still_caster PRIVATE ${JAH_IRISGL_DIR}/.. ${JAH_IRISGL_DIR}/thirdparty/bullet3/src ${JAH_IRISGL_DIR}/engine/src)
+target_include_directories(test_shadow_lamp_still_caster PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src ${JAH_IRISGL_DIR}/engine/src)
 jah_glsl_as_cpp(test_shadow_lamp_still_caster OUT jah_lobe_pieces.h
     PIECES "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahBrdf_piece_all.any"
            "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahSpecularAlbedo_piece_all.any"

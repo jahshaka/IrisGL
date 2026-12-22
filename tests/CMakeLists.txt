@@ -6,8 +6,6 @@ if(CMAKE_VERSION VERSION_LESS 3.28)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/rows.cmake)
 # THE SUITE's ONE INCLUDE ROOT (D10): "core/x.h", "lab/x.h", "referee/x.h"
-# (a target that compiles the mirror adds ${JAH_IRISGL_DIR}/.. itself: the mirror spells "irisgl/..." (mirror/scenemirror.h:33);
-# removed by 4B.6, as JAHLAB's)
 include_directories(${JAH_IRISGL_DIR})
 
 add_subdirectory(engine)

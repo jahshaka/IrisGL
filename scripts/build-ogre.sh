@@ -197,7 +197,7 @@ echo "Ogre source: $(git -C "$SRC" rev-parse --short HEAD) (fork jahshaka, desce
 # (OgreAbiUtils.h:72-81), so a Studio compiled against the old
 # OgreBuildSettings.h and linked against a mode-2 engine ABORTS at Root
 # construction -- loud, not silent. On Linux and macOS the -MD depfiles track
-# the installed header (Studio's cmake/IncludeOgre.cmake adds Ogre's include
+# the installed header (cmake/IncludeOgre.cmake adds Ogre's include
 # dirs deliberately NOT as SYSTEM), so `cmake --build` after this script picks
 # the rebuild up by itself. EVERY TREE MUST RE-RUN THIS SCRIPT after pulling the
 # commit that added the flag.
@@ -243,7 +243,7 @@ echo "Ogre source: $(git -C "$SRC" rev-parse --short HEAD) (fork jahshaka, desce
 # (OgreHlmsPbs.h:228) and ForwardPlusBase (OgreForwardPlusBase.h:154). So a
 # consumer compiled against the old OgreBuildSettings.h and linked against a
 # flag-ON engine is SILENTLY mismatched, not loudly aborted. What saves us is
-# the same thing that saves the component pins: Studio's cmake/IncludeOgre.cmake
+# the same thing that saves the component pins: cmake/IncludeOgre.cmake
 # adds Ogre's include dirs deliberately NOT as SYSTEM, so the -MD depfiles track
 # the installed OgreBuildSettings.h and `cmake --build` rebuilds every Ogre-
 # including TU by itself after this script re-runs. EVERY TREE MUST RE-RUN THIS
@@ -433,7 +433,7 @@ unset _bs
 # above cannot see an install-side prune or a rename, and the whole point of the
 # guard is that a missing libOgreNextOverlay is otherwise indistinguishable from
 # a working install until the editor silently stops drawing its loading cover.
-# (Studio's cmake/IncludeOgre.cmake refuses to configure without it too; this is
+# (cmake/IncludeOgre.cmake refuses to configure without it too; this is
 # the half that fires on the machine that BUILT the engine.)
 ls "$PREFIX"/lib/libOgreNextOverlay.so* > /dev/null 2>&1 ||
 ls "$PREFIX"/lib/libOgreNextOverlay*.dylib > /dev/null 2>&1 || {
@@ -469,7 +469,7 @@ fi
 # ABI cookie does not hash (it covers the two threading macros only; the component switches
 # and the fine-light-mask flag change member layouts silently, see above). Written LAST (a
 # build that failed above leaves the previous record, or none). Two readers refuse a mismatch:
-# Studio's CONFIGURE (cmake/OgreInstallStamp.cmake: the install must be the ogre-next checkout
+# the CONFIGURE (cmake/OgreInstallStamp.cmake: the install must be the ogre-next checkout
 # and its header the one recorded) and Studio's gate (scripts/gate_runlog.py fork_pin_problem:
 # the checkout and the install must be the PIN) — a stale install compiled media the pin's
 # shaders no longer match (REFLECT-MOVERS-1: 76 reds).

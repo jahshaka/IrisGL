@@ -13,7 +13,7 @@
 # `jah_ogre_install_stamp_problem(<out-var> <install prefix> <ogre-next source>)`
 # sets <out-var> to the refusal text, or to "" when the install is the checkout.
 # Pure (no FATAL_ERROR, no directory properties) so the hygiene suite
-# source.fork_stamp can drive it in script mode; cmake/IncludeOgre.cmake is the
+# source.fork_stamp can drive it in script mode; irisgl/cmake/IncludeOgre.cmake is the
 # caller that fails configure. A dirty stamp is not a refusal (a lane builds its
 # uncommitted fork edit before it commits it); the gate refuses that one
 # (scripts/gate_runlog.py fork_pin_problem), because a gate must name a commit.
@@ -109,7 +109,7 @@ function(jah_ogre_install_stamp_inputs out prefix src)
     set(${out} "${_files}" PARENT_SCOPE)
 endfunction()
 
-# Script mode: `cmake -DPREFIX=<install> -DSRC=<ogre-next> -P cmake/OgreInstallStamp.cmake`
+# Script mode: `cmake -DPREFIX=<install> -DSRC=<ogre-next> -P irisgl/cmake/OgreInstallStamp.cmake`
 # exits non-zero with the refusal text exactly when configure would (the hygiene
 # suite's driver, and a one-line check for a human).
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)

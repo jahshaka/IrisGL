@@ -13,24 +13,25 @@
 # gone as a default: it carries no BUILT_FROM stamp, so the stamp check below
 # would refuse it anyway (D6-FORK-TOOLING). A missing install fails configure
 # with the one-time setup line.
-set(OGRE_NEXT_PREFIX "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next-install"
+get_filename_component(JAH_IRISGL_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(OGRE_NEXT_PREFIX "${JAH_IRISGL_DIR}/thirdparty/ogre-next-install"
     CACHE PATH "Ogre-Next install prefix (written by irisgl/scripts/build-ogre.sh)")
 # A cache that points elsewhere (an old shared-install cache) is corrected once
 # the per-tree install exists (same class of trap as
 # the OGRE_NEXT_SOURCE force below — a stale cache silently links a DIFFERENT
 # engine than the tree's patches describe).
-if(EXISTS "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next-install/include/OGRE-Next/Ogre.h"
-   AND NOT OGRE_NEXT_PREFIX STREQUAL "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next-install")
+if(EXISTS "${JAH_IRISGL_DIR}/thirdparty/ogre-next-install/include/OGRE-Next/Ogre.h"
+   AND NOT OGRE_NEXT_PREFIX STREQUAL "${JAH_IRISGL_DIR}/thirdparty/ogre-next-install")
     message(WARNING "OGRE_NEXT_PREFIX pointed at '${OGRE_NEXT_PREFIX}' but this tree has its "
                     "own engine install — forcing the per-tree install (no shared engine).")
-    set(OGRE_NEXT_PREFIX "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next-install"
+    set(OGRE_NEXT_PREFIX "${JAH_IRISGL_DIR}/thirdparty/ogre-next-install"
         CACHE PATH "Ogre-Next install prefix (written by irisgl/scripts/build-ogre.sh)" FORCE)
 endif()
 # The source tree ships as an irisgl submodule — our FORK of ogre-next (branch
 # `jahshaka`), so the media staged from it is already ours. The old
 # external-checkout path is the fallback.
-if(EXISTS "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next/CMakeLists.txt")
-    set(_ogre_src_default "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next")
+if(EXISTS "${JAH_IRISGL_DIR}/thirdparty/ogre-next/CMakeLists.txt")
+    set(_ogre_src_default "${JAH_IRISGL_DIR}/thirdparty/ogre-next")
 else()
     set(_ogre_src_default "$ENV{HOME}/Developer/engines/ogre-next")
 endif()
@@ -40,11 +41,11 @@ set(OGRE_NEXT_SOURCE "${_ogre_src_default}"
 # (found 2026-09-03: fork c290052de (was 0009) — now the fork's M26 commit — missing from
 # bin/media while the build succeeded). When the submodule exists, any cached
 # value pointing elsewhere is force-corrected.
-if(EXISTS "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next/CMakeLists.txt"
-   AND NOT OGRE_NEXT_SOURCE STREQUAL "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next")
+if(EXISTS "${JAH_IRISGL_DIR}/thirdparty/ogre-next/CMakeLists.txt"
+   AND NOT OGRE_NEXT_SOURCE STREQUAL "${JAH_IRISGL_DIR}/thirdparty/ogre-next")
     message(WARNING "OGRE_NEXT_SOURCE pointed at '${OGRE_NEXT_SOURCE}' but the ogre-next "
                     "submodule exists — forcing it to the submodule so OUR media stages.")
-    set(OGRE_NEXT_SOURCE "${CMAKE_SOURCE_DIR}/irisgl/thirdparty/ogre-next"
+    set(OGRE_NEXT_SOURCE "${JAH_IRISGL_DIR}/thirdparty/ogre-next"
         CACHE PATH "Ogre-Next source tree (for the Hlms shader templates under Samples/Media)" FORCE)
 endif()
 
@@ -61,7 +62,7 @@ if(NOT EXISTS "${OGRE_NEXT_SOURCE}/Samples/Media/Hlms/Pbs")
         "Run: git submodule update --init irisgl/thirdparty/ogre-next, or set -DOGRE_NEXT_SOURCE=<source tree>.")
 endif()
 
-# THE INSTALL MUST BE THE CHECKOUT (cmake/OgreInstallStamp.cmake says why): a
+# THE INSTALL MUST BE THE CHECKOUT (OgreInstallStamp.cmake says why): a
 # configure against an engine built from another fork commit FAILS here, with the
 # fix. The stamp and the submodule's HEAD are configure inputs, so `cmake --build`
 # after a pin bump re-runs configure by itself and refuses until build-ogre.sh has.
