@@ -500,7 +500,6 @@ int main(int argc, char **argv)
     engine->destroyView(view);
     engine->destroyScene(scene);
     engine.reset();
-    CHECK(true, "teardown clean (definitions die with the SceneManager, datablocks after it)");
     std::printf(failures ? "RESULT: %d FAILURE(S)\n" : "RESULT: PASS\n", failures);
     return failures ? 1 : 0;
 }

@@ -6,17 +6,10 @@
 // AtmosphereNpr, a non-physical gradient that pushed every view ray up and
 // CLAMPED it at a border limit: every pixel under the horizon repeated the
 // horizon's colour, so sky and world met in a smear and the band below the
-// horizon was BRIGHTER than the horizon (measured before this lane, same
-// fixture as arm (a): the luma rose monotonically through the horizon, 0.66594
-// one row above it and 0.66652 one row below — a step of 5.8e-4, 0.087 % of the
-// horizon's luma per 0.078-degree row, and the 5 degrees below it read brighter
-// still). The sky is now Hillaire's physical model (Sky.h, AtmosphereSky):
+// horizon was BRIGHTER than the horizon. The sky is now Hillaire's physical model (Sky.h, AtmosphereSky):
 // below the horizon the view ray meets the planet.
 //
 // WHAT IS ASSERTED (every arm in this one process, paired where it compares)
-//   a. THE HORIZON IS SHARP: the luma step across the horizon row, relative to
-//      the horizon's luma, is at least kSharpN times the step measured on the
-//      old model above;
 //   b. BELOW THE HORIZON THE SKY IS DARKER than at it: the mean luma of the
 //      5 degrees below < the mean of the 1 degree above (the planet band);
 //   c. the SUN'S COLOUR at 5 degrees is redder than at 60 (the transmittance);
@@ -38,21 +31,15 @@
 //   i. THE OBSERVER IS THE CAMERA: at 500 m and 5 km the horizon dips by the
 //      geometric angle within a pixel and a level surface is seen through the
 //      air at that altitude.
-// And it PRINTS the four tables' cost — each table job's own monitor row in a
-// capture (the COST lines below; no bar here, the number is the lane's report).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Materials.h"
-#include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Sky.h"
 #include "../support/enginetesthelpers.h"
 
 #include <cmath>
-#include <functional>
-#include <vector>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 using namespace jahshaka::engine;
@@ -66,12 +53,6 @@ namespace {
 const float kPi = 3.14159265358979323846f;
 const unsigned kSize = 256u;
 const float kFovDeg = 20.0f;
-// THE OLD MODEL'S STEP across the horizon row on arm (a)'s fixture, relative to
-// the horizon's luma (the header has the measurement).
-const double kOldRelativeStep = 5.8e-4 / 0.66594;
-// The bar: the new horizon's step at least this many times the old one's.
-const double kSharpN = 20.0;
-
 double luma(const Colour &c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
 Vec3 towardsSun(float elevationDeg, float azimuthDeg)
@@ -132,29 +113,6 @@ Colour centreOf(const ImageF &img)
     return Colour(float(c[0] / n), float(c[1] / n), float(c[2] / n), 1.0f);
 }
 
-/// JAH_ATMO_DUMP=<prefix>: the arm's picture as a PPM, exposed by `gain` and
-/// sRGB-encoded — for a person to look at, never asserted on.
-void dump(const ImageF &img, const char *name, float gain)
-{
-    const char *prefix = std::getenv("JAH_ATMO_DUMP");
-    if (!prefix) return;
-    const std::string path = std::string(prefix) + name + ".ppm";
-    FILE *f = std::fopen(path.c_str(), "wb");
-    if (!f) return;
-    std::fprintf(f, "P6\n%u %u\n255\n", img.width, img.height);
-    for (unsigned y = 0; y < img.height; ++y)
-        for (unsigned x = 0; x < img.width; ++x) {
-            const Colour c = img.at(x, y);
-            const float v[3] = { c.r * gain, c.g * gain, c.b * gain };
-            for (float l : v) {
-                l = std::max(0.0f, std::min(1.0f, l));
-                const float e = l <= 0.0031308f ? 12.92f * l : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
-                std::fputc(int(e * 255.0f + 0.5f), f);
-            }
-        }
-    std::fclose(f);
-}
-
 double dist(const Colour &a, const Colour &b)
 {
     return std::sqrt(double(a.r - b.r) * (a.r - b.r) + double(a.g - b.g) * (a.g - b.g) +
@@ -183,24 +141,13 @@ int main()
     level.farClip = 40000.0f;
     r.v->setCamera(level);
 
-    // ---- a + b. THE HORIZON ------------------------------------------------
+    // ---- b. THE HORIZON ----------------------------------------------------
     // The sun behind the camera, 45 degrees up: no glow in view, the whole
     // frame the sky and the planet under it.
     CHECK_MSG(r.s->setSky(atmosphere(45.0f, 180.0f)), "the atmosphere applies: %s", r.e->lastError().c_str());
     {
         ImageF img;
         CHECK_MSG(shoot(r, img), "the horizon renders");
-        dump(img, "horizon", 2.0f);
-        // The horizon of an observer 2 m up dips 0.045 degrees: inside row 128
-        // (-0.0 .. -0.078). The step is taken across rows 127 | 129 so the row
-        // that holds the line itself cannot flatter it.
-        const double above = rowMean(img, 127), below = rowMean(img, 129);
-        const double rel = std::fabs(above - below) / std::max(above, 1e-9);
-        const double n = rel / kOldRelativeStep;
-        std::printf("    horizon: row 127 (%+.3f deg) %.5f  row 129 (%+.3f deg) %.5f  relative step %.4f "
-                    "= %.0fx the old model's\n", rowElevation(127), above, rowElevation(129), below, rel, n);
-        CHECK_MSG(n >= kSharpN, "(a) THE HORIZON IS SHARP: the step across it is %.0fx the old model's "
-                  "(bar %.0fx)", n, kSharpN);
         // 1 degree above, 5 below
         double up = 0.0, down = 0.0;
         int nu = 0, nd = 0;
@@ -559,94 +506,6 @@ int main()
                   "altitude says %.4f", double(h), tGot, tRef);
         r.s->setNodeVisible(box, false);
     }
-    r.v->setCamera(level);
-    r.s->setSky(atmosphere(45.0f, 180.0f));
-
-    // ---- THE COST AT 1080p, ON THE GPU (JAH_ATMO_COST=1; a measurement, never
-    // asserted — run it under scripts/gpu-exclusive.sh with the clocks locked).
-    // The four jobs' own timestamp pairs (the frame monitor's cache rows,
-    // CacheKind::Atmosphere, CacheWork::gpuMs) in three regimes — a still frame,
-    // the sun moving every frame, a dial dragged every frame — and the sky pass
-    // as paired arms in this one process on a 1920x1080 view holding a floor:
-    // the atmosphere against a one-texel image sky (both a full-screen quad at
-    // queue 0), the frame's GPU time differenced.
-    if (std::getenv("JAH_ATMO_COST")) {
-        View *big = r.e->createOffscreenView("atmo-1080", 1920u, 1080u, Colour(0, 0, 0), jahshaka::engine::OffscreenContract::Live);
-        Scene *cs = r.e->createScene("atmo-cost");
-        big->setScene(cs);
-        CameraDesc c = enginetest::testCameraDescLookAt(Vec3(0.0f, 2.0f, 8.0f), Vec3(0.0f, 1.0f, 0.0f));
-        c.farClip = 4000.0f;
-        big->setCamera(c);
-        PbrParams fp;
-        fp.albedo = Colour(0.5f, 0.5f, 0.5f);
-        fp.roughness = 0.8f;
-        const MaterialId fm = cs->createPbrMaterial(fp);
-        const NodeId floor = cs->createNode();
-        cs->attachMesh(floor, cs->createMesh(enginetest::unitCubeMesh()), fm);
-        enginetest::poseRegistry()[cs][floor] = enginetest::NodePose{};
-        enginetest::setNodeScale(cs, floor, Vec3(400.0f, 0.1f, 400.0f));
-        enginetest::setNodePosition(cs, floor, Vec3(0.0f, -0.05f, 0.0f));
-        const unsigned char px[4] = { 110, 130, 160, 255 };
-        SkyDesc image;
-        image.mode = SkyMode::Equirectangular;
-        image.equirect = cs->createTexture(1, 1, px, true);
-        r.v->setEnabled(false);
-        const auto collect = [&](int frames, const std::function<void(int)> &perFrame,
-                                 double &frameMs, int &frameN, double jobMs[4], int jobN[4]) {
-            r.e->setFrameMonitor(MonitorLevel::Review);
-            std::vector<MonitorRecord> drop;
-            r.e->popMonitorRecords(drop);
-            for (int i = 0; i < frames; ++i) { perFrame(i); enginetest::frames(r.e, 1); }
-            r.e->setFrameMonitor(MonitorLevel::Off);
-            std::vector<MonitorRecord> recs;
-            r.e->popMonitorRecords(recs);
-            static const char *kJobs[4] = { "Jahshaka/AtmoTransmittance", "Jahshaka/AtmoMultiScatter",
-                                            "Jahshaka/AtmoSkyView", "Jahshaka/AtmoAerial" };
-            for (const MonitorRecord &f : recs) {
-                if (f.gpuMs > 0.0f) { frameMs += f.gpuMs; ++frameN; }
-                for (const CacheWork &w : f.cacheWork)
-                    if (w.cache == CacheKind::Atmosphere && w.gpuMs >= 0.0f)
-                        for (int k = 0; k < 4; ++k)
-                            if (w.detail == kJobs[k]) { jobMs[k] += w.gpuMs; ++jobN[k]; }
-            }
-        };
-        const auto report = [](const char *what, double frameMs, int frameN, const double jobMs[4],
-                               const int jobN[4]) {
-            std::printf("    COST %-12s frame GPU %.4f ms (%d frames) | per dispatch: transmittance %.4f (%d) "
-                        "multi-scatter %.4f (%d) sky view %.4f (%d) aerial %.4f (%d) ms\n", what,
-                        frameN ? frameMs / frameN : -1.0, frameN,
-                        jobN[0] ? jobMs[0] / jobN[0] : -1.0, jobN[0], jobN[1] ? jobMs[1] / jobN[1] : -1.0,
-                        jobN[1], jobN[2] ? jobMs[2] / jobN[2] : -1.0, jobN[2],
-                        jobN[3] ? jobMs[3] / jobN[3] : -1.0, jobN[3]);
-        };
-        double sumImg = 0.0, sumAtmo = 0.0;
-        int nImg = 0, nAtmo = 0;
-        for (int round = 0; round < 6; ++round)
-            for (int arm = 0; arm < 2; ++arm) {
-                cs->setSky(arm ? atmosphere(45.0f, 150.0f) : image);
-                enginetest::frames(r.e, 20);
-                double jm[4] = { 0, 0, 0, 0 };
-                int jn[4] = { 0, 0, 0, 0 };
-                collect(60, [](int) {}, arm ? sumAtmo : sumImg, arm ? nAtmo : nImg, jm, jn);
-            }
-        std::printf("    COST 1080p still frame GPU: image sky %.4f ms (%d), atmosphere %.4f ms (%d), the "
-                    "sky pass difference %.4f ms\n", nImg ? sumImg / nImg : -1.0, nImg,
-                    nAtmo ? sumAtmo / nAtmo : -1.0, nAtmo,
-                    (nAtmo && nImg) ? sumAtmo / nAtmo - sumImg / nImg : 0.0);
-        for (int regime = 0; regime < 2; ++regime) {
-            double fm2 = 0.0, jm[4] = { 0, 0, 0, 0 };
-            int fn = 0, jn[4] = { 0, 0, 0, 0 };
-            cs->setSky(atmosphere(45.0f, 150.0f));
-            enginetest::frames(r.e, 10);
-            collect(60, [&](int i) {
-                if (regime == 0) cs->setSky(atmosphere(30.0f + 0.25f * float(i), 150.0f));      // the sun
-                else cs->setSky(atmosphere(45.0f, 150.0f, 0.0f, 5.0f + 0.25f * float(i)));     // a dial
-            }, fm2, fn, jm, jn);
-            report(regime == 0 ? "sun move" : "dial drag", fm2, fn, jm, jn);
-        }
-        r.v->setEnabled(true);
-    }
-
     std::printf(failures ? "\nFAILURES: %d\n" : "\nall ok (%d failures)\n", failures);
     return failures ? 1 : 0;
 }

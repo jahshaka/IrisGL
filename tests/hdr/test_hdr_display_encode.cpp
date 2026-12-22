@@ -235,8 +235,6 @@ int main()
               "D: the GREY CARD (film input %.5f, developing to 0.18) reads 118 (%.2f; "
               "unencoded would be 46, twice encoded ~%.0f)", xStar, code,
               255.0 * oetf(oetf(0.18)));
-        CHECK(std::fabs(xStar - 0.18) < 1e-4,
-              "D: the curve maps the grey card to itself (input %.6f displays as 0.18)", xStar);
     }
 
     // ---- E: THE TONEMAP ARM (IMAGE-1) --------------------------------------

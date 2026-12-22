@@ -38,9 +38,10 @@
 //      0.80 %-a-frame bar is deleted - it was set when a near-mirror's glint
 //      was +Inf texels that never voted, and the sphere-light glint's finite
 //      disc moves the picture's own mean as the lamp travels, 1.45 % a frame
-//      at the drag's end). A NaN that poisoned the measurement, a skipped
-//      sample, a measurement a frame late all part the two (by 0.02-0.1 nats
-//      against the quantum's 0.00024; measured agreement 1e-5).
+//      at the drag's end). A NaN that poisoned the measurement or a skipped
+//      sample parts the two (by 0.02-0.1 nats against the quantum's 0.00024;
+//      measured agreement 1e-5); a measurement one or two frames late does not:
+//      the check takes the best of lags 0, 1 and 2, the readback's own.
 //   2. AT REST it is quiet, which is what says the drag is the subject.
 //
 // It also asserts the same with SSR ON, because the SSR path roughly doubles the

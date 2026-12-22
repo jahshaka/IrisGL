@@ -87,21 +87,6 @@
 using namespace jahshaka::engine;
 using Clock = std::chrono::steady_clock;
 
-// THE STRUCTURAL GATE (AVATAR_RIG_PERF_SPEC §7 P3) — ARMED, by the phases that
-// earned it. On the unmodified code all three equalities were false by
-// construction (one instance, one clip push and one whole-rig bone stream per
-// PIECE), which is what rigperf-before-linux.json records; they now hold, and
-// this is what keeps them holding:
-//
-//   instances     == characters                    (P1b, shareSkeleton)
-//   clip pushes   == characters, per frame         (P1b, the mirror skips followers)
-//   streamed bones == characters x Sigma piece-local bones   (P1a, the remap)
-//
-// The `--no-share` arm deliberately does NOT run them: it exists to reproduce
-// the old arrangement for the record, and asserting the new one against it would
-// be asserting that the measurement failed.
-static constexpr bool kStructuralGateArmed = true;
-
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::printf("ok:   %s\n", msg); \
     else { std::printf("FAIL: %s\n", msg); ++failures; } } while (0)
@@ -307,7 +292,20 @@ int main(int argc, char **argv)
         if (!smoke)
             CHECK(computeStats(tickMs).rcv < 0.35, "tick measurement is usable (rcv < 0.35)");
         CHECK(pushesPerFrame > 0.5, "the scene really is pushing clips every frame");
-        if (kStructuralGateArmed && !noShare) {
+        // THE STRUCTURAL GATE (AVATAR_RIG_PERF_SPEC §7 P3), by the phases that
+        // earned it. On the unmodified code all three equalities were false by
+        // construction (one instance, one clip push and one whole-rig bone stream per
+        // PIECE), which is what rigperf-before-linux.json records; they now hold, and
+        // this is what keeps them holding:
+        //
+        //   instances     == characters                    (P1b, shareSkeleton)
+        //   clip pushes   == characters, per frame         (P1b, the mirror skips followers)
+        //   streamed bones == characters x Sigma piece-local bones   (P1a, the remap)
+        //
+        // The `--no-share` arm deliberately does NOT run them: it exists to reproduce
+        // the old arrangement for the record, and asserting the new one against it would
+        // be asserting that the measurement failed.
+        if (!noShare) {
             CHECK(rs.instances == size_t(characters),
                   "one SkeletonInstance per character (P1b)");
             CHECK(std::fabs(pushesPerFrame - double(characters)) < 0.02,

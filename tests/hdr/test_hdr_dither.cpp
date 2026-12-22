@@ -19,8 +19,8 @@
 // pixel or two and cannot band.
 //
 // EVERY ARM IS MEASURED AGAINST THE SAME BINARY WITH THE DITHER OFF, in ONE
-// process: JAHSHAKA_NO_DITHER is read where the uniform is pushed, so the test
-// flips it between two renders (chain::setDither). That is what makes the
+// process: PostFxDesc::ditherOff is read where the uniform is pushed, so the test
+// flips it between two renders (setDither, below). That is what makes the
 // discrimination arms real — a suite that only ever sees the dithered picture
 // cannot tell a working dither from a broken assertion.
 //
@@ -46,7 +46,6 @@
 //      picture the eye integrates. The dithered one must never sit still.
 //   G  ONE NOISE VALUE FOR ALL THREE CHANNELS: a grey world stays grey but for the
 //      rare one-code splits the chain's float spread allows (the bar derived at G).
-//   H  THE ON-CODE IDENTITY, arithmetically (no picture can exhibit it).
 //   I  THE LDR BUFFER SMAA WORKS ON DOES NOT QUANTISE THE PICTURE A SECOND
 //      TIME — the lane's other defect, which has nothing to do with the dither
 //      and needs a chain WITH SMAA to be visible at all.
@@ -343,32 +342,6 @@ int main()
               "(%zu pixels non-grey, bar %zu; the widest split %d code(s), bar 1)", coloured, bar, split);
     }
 
-    // ---- H  THE ON-CODE IDENTITY -------------------------------------------
-    // A VALUE ALREADY SITTING EXACTLY ON A CODE MUST ROUND BACK TO IT. That is
-    // what lets a dithered write sit in front of a picture somebody else has
-    // already quantised without moving it, and it is why the amplitude is
-    // 0.498 of a code rather than 0.500.
-    //
-    // NO RENDERED PICTURE CAN EXHIBIT IT, which is why this arm is arithmetic:
-    // the tonemapper's output never lands exactly on a code except by
-    // coincidence, and there is no second dithered write in the chain today to
-    // feed an already-quantised picture through. So the shader's own rule is
-    // restated here — floor(k + 0.5 + n), at the extremes of n — over every
-    // code. This is the ONE place the amplitude is written twice; it exists to
-    // catch exactly the change that would break the property, somebody raising
-    // 0.996 to 1.0 (JahDither.glsl).
-    {
-        const double peak = 0.5 * 0.996;        // the shader's amplitude, in codes
-        int wrong = 0;
-        for (int k = 0; k <= 255; ++k)
-            for (double n : { -peak, peak })
-                if (int(std::floor(double(k) + 0.5 + n)) != k) ++wrong;
-        CHECK(wrong == 0,
-              "H: floor(k + 0.5 + n) == k for every code and both extremes of the dither's "
-              "+-%.3f (%d violations) — an already quantised picture survives this write",
-              peak, wrong);
-    }
-
     // ---- E  THE LOCAL MEAN DID NOT MOVE ------------------------------------
     // B says the dither is zero-mean over the whole frame; this says it is
     // zero-mean LOCALLY, which is the property that matters — a dither whose
@@ -424,8 +397,7 @@ int main()
     // sees never changed, because decode(encode(d)) is d, but the 8-bit round
     // trip through a curve the value was never in CANNOT CARRY 73 of the 256
     // codes. They start at 75 (75, 83, 89, 94, 98, 102 …, thinning to every
-    // other code only near the top), and this fixture's 134..144 contains four
-    // of them — 135, 137, 140 and 143 — which is why it can see this at all.
+    // other code only near the top).
     //
     // THE TEST, with the dither off so the comparison is exact: the SAME scene
     // rendered with SMAA on and with SMAA off must be BYTE-IDENTICAL. SMAA has

@@ -26,9 +26,10 @@
 //
 // THE FOUR PARTS
 //   A  THE AXIS. A uniform frame of known radiance, average metering, no clips:
-//      the meter must report ln( 1024 * Y ) exactly. This is the assertion that
-//      would catch a wrong luminance vector, a wrong 1024, a missing floor, a
-//      mis-bound texture or a bin-centre approximation.
+//      the meter must report ln( 1024 * Y ) within 0.01. The frame is GREY, so
+//      this catches a wrong 1024, a missing floor, a mis-bound texture or a
+//      bin-centre approximation, and never a wrong luminance vector whose
+//      weights still sum to one.
 //   B  A UNIFORM FRAME IS PATTERN-INDEPENDENT. Average, centre-weighted and
 //      spot must all report the same number on it, because a weighted mean of
 //      one value is that value whatever the weights. It is the control that

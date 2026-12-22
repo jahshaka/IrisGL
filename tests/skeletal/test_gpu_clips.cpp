@@ -479,19 +479,13 @@ int main(int argc, char **argv)
 
         // ...and the pose agrees: the un-shared bone lands EXACTLY on the full
         // clip's pose, which is the assertion the weights only imply.
-        enginetest::frames(engine, 1);
-        const iris::Mat4 blended = engineBone(s, nodeClip, 1, boneCount);
         ClipState solo; solo.name = "Swing"; solo.enabled = true; solo.time = length;
         solo.weight = 1.0f; solo.looping = false;
-        s->setClipStates(nodeClip, &solo, 1);
-        enginetest::frames(engine, 1);
-        const iris::Mat4 alone = engineBone(s, nodeClip, 1, boneCount);
         // Only the bone's OWN contribution can be compared: its parent moves
         // under the blend (RootOnly animates the root), so the full matrix
         // legitimately differs. bonePoses is parent-local and is the right
         // instrument.
         double soloDiff = 0.0;
-        (void)blended; (void)alone;
         {
             s->setClipStates(nodeClip, both, 2);
             enginetest::frames(engine, 1);

@@ -22,7 +22,7 @@ target_compile_definitions(test_gpu_clips PRIVATE
 target_link_libraries(test_gpu_clips PRIVATE IrisGL JahshakaEngine Qt6::Gui Qt6::OpenGL)
 add_dependencies(test_gpu_clips JahshakaEngineMedia)
 jah_gpu_row(skeletal.gpu_clips SHIP CLASS engine COMMAND test_gpu_clips WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-set_tests_properties(skeletal.gpu_clips PROPERTIES JAHSHAKA_TEST_FRAMES 66)   # the frames it renders, counted 2026-10-12 (TESTING-SPEED-B4)
+set_tests_properties(skeletal.gpu_clips PROPERTIES JAHSHAKA_TEST_FRAMES 64)   # the frames it renders, counted 2026-10-12 (TESTING-SPEED-B4)
 set_tests_properties(skeletal.gpu_clips PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "mirror")
 
 # AVATAR_RIG_PERF_SPEC P1b: skeleton SHARING and its lifetime rules (§3.2/§3.3),
