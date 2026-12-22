@@ -26,7 +26,7 @@ function(jah_ogre_install_stamp_problem out prefix src)
         # Not a git checkout (an exported source tree): nothing to compare against.
         return()
     endif()
-    get_filename_component(_irisgl "${src}/../.." ABSOLUTE)
+    get_filename_component(_irisgl "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
     string(CONCAT _remedy "Fix: ${_irisgl}/scripts/build-ogre.sh   (when the checkout is not the pin "
                 "irisgl records, first: git -C ${_irisgl} submodule update --init thirdparty/ogre-next)")
     if(NOT EXISTS "${prefix}/BUILT_FROM")

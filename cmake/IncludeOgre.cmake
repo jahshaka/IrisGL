@@ -72,7 +72,7 @@ if(_ogre_stamp_problem)
     message(FATAL_ERROR "${_ogre_stamp_problem}")
 endif()
 jah_ogre_install_stamp_inputs(_ogre_stamp_inputs "${OGRE_NEXT_PREFIX}" "${OGRE_NEXT_SOURCE}")
-set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_ogre_stamp_inputs})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_ogre_stamp_inputs})
 
 add_library(OgreNext INTERFACE)
 # The install ships OgreBuildSettings.h (identical to the build tree's copy), so
