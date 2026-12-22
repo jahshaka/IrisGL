@@ -13,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 check=0
 if [ "${1:-}" = "check" ]; then check=1; shift; fi
 out=${1:-$here}
-root=$(cd "$here/../../.." && pwd)
+root=$(cd "$here/../../../.." && pwd)
 mkdir -p "$out"
 work=$(mktemp -d)
 log=$out/run.log

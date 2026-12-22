@@ -42,7 +42,7 @@ struct GiParams {
     /// nothing is calibrated into it and nothing trims it. WHERE THE SCREEN-PROBE
     /// GATHER RUNS (a ray tier, `gather` above) the field is NOT the diffuse: it
     /// is the fallback cage for a pixel no probe answered, and the gather is the
-    /// diffuse. At Low it is the diffuse.
+    /// diffuse - at every tier, Low included (THE GATHER ROW below).
     ///
     /// GiToggle::Auto means "the tier's": it resolves through the ONE tier table
     /// (`giQualityFacts(...).fieldDefault` — on at every quality, the owner's
