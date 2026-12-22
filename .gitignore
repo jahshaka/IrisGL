@@ -42,3 +42,6 @@ assets/textures/Thumbs.db
 *.db
 assets/textures/Thumbs.db
 thirdparty/ogre-next-install/
+
+# python (tests/support: the rows import its modules)
+__pycache__/
