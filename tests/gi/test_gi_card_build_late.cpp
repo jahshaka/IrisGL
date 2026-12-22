@@ -196,7 +196,7 @@ const int kLandingWatch = 30, kLandingBound = 4, kQuietCap = 1500, kRestWatch = 
 /// one process, so ON - OFF moves by the run-to-run spread of the time-to-picture itself; the bound is twice the same
 /// arm's spread over FIVE solo runs (OFF 534, 505, 481, 468, 505: max - min = 66 frames) - the run with the ahead class
 /// removed read ON 763 against OFF 505, +258 (about four spreads past it); the greens ON - OFF -95, -14, +38, -50, -72
-/// (spikes/shader-system/ss7/p3/order/ and slot/order-*.log)
+/// (spikes/shader-system/ss7/p3/order/ and slot/order-*.log). CHOSEN: the lead's process budget
 const int kOrderCap = 6000, kOrderTail = 30, kOrderBound = 132;
 /// THE AHEAD PICTURE ROW (COLD): the cold room's compiles are WALL-CLOCK work, so the hold WAITS on the service's published
 /// quiet (pending == the held ray builds) and only a stuck service reaches kAheadQuietCap (the order row's fixture cap: a

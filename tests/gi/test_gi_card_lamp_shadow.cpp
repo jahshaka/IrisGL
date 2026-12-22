@@ -29,9 +29,7 @@
 //       vector's cosine (MATERIAL-ENERGY-1 P8 (a)) x the window at every floor point;
 //   (4) ITS PENUMBRA (the 5-3 fix: an area light's visibility fractional, n x n ratio rays a texel): the same light
 //       half-occluded - every texel against the visible form factor within GiQualityFacts::cardAreaStrata's law, the
-//       band's signed mean under one code; the trace's rays and GPU ms printed;
-//   (5) PRINTED: the bounce on the back wall with the voxels' area visibility one march to the centre (shipped)
-//       against 16 x 16 ratio marches (the measuring arm gi.voxelAreaStrata).
+//       band's signed mean under one code; the trace's rays printed.
 // THE PIXEL'S ARMS (PHOTON-7 stage 7, 7-A: the pixel takes the cards' law - the ray tier's jahAreaVis, the ratio over
 // the same strata, the fork's hook multiplying the LTC terms): the same half-occluded light, the camera moved UNDER the
 // plate (it hides the floor's umbra from above), the visibility read back (the test door area.visReadback):
@@ -54,7 +52,7 @@
 // GPU time, printed - ARCHIVED by NO-RAY-CUT-1, 2026-10-30: the minimum GPU traces.)
 // A fixture (the engine alone, one offscreen view). Counted in frames. TWO ROWS (PHOTON-7 stage 7: whole, past a
 // fixture's 10 s budget), each its own fixture: gi.card_lamp_shadow (`lamp`: (1), (2), (2b)), gi.card_lamp_shadow_area
-// (`area`: (3)-(8)); every bar as written above.
+// (`area`: (3), (4), (6)-(8)); every bar as written above.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/GiCards.h"
 #include "jahshaka/engine/GiGather.h"
@@ -62,7 +60,6 @@
 #include "jahshaka/engine/GiStatus.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
-#include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"
 #include "../support/enginetesthelpers.h"
@@ -603,23 +600,9 @@ int main(int argc, char **argv)
         // rectangle) - each stratum's form-factor weight bounded over its corners and centre - and over the band (the
         // texels the plate shades in part) the SIGNED mean under one code of the texel's radiance (the jitter unbiased).
         plate = { Vec3(-1.7f, 0.575f, -1.2f), Vec3(0.0f, 0.625f, 1.2f) };
-        e->setFrameMonitor(MonitorLevel::Review);
         cube(as, Vec3(-0.85f, 0.6f, 0.0f), Vec3(1.7f, 0.05f, 2.4f), Colour(0.5f, 0.5f, 0.5f), false);
         const int restP = settleOn(as);
-        run(6);   // the GPU samples come back a few frames late
-        e->setFrameMonitor(MonitorLevel::Off);
-        double lampMsMax = -1.0;
-        unsigned lampFrames = 0;
-        {
-            std::vector<MonitorRecord> records;
-            while (e->popMonitorRecords(records) > 0) {}
-            for (const MonitorRecord &r : records) {
-                double ms = -1.0;
-                for (const CacheWork &w : r.cacheWork)
-                    if (w.detail == "cards.lamps" && w.gpuMs >= 0.0f) ms = std::max(ms, 0.0) + double(w.gpuMs);
-                if (ms >= 0.0) { ++lampFrames; lampMsMax = std::max(lampMsMax, ms); }
-            }
-        }
+        run(6);
         const GiStatus gp = as->published().gi;
         const unsigned n = std::max(gp.cards.areaStrata, 1u);
         // the law's bound at a floor point: the largest column's share of the strata's form-factor weights
@@ -684,9 +667,9 @@ int main(int argc, char **argv)
         std::printf("   (4) the area light's penumbra: at rest in %d frames; %zu of 103 texels along z = 0 read, %zu in the band; "
                     "n = %u strata a side: the worst error %.2f %% of the unoccluded direct (at x %.3f m), %.3f of the law's "
                     "bound there (the bound %.1f %% at its least), %zu past it; the band's mean error %+.3f codes of its mean "
-                    "radiance (per texel: %+.3f codes signed, %.3f unsigned) | one relight's trace: at most %llu rays, GPU %.3f ms the frame's largest (%u frames traced)\n",
+                    "radiance (per texel: %+.3f codes signed, %.3f unsigned) | one relight's trace: at most %llu rays\n",
                     restP, pRead, pBand, n, 100.0 * pWorstFrac, pWorstAt, pWorstOfBound, 100.0 * boundMin, pPast, bandCodes,
-                    bandSigned, bandAbs, (unsigned long long)gp.cards.lampRaysLastTrace, lampMsMax, lampFrames);
+                    bandSigned, bandAbs, (unsigned long long)gp.cards.lampRaysLastTrace);
         CHECK(restP >= 0 && pRead > 90 && pBand > 40 && pPast == 0u && std::fabs(bandCodes) < 1.0,
               "(4) THE AREA LIGHT'S PENUMBRA: every texel within the strata law's bound, the band's mean under one code");
 
@@ -701,20 +684,7 @@ int main(int argc, char **argv)
             fx.hdrReadback = true;
             av->setPostFx(fx);
         }
-        // the trace's and the resolve's GPU time while the view moves in (the frame monitor's rows, a few frames late)
-        e->setFrameMonitor(MonitorLevel::Review);
         run(12);
-        e->setFrameMonitor(MonitorLevel::Off);
-        double areaTraceMs = -1.0, areaResolveMs = -1.0;
-        {
-            std::vector<MonitorRecord> records;
-            while (e->popMonitorRecords(records) > 0) {}
-            for (const MonitorRecord &r : records)
-                for (const CacheWork &w : r.cacheWork) {
-                    if (w.detail == "area.vis" && w.gpuMs >= 0.0f) areaTraceMs = std::max(areaTraceMs, double(w.gpuMs));
-                    if (w.detail == "area.resolve" && w.gpuMs >= 0.0f) areaResolveMs = std::max(areaResolveMs, double(w.gpuMs));
-                }
-        }
         const int restX = settleOn(as);
         const unsigned nX = std::max(as->published().areaVis.strata, 1u);
         run(int(nX * nX) + 16);   // the visibility's rest: every stratum once, then the hold
@@ -740,7 +710,7 @@ int main(int argc, char **argv)
             return zf > 0.0 && ix >= 0 && iy >= 0 && ix < int(pic.width) && iy < int(pic.height);
         };
         // (6) and (7) on the ray tier: the umbra and the penumbra of the picture `pic` and the read-back visibility `avs`
-        const auto pixelArms = [&](const AreaVisStatus &avs, int restX, double areaTraceMs, double areaResolveMs) {
+        const auto pixelArms = [&](const AreaVisStatus &avs, int restX) {
             // (6) THE ANALYTIC UMBRA: at the full-umbra points (x in [-0.9, -0.6]) the plate hides the whole rectangle - the
             // numeric visible fraction 0 - and at their mirrors (x in [0.6, 0.9]) none of it (1): the read-back
             // visibility of light 0 equals it to the RGBA8 store's half step; the picture's radiance ratio printed
@@ -768,13 +738,13 @@ int main(int argc, char **argv)
                     }
                 }
             const double pxUmbraRatio = pxLitSum > 0.0 ? pxUmbraSum / pxLitSum : 1.0;
-            std::printf("   %s: the visibility %s (%u lights, n = %u, the trace %ux%u, held %d, %.1f MB; moving: the "
-                        "trace %.3f ms, the resolve %.3f ms the frame's largest); %zu umbra / %zu lit floor pixels: the umbra's "
+            std::printf("   %s: the visibility %s (%u lights, n = %u, the trace %ux%u, held %d, %.1f MB); "
+                        "%zu umbra / %zu lit floor pixels: the umbra's "
                         "radiance %.4f of the lit's (printed); the visibility at %zu of them against the analytic 0 / 1: the "
                         "worst %.4f, %zu over half a byte\n",
                         "(6) the pixel's umbra",
                         avs.running ? "running" : avs.reason.c_str(), avs.lights, avs.strata, avs.traceW, avs.traceH,
-                        avs.held ? 1 : 0, double(avs.vramBytes) / 1e6, areaTraceMs, areaResolveMs, pxUmbraN, pxLitN, pxUmbraRatio,
+                        avs.held ? 1 : 0, double(avs.vramBytes) / 1e6, pxUmbraN, pxLitN, pxUmbraRatio,
                         exactN, exactWorst, exactOver);
             CHECK(restX >= 0 && avs.running && exactN > 40u && exactOver == 0u,
                   "(6) THE PIXEL BEHIND THE PLATE READS NO DIRECT: its visibility the analytic 0 in the umbra and 1 past "
@@ -821,50 +791,7 @@ int main(int argc, char **argv)
             CHECK(visOk && xRead > 80u && xBand > 30u && xPast == 0u && std::fabs(xBandSigned) < 1.0,
                   "(7) THE PIXEL'S PENUMBRA: every point within the strata law's bound, the band's signed mean under one code");
         };
-        pixelArms(avs, restX, areaTraceMs, areaResolveMs);
-        // THE VISIBILITY'S GPU TIME AT 1080p (printed): a 1920 x 1080 view of the same scene and camera, the monitor's rows "area.vis" and "area.resolve"
-        // over its first frames (each frame's, a few frames late)
-        const auto time1080 = [&](const char *label) {
-            View *hd = e->createOffscreenView("card_area_1080", 1920, 1080, Colour(0, 0, 0), OffscreenContract::StillPicture);
-            double traceMost = -1.0, resolveMost = -1.0;
-            std::vector<double> traceAll, resolveAll;
-            if (hd) {
-                hd->setScene(as);
-                PostFxDesc fx;
-                fx.allowOffscreen = true;
-                fx.ssr = 1;
-                hd->setPostFx(fx);
-                enginetest::testCameraLookAt(hd, eyeP, atP);
-                e->setFrameMonitor(MonitorLevel::Review);
-                run(12);
-                e->setFrameMonitor(MonitorLevel::Off);
-                std::vector<MonitorRecord> records;
-                while (e->popMonitorRecords(records) > 0) {}
-                for (const MonitorRecord &r : records) {
-                    for (const CacheWork &w : r.cacheWork) {
-                        if (w.detail == "area.vis" && w.gpuMs >= 0.0f) {
-                            traceMost = std::max(traceMost, double(w.gpuMs));
-                            traceAll.push_back(double(w.gpuMs));
-                        }
-                        if (w.detail == "area.resolve" && w.gpuMs >= 0.0f) {
-                            resolveMost = std::max(resolveMost, double(w.gpuMs));
-                            resolveAll.push_back(double(w.gpuMs));
-                        }
-                    }
-                }
-                e->destroyView(hd);
-                run(2);
-            }
-            const auto median = [](std::vector<double> v) {
-                if (v.empty()) return -1.0;
-                std::sort(v.begin(), v.end());
-                return v[v.size() / 2u];
-            };
-            std::printf("   %s at 1080p (one LTC light, n = %u, the trace 960 x 540, %zu frames timed, its GPU rows area.vis / "
-                        "area.resolve): the trace %.3f ms median / %.3f largest, the resolve %.3f median / %.3f largest\n", label,
-                        nX, resolveAll.size(), median(traceAll), traceMost, median(resolveAll), resolveMost);
-        };
-        time1080("(6) the ray tier's visibility");
+        pixelArms(avs, restX);
         // (8) THE GLOSSY LOBE'S OWN RATIO: the floor a glossy metal, the specular visibility read back against the numeric
         PbrParams glossy;
         glossy.albedo = Colour(kAlbedo, kAlbedo, kAlbedo);
@@ -933,50 +860,6 @@ int main(int argc, char **argv)
                   "(8) THE GLOSSY LOBE TAKES ITS OWN RATIO: the specular visibility's band signed mean under one code");
         }
         e->setArm("area.visReadback", 0.0);
-
-        // (5) PRINTED: THE BOUNCE THE VOXELS' CENTRE MARCH LEAVES (the lead's ruling: measured before the voxels change).
-        // The back wall's card indirect - the bounce it gathers from the store, the floor's penumbra in its view - with
-        // the voxels' area light visibility one march to the rectangle's centre (shipped) against the same store with
-        // 16 x 16 ratio marches a half-face (the measuring arm gi.voxelAreaStrata), the GI rebuilt whole between: the
-        // difference in codes of the wall texel's radiance.
-        const auto readWall = [&](std::vector<double> &ind, std::vector<double> &rad) {
-            ind.clear();
-            rad.clear();
-            for (int i = -8; i <= 8; ++i)
-                for (int k = 1; k <= 15; ++k) {
-                    CardSample cs;
-                    const bool ok = as->readCardAt(Vec3(0.1f * float(i), 0.1f * float(k), -1.0f), Vec3(0, 0, 1), cs) && cs.ok &&
-                                    cs.lit && cs.indirect[1] > 0.0f;
-                    ind.push_back(ok ? double(cs.indirect[1]) : -1.0);
-                    rad.push_back(ok ? double(cs.radiance[1]) : -1.0);
-                }
-        };
-        std::vector<double> indA, radA, indB, radB;
-        readWall(indA, radA);
-        e->setArm("gi.voxelAreaStrata", 16.0);
-        as->setGlobalIllumination(off);
-        run(2);
-        as->setGlobalIllumination(gi);
-        e->waitForAsyncShaders();
-        const int restV = settleOn(as);
-        readWall(indB, radB);
-        e->setArm("gi.voxelAreaStrata", 0.0);
-        size_t vN = 0, vOver = 0;
-        double vWorst = 0.0, vMean = 0.0, vSigned = 0.0;
-        for (size_t k = 0; k < indA.size(); ++k) {
-            if (indA[k] < 0.0 || indB[k] < 0.0) continue;
-            const double codes = (indA[k] - indB[k]) / (0.01 * std::max(radB[k], 5.9604645e-6));
-            ++vN;
-            vWorst = std::max(vWorst, std::fabs(codes));
-            vMean += std::fabs(codes);
-            vSigned += codes;
-            vOver += std::fabs(codes) > 1.0 ? 1u : 0u;
-        }
-        vMean /= double(std::max<size_t>(vN, 1u));
-        vSigned /= double(std::max<size_t>(vN, 1u));
-        std::printf("   (5) the voxels' centre march against 16 x 16 ratio marches (printed): the many-ray store at rest in %d "
-                    "frames; the back wall's bounce at %zu of %zu points: worst %.3f codes of its radiance, mean %.3f "
-                    "(signed %+.3f), %zu over one code\n", restV, vN, indA.size(), vWorst, vMean, vSigned, vOver);
         as->setGlobalIllumination(off);
         run(2);
     }

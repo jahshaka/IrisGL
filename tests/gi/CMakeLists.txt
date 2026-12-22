@@ -439,7 +439,7 @@ target_compile_definitions(test_gi_card_lamp_shadow PRIVATE
 target_link_libraries(test_gi_card_lamp_shadow PRIVATE JahshakaEngine)
 add_dependencies(test_gi_card_lamp_shadow JahshakaEngineMedia)
 # (TWO ROWS, PHOTON-7 stage 7: whole past a fixture's 10 s budget - each part its own fixture: the lamp's two shadows
-# (1), (2); `_area` the area light's form factor, penumbra and pixel arms (3)-(8) (the no-ray route's (9), (10) archived
+# (1), (2); `_area` the area light's form factor, penumbra and pixel arms (3), (4), (6)-(8) (the no-ray route's (9), (10) archived
 # by NO-RAY-CUT-1, 2026-10-30);
 # every bar unchanged.)
 jah_gpu_row(gi.card_lamp_shadow CLASS engine COMMAND test_gi_card_lamp_shadow lamp
@@ -449,7 +449,7 @@ jah_gpu_row(gi.card_lamp_shadow_area CLASS engine COMMAND test_gi_card_lamp_shad
 set_tests_properties(gi.card_lamp_shadow gi.card_lamp_shadow_area PROPERTIES
                      ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.card_lamp_shadow PROPERTIES JAHSHAKA_TEST_FRAMES 283)
-set_tests_properties(gi.card_lamp_shadow_area PROPERTIES JAHSHAKA_TEST_FRAMES 893)
+set_tests_properties(gi.card_lamp_shadow_area PROPERTIES JAHSHAKA_TEST_FRAMES 557)
 
 # gi.area_follow (PHOTON-7 stage 8B, B2; a builder's row, archived at the merge) — THE AREA LIGHT'S VISIBILITY RESTS
 # PER TEXEL: a movable block slides under an area light; the far penumbra of a still plate keeps its rest bit for bit
@@ -1108,8 +1108,7 @@ set_tests_properties(gi.route_landing.gather PROPERTIES ENVIRONMENT "QT_QPA_PLAT
 # request-only hit decode running), two engines in one process. THREE LAWS: (1) THE ORDER, a count: with P3 ON, 0
 # ahead-class jobs taken by the service while the frame's own queue held a job (the fork's count in its take, exact; 0 by
 # the take's construction, so it guards those lines against an edit), its control ON's ahead class ran jobs (> 0) and
-# OFF's none; (2) the two held pictures within ONE DISPLAY CODE a pixel (a rest seeded from its moving history weighs
-# the seed at most 8.3e-4 at a stop: 0.21 code - the derivation in the test); (3) THE OWNER's LAW, the time: the room's
+# OFF's none; (2) the two held pictures the same code for code: 0 pixels differ (the derivation in the test); (3) THE OWNER's LAW, the time: the room's
 # held picture with P3 ON no later than OFF + 132 frames (twice the OFF spread of five solo runs). RED with the take
 # serving the ahead class first (the count > 0), on a flipped input ((2): the OFF floor's albedo, 4,096 pixels up to 7
 # codes) and with the ahead class removed (ON 763 against OFF 505: the time). COLD: its subject is the room's
@@ -1260,8 +1259,7 @@ if(TARGET jahlab)
     set_tests_properties(gi.walk_court PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.walk_glass ONE SESSION, A VERDICT PER PROOF (TEST-COST-1 B2; walk.sh --glass, tests/support/session.sh): live (the
     # prime + the live walk; its clocks alone) -> frozen (the frozen walk + M1; NOT RUN behind live) -> frozen2 (the second
-    # frozen walk + L1; NOT RUN behind frozen), each by its split row's name (call 8: OPEN_REDS and intermittent_rows.txt name
-    # gi.walk_glass.frozen / .frozen2). Each walk from `rest 1200 held` (every reader held - the glass holds ~1,000 rest
+    # frozen walk + L1; NOT RUN behind frozen), each by its split row's name (call 8). Each walk from `rest 1200 held` (every reader held - the glass holds ~1,000 rest
     # frames in since 11-2 (8)); the walks boot on ONE cache's bytes (the live walk's primed cache, restored before each
     # frozen walk); EACH WALKS FROM ITS OWN HOLD and L1 / L2 compare two holds by the two-holds law (TESTS-TRUE: the held
     # picture is a function of its sample history; walk.sh, walk_m1.py --two-holds) - never byte for byte.
