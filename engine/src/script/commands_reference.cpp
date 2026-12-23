@@ -1,4 +1,4 @@
-// THE REFERENCE's FAMILY (PHOTON-REBUILD S0 a5; SPECS/team/architect/DESIGN-photon-S0.md § 2 THE VERBS): engine.reference.trace
+// THE REFERENCE's FAMILY (PHOTON-REBUILD S0 a5; SPECS/REFEREE_SPEC.md): engine.reference.trace
 // - a question to Scene::reference (the plain path tracer every Photon estimate is judged against) asked of a VIEW's camera,
 // its answer as held radiance pictures, a term's mean and its SE each. A TEST AND TOOL verb, never a product path: it
 // blocks on every batch (row source.reference_tool_only: Scene::reference's callers are this file, the lab, the selftest

@@ -1,6 +1,6 @@
 #version 460
 // JAH_NOT_ESTIMATE( a reference estimator, never reached by a product path: not counted among the product's answers )
-// THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): a plain progressive path tracer over
+// THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/REFEREE_SPEC.md): a plain progressive path tracer over
 // the scene's own TLAS and the raster's own materials and lights - the REFEREE every Photon estimate is judged against, so
 // it shares NONE of Photon's machinery: no card, voxel, field, probe, reflection, gather or hit file, no emitter list, no
 // alpha table read (source.reference_independent holds this file's include list to exactly the six below and its loop to
@@ -57,7 +57,10 @@
 //      No clamp on a value anywhere.
 //   4. Russian roulette from the third vertex (survive q = clamp(max throughput, 0.05, 1), divide by q); a HARD BOUND of
 //      64 vertices, a path it cuts COUNTED; a ray cut at the loop's bound COUNTED; a non-finite sample (tested by its
-//      bits) COUNTED and dropped. Any count above 0 refuses the answer (the host).
+//      bits) COUNTED and dropped. Any count above 0 refuses the answer (the host). THE CAP (ReferenceQuestion::bounces,
+//      a part of the key): past path.x scattering vertices the light that ARRIVES at the last one is taken - the lamp
+//      the draw's ray meets (the other half of its NEE's balance heuristic), the sky, the surface met's own emission -
+//      and the path ends there, whole.
 //   5. FIVE TERMS kept apart by the event at the PRIMARY vertex, exactly L = Le + int f_d Li + int f_s Li: `emit` (the
 //      primary hit's emission, or what a camera ray that leaves shows), `direct_d` / `direct_s` (the primary vertex's
 //      NEE through f_d / f_s), `indirect_d` / `indirect_s` (everything past it, carried by the two throughputs the
@@ -108,6 +111,7 @@ layout( set = 0, binding = 7 ) uniform Params
 	vec4 atmoSkyE;
 	vec4 atmoLut;      // the sky-view table's size
 	uvec4 texKinds[8]; // each texture binding's word: bit 0 one component, bits 1-2 a normal map's decode, its slice << 8
+	uvec4 path;        // x = the vertices a path scatters at, at most (~0: no cap)
 } p;
 struct PixelSums
 {
@@ -871,6 +875,11 @@ void main()
 			{
 				pIndD += tD * sf.emissive;
 				pIndS += tS * sf.emissive;
+			}
+			if( v >= p.path.x )
+			{
+				ended = true;   // THE CAP: what this surface scatters is a bounce past it
+				break;
 			}
 			// THE DRAW's MIXTURE: p_s VNDF-GGX + (1 - p_s) cosine (its density weighs a sized lamp's NEE sample below)
 			const vec3 esV = vec3( 1.0 ) - lb.oneMinusEsV;

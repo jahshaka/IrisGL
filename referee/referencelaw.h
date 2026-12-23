@@ -1,6 +1,5 @@
 #pragma once
-// THE REFERENCE LAW's ARITHMETIC (PHOTON-REBUILD S0 a1; the design: the lead repo's SPECS/team/architect/DESIGN-photon-S0.md
-// § 2). A picture E of the engine is judged against a converged REFERENCE R of the same view (an independent, unbiased
+// THE REFERENCE LAW's ARITHMETIC (PHOTON-REBUILD S0 a1; the design: the lead repo's SPECS/REFEREE_SPEC.md). A picture E of the engine is judged against a converged REFERENCE R of the same view (an independent, unbiased
 // estimator: B batch means, B even, R their mean, SE_ref = sd(batch means) / sqrt(B), RA and RB the means of its odd and
 // even batches: two equal, independent halves), over the PURE pixels of a region, by three laws and one refusal.
 // A REFERENCE ROW SUPPLIES THREE ENGINE TAKES AND TWO REFERENCE HALVES: E1 = E, E2 and E3, taken far enough apart that their

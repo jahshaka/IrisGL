@@ -1,4 +1,4 @@
-// THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/team/architect/DESIGN-photon-S0.md § 1): Scene::reference - the scene's own
+// THE REFERENCE (PHOTON-REBUILD S0 a3; SPECS/REFEREE_SPEC.md): Scene::reference - the scene's own
 // materials and lights walked into the reference's tables (ReferenceTables.cpp), the batches dispatched (rq_reference.comp
 // through OgreRayQuery.cpp's rayReferenceBatch: the ray tier's class lives in that file) and folded in double: each term's
 // mean over every sample and its SE from the spread of the batches' means, the even batches' mean beside it (the two
@@ -47,11 +47,11 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     JAH_HOST_CALL("Scene::reference");
     a = ReferenceAnswer();
     if (q.width < 1u || q.width > 4096u || q.height < 1u || q.height > 4096u || q.cameras < 1u || q.cameras > 2u ||
-        q.batches < 32u || q.samplesPerBatch < 1u || q.samplesPerBatch > 4096u ||
+        q.batches < 32u || q.samplesPerBatch < 1u || q.samplesPerBatch > 4096u || q.bounces > 62u ||
         uint64_t(q.batches) * q.samplesPerBatch > (uint64_t(1) << 32)) {
         // the last: a path's index (batch x samples + sample) is one word of its random key (jah_ref_random.glsl)
         mError = "Scene::reference: a picture of 1..4096 a side, 1 or 2 cameras, 32 batches or more, 1..4096 samples a "
-                 "batch, at most 2^32 paths a pixel";
+                 "batch, at most 2^32 paths a pixel, at most 62 bounces";
         return false;
     }
     if (!mEngine || !mEngine->mRayTier) { mError = "Scene::reference: the ray tier is not open"; return false; }
@@ -163,6 +163,7 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     rb.tables = &tables;
     rb.width = q.width; rb.height = q.height; rb.cameras = q.cameras; rb.samples = q.samplesPerBatch;
     rb.seed = q.seed;
+    rb.bounces = q.bounces;
     for (int c = 0; c < 3; ++c) rb.background[c] = q.background[c];
     // THE SUN DISC a camera ray can see (SkyDesc::sun: drawn over whatever sky is bound, a colour's included; never in
     // the environment an escaping bounce reads - the sun's light is its directional light's): read, JahSunDisc_ps.glsl
@@ -289,9 +290,11 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
         const uint32_t wh[2] = {q.width, q.height};
         put(size, wh, sizeof wh);
         put(seed, &q.seed, sizeof q.seed);
+        std::string kernel = referenceKernelBytes();   // the tracer, and the length it cuts a path at
+        put(kernel, &q.bounces, sizeof q.bounces);
         a.keyParts = {{"materials", materials}, {"lights", lights},   {"sky", sky},
                       {"instances", instances}, {"cameras", cameras}, {"size", size},
-                      {"kernel", referenceKernelBytes()}, {"seed", seed}};
+                      {"kernel", kernel}, {"seed", seed}};
     }
     if (q.keyOnly) return true;
 

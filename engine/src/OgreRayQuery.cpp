@@ -7117,15 +7117,15 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     if (!makeBuffer(bytes(size[5]), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false, back, err)) { dropAll(); return false; }
     // the Params block (rq_reference.comp, std140): size, counts, seeds (+ the sky's flags and the lamp strategy), sky,
     // background, the sun disc and its radiance, two cameras, the atmosphere's constants, each texture binding's kind
-    // and slice
+    // and slice, the path's cap
     struct Params {
         uint32_t size[4] = {}; uint32_t counts[4] = {}; uint32_t seeds[4] = {};
         float sky[4] = {}; float background[4] = {}; float sunDisc[4] = {}; float sunColour[4] = {};
         float cam[2][4][4] = {};
         float atmoPlanet[4] = {}; float atmoSunDir[4] = {}; float atmoSkyE[4] = {}; float atmoLut[4] = {};
-        uint32_t texKinds[kReferenceMaxTextures] = {};
+        uint32_t texKinds[kReferenceMaxTextures] = {}; uint32_t path[4] = {};
     } params{};
-    static_assert(sizeof(Params) == 27u * 16u, "rq_reference.comp's Params: 19 vec4 and 8 uvec4");
+    static_assert(sizeof(Params) == 28u * 16u, "rq_reference.comp's Params: 19 vec4 and 9 uvec4");
     for (int c = 0; c < 4; ++c) {
         params.sunDisc[c] = rb.sunDisc[c];
         params.atmoPlanet[c] = rb.atmoPlanet[c];
@@ -7149,6 +7149,7 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     params.counts[0] = uint32_t(t.lights.size()); params.counts[1] = uint32_t(t.slots.size());
     params.counts[2] = uint32_t(t.materials.size()); params.counts[3] = geomSlots;
     params.seeds[0] = rb.seed; params.seeds[1] = rb.batch;
+    params.path[0] = rb.bounces ? rb.bounces + 1u : ~0u;   // the vertices a path scatters at (ReferenceQuestion::bounces)
     params.seeds[2] = (t.skyConstant ? 1u : 0u) | (t.skyDrawn ? 2u : 0u) | (t.skyAtmosphere ? 4u : 0u);
     // how a sized lamp's light is found: the test door reference.lampStrategy (0 = MIS, the shipped)
     params.seeds[3] = uint32_t(std::lround(armValue(ArmId::ReferenceLampStrategy)));

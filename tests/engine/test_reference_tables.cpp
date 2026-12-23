@@ -1,4 +1,4 @@
-// engine.reference_tables (PHOTON-REBUILD S0 a2; SPECS/team/architect/DESIGN-photon-S0.md § 5 "a2"; CPU, no engine) -
+// engine.reference_tables (PHOTON-REBUILD S0 a2; SPECS/REFEREE_SPEC.md; CPU, no engine) -
 // THE REFERENCE's TABLES ARE THE RASTER's OWN MATERIAL AND LIGHTS, AND WHAT THEY CANNOT CARRY IS REFUSED BY NAME
 // (irisgl engine/src/ReferenceTables.h). The laws, each read off the code that shades the raster:
 //   (1) A PbrParams LADDER ROUND-TRIPS FIELD BY FIELD into its row as the datablock holds it: albedo, emissive, kS and

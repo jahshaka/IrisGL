@@ -1,4 +1,4 @@
-# THE REFEREE's ROWS (PHOTON-REBUILD S0: the lead repo's SPECS/PHOTON_REBUILD_SPEC.md and SPECS/team/architect/DESIGN-photon-S0.md):
+# THE REFEREE's ROWS (PHOTON-REBUILD S0: the lead repo's SPECS/REFEREE_SPEC.md):
 # a picture of the engine judged against a converged reference of the same view.
 
 # reference.law_arithmetic.<proof> (S0 a1) - the law's arithmetic (irisgl/referee/referencelaw.h: bias, outside, structure,
@@ -44,3 +44,28 @@ foreach(_light directional point spot rect)
            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(reference.material_parity.${_light} PROPERTIES TIMEOUT 60 LABELS "reference")
 endforeach()
+
+# reference.photon.<env>.<term> - PHOTON AGAINST THE REFEREE (the lead repo's SPECS/REFEREE_SPEC.md § 5: the judge's rows
+# and the piece each gates at): the environment at its stop, 256 x 256, at rest, the engine's own picture of the term
+# (whole; indirect_d: the Diffuse view; indirect_s: the Reflections view) against the box's STORED take
+# (reference_takes.sh, a `card` job; the store injected as JAH_REFERENCE_STORE) by the one law, bias / outside /
+# structure a channel printed. Each is a MEASURE row (label `measure`: the full check and on demand): it is red when it
+# cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
+# `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
+# a matte floor, and a sum whose parts have rows of their own.
+if(TARGET jahlab)
+  # the frames each draws: photon-room rests in 291, + 2 (the float readback) + 100 (the takes, 5 x the gather's history 10
+  # apart); flat-mirror's rest is its real view's ~1,400 (tests/rtreflect/flat_mirror.sh)
+  set(_frames_photon-room 393)
+  set(_frames_flat-mirror 1502)
+  foreach(_env photon-room flat-mirror)
+    foreach(_term whole indirect_d indirect_s)
+      set(_row reference.photon.${_env}.${_term})
+      jah_gpu_row(${_row} CLASS engine FRAMES ${_frames_${_env}}
+          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab>
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_term} measure)
+      set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "measure;reference")
+      jah_builds(none ROWS ${_row})   # (jahlab, its command's binary, alone)
+    endforeach()
+  endforeach()
+endif()

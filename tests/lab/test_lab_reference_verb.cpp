@@ -1,20 +1,29 @@
-// lab.reference_verb (PHOTON-REBUILD S0 a5; the lead repo's SPECS/team/architect/DESIGN-photon-S0.md § 5 row a5) - THE
+// lab.reference_verb (PHOTON-REBUILD S0 a5; the lead repo's SPECS/REFEREE_SPEC.md) - THE
 // REFEREE's VERB HOLDS ITS GUARDS. The lab's `reference` lines (labcommands.cpp parses them, labreference.cpp runs them,
 // both compiled in) against an engine fixture: the furnace of tests/engine/test_engine_reference.cpp (a sealed box of
 // albedo 0.5 emitting 0.25, seen from inside) with a point lamp inside it, a 64 x 64 offscreen view. Each law exact:
 //   camera     - View::referenceCamera is the pinhole the view drew with: a camera at the origin looking down -Z, 90
 //                degrees, square: x = (1, 0, 0), y = (0, 1, 0), z = (0, 0, -1), origin 0 - each within 1e-5 (the float
 //                projection's arithmetic; tan 45 = 1).
-//   take       - `reference take furnace se 1 cap 512` converges (99 % of the pure pixels at one code: a path's sd
-//                ~0.42 - a3's measure - against a code of ~0.006 at 0.5 needs ~5,000 paths, the look at 128 batches of
-//                64) and stores the take.
+//   take       - `reference take furnace batches 128`: 8192 paths a pixel, stored. Its noise: a path's sd ~0.42 on a mean
+//                ~0.6 (a3's measure) is 0.8 % a pixel, x sqrt(4 / sqrt(4096 pairs)) = 0.25: ~0.2 % under STRUCTURE's floor.
 //   self       - `reference compare furnace whole self`, the take against ITSELF: d = 0 at every pixel, so BIAS is 0 % and
 //                OUTSIDE 0 % EXACTLY, each channel, and the keys agree (the live key rebuilt equals the stored one: THE
 //                CONTROL - the key is not a value that differs every time). The lamp's 1 cm sphere is met by ~0.3 BRDF
 //                draws a pixel: UNDER THE HIT-COUNT FLOOR (referencelaw.h), so OUTSIDE is refused by that name and
 //                every law judged holds (PHOTON-S0R).
-//   unconverged- `reference take tight se 0.01 cap 32` - 0.01 codes needs ~2,500 x 50^2 paths a pixel, 32 batches give
-//                2,048: REFUSED by name ("unconverged"), and no file stored.
+//   term       - `reference compare furnace direct_d`: the engine has no picture of a direct term alone (its picture of
+//                a term is its own term view: whole, indirect_d the Diffuse view, indirect_s the Reflections view) -
+//                REFUSED by name (PHOTON-S0S).
+//   environment- the take's header with another driver (`elsewhere`), compared: REFUSED by name ("another
+//                environment": a take is the truth of the driver and card it was traced on; PHOTON-S0S).
+//   noisy      - THE JUDGE's PRECONDITION: `reference take noisy batches 32 paths 1` (32 paths a pixel: ~12 % a pixel,
+//                x 0.25 = ~3 % of noise under a 1 % floor), then `compare noisy whole self`: REFUSED by name ("too noisy
+//                to judge"), though every law holds on its own wide bar; `measure` judges nothing, so it is not refused
+//                (THE CONTROL: the refusal is the precondition's, not the take's).
+//   capped     - THE PATH's CAP IS IN THE KEY: `reference take once batches 128 bounces 1`, its `key` line another than
+//                furnace's (one scene, one seed), and `compare once whole self` judged: the live key is rebuilt with the
+//                take's own cap. (The cap's light: engine.reference_furnace's closed form.)
 //   stale      - the lamp moved 0.3 m (one frame drawn), `reference compare furnace whole self`: the light rows moved,
 //                so the key: REFUSED by name ("stale key"), never judged.
 //   sky        - THE KEY HOLDS THE SKY THE KERNEL READS (S0 a4's atmosphere and sun disc colour, merged with a5's key):
@@ -25,8 +34,8 @@
 //                the key - the stale comparison judged.
 // The LAW lines (ref.furnace.whole.<r|g|b>.*) print to stdout, so the gate's record keeps them.
 // RED ONCE (the lead repo's spikes/photon-s0v/red-once/lab.reference_verb.txt): one scratch arm removes the three guards
-// at once - the live key taken as the stored one, the unconverged take stored, the self comparison's take the even half -
-// and stale, unconverged and self each FAIL.
+// at once - the live key taken as the stored one, the noise precondition, the self comparison's take the even half -
+// and stale, noisy and self each FAIL; the cap left out of the key: capped FAILs (spikes/referee/red-once/).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Reference.h"
@@ -39,6 +48,8 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace jahshaka::engine;
@@ -70,6 +81,16 @@ lab::ReferenceOutcome run(const lab::ReferenceContext &ctx, const std::string &l
     lab::parseReference(c.args, rc, err);
     std::printf("LAB LINE %s\n", line.c_str());
     return lab::runReference(ctx, rc);
+}
+
+/// A stored take's key, "" with none.
+std::string keyLine(const std::string &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::string word, key;
+    while (in >> word && word != "end")
+        if (word == "key") { in >> key; return key; }
+    return std::string();
 }
 
 }   // namespace
@@ -139,8 +160,8 @@ int main(int argc, char **argv)
     ctx.frames = [e](int n) { enginetest::frames(e, n); };
 
     // take
-    const lab::ReferenceOutcome taken = run(ctx, "reference take furnace se 1 cap 512");
-    CHECK(!taken.refused && std::filesystem::exists(dir + "/furnace.jref"), "take: converged and stored (%s)",
+    const lab::ReferenceOutcome taken = run(ctx, "reference take furnace batches 128");
+    CHECK(!taken.refused && std::filesystem::exists(dir + "/furnace.jref"), "take: stored (%s)",
           taken.why.c_str());
     // self: the take against itself, the keys agreeing (the control)
     const lab::ReferenceOutcome self = run(ctx, "reference compare furnace whole self");
@@ -151,10 +172,38 @@ int main(int argc, char **argv)
               (self.outsideWhy.empty() || self.outsideWhy == "lamp hits under the floor"),
           "self: bias %.6g %% and outside %.6g %% exactly 0, every judged law held (OUTSIDE: %s)", self.bias, self.outside,
           self.outsideWhy.empty() ? "judged" : self.outsideWhy.c_str());
-    // unconverged
-    const lab::ReferenceOutcome tight = run(ctx, "reference take tight se 0.01 cap 32");
-    CHECK(tight.refused && tight.why.find("unconverged") != std::string::npos && !std::filesystem::exists(dir + "/tight.jref"),
-          "unconverged: refused by name and not stored (%s)", tight.why.c_str());
+    // term: the engine has no picture of a direct term alone - refused by name before any take of the view
+    const lab::ReferenceOutcome direct = run(ctx, "reference compare furnace direct_d");
+    CHECK(direct.refused && direct.why.find("no picture of direct_d") != std::string::npos,
+          "term: direct_d has no engine picture of its own, refused by name (%s)", direct.why.c_str());
+    // environment: the same take with another driver in its header, compared - refused by name, never judged
+    {
+        std::ifstream in(dir + "/furnace.jref", std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t at = bytes.find("\ndriver ");
+        const size_t end = at == std::string::npos ? at : bytes.find('\n', at + 1);
+        if (end != std::string::npos) bytes.replace(at, end - at, "\ndriver another-driver");
+        std::ofstream(dir + "/elsewhere.jref", std::ios::binary | std::ios::trunc) << bytes;
+        const lab::ReferenceOutcome other = run(ctx, "reference compare elsewhere whole self");
+        CHECK(end != std::string::npos && other.refused && other.why.find("another environment") != std::string::npos,
+              "environment: a take of another driver refused by name (%s)", other.why.c_str());
+    }
+    // noisy: the judge's precondition, and its control
+    run(ctx, "reference take noisy batches 32 paths 1");
+    const lab::ReferenceOutcome noisy = run(ctx, "reference compare noisy whole self");
+    CHECK(noisy.refused && noisy.why.find("too noisy to judge") != std::string::npos,
+          "noisy: a take of 32 paths a pixel refused by name (%s)", noisy.why.c_str());
+    const lab::ReferenceOutcome printed = run(ctx, "reference compare noisy whole self measure");
+    CHECK(!printed.refused && printed.laws, "noisy: a `measure` of the same take is printed, not refused (%s)",
+          printed.why.c_str());
+    // capped: the path's cap in the key
+    run(ctx, "reference take once batches 128 bounces 1");
+    const std::string whole = keyLine(dir + "/furnace.jref"), once = keyLine(dir + "/once.jref");
+    CHECK(!whole.empty() && !once.empty() && whole != once, "capped: a one-bounce take has its own key (%.12s, the uncut take's %.12s)",
+          once.c_str(), whole.c_str());
+    const lab::ReferenceOutcome cappedSelf = run(ctx, "reference compare once whole self");
+    CHECK(!cappedSelf.refused, "capped: the live key is rebuilt with the take's cap - judged, not refused (%s)",
+          cappedSelf.why.c_str());
     // stale: one light moved
     scene->setNodeTransform(lamp, Vec3{0.3f, 0.5f, -0.1f}, Quat(), Vec3{1, 1, 1});
     enginetest::frames(e, 1);
@@ -169,9 +218,10 @@ int main(int argc, char **argv)
     sky.mode = SkyMode::Atmosphere;
     CHECK(scene->setSky(sky), "sky: an atmosphere over the furnace (%s)", e->lastError().c_str());
     enginetest::frames(e, 4);   // (the atmosphere's tables are made by a frame's jobs)
-    const lab::ReferenceOutcome skyTaken = run(ctx, "reference take sky se 1 cap 512");
-    CHECK(!skyTaken.refused && std::filesystem::exists(dir + "/sky.jref"), "sky: converged and stored (%s)",
+    const lab::ReferenceOutcome skyTaken = run(ctx, "reference take sky batches 128");
+    CHECK(!skyTaken.refused && std::filesystem::exists(dir + "/sky.jref"), "sky: stored (%s)",
           skyTaken.why.c_str());
+    enginetest::frames(e, 2);   // (the control's frames: the key is read again two frames on)
     const lab::ReferenceOutcome skySelf = run(ctx, "reference compare sky whole self");
     CHECK(!skySelf.refused, "sky: the atmosphere's key holds from frame to frame - judged, not refused (%s)",
           skySelf.why.c_str());

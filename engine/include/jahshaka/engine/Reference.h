@@ -1,6 +1,6 @@
 #pragma once
 // THE ENGINE's REFERENCE TYPES - engine-neutral values, one subject (ENGINE-HEADERS-1). NOTHING here may reference Ogre,
-// Qt or GL. THE REFERENCE (PHOTON-REBUILD S0, SPECS/team/architect/DESIGN-photon-S0.md § 1): an independent progressive
+// Qt or GL. THE REFERENCE (PHOTON-REBUILD S0, SPECS/REFEREE_SPEC.md): an independent progressive
 // path tracer over the same acceleration structure and the scene's real materials - tests and tools only, never a
 // product path.
 #include <algorithm>
@@ -139,8 +139,8 @@ struct ReferenceQuestion {
     uint32_t seed = 1;
     float background[3] = {0.0f, 0.0f, 0.0f};
     double seTargetCodes = 0.0;
-    bool key = false;
-    bool keyOnly = false;
+    unsigned bounces = 0;                ///< THE CAP on a path's length past the primary vertex (0 none, at most 62;
+    bool key = false, keyOnly = false;   ///< rq_reference.comp step 4): 1 = one-bounce indirect light; in THE KEY
 };
 
 /// ONE PART OF THE KEY (irisgl/referee/referencelaw.h THE KEY: the law frames and hashes the parts, in its one order -

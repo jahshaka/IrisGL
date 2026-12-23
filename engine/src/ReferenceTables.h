@@ -1,5 +1,5 @@
 #pragma once
-// THE REFERENCE's TABLES (PHOTON-REBUILD S0 a2; SPECS/team/architect/DESIGN-photon-S0.md § 1 "THE MATERIAL, WITHOUT THE
+// THE REFERENCE's TABLES (PHOTON-REBUILD S0 a2; SPECS/REFEREE_SPEC.md "THE MATERIAL, WITHOUT THE
 // POOL" and "THE LIGHTS"): the rows the reference kernel reads, built on the CPU by this file alone from what the raster
 // itself shades with - a material's PbrParams (the very struct OgreScene::applyPbr turns into the datablock) and each
 // Ogre::Light's own values - never from Photon's stores, its pool or its light list. PURE: std and the engine's neutral
@@ -187,6 +187,7 @@ struct ReferenceBatch {
     const ReferenceTables *tables = nullptr;
     unsigned width = 0, height = 0, cameras = 1, samples = 0;
     uint32_t seed = 0, batch = 0;
+    uint32_t bounces = 0;   ///< ReferenceQuestion::bounces
     float background[3] = {0.0f, 0.0f, 0.0f};
     /// the sun disc a camera ray can see: the unit direction toward it and the cosine of its angular radius (2: none),
     /// and its radiance (SunDisc::colour: JahSunDisc_ps.glsl's sunColour)

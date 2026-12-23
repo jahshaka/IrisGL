@@ -1,0 +1,41 @@
+#!/bin/bash
+# reference_takes.sh <jahlab> <store> [take] - THE STORED TAKES of the referee's rows (tests/reference/CMakeLists.txt), in
+# ONE `card` job; a row never takes:
+#   buildserver/job.sh submit <tree> card -- bash irisgl/tests/reference/reference_takes.sh build-linux/bin/jahlab <the box's reference store>
+# Each is traced once at the rows' own view (the environment's stop, 256 x 256, its world's height fog off) and stored as
+# <store>/<take>.jref with its KEY and its ENVIRONMENT (labreference.h THE FILE).
+# HOW LONG: until THE JUDGE's PRECONDITION holds with room for the engine's own noise (labreference.cpp judge), never until
+# a pixel converges: the reference's part of STRUCTURE's bar at most HALF its 1 % floor on every term that gates. Measured on
+# earlier takes (the bar's noise falls as 1 / sqrt(batches)):
+#   photon-room   32 batches of 3072: 0.05 %
+#   flat-mirror   6144 batches: indirect_s 0.17 %, so 0.5 % asks 730: 1024, the next doubling (0.42 %). Its indirect_d is a
+#                 caustic (lamp -> mirror -> floor, found by BRDF draws alone), 1.97 % at 6144: it never gates.
+# After a take each gating term is compared with the take itself: the judge refuses a noisy take HERE, by jahlab's exit.
+# Exit: 0 every take stored and quiet; 1 one was not; 64 usage.
+set -u
+LAB=${1:-}; STORE=${2:-}; ONLY=${3:-}
+[ -n "$LAB" ] && [ -n "$STORE" ] || { echo "usage: reference_takes.sh <jahlab> <store> [photon-room|photon-room.bounce1|flat-mirror]"; exit 64; }
+[ -x "$LAB" ] || { echo "reference_takes: no jahlab at $LAB"; exit 64; }
+mkdir -p "$STORE" || exit 1
+WD=$(mktemp -d) || exit 1
+trap 'rm -rf "${WD:?}"' EXIT
+rc=0
+take() {   # <take> <env> <batches> <bounces> <gating terms>
+    local name=$1 env=$2 t0 t1 term
+    [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || return 0
+    printf 'fog off\nframes 2\nreference take %s/%s.jref batches %s paths 3072 bounces %s\n' "$STORE" "$name" "$3" "$4" > "$WD/$name.lab"
+    for term in $5; do printf 'reference compare %s/%s.jref %s self\n' "$STORE" "$name" "$term" >> "$WD/$name.lab"; done
+    echo quit >> "$WD/$name.lab"
+    t0=$(date +%s%N)
+    "$LAB" --headless --no-stdin --size 256x256 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" > "$WD/$name.log" 2>&1
+    local x=$?
+    t1=$(date +%s%N)
+    grep -E '^LAB (REFERENCE|REFUSED|FAILED|SCRIPT)|^LAW .*\.structure ' "$WD/$name.log" | sed "s/^/  /"
+    [ $x -eq 0 ] || rc=1
+    echo "TAKE $name: $([ $x -eq 0 ] && echo stored and quiet || echo "REFUSED (jahlab exit $x)"), $(( (t1 - t0) / 1000000 )) ms wall"
+}
+take photon-room photon-room 32 0 "whole indirect_d indirect_s"
+take photon-room.bounce1 photon-room 32 1 "indirect_d"
+take flat-mirror flat-mirror 1024 0 "indirect_s"
+echo "reference_takes: $([ $rc -eq 0 ] && echo PASSED || echo 'FAILED (1)')"
+exit $rc

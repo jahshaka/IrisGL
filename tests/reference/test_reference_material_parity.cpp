@@ -1,4 +1,4 @@
-// reference.material_parity.<light> (PHOTON-REBUILD S0 a4; the lead repo's SPECS/team/architect/DESIGN-photon-S0.md § 5
+// reference.material_parity.<light> (PHOTON-REBUILD S0 a4; the lead repo's SPECS/REFEREE_SPEC.md
 // row a4 and § 6 "LEAST SURE, AND THE ONE MEASUREMENT") - THE RASTER's DIRECT LIGHT AGAINST THE REFERENCE, PER LIGHT TYPE.
 // Whether every whole-picture reference row can judge Photon depends on this: if the raster's direct light at the primary
 // hit is off the truth by more than 1 % for a light type, every whole-picture row is red for a reason that is not

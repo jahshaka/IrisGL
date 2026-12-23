@@ -1,6 +1,6 @@
 // engine.reference_furnace / _lamp_plane / _lamp_small / _mirror / _seeds / _streams / _cull / _back_face / _sky / _lamp_mis /
 // _rect_mis / _rect_plane / _texture / _normal_map / _cutout (PHOTON-REBUILD S0 a3, a4; SPECS/team/architect/
-// DESIGN-photon-S0.md § 5) - THE REFERENCE
+// SPECS/REFEREE_SPEC.md) - THE REFERENCE
 // AGAINST CLOSED FORMS. Scene::reference
 // (rq_reference.comp, a plain path tracer over the scene's own TLAS and tables) on scenes whose radiance is known exactly;
 // one row a proof, a 64 x 64 picture, 32 batches of 64 paths a pixel.
@@ -30,7 +30,9 @@
 //   furnace    - a SEALED BOX (six slabs) of albedo rho = 0.5 emitting E = 0.25 everywhere, seen from inside: every
 //                pixel L = sum_k E rho^k = E / (1 - rho) = 0.5 (each bounce returns rho of what arrives, the box
 //                closed). Proves the bounces, the roulette (an undivided survivor is biased low) and the bound (a cut
-//                path refuses). Energy is conserved to the row's SE: a tracer that loses or gains it fails here.
+//                path refuses). Energy is conserved to the row's SE: a tracer that loses or gains it fails here. CAPPED
+//                AT ONE BOUNCE (ReferenceQuestion::bounces) the series stops at its third term: E (1 + rho + rho^2) =
+//                0.4375 (seen, scattered once, scattered twice).
 //   lamp_plane - ONE POINT LAMP of intensity I over a Lambert plane of albedo rho, from straight above: the lamp's row
 //                carries colour x I x pi (OgreScene::setLight's power scale), the kernel's kD is rho / pi. The lamp is a
 //                SPHERE of radius r = 0.3 and radiance (colour x I x pi) / (pi r^2) (S0 a4 (2)); a sphere wholly above a
@@ -565,6 +567,11 @@ int main(int argc, char **argv)
         enginetest::frames(e, 2);   // the structure is built in a frame
         ReferenceAnswer a;
         if (answered(e, scene, question(kFurnaceCam, 1u), a, "furnace")) judgeConstant(a, 0.25 / (1.0 - 0.5), "furnace");
+        ReferenceQuestion once = question(kFurnaceCam, 1u);
+        once.bounces = 1u;
+        ReferenceAnswer b;
+        if (answered(e, scene, once, b, "furnace_one_bounce"))
+            judgeConstant(b, 0.25 * (1.0 + 0.5 + 0.5 * 0.5), "furnace_one_bounce");
     } else if (mode == "seeds") {
         furnaceScene(scene, 0.5f, 0.25f);
         enginetest::frames(e, 2);

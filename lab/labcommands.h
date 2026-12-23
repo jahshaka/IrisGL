@@ -85,19 +85,20 @@ bool statusNumber(const std::string &json, const std::string &key, double &out);
 UntilResult runUntil(const UntilWait &w, const std::function<bool()> &step, const std::function<std::string()> &status);
 
 /// THE REFEREE's VERB (`reference take|compare|region ...`; PHOTON-REBUILD S0 a5): its three modes' words, parsed once
-/// here (labreference.cpp runs them). Defaults: se 0.5 codes, cap 1024 batches, eye left, term whole, the whole picture,
-/// a live region's 32 batches (even: the two halves). Held by lab.reference_verb (tests/lab/test_lab_reference_verb.cpp).
+/// here (labreference.cpp runs them). Defaults: 32 batches (even: the two halves), eye left, term whole, the
+/// whole picture. Held by lab.reference_verb (tests/lab/test_lab_reference_verb.cpp).
 enum class ReferenceMode { Take, Compare, Region };
 struct ReferenceCommand {
     ReferenceMode mode = ReferenceMode::Take;
     std::string file;
-    double se = 0.5;
-    unsigned cap = 1024;
+    unsigned paths = 64;    ///< a take's paths a pixel a batch (ReferenceQuestion::samplesPerBatch)
+    unsigned bounces = 0;   ///< a take's cap on a path's length (ReferenceQuestion::bounces; 0: none)
     std::string eye = "left";
     std::string term = "whole";
     bool hasRegion = false;
     unsigned region[4] = { 0, 0, 0, 0 };   ///< x0, y0, x1, y1: [x0, x1) x [y0, y1)
     bool self = false;
+    bool measure = false;   ///< a comparison printed, its laws gating nothing
     unsigned batches = 32;
 };
 bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out, std::string &error);
