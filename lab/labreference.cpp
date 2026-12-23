@@ -234,9 +234,9 @@ ReferenceOutcome judge(const std::string &name, unsigned w, unsigned h, const un
             return o;
         }
         if (noisy.empty() && !(res.biasBar - kFloor <= kFloor && res.structureBar <= kFloor)) {
-            char s[160];
+            char s[256];
             std::snprintf(s, sizeof s, "takes too noisy to judge (%s: the noise's part of the bias bar %.3g %%, the structure "
-                          "bar %.3g %%, each at most %g)", kChannel[c], res.biasBar - kFloor, res.structureBar, kFloor);
+                          "bar %.3g %%, each at most %g; an error the takes share on a few pixels widens it too)", kChannel[c], res.biasBar - kFloor, res.structureBar, kFloor);
             noisy = s;
         }
         o.laws = o.laws && res.biasOk() && res.structureOk();

@@ -6,7 +6,8 @@
 # frames), then `reference compare` against <store>/<env>.jref. THE VERDICT IS jahlab's EXIT: a refusal or a law outside
 # its bar is red; with `measure` the laws are printed and only a refusal is.
 # THE STORE is the box's, reached ONLY through the injected JAH_REFERENCE_STORE: unset, a missing take, a stale key,
-# another environment or a noisy take is a red row that names it, never green by default and never a take inside a row.
+# another environment or a noisy take is a red row that names it, never green by default and never a take inside a row
+# (reference_takes.sh takes them again).
 set -u
 LAB=${1:?jahlab}; WD=${2:?work dir}; ENV=${3:?env}; TERM_=${4:?term}; MODE=${5:-}
 ROW="reference.photon.$ENV.$TERM_"
@@ -21,6 +22,5 @@ rc=$?
 grep -E '^(LAW |REFUSED |LAB (REST|REFERENCE|REFUSED|FAILED|SCRIPT))' "$WD/row.log"
 rm -rf "${WD:?}/data"
 [ $rc -eq 0 ] && { echo "$ROW: PASSED"; exit 0; }
-echo "take it again: buildserver/job.sh submit <tree> card -- bash irisgl/tests/reference/reference_takes.sh build-linux/bin/jahlab <the box's reference store> $ENV"
 echo "$ROW: FAILED (1)"
 exit 1

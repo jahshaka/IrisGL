@@ -54,10 +54,10 @@ endforeach()
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
 if(TARGET jahlab)
-  # the frames each draws: photon-room rests in 291, + 2 (the float readback) + 100 (the takes, 5 x the gather's history 10
-  # apart); flat-mirror's rest is its real view's ~1,400 (tests/rtreflect/flat_mirror.sh)
+  # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
+  # the gather's history 10 apart)
   set(_frames_photon-room 393)
-  set(_frames_flat-mirror 1502)
+  set(_frames_flat-mirror 577)
   foreach(_env photon-room flat-mirror)
     foreach(_term whole indirect_d indirect_s)
       set(_row reference.photon.${_env}.${_term})
