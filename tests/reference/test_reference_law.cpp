@@ -66,8 +66,8 @@
 //                OUTSIDE FAILS, alone
 // plus the key's and the refusals' own rules. ONE ROW PER PROOF (CODING_RULES § 5: the arms together ran 14 s against a
 // class budget of 10), `--row <name>` runs that row's arms, every arm and every seed kept:
-//   terms           noise .. exactdark and the t tail: each defect fails by its own term, pure noise and an exact engine
-//                   by none
+//   terms           noise .. exactdark, the t tail and the widest bar: each defect fails by its own term, pure noise and
+//                   an exact engine by none
 //   key             key and the key's and the refusals' rules: a stale or missing key, a reference with no two halves refuse
 //   correlated      correlated256, correlated128: the tile SEs hold an 8-px correlated take noise (0 reds in 80 seeds)
 //   correlatedwide  correlatedwide: OUTSIDE's share error holds a half-tile correlated noise (0 reds in 60 seeds)
@@ -478,6 +478,31 @@ void keyRules()
           "a reference of an odd batch count is REFUSED (\"" + r.why + "\")");
 }
 
+/// THE WIDEST BAR: the judge's precondition (lab/labreference.cpp) reads the largest bar of the four lags. Two adjacent
+/// pixels 50 over a flat reference widen lag x1 alone (its products' own spread: 4 x 50^2 / 65536 pairs, a bar of 39 %);
+/// a 0.8 % column pattern then makes y1 the reported lag, under a bar of 1 %: the reported bar alone hides x1's.
+void widestBarRule()
+{
+    RefLawInput in;
+    const int w = 256;
+    in.ref = {w, w, std::vector<double>(size_t(w) * w, 1.0)};
+    in.refHalfA = in.refHalfB = in.take1 = in.ref;
+    in.refSe = {w, w, std::vector<double>(size_t(w) * w, 0.0)};
+    in.halfCode = in.refSe;
+    for (size_t i = 0; i < in.take1.v.size(); ++i) in.take1.v[i] += i % 2 ? 0.008 : -0.008;
+    for (int x : {100, 101}) in.take1.v[size_t(100) * w + size_t(x)] += 50.0;
+    in.take2 = in.take3 = in.take1;
+    in.pure.assign(in.ref.v.size(), 1);
+    in.refBatches = kBatches;
+    in.storedKey = in.liveKey = "k";
+    const RefLawResult r = judgeAgainstReference(in);
+    std::printf("widest bar: lag %s reported, structure %.4f %% under its bar %.4f %%; the widest bar %.4f %%\n",
+                r.lag.c_str(), r.structure, r.structureBar, r.structureBarWidest);
+    check(!r.refused && r.biasOk() && r.structureOk() && r.structureBar <= 1.0,
+          "widest bar: the reported lag's bar stands at its floor and both laws hold (the control)");
+    check(r.structureBarWidest > 30.0, "widest bar: the widest of the four lags' bars is x1's, over 30 %");
+}
+
 /// The Student-t tail against its closed forms: nu = 1 (Cauchy: 1 - 2 atan(x) / pi), nu = 2 (1 - x / sqrt(2 + x^2)), and
 /// the normal's erfc(x / sqrt 2) as nu grows.
 void tailRules()
@@ -624,7 +649,7 @@ int main(int argc, char **argv)
     if (byRow && std::strcmp(argv[2], "hits") == 0) { rowHits(); ++ran; }
     if (ran == 0) check(false, std::string(byRow ? "no row named " : "no arm named ") + argv[2]);
     if (byRow && std::strcmp(argv[2], "key") == 0) keyRules();
-    if (byRow && std::strcmp(argv[2], "terms") == 0) tailRules();
+    if (byRow && std::strcmp(argv[2], "terms") == 0) { tailRules(); widestBarRule(); }
     if (g_fail) std::printf("%s: FAILED (%d)\n", name.c_str(), g_fail);
     else std::printf("%s: PASSED\n", name.c_str());
     return g_fail ? 1 : 0;

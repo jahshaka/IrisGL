@@ -230,6 +230,7 @@ struct RefLawResult {
     bool outsideRefused = false;               ///< OUTSIDE alone refused (bias and structure still judged)
     std::string outsideWhy;
     double structure = 0.0, structureBar = 0.0;///< % of mean R, at the reported lag
+    double structureBarWidest = 0.0;           ///< the largest bar of the four lags, reported or not: a judge's precondition
     std::string lag;                           ///< the reported lag: x1, y1, x2, y2
     double c = 0.0, cBound = 0.0;              ///< its product mean and its 4-SE bound (radiance^2)
     double fitB1 = 0.0, fitB2 = 0.0;           ///< the two factors' fitted scales (1 + the uniform relative bias)
@@ -433,6 +434,7 @@ inline RefLawResult judgeAgainstReference(const RefLawInput &in)
         const double c = products.mean(), bound = 4.0 * std::max(noise.se(), std::sqrt(p2) / pairs);
         const double s = 100.0 * std::sqrt(std::fabs(c)) / r.meanR;
         const double bar = std::max(1.0, 100.0 * std::sqrt(bound) / r.meanR);
+        r.structureBarWidest = std::max(r.structureBarWidest, bar);
         const double ratio = s / bar;
         if (!(ratio <= worst)) {   // NaN wins: a non-finite C is reported, and fails its bar
             worst = std::isnan(ratio) ? std::numeric_limits<double>::infinity() : ratio;

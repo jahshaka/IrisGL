@@ -192,7 +192,8 @@ std::vector<double> rgbOf(const ImageF &img)
 /// The one law over each channel of `term` (the reference: mean, SE, its even half; the odd half 2 x mean - even) against
 /// three engine takes, the LAW lines `ref.<name>.<r|g|b>.*` printed. OUTSIDE is printed and gates nothing.
 /// THE PRECONDITION: both bars are a 1 % floor and the takes' own noise; the comparison judges only while the noise adds at
-/// most the floor again to BIAS's bar (a miss of twice the floor always fails) and leaves STRUCTURE's at its floor. Else
+/// most the floor again to BIAS's bar (a miss of twice the floor always fails) and leaves STRUCTURE's at its floor at every
+/// lag (a wide bar at a lag that is not the reported one hides a pattern there). Else
 /// it is REFUSED, never judged on the wider bar (more paths a take, a larger region) - and only said when it is a `measure`.
 ReferenceOutcome judge(const std::string &name, unsigned w, unsigned h, const unsigned (&r)[4], unsigned batches,
                        const std::vector<double> &mean, const std::vector<double> &se, const std::vector<double> &even,
@@ -233,10 +234,10 @@ ReferenceOutcome judge(const std::string &name, unsigned w, unsigned h, const un
             o.laws = false;
             return o;
         }
-        if (noisy.empty() && !(res.biasBar - kFloor <= kFloor && res.structureBar <= kFloor)) {
+        if (noisy.empty() && !(res.biasBar - kFloor <= kFloor && res.structureBarWidest <= kFloor)) {
             char s[256];
             std::snprintf(s, sizeof s, "takes too noisy to judge (%s: the noise's part of the bias bar %.3g %%, the structure "
-                          "bar %.3g %%, each at most %g; an error the takes share on a few pixels widens it too)", kChannel[c], res.biasBar - kFloor, res.structureBar, kFloor);
+                          "bar %.3g %%, each at most %g; an error the takes share on a few pixels widens it too)", kChannel[c], res.biasBar - kFloor, res.structureBarWidest, kFloor);
             noisy = s;
         }
         o.laws = o.laws && res.biasOk() && res.structureOk();
