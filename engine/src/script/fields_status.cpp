@@ -312,6 +312,8 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, raysPerProbe),
         JAH_FIELD(GatherStatus, photonHits),
         JAH_FIELD(GatherStatus, photonHitsNoCard),
+        JAH_FIELD(GatherStatus, photonFramesAtCap),
+        JAH_FIELD(GatherStatus, photonSe),
         JAH_FIELD(GatherStatus, probesX),
         JAH_FIELD(GatherStatus, probesY),
         JAH_FIELD(GatherStatus, probes),

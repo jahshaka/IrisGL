@@ -7,6 +7,9 @@
 
 #include "ScreenProbeGather.h"
 
+#include <OgrePrerequisites.h>
+#include <Vao/OgreAsyncTicket.h>
+
 #include <map>
 #include <string>
 
@@ -16,8 +19,12 @@ namespace engine {
 class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
-    /// The frame's placement and trace; a frame an input or a pipeline is missing writes nothing.
-    void record(const void *key, const GatherInputs &in);
+    /// The frame's light: the probes placed, traced, filtered and integrated; a frame an input or a pipeline is missing
+    /// writes nothing. `unweighted`: the arm gather.interpUnweighted.
+    void record(const void *key, const GatherInputs &in, bool unweighted);
+    /// The view's irradiance and sky visibility registered for the pass that shades with them, over the old gather's
+    /// registration, whose rough specular stays (the reflection is not this module's yet).
+    void bind(const void *key) const;
     void forget(const void *key);
     void forgetScene(const detail::OgreScene *scene);
     void close();
@@ -26,8 +33,14 @@ public:
     struct Rays {
         uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u;
     };
-    /// The scene's views added up.
-    Rays rays(const detail::OgreScene *scene) const;
+    /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
+    /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet).
+    struct Status {
+        Rays rays;
+        unsigned framesAtCap = 0u;
+        float se = -1.0f;
+    };
+    Status status(const detail::OgreScene *scene) const;
 
 private:
     static constexpr unsigned kRing = 3u, kMaxViews = 8u;
@@ -45,8 +58,16 @@ private:
         VkDescriptorSet sets[kRing] = {};
         /// What the ray pass and the Ogre jobs share is Ogre's (the solver orders both kinds of pass): the view's
         /// parameters, the probes, the atlas.
-        Ogre::UavBufferPacked *view = nullptr, *probes = nullptr;
+        Ogre::UavBufferPacked *view = nullptr, *probes = nullptr, *sh = nullptr, *errors = nullptr;
         Ogre::TextureGpu *atlas = nullptr;
+        /// The outputs (8 + 1 bytes a pixel an eye) and the history's two halves (12 each).
+        Ogre::TextureGpu *irradiance = nullptr, *skyVis = nullptr, *mean[2] = {}, *surface[2] = {};
+        Ogre::SceneManager *sceneMgr = nullptr;
+        Ogre::AsyncTicketPtr errorTicket;
+        float se = -1.0f;
+        float eyes[2][5][4] = {};          ///< the last recorded frame's
+        unsigned long long restartKey = 0ull;
+        unsigned still = 0u;               ///< frames since an input moved (the eyes, the scene's restart key)
         Rays last;
     };
     bool makePipeline(std::string &err);

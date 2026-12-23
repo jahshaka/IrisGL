@@ -1451,6 +1451,16 @@ set_tests_properties(engine.ema_se_law PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.ema_se_law)
 jah_builds(test_ema_se_law ROWS engine.ema_se_law)
 
+# engine.probe_interp_law - THE NEW GATHER's INTERPOLATION (the laws in test_probe_interp_law.cpp): the shaders' header
+# jah_photon_interp.glsl COMPILED into the row: a plane's linear field read exactly, no depth or normal edge crossed.
+add_executable(test_probe_interp_law test_probe_interp_law.cpp)
+set_target_properties(test_probe_interp_law PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_probe_interp_law PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include)
+add_test(NAME engine.probe_interp_law COMMAND test_probe_interp_law)
+set_tests_properties(engine.probe_interp_law PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.probe_interp_law)
+jah_builds(test_probe_interp_law ROWS engine.probe_interp_law)
+
 # engine.hit_list_reattach — THE HIT LIST IS THE VIEW's, NEVER ITS PAST SCENE's (HISTORY-1 stage 2; the law and the path in
 # test_engine_hit_list_reattach.cpp): a list grown by scene A's overflow and baked by one definition rebuild; A detached;
 # B, A's shape, attached: B's first read-back reads the view's creation records.

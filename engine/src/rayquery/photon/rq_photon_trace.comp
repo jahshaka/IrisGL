@@ -67,9 +67,7 @@ void main()
 	const ivec2 texel = ivec2( gl_LocalInvocationID.xy );
 	const uint index = photonProbeIndex( cell, eye );
 	const PhotonProbe probe = probes[index];
-	const uint lane = gl_LocalInvocationIndex;
-	const vec3 dir = photonDirOf( ( vec2( texel ) + photonSample( index * 64u + lane + 0x51ed270bu, uint( pv.grid.z ) ) ) /
-								  float( kProbeSide ) );
+	const vec3 dir = photonRayDir( index, texel );
 	vec4 answer = vec4( 0.0, 0.0, 0.0, -1.0 );
 	if( probe.posW.w > 0.5 && dot( dir, probe.geomW.xyz ) > 0.0 )
 	{
@@ -89,7 +87,7 @@ void main()
 		atomicAdd( count.traced, 1u );
 		if( !cut && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE )
 		{
-			at = jahRqT( rq, true );
+			at = min( jahRqT( rq, true ), 0.999 * photonSkyDistance() );
 			const uint slot = uint( jahRqCustomIndex( rq, true ) );
 			vec3 facing;
 			jahHitGeometricNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
@@ -111,7 +109,7 @@ void main()
 				JAH_RQ_PROCEED( rf, cut )
 				far = !cut && jahRqType( rf, true ) == JAH_RQ_HIT_TRIANGLE;
 				if( far )
-					at = jahRqT( rf, true );
+					at = min( jahRqT( rf, true ), 0.999 * photonSkyDistance() );
 			}
 			if( far || cut )
 			{
@@ -122,7 +120,7 @@ void main()
 			else
 			{
 				light = jahEnvCone( dir, spread );
-				at = max( pv.reach.x, pv.reach.z );
+				at = photonSkyDistance();
 				atomicAdd( count.sky, 1u );
 			}
 		}

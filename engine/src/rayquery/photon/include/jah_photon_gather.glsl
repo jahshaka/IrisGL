@@ -28,6 +28,8 @@ struct PhotonView
 	vec4 size;		// one eye's width and height, the eyes, the probe stride (pixels)
 	vec4 grid;		// one eye's probes in x and y, the frame's sample index, 0
 	vec4 reach;		// the near query's end, the far query's start and its end (0: none), 0
+	PhotonEye last[2];	// last frame's eyes
+	vec4 history;	// the mean's cap in frames, last frame's mean stands, the interpolation unweighted (an arm), the filter on
 };
 #ifdef JAH_PHOTON_JOB
 layout( std430, ogre_U0 ) readonly restrict buffer PhotonViewBuffer { PhotonView pv; };
@@ -43,6 +45,7 @@ struct PhotonProbe { vec4 posW; vec4 normalW; vec4 geomW; };
 
 /// The eye by constant selects (never a uniform array indexed by a loop's value).
 PhotonEye photonEye( int e ) { return e == 1 ? pv.eye[1] : pv.eye[0]; }
+PhotonEye photonLastEye( int e ) { return e == 1 ? pv.last[1] : pv.last[0]; }
 
 uint photonProbeIndex( ivec2 cell, int eye )
 {
@@ -60,6 +63,16 @@ vec3 photonWorldAt( PhotonEye e, vec2 uv, float dist )
 {
 	const vec3 plane = e.rayTL.xyz + e.rayRight.xyz * uv.x + e.rayDown.xyz * uv.y;
 	return e.pos.w < 0.5 ? e.pos.xyz + plane + e.fwd.xyz * dist : e.pos.xyz + plane * dist;
+}
+/// ...and back: where the eye sees a point (false: behind it).
+bool photonProject( PhotonEye e, vec3 world, out vec2 uv )
+{
+	const vec3 rel = world - e.pos.xyz;
+	const float ahead = dot( rel, e.fwd.xyz );
+	const vec3 plane = ( e.pos.w < 0.5 ? rel - e.fwd.xyz * ahead : rel / max( ahead, 1e-6 ) ) - e.rayTL.xyz;
+	uv = vec2( dot( plane, e.rayRight.xyz ) / dot( e.rayRight.xyz, e.rayRight.xyz ),
+			   dot( plane, e.rayDown.xyz ) / dot( e.rayDown.xyz, e.rayDown.xyz ) );
+	return ahead > 0.0;
 }
 vec3 photonWorldNormal( vec3 stored )
 {
@@ -94,5 +107,32 @@ vec2 photonSample( uint key, uint frame )
 	const uint a = photonHash( key ), b = photonHash( a ^ 0x9e3779b9u );
 	return min( vec2( a + frame * 3242174889u, b + frame * 2447445414u ) / 4294967296.0, vec2( 0.99999994 ) );
 }
+
+/// THE RAY a probe casts through a texel of its map this frame, and the distance the atlas holds for one the sky answered.
+vec3 photonRayDir( uint probe, ivec2 texel )
+{
+	const uint lane = uint( texel.y * kProbeSide + texel.x );
+	return photonDirOf( ( vec2( texel ) + photonSample( probe * 64u + lane + 0x51ed270bu, uint( pv.grid.z ) ) ) /
+						float( kProbeSide ) );
+}
+float photonSkyDistance() { return 65504.0; }
+
+/// The nine real spherical harmonics of a direction (three a column), and the clamped cosine's share of a band over pi.
+mat3 photonSh9( vec3 d )
+{
+	return mat3( vec3( 0.282095, 0.488603 * d.y, 0.488603 * d.z ),
+				 vec3( 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z ),
+				 vec3( 0.315392 * ( 3.0 * d.z * d.z - 1.0 ), 1.092548 * d.x * d.z, 0.546274 * ( d.x * d.x - d.y * d.y ) ) );
+}
+#define photonY0( y ) y[0].x
+#define photonY1( y ) y[0].y
+#define photonY2( y ) y[0].z
+#define photonY3( y ) y[1].x
+#define photonY4( y ) y[1].y
+#define photonY5( y ) y[1].z
+#define photonY6( y ) y[2].x
+#define photonY7( y ) y[2].y
+#define photonY8( y ) y[2].z
+float photonCosineOverPi( int k ) { return k == 0 ? 1.0 : ( k < 4 ? 2.0 / 3.0 : 0.25 ); }
 
 #endif   // JAH_PHOTON_GATHER_GLSL

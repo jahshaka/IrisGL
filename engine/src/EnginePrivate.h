@@ -2173,6 +2173,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(ReflectHandover, "reflect.handover") /* the perceptual roughness where the traced reflection hands the lobe to the gather's (kRayReflectHandover shipped) */ \
     X(ReferenceLampStrategy, "reference.lampStrategy") /* the reference's sized lamps by MIS (0), next-event estimation alone (1) or BRDF hits alone (2) (a test door, engine.reference_lamp_mis) */ \
     X(UpscaleSharpen, "upscale.sharpen") /* the upscale's sharpen lobe, a scale (1 shipped; 0 = the upsample's own picture: U1-d's L3 and L4) */ \
+    X(GatherInterpUnweighted, "gather.interpUnweighted") /* 1 = the new gather's plane and normal weights off: the judge row's defect arm */ \
     X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
 
 enum class ArmId : unsigned {

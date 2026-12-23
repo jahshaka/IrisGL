@@ -16,7 +16,10 @@ STORE=${JAH_REFERENCE_STORE:-}
 case "$TERM_" in whole) VIEW=off ;; indirect_d) VIEW=diffuse ;; indirect_s) VIEW=reflections ;;
     *) echo "REFUSED: the engine has no picture of $TERM_ alone"; echo "$ROW: FAILED (1)"; exit 1 ;; esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
-printf 'fog off\nphoton %s\nrest 3000\nreference compare %s/%s.jref %s %s\nquit\n' "$VIEW" "$STORE" "$TAKE" "$TERM_" "$MODE" > "$WD/row.lab"
+# THE ONE-BOUNCE TAKE JUDGES THE NEW PHOTON (the arm photon.module, read when the scene's light is built again: gi off, on)
+ARM=''
+case "$TAKE" in *.bounce1) ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n' ;; esac
+printf 'fog off\n'"$ARM"'photon %s\nrest 3000\nreference compare %s/%s.jref %s %s\nquit\n' "$VIEW" "$STORE" "$TAKE" "$TERM_" "$MODE" > "$WD/row.lab"
 "$LAB" --headless --no-stdin --size 256x256 --data-root "$WD/data" --env "$ENV" --script "$WD/row.lab" > "$WD/row.log" 2>&1
 rc=$?
 grep -E '^(LAW |REFUSED |LAB (REST|REFERENCE|REFUSED|FAILED|SCRIPT))' "$WD/row.log"

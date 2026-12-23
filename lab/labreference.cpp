@@ -373,6 +373,9 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
     if (g.photonHits)
         std::printf("LAB REFERENCE the gather's rays: %u hit, %u of them no valid card (%.4f %%)\n", g.photonHits,
                     g.photonHitsNoCard, 100.0 * double(g.photonHitsNoCard) / double(g.photonHits));
+    if (g.photonHits)
+        std::printf("LAB REFERENCE the gather's mean: %u frames at its cap, its published error %.3f %%\n",
+                    g.photonFramesAtCap, 100.0 * double(g.photonSe));
     // the LAW lines' name: the take's own (a stored take named by its path: its stem, ref.<scene>.<term>.<c>.*)
     return judge(std::filesystem::path(cmd.file).stem().string() + "." + cmd.term, t.width, t.height, r, t.batches, t.mean[k], t.se[k], t.even[k], t.pure, t.hits,
                  takes, t.key, liveKey, cmd.measure);

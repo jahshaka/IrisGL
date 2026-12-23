@@ -1,4 +1,3 @@
-// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: an fp16 store rounded stochastically )
 // THE fp16 RUNNING STATISTIC'S STORE, ROUNDED STOCHASTICALLY (PHOTON_2_SPEC R1: EVERY fp16 running statistic is) - one
 // text for the gather's diffuse and rough specular rest means (rq_probe_integrate.comp) and the area visibility's sums
 // and rest means (jah_area_vis_law.glsl, the ray tier's through glslang). (The reflection's rest keeps its own statistics since

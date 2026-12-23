@@ -1,0 +1,137 @@
+// Jahshaka - THE NEW GATHER's INTEGRATE (photon/gather/PhotonGather.cpp), at every pixel: the four probes around it by the
+// weights of jah_photon_interp.glsl over the pixel's own geometric plane, their E / pi at the pixel's shaded normal, folded
+// into THE CAPPED RUNNING MEAN (blend 1 / n up to the cap): the history is found through last frame's camera of the same eye
+// and accepted by its distance off the pixel's plane. A pixel no probe answers this frame keeps its history as it stands.
+// Out: jahProbeIrradiance (E / pi, w = 1 where there is any), jahSkyVis (the sky's cosine-weighted share).
+// The history is 12 bytes a pixel an eye, twice: rgba16f (the mean, its count), rg16f (the sky's mean, the view distance).
+// No Hlms directive mark appears in any comment here.
+@insertpiece( SetCrossPlatformSettings )
+#define JAH_PHOTON_JOB 1
+@insertpiece( JahPhotonGather )
+@insertpiece( JahPhotonProbes )
+
+layout( std430, ogre_U1 ) readonly restrict buffer Probes { PhotonProbe probes[]; };
+layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
+@insertpiece( JahPhotonScreen )
+@property( texture0_texture_type == TextureTypes_Type2DArray )
+	#define jahPhotonImage image2DArray
+	#define jahPhotonAt( q, e ) ivec3( ( q ), ( e ) )
+	vulkan_layout( ogre_t2 ) uniform texture2DArray lastMean;
+	vulkan_layout( ogre_t3 ) uniform texture2DArray lastSurface;
+	#define jahPhotonFetch( t, q, e ) texelFetch( t, ivec3( ( q ), ( e ) ), 0 )
+@else
+	#define jahPhotonImage image2D
+	#define jahPhotonAt( q, e ) ( q )
+	vulkan_layout( ogre_t2 ) uniform texture2D lastMean;
+	vulkan_layout( ogre_t3 ) uniform texture2D lastSurface;
+	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
+@end
+layout( ogre_u3, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
+layout( ogre_u4, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
+layout( ogre_u5, rgba16f ) uniform restrict writeonly jahPhotonImage meanOut;
+layout( ogre_u6, rg16f ) uniform restrict writeonly jahPhotonImage surfaceOut;
+layout( local_size_x = @value( threads_per_group_x ),
+		local_size_y = @value( threads_per_group_y ),
+		local_size_z = @value( threads_per_group_z ) ) in;
+
+void main()
+{
+	const ivec2 px = ivec2( gl_GlobalInvocationID.xy );
+	const int eye = int( gl_GlobalInvocationID.z );
+	const ivec2 res = ivec2( pv.size.xy );
+	if( px.x >= res.x || px.y >= res.y )
+		return;
+	gnEye = eye;
+	const PhotonEye e = photonEye( eye );
+	const float raw = JAH_GN_RAW( px );
+	const vec3 N = photonWorldNormal( jahPhotonNormals( px, eye ) );
+	vec4 mean = vec4( 0.0 );	// E / pi, the sky's share
+	float n = 0.0, dist = 0.0;
+	if( raw > 0.0 && raw < 1.0 && dot( N, N ) > 0.5 )
+	{
+		dist = photonViewDistance( e, raw );
+		const vec3 P = JAH_GN_WORLD( px, raw );
+		const vec3 V = e.pos.w > 0.5 ? normalize( e.pos.xyz - P ) : -e.fwd.xyz;
+		const vec3 G = jahGeometricNormal( px, res, raw, P, N, V );
+
+		// THE FRAME's SAMPLE
+		const ivec2 grid = ivec2( pv.grid.xy );
+		const vec2 at = ( vec2( px ) + 0.5 ) / pv.size.w - 0.5;
+		const ivec2 base = ivec2( floor( at ) );
+		const vec2 f = at - vec2( base );
+		@foreach( 9, n )
+		vec4 sh@n = vec4( 0.0 );@end
+		float W = 0.0;
+		for( int k = 0; k < 4; ++k )
+		{
+			const ivec2 corner = ivec2( k & 1, k >> 1 );
+			const uint probe = photonProbeIndex( clamp( base + corner, ivec2( 0 ), grid - 1 ), eye );
+			const PhotonProbe q = probes[probe];
+			float w = q.posW.w > 0.5 ? photonCellWeight( f.x, f.y, corner.x, corner.y ) : 0.0;
+			if( pv.history.z < 0.5 )
+				w *= photonPlaneWeight( dot( G, q.posW.xyz - P ), dist ) * photonNormalWeight( dot( G, q.geomW.xyz ) );
+			if( w <= 0.0 )
+				continue;
+			W += w;
+			@foreach( 9, n )
+			sh@n += probeSh[probe * 9u + @nu] * w;@end
+		}
+		vec4 sampled = vec4( 0.0 );
+		if( W > 1e-4 )
+		{
+			const mat3 y = photonSh9( N );
+			@foreach( 9, n )
+			sampled += sh@n * photonY@n( y );@end
+			sampled = max( sampled / W, vec4( 0.0 ) );
+		}
+
+		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
+		vec4 was = vec4( 0.0 );
+		float wasN = 0.0, wasW = 0.0;
+		if( pv.history.y > 0.5 )
+		{
+			const PhotonEye b = photonLastEye( eye );
+			vec2 uv;
+			if( photonProject( b, P, uv ) )
+			{
+				const vec2 h = uv * pv.size.xy - 0.5;
+				const ivec2 h0 = ivec2( floor( h ) );
+				const vec2 hf = h - vec2( h0 );
+				for( int k = 0; k < 4; ++k )
+				{
+					const ivec2 corner = ivec2( k & 1, k >> 1 );
+					const ivec2 q = h0 + corner;
+					if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, res ) ) )
+						continue;
+					const vec4 m = jahPhotonFetch( lastMean, q, eye );
+					const vec2 s = jahPhotonFetch( lastSurface, q, eye ).xy;
+					if( m.w < 0.5 )
+						continue;
+					const vec3 then = photonWorldAt( b, ( vec2( q ) + 0.5 ) / pv.size.xy, s.y );
+					const float w = photonCellWeight( hf.x, hf.y, corner.x, corner.y ) *
+									( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ? 1.0 : 0.0 );
+					was += vec4( m.xyz, s.x ) * w;
+					wasN += m.w * w;
+					wasW += w;
+				}
+			}
+		}
+		if( wasW > 1e-3 )
+		{
+			mean = was / wasW;
+			n = wasN / wasW;
+		}
+		if( W > 1e-4 && finite3( sampled.xyz ) && finite1( sampled.w ) )
+		{
+			n = min( n + 1.0, pv.history.x );
+			mean = mix( mean, sampled, 1.0 / n );
+		}
+	}
+	const vec3 stored = jahRestStoreMean( mean.xyz, px, eye, pv.grid.z );
+	const uint s = jahRestHash( uint( px.x ) * 73856093u ^ uint( px.y ) * 19349663u ^ uint( pv.grid.z ) * 2654435761u );
+	imageStore( meanOut, jahPhotonAt( px, eye ), vec4( stored, n ) );
+	imageStore( surfaceOut, jahPhotonAt( px, eye ),
+				vec4( jahHalfStochastic( mean.w, float( s >> 8u ) / 16777216.0 ), dist, 0.0, 0.0 ) );
+	imageStore( irradianceOut, jahPhotonAt( px, eye ), vec4( stored, n > 0.0 ? 1.0 : 0.0 ) );
+	imageStore( skyVisOut, jahPhotonAt( px, eye ), vec4( n > 0.0 ? clamp( mean.w, 0.0, 1.0 ) : 1.0 ) );
+}

@@ -1,4 +1,3 @@
-// JAH_NOT_ESTIMATE( a helper: the screen-probe gather's published error per probe )
 // THE GATHER's ERROR PER PROBE, FROM THE FILTER's OWN RAYS (PHOTON-S2 (b), SPECS/PHOTON_S2_DESIGN.md ruling 4 and the
 // lead's ruling for (b)). One text for rq_probe_filter.comp and the CPU row engine.ema_se_law, which COMPILES this file
 // (float as double): plain scalar GLSL a C++ compiler reads too.

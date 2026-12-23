@@ -10876,9 +10876,11 @@ void RayQueryTier::forgetGather(const ReflectPassListener *key) {
 void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) const {
     if (mGather) mGather->statsInto(scene, scene->gatherRestartKey(), out);
     if (mPhotonGather) {
-        const PhotonGather::Rays r = mPhotonGather->rays(scene);
-        out.photonHits = r.hits;
-        out.photonHitsNoCard = r.noCard;
+        const PhotonGather::Status s = mPhotonGather->status(scene);
+        out.photonHits = s.rays.hits;
+        out.photonHitsNoCard = s.rays.noCard;
+        out.photonFramesAtCap = s.framesAtCap;
+        out.photonSe = s.se;
     }
 }
 
@@ -11174,10 +11176,11 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         noteRouteOwed(key, kAheadGather);   // (P3: its ahead registrations and its request-only hit decode)
         return;
     }
-    // THE NEW MODULE's PROBES AND RAYS (photon.module). Its output is not built yet: the old gather's picture stands.
+    // THE NEW MODULE's DIFFUSE LIGHT (photon.module), bound over the old gather's in finish(); the old gather still
+    // makes the rough specular.
     if (scene->photonModule().on()) {
         if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
-        mPhotonGather->record(key, in);
+        mPhotonGather->record(key, in, arm(ArmId::GatherInterpUnweighted, false));
     } else if (mPhotonGather)
         mPhotonGather->forget(key);
     if (!mGather) mGather = new ScreenProbeGather(*this);
@@ -11418,7 +11421,7 @@ void RayQueryTier::bindCapturePass(const ReflectPassListener *key, OgreView *vie
             }
         }
     }
-    if (mGather) mGather->rebindThisFrame(key);
+    if (mGather && mGather->rebindThisFrame(key) && mPhotonGather) mPhotonGather->bind(key);
     auto it = mSunContacts.find(key);
     if (it != mSunContacts.end() && it->second.vis && it->second.sceneMgr &&
         it->second.boundFrame == frameNow())
@@ -14310,6 +14313,7 @@ void RayQueryTier::resolveRayJobs(const ReflectPassListener *key, OgreView *view
         // chain's flag, and a pass with no diffuse product would draw no indirect light for the frame
         const Ogre::TextureGpu *t = next->getAnyTargetTexture();
         if (view->chainDesc().probeGather && t) mGather->holdLast(key, t->getWidth(), t->getHeight(), t->getNumSlices());
+        if (mPhotonGather) mPhotonGather->bind(key);
     }
     // THE AHEAD REGISTRATION (P3): the gather owed in this view registers its stand-ins where it would have registered
     // itself - pass-scoped as the real registration (suspended, resumed and released with it); the ahead pass reads it
