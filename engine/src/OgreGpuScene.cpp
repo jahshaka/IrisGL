@@ -23,6 +23,7 @@
 #include "SurfaceCache.h"
 
 #include "photon/voxel/PhotonVoxelMaterial.h"
+#include "GpuSceneGeometry.h"
 #include "photon/voxel/PhotonVoxelizer.h"
 #include <Vao/OgreIndexBufferPacked.h>
 #include <Vao/OgreTexBufferPacked.h>
@@ -1190,7 +1191,7 @@ uint32_t OgreScene::acquireGpuMesh(const MeshRec &rec) {
     uint32_t levelCount = 0u;
     struct StagedRow {
         uint32_t level = 0u, submesh = 0u;
-        Ogre::PhotonVoxelizer::GeometryRow row;
+        Ogre::GeometryRow row;
     };
     std::vector<StagedRow> rows;
     bool levelHasBase[detail::GpuScene::kLevelsPerMesh] = {};
@@ -1247,8 +1248,8 @@ uint32_t OgreScene::acquireGpuMesh(const MeshRec &rec) {
             mRoot ? mRoot->getRenderSystem()->getVaoManager() : nullptr;
         for (uint32_t l = 0; vaoMgr && l < levelCount && l < detail::GpuScene::kLevelsPerMesh; ++l) {
             for (uint32_t sm = 0; sm < submeshes; ++sm) {
-                Ogre::PhotonVoxelizer::GeometryRow row;
-                if (!Ogre::PhotonVoxelizer::describeGeometryRow(rec.mesh, l, sm, vaoMgr, row))
+                Ogre::GeometryRow row;
+                if (!Ogre::describeGeometryRow(rec.mesh, l, sm, vaoMgr, row))
                     continue;
                 rows.push_back(StagedRow{ l, sm, row });
                 if (sm == 0u) levelHasBase[l] = true;
@@ -1286,7 +1287,7 @@ uint32_t OgreScene::acquireGpuMesh(const MeshRec &rec) {
         std::vector<detail::GpuCluster> clusters;
         std::vector<detail::GpuClusterGroup> groups;
         std::vector<detail::GpuClusterBox> boxes;   // ATOM-8 stage 2: the record's own boxes, packed per cluster
-        Ogre::PhotonVoxelizer::GeometryRow crow = base0->row;
+        Ogre::GeometryRow crow = base0->row;
         const Ogre::IndexBufferPacked *stream = rec.clusterStream.get();
         const uint64_t rawIdx = stream ? vaoMgr->getBufferDeviceAddress(stream) : 0u;
         if (stream && rawIdx && !rec.clusters.empty() && !rec.clusterGroups.empty()) {
@@ -1296,7 +1297,7 @@ uint32_t OgreScene::acquireGpuMesh(const MeshRec &rec) {
             crow.idxAddress[0] = uint32_t(floored & 0xFFFFFFFFu);
             crow.idxAddress[1] = uint32_t(floored >> 32u);
             // Bit 0 of the row's flags is "32-bit indices" (the row format's own bit,
-            // PhotonVoxelizerGeomFlag::Index32bit in PhotonVoxelizer.cpp; the decode's
+            // GeomFlag::Index32bit in GpuSceneGeometry.cpp; the decode's
             // ATOM_GEOM_INDEX32): the stream's width, which is level 0's.
             constexpr uint32_t kRowIndex32 = 1u;
             crow.flags = (crow.flags & ~kRowIndex32) |

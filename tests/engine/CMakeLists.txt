@@ -1579,7 +1579,7 @@ set_tests_properties(engine.template_checksum_salt PROPERTIES TIMEOUT 60 LABELS 
 jah_no_display(engine.template_checksum_salt)
 
 # engine.param_array (NONDET-1 D2) — AN ARRAY PARAMETER OF OURS LONGER THAN 16 ELEMENTS REACHES ITS SHADER WHOLE
-# (PhotonParamArray: Ogre's setManualValue keeps 64 bytes and drops the rest). A real ShaderParams::Param: a CPU code row.
+# (ParamArray: Ogre's setManualValue keeps 64 bytes and drops the rest). A real ShaderParams::Param: a CPU code row.
 add_executable(test_param_array test_param_array.cpp)
 set_target_properties(test_param_array PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -1836,10 +1836,10 @@ target_include_directories(lobe_picture PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 jah_glsl_as_cpp(lobe_picture OUT jah_lobe_pieces.h PIECES ${JAH_LOBE_PIECES} OUT_PARAMS 12 ARRAYS 0)
 target_link_libraries(lobe_picture PRIVATE IrisGL Qt6::Gui)
 
-# spec_albedo_table (MATERIAL-ENERGY-1 stage 3a; a TOOL, no row) — THE GENERATOR of irisgl's PhotonSpecularAlbedo.h: the
+# spec_albedo_table (MATERIAL-ENERGY-1 stage 3a; a TOOL, no row) — THE GENERATOR of irisgl's SpecularAlbedo.h: the
 # nodes by the converged quadrature (irisgl/lab/ggx_albedo.h, engine.lobe_energy's L1 instrument), the hemispherical
 # rows as the bilinear table's exact moment, the read's error per band derived and written beside the floats.
-# Run by hand: spec_albedo_table irisgl/engine/src/photon/voxel/PhotonSpecularAlbedo.h   (-O2: ~70 k quadratures)
+# Run by hand: spec_albedo_table irisgl/engine/src/SpecularAlbedo.h   (-O2: ~70 k quadratures)
 add_executable(spec_albedo_table ${JAH_IRISGL_DIR}/tests/support/spec_albedo_table.cpp)
 set_target_properties(spec_albedo_table PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 

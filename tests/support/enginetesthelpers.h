@@ -868,7 +868,7 @@ inline bool rayHitsBox(const Vec3 &o, const Vec3 &d, const AnalyticBox &b)
 /// (200.BRDFs_piece_ps.any: GGX D, the height-correlated Smith GGX visibility, Schlick's Fresnel on V.H;
 /// alpha = perceptual roughness squared) integrated over the light directions for a view at
 /// cos theta_v = `v` - its directional albedo is F0 x A + B, A the (1 - Fc) part and B the Fc part,
-/// Fc = (1 - V.H)^5. The suites' reference for what the store's table (PhotonSpecularAlbedo.h) must
+/// Fc = (1 - V.H)^5. The suites' reference for what the store's table (SpecularAlbedo.h) must
 /// reproduce: computed here from the lobe, never read from the table. The half vector is drawn by
 /// D(h) cos(h) over the full circle, n x 2n stratified.
 inline void ggxSpecularAlbedo(double v, double r, double &A, double &B, int n = 256)

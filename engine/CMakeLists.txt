@@ -52,6 +52,8 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuCull.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuScene.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuSceneGeometry.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/SpecularAlbedoBuffer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomDraw.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgrePhotonView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAtomIdPass.cpp
@@ -83,7 +85,6 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonMipChain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelScroll.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelMaterial.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonSpecularAlbedoBuffer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelLighting.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonVoxelVisualizer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/PhotonIrradianceField.cpp

@@ -1,5 +1,5 @@
 #pragma once
-// PhotonParamArray (NONDET-1 D2): the one door for an array parameter of ours longer than 16 elements.
+// ParamArray (NONDET-1 D2): the one door for an array parameter of ours longer than 16 elements.
 #include "OgreException.h"
 #include "OgreShaderParams.h"
 #include "OgreStringConverter.h"
@@ -21,7 +21,7 @@ namespace Ogre
     /// gets the values last set - right because every dispatch of these jobs sets its arrays first. REFUSES more than N.
     /// Never "simplify" a call back to setManualValue. Its law: engine.param_array (Studio).
     template <typename T, uint32 N>
-    class PhotonParamArray
+    class ParamArray
     {
     public:
         void set( ShaderParams::Param *param, const T *values, uint32 count )
@@ -31,7 +31,7 @@ namespace Ogre
                 OGRE_EXCEPT( Exception::ERR_INVALIDPARAMS,
                              "the parameter '" + param->name + "' got " + StringConverter::toString( count ) +
                                  " values for a block of " + StringConverter::toString( N ),
-                             "PhotonParamArray::set" );
+                             "ParamArray::set" );
             }
             std::copy( values, values + count, mValues );
             param->setManualValueEx( mValues, count );

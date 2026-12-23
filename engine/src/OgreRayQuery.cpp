@@ -77,7 +77,7 @@
 #include "GpuCheckpoints.h"
 #include "SceneLightList.h"
 #include "photon/voxel/PhotonVoxelMaterial.h"
-#include "photon/voxel/PhotonSpecularAlbedo.h"
+#include "SpecularAlbedo.h"
 #include "photon/voxel/PhotonIrradianceField.h"
 #include <OgreLight.h>
 
@@ -6466,10 +6466,10 @@ bool RayQueryTier::lawBlocking(GiLaw law, const std::vector<GiLawQuestion> &ques
         return false;
     }
     // THE COUNT, then THE STORE'S TABLE (MATERIAL-ENERGY-1 stage 4: the card law's read and relight take the shipped
-    // table, PhotonSpecularAlbedo::kTable, as every card read does; a law that reads none ignores it)
+    // table, SpecularAlbedo::kTable, as every card read does; a law that reads none ignores it)
     constexpr size_t kLawHead = 4u * sizeof(uint32_t);
-    const void *table = static_cast<const void *>(Ogre::PhotonSpecularAlbedo::kTable);
-    const size_t tableBytes = sizeof(Ogre::PhotonSpecularAlbedo::kTable);
+    const void *table = static_cast<const void *>(Ogre::SpecularAlbedo::kTable);
+    const size_t tableBytes = sizeof(Ogre::SpecularAlbedo::kTable);
     if (!makeBuffer(kLawHead + tableBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cBuf, err)) {
         dropBuffer(qBuf); dropBuffer(aBuf);
         return false;
@@ -7096,10 +7096,10 @@ bool RayQueryTier::referenceBatch(OgreScene *scene, const ReferenceBatch &rb, st
     const size_t pixels = size_t(rb.width) * rb.height * rb.cameras;
     const auto bytes = [](size_t n) { return VkDeviceSize(std::max<size_t>(n, 16u)); };
     const void *src[7] = { t.materials.data(), t.slots.data(), t.lights.data(), sa->geomRowOfSlot.data(),
-                           Ogre::PhotonSpecularAlbedo::kTable, nullptr, t.slotTangents.data() };
+                           Ogre::SpecularAlbedo::kTable, nullptr, t.slotTangents.data() };
     const size_t size[7] = { t.materials.size() * sizeof(ReferenceMaterialRow), t.slots.size() * sizeof(uint32_t),
                              t.lights.size() * sizeof(ReferenceLightRow), size_t(geomSlots) * sizeof(uint32_t),
-                             sizeof(Ogre::PhotonSpecularAlbedo::kTable),
+                             sizeof(Ogre::SpecularAlbedo::kTable),
                              pixels * kReferenceWordsPerPixel * sizeof(uint32_t),
                              t.slotTangents.size() * sizeof(uint32_t) };
     // THE ANSWER is written to device memory and COPIED to a cached readback (makeBuffer's transfer-only host buffer):
@@ -7285,8 +7285,8 @@ bool rayReferenceBatch(RayQueryTier *tier, OgreScene *scene, const ReferenceBatc
 std::string referenceKernelBytes() {
     // THE KEY's `kernel` (S0 a5): the tracer's SPIR-V and the one table it reads that the SPIR-V does not hold
     std::string out(reinterpret_cast<const char *>(krq_referenceSpv), sizeof(krq_referenceSpv));
-    out.append(reinterpret_cast<const char *>(Ogre::PhotonSpecularAlbedo::kTable),
-               sizeof(Ogre::PhotonSpecularAlbedo::kTable));
+    out.append(reinterpret_cast<const char *>(Ogre::SpecularAlbedo::kTable),
+               sizeof(Ogre::SpecularAlbedo::kTable));
     return out;
 }
 
@@ -9392,7 +9392,7 @@ void RayQueryTier::updateAlphaTable(OgreScene *scene, SceneAs &sa) {
 
 /// THE HIT TABLE (FAR-SUN-2; the layout is jah_rq_hit_direct.glsl's): u[0] = the lights,
 /// u[1] = the material rows, u[2] = the first light's word, u[3] = the first row's, u[4] = the first
-/// word of the metal's lobe integrals (METAL-BOUNCE-1: PhotonSpecularAlbedo::kTable), u[5] / u[6] the emitter
+/// word of the metal's lobe integrals (METAL-BOUNCE-1: SpecularAlbedo::kTable), u[5] / u[6] the emitter
 /// table's first word and targets (PHOTON-7 11-1a, updateEmitterTable); a light is
 /// kHitLightWords words (eight vec4, PhotonVoxelLighting::addLight's packing in WORLD space), a
 /// row PhotonVoxelMaterial::kRowWords. THE LIGHTS are the scene's one light list
@@ -9935,10 +9935,10 @@ void RayQueryTier::updateHitTable(OgreScene *scene, SceneAs &sa) {
         w.insert(w.end(), rows.begin(), rows.end());
         sa.st.updateRows += nRows;
     }
-    // THE METAL'S LOBE INTEGRALS (METAL-BOUNCE-1; photon/voxel/PhotonSpecularAlbedo.h): the hit's metal is
+    // THE METAL'S LOBE INTEGRALS (METAL-BOUNCE-1; SpecularAlbedo.h): the hit's metal is
     // shaded by the directional albedo the injection takes (jah_rq_hit_direct.glsl), from the same floats.
     const uint32_t specWords = uint32_t(w.size());
-    for (float f : Ogre::PhotonSpecularAlbedo::kTable) w.push_back(bits(f));
+    for (float f : Ogre::SpecularAlbedo::kTable) w.push_back(bits(f));
     // THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a): the reflection's NEE targets, as updateEmitterTable derived them.
     const uint32_t emitterWords = uint32_t(w.size());
     w.insert(w.end(), sa.emitterWords.begin(), sa.emitterWords.end());

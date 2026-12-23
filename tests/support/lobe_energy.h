@@ -4,7 +4,7 @@
 //
 // THE SHIPPED TEXT: the fork's JahBrdf and JahSpecularAlbedo pieces (irisgl/thirdparty/ogre-next/
 // Samples/Media/Hlms/Pbs/Any), compiled as C++ through tests/support/glsl_as_cpp.h (namespace jahglsl); the table they
-// read through JAH_SPEC_ALBEDO( k ) is irisgl's PhotonSpecularAlbedo.h - the shipped floats (whose 32 hemispherical rows
+// read through JAH_SPEC_ALBEDO( k ) is irisgl's SpecularAlbedo.h - the shipped floats (whose 32 hemispherical rows
 // ARE the exact moment of the bilinear directional table since stage 3a: exactMomentTable() restates them, the row
 // checks it), or a copy a negative control points it at (UseTable).
 //
@@ -21,13 +21,13 @@
 #include <cmath>
 #include <cstddef>
 
-#include "photon/voxel/PhotonSpecularAlbedo.h"
+#include "SpecularAlbedo.h"
 #include "glsl_as_cpp.h"
 
 namespace lobeenergy {
-using Ogre::PhotonSpecularAlbedo::kFloats;
-using Ogre::PhotonSpecularAlbedo::kTable;
-constexpr std::size_t kRows = Ogre::PhotonSpecularAlbedo::kDirectionalFloats;   // the first hemispherical float
+using Ogre::SpecularAlbedo::kFloats;
+using Ogre::SpecularAlbedo::kTable;
+constexpr std::size_t kRows = Ogre::SpecularAlbedo::kDirectionalFloats;   // the first hemispherical float
 /// The table the compiled text reads: the shipped floats unless a caller points it at another copy.
 inline const float *gTable = kTable;
 }   // namespace lobeenergy

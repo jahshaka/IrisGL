@@ -32,7 +32,7 @@ THE SOFTWARE.
 #include "photon/voxel/PhotonRegionGrid.h"
 #include "photon/PhotonDispatch.h"
 #include "photon/voxel/PhotonMipChain.h"
-#include "photon/voxel/PhotonSpecularAlbedoBuffer.h"
+#include "SpecularAlbedoBuffer.h"
 
 #include "photon/voxel/PhotonVoxelizerSourceBase.h"
 #include "photon/voxel/PhotonVoxelVisualizer.h"
@@ -181,9 +181,9 @@ namespace Ogre
         /// every lighting of the process).
         struct SharedParamBlocks
         {
-            PhotonParamArray<uint32, 4u * PhotonCommitLight::kMaxInjectBoxes> injectBoxLo, injectBoxHi;
-            PhotonParamArray<float, 4u * 8u> chainOrigin, chainRes;   // (c_maxCascades below)
-            PhotonParamArray<uint32, 4u * PhotonFeedbackActivation::kMaxBoxes> fbBoxLo, fbBoxHi;
+            ParamArray<uint32, 4u * PhotonCommitLight::kMaxInjectBoxes> injectBoxLo, injectBoxHi;
+            ParamArray<float, 4u * 8u> chainOrigin, chainRes;   // (c_maxCascades below)
+            ParamArray<uint32, 4u * PhotonFeedbackActivation::kMaxBoxes> fbBoxLo, fbBoxHi;
         };
         SharedParamBlocks *gSharedParamBlocks = nullptr;
         HlmsManager *gSharedParamBlocksManager = nullptr;
@@ -844,9 +844,9 @@ namespace Ogre
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
         texSlot.texture = mVoxelizer->getMetalVox();
         mLightVctBounceInject->setTexture( texSlotIdx++, texSlot, 0, false );
-        // The engine's one table (PhotonSpecularAlbedoBuffer.h), never a copy of it.
+        // The engine's one table (SpecularAlbedoBuffer.h), never a copy of it.
         mLightVctBounceInject->setConstBuffer(
-            0, PhotonSpecularAlbedo::constBuffer( mVoxelizer->getRenderSystem()->getVaoManager() ) );
+            0, SpecularAlbedo::constBuffer( mVoxelizer->getRenderSystem()->getVaoManager() ) );
 
         // Jahshaka (PHOTON-ENV-1): the environment cube, sampled with the probes'
         // trilinear sampler (a separate sampler object on Vulkan).
@@ -1793,8 +1793,8 @@ namespace Ogre
         renderSystem->debugAnnotationPush( "VctLighting Update" );
 
         mLightInjectionJob->setConstBuffer( 0, mLightsConstBuffer );
-        // METAL-BOUNCE-1: the lobe's integrals, the engine's one table (PhotonSpecularAlbedoBuffer.h).
-        mLightInjectionJob->setConstBuffer( 1, PhotonSpecularAlbedo::constBuffer( renderSystem->getVaoManager() ) );
+        // METAL-BOUNCE-1: the lobe's integrals, the engine's one table (SpecularAlbedoBuffer.h).
+        mLightInjectionJob->setConstBuffer( 1, SpecularAlbedo::constBuffer( renderSystem->getVaoManager() ) );
 
         DescriptorSetTexture2::TextureSlot texSlot( DescriptorSetTexture2::TextureSlot::makeEmpty() );
         texSlot.texture = mVoxelizer->getAlbedoVox();

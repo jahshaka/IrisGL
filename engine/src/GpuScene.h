@@ -113,7 +113,7 @@ struct GpuInstance {
     ///       datablock is not HlmsPbs's (unlit furniture), which the decode skips.
     ///   y = the byte offset of the float4 VES_TANGENT in the vertex, 0xFFFFFFFF
     ///       when the mesh has none. It rides HERE because the geometry row is
-    ///       Ogre's format (PhotonVoxelizer::GeometryRow) and has no tangent lane at
+    ///       Ogre's format (GeometryRow) and has no tangent lane at
     ///       this pin; a fork commit giving the row one moves it there.
     ///   z = THE SKIN ROW (PHOTON-SKIN-1, RY-R4): the PER-INSTANCE ROW OVERRIDE of a
     ///       rigged item — the geometry row (level 0, submesh 0) of THIS ITEM's skin
@@ -403,7 +403,7 @@ public:
     /// bakes has exactly one; a mesh with more than this is CLAMPED and says so
     /// once, like the level bound above.
     static constexpr uint32_t kSubmeshesPerMesh = 8u;
-    /// A geometry row is `Ogre::PhotonVoxelizer::GeometryRow` — 12 words, 48 bytes.
+    /// A geometry row is `Ogre::GeometryRow` — 12 words, 48 bytes.
     /// THE FORMAT IS OGRE'S ON PURPOSE (the shader that reads it is Ogre's), so
     /// this header does not name the type and no consumer of GpuScene.h drags in
     /// HlmsPbs; the writer (`OgreScene::acquireGpuMesh`) hands over 48 bytes.

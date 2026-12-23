@@ -10,7 +10,7 @@
 #include "photon/voxel/PhotonVoxelLighting.h"
 #include "photon/voxel/PhotonVoxelScroll.h"
 #include "photon/voxel/PhotonPassBinding.h"
-#include "photon/voxel/PhotonSpecularAlbedoBuffer.h"
+#include "SpecularAlbedoBuffer.h"
 
 #include <OgreHlmsCompute.h>
 #include <OgreHlmsLowLevel.h>
@@ -4451,14 +4451,14 @@ void OgreEngine::teardown() {
             FogHlmsListener::releaseAheadStandIns(mRoot->getRenderSystem()->getTextureGpuManager());
     } catch (...) {}
     // ...and the specular albedo table's buffer goes back to the VaoManager that made it (PHOTON-3).
-    try { Ogre::PhotonSpecularAlbedo::releaseConstBuffer(); } catch (...) {}
+    try { Ogre::SpecularAlbedo::releaseConstBuffer(); } catch (...) {}
     // The pooled mip jobs (ENGINE-UPGRADE-ASYNC-3) go back to the compute Hlms that cloned them.
     try { Ogre::PhotonMipChain::releasePool(); } catch (...) {}
     // ...and the pooled scroll targets and anisotropic mip-step jobs (BUGS-6 stage 3), every scene's
     // chain having given its own back above.
     try { Ogre::PhotonVoxelScroll::releasePool(); } catch (...) {}
     try { Ogre::PhotonVoxelLighting::releaseMipStepPool(); } catch (...) {}
-    // ...and the shared jobs' long parameter arrays (NONDET-1 D2, PhotonParamArray), their parameters made inline first.
+    // ...and the shared jobs' long parameter arrays (NONDET-1 D2, ParamArray), their parameters made inline first.
     try { Ogre::PhotonVoxelLighting::releaseParamBlocks(); } catch (...) {}
     if (mRoot && mInRecordFaultAttached) mRoot->removeFrameListener(mInRecordFault.get());
     mInRecordFaultAttached = false;
@@ -4670,7 +4670,7 @@ void OgreEngine::ensureHlms() {
     // THE SPECULAR LOBE'S ALBEDO TABLE (PHOTON-3): the one immutable constant buffer every
     // colour pass's environment term (bound by that listener) and the Photon jobs read, made
     // HERE - an immutable upload is a copy on the device queue, never one inside a pass.
-    Ogre::PhotonSpecularAlbedo::constBuffer(mRoot->getRenderSystem()->getVaoManager());
+    Ogre::SpecularAlbedo::constBuffer(mRoot->getRenderSystem()->getVaoManager());
     // Shader-generation debugging: JAHSHAKA_HLMS_DEBUG_DIR=/some/dir/ dumps every
     // generated shader (and its properties) there, for EVERY PBS-family host (a
     // debug output path is not relayed by tellEveryHlms). Diagnostic only.

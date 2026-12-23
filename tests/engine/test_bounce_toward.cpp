@@ -2,7 +2,7 @@
 // RETURNS: THE WHOLE LOBE's DIRECTIONAL ALBEDO. CPU only: the shipped text jah_hit_bounce.glsl (jahHitBounceToward, the
 // voxel answer's one call site jah_rq_hit_radiance.glsl jahHitStoreRead) COMPILED as C++ beside the fork's JahBrdf /
 // JahSpecularAlbedo pieces it reads (irisgl/tests/support/glsl_as_cpp.h, the engine's own unwrap step), the table #included
-// (irisgl PhotonSpecularAlbedo.h); irisgl/tests/support/lobe_energy.h.
+// (irisgl SpecularAlbedo.h); irisgl/tests/support/lobe_energy.h.
 //
 // THE QUANTITY. A store of one value a half holds what a surface re-emitted of the field it gathered, by the lobes'
 // HEMISPHERICAL albedos: a' = rho ( 1 - Es-bar ) + Es-bar (per channel; rho the diffuse albedo after the metallic
@@ -16,7 +16,7 @@
 //      taken INDEPENDENTLY - the lobe integrated by the converged instrument (irisgl/lab/ggx_albedo.h coupledLobe: A, B at
 //      257 cosines k / 256 by adaptive Gauss-Kronrod at tolerance kRowTol, Es-bar their moment; the coupled diffuse's
 //      albedo 1 - Es( mu ) is its own closed form there), never the line's own formula. THE BAR, derived: the shipped
-//      read errs by | dEs | <= eA = kS ( F0 kErrA[ band( mu ) ] + kErrB[ band( mu ) ] ) + 2 kRefErr (PhotonSpecularAlbedo.h's
+//      read errs by | dEs | <= eA = kS ( F0 kErrA[ band( mu ) ] + kErrB[ band( mu ) ] ) + 2 kRefErr (SpecularAlbedo.h's
 //      bounds per band of v, engine.lobe_energy L1's), its hemispherical rows - the exact moment of its own bilinear read
 //      (engine.lobe_energy P1) - by | dEs-bar | <= eBar = the bands' bounds weighted by their share of 2 mu dmu ( ( 1/31 )^2,
 //      0.2^2 - ( 1/31 )^2, 1 - 0.2^2 ) + 2 kRefErr + kRefBar; A and a' move by ( 1 - rho ) times those, so
@@ -125,8 +125,8 @@ int main()
 {
     const std::vector<Mat> mats = materials();
     const std::vector<double> mus = muGrid();
-    using Ogre::PhotonSpecularAlbedo::kErrA;
-    using Ogre::PhotonSpecularAlbedo::kErrB;
+    using Ogre::SpecularAlbedo::kErrA;
+    using Ogre::SpecularAlbedo::kErrB;
     const double w0 = 1.0 / (31.0 * 31.0), w1 = 0.04 - w0, w2 = 0.96;   // the bands' shares of 2 mu dmu
 
     // ---- THE INSTRUMENT FIRST --------------------------------------------------------------------------------------

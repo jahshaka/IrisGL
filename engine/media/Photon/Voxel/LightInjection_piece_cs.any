@@ -269,7 +269,7 @@
 	@insertpiece( DeclAreaLtcLightFuncs )
 	// Jahshaka (PHOTON-WRITER-1): the diffuse lobe's directional albedo, the
 	// function the pixel's environment lobe reads (jah_diffuse_albedo.glsl).
-	// Jahshaka (METAL-BOUNCE-1): THE METAL'S LOBE INTEGRALS - PhotonSpecularAlbedo.h's table, two floats
+	// Jahshaka (METAL-BOUNCE-1): THE METAL'S LOBE INTEGRALS - SpecularAlbedo.h's table, two floats
 	// an entry and four to a float4 (slot 1, after the lights: PhotonVoxelLighting::update binds it).
 	@property( syntax != metal )
 		CONST_BUFFER( JahSpecularAlbedoBuf, 1 )

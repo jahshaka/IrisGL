@@ -196,7 +196,7 @@ layout( vulkan( ogre_u12 ) vk_comma @insertpiece( uav12_pf_type ) )
 uniform restrict image2D cardGather;
 @end
 
-// THE LOBE'S INTEGRALS (PhotonSpecularAlbedo.h's table, the store's own floats: the job's one
+// THE LOBE'S INTEGRALS (SpecularAlbedo.h's table, the store's own floats: the job's one
 // constant buffer, SurfaceCache's mSpecAlbedoBuffer).
 CONST_BUFFER( JahSpecularAlbedoBuf, 0 )
 {

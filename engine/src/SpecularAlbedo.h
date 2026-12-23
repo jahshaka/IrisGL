@@ -38,14 +38,14 @@
 // v = i / 31, r = j / 31; hemispherical entry j at [ 2048 + 2 j ] (A-bar) and + 1 (B-bar), r = j / 31.
 // The GPU reads both through JahSpecularAlbedo_piece_all.any (the Photon jobs' constant buffer,
 // PhotonVoxelLighting, and the pixel's) and the ray tier's hit table (OgreRayQuery: the same floats, appended).
-#ifndef _PhotonSpecularAlbedo_H_
-#define _PhotonSpecularAlbedo_H_
+#ifndef _SpecularAlbedo_H_
+#define _SpecularAlbedo_H_
 
 #include <cstddef>
 
 namespace Ogre
 {
-    namespace PhotonSpecularAlbedo
+    namespace SpecularAlbedo
     {
         static constexpr size_t kGrid = 32u;
         static constexpr size_t kDirectionalFloats = kGrid * kGrid * 2u;
@@ -417,7 +417,7 @@ namespace Ogre
         };
         // clang-format on
         static_assert( sizeof( kTable ) == kFloats * sizeof( float ), "the table is the two grids" );
-    }  // namespace PhotonSpecularAlbedo
+    }  // namespace SpecularAlbedo
 }  // namespace Ogre
 
 #endif

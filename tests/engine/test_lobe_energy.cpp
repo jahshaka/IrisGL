@@ -1,7 +1,7 @@
 // engine.lobe_energy (MATERIAL-ENERGY-1 stages 1, 3a, 3b) - THE LOBE RETURNS NO MORE LIGHT THAN IT RECEIVES. CPU only: the
 // fork's shipped JahBrdf / JahSpecularAlbedo text COMPILED as C++ (irisgl/tests/support/glsl_as_cpp.h, through the engine's own
 // unwrap step) - the coupled diffuse lobe the pixel shades with (jahCoupledDiffuse on jahSpecularEs / jahSpecularEsBar) -
-// the table it reads #included (irisgl PhotonSpecularAlbedo.h); irisgl/tests/support/lobe_energy.h.
+// the table it reads #included (irisgl SpecularAlbedo.h); irisgl/tests/support/lobe_energy.h.
 //
 // THE QUANTITY. A surface lit by a uniform white sky of radiance 1 (the WHITE FURNACE) returns toward a view at cosine mu
 // its TOTAL DIRECTIONAL ALBEDO A( mu ) = int ( f_d + f_s ) mu_i dw_i. The specular part is Es( mu ) = kS ( F0 A + B ), the
@@ -199,8 +199,8 @@ int main()
 
     // ---- L1: the table against the converged instrument, gated at the header's derived bounds (P7)
     {
-        using Ogre::PhotonSpecularAlbedo::kErrA;
-        using Ogre::PhotonSpecularAlbedo::kErrB;
+        using Ogre::SpecularAlbedo::kErrA;
+        using Ogre::SpecularAlbedo::kErrB;
         // THE INSTRUMENT FIRST: its move between kRowTol and kRowTol / 100 where it works hardest (grazing, polished, F0 1)
         double refMove = 0.0;
         for (double r : { 0.0, 0.05, 0.1, 0.25, 0.5, 1.0 })

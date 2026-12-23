@@ -1,6 +1,6 @@
-// spec_albedo_table (MATERIAL-ENERGY-1 stage 3a; a TOOL, no row) - THE GENERATOR of irisgl's PhotonSpecularAlbedo.h, the
+// spec_albedo_table (MATERIAL-ENERGY-1 stage 3a; a TOOL, no row) - THE GENERATOR of irisgl's SpecularAlbedo.h, the
 // specular lobe's albedo table every reader of the lobe's integral takes (the pixel's environment term, the Photon jobs,
-// the ray hit, the card relight, Atom). Run by hand:   spec_albedo_table <out PhotonSpecularAlbedo.h>
+// the ray hit, the card relight, Atom). Run by hand:   spec_albedo_table <out SpecularAlbedo.h>
 //
 // WHAT IT MAKES TRUE BY CONSTRUCTION (the lead's P1 and P7):
 //  1 THE NODES ARE THE INTEGRAL: entry ( i, j ) = A, B at v = i / 31, r = j / 31 by the converged instrument
@@ -57,7 +57,7 @@ void readTable(const std::vector<float> &t, double v, double r, double &A, doubl
 int main(int argc, char **argv)
 {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: spec_albedo_table <out PhotonSpecularAlbedo.h>\n");
+        std::fprintf(stderr, "usage: spec_albedo_table <out SpecularAlbedo.h>\n");
         return 2;
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -162,14 +162,14 @@ int main(int argc, char **argv)
         "// v = i / 31, r = j / 31; hemispherical entry j at [ 2048 + 2 j ] (A-bar) and + 1 (B-bar), r = j / 31.\n"
         "// The GPU reads both through JahSpecularAlbedo_piece_all.any (the Photon jobs' constant buffer,\n"
         "// PhotonVoxelLighting, and the pixel's) and the ray tier's hit table (OgreRayQuery: the same floats, appended).\n"
-        "#ifndef _PhotonSpecularAlbedo_H_\n"
-        "#define _PhotonSpecularAlbedo_H_\n"
+        "#ifndef _SpecularAlbedo_H_\n"
+        "#define _SpecularAlbedo_H_\n"
         "\n"
         "#include <cstddef>\n"
         "\n"
         "namespace Ogre\n"
         "{\n"
-        "    namespace PhotonSpecularAlbedo\n"
+        "    namespace SpecularAlbedo\n"
         "    {\n"
         "        static constexpr size_t kGrid = 32u;\n"
         "        static constexpr size_t kDirectionalFloats = kGrid * kGrid * 2u;\n"
@@ -197,7 +197,7 @@ int main(int argc, char **argv)
         "        };\n"
         "        // clang-format on\n"
         "        static_assert( sizeof( kTable ) == kFloats * sizeof( float ), \"the table is the two grids\" );\n"
-        "    }  // namespace PhotonSpecularAlbedo\n"
+        "    }  // namespace SpecularAlbedo\n"
         "}  // namespace Ogre\n"
         "\n"
         "#endif\n");

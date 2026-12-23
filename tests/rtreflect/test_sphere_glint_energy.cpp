@@ -15,7 +15,7 @@
 // THE LAWS, per channel, on F0 0.04 (a dielectric) and 1 (a metal), w 1, roughness 0.05 / 0.2, cos 0.6 / 0.9 / 1,
 // R / d 0.01 / 0.04 / 0.1 / 0.3:
 //   (1) THE LAMP's FURNACE: | Phi_shipped / E - Es( mu, alpha ) | <= ( F0 kErrA + w kErrB ) ( 1 + norm ) - the table's
-//       derived read error (irisgl PhotonSpecularAlbedo.h, per band of v) on norm's numerator and denominator;
+//       derived read error (irisgl SpecularAlbedo.h, per band of v) on norm's numerator and denominator;
 //   (2) THE SPHERE: | Phi_shipped - Phi_exact | / E <= 1 % (the furnace's unit: of what the lamp delivers). Phi_exact -
 //       E Es( mu ) is second order in s (Es's curvature over the cone): on this grid at most 0.1 % of E but on a smooth
 //       dielectric at R / d 0.3, where it is 0.8 % of E at cos 0.6 - there the residual is PRINTED, not gated: the same
@@ -51,7 +51,7 @@ ggxalbedo::AB lobeAB(double v, double a)
     double err = 0.0;
     return ggxalbedo::directional(v, std::sqrt(a), kTol, err);
 }
-// the table's band of v (PhotonSpecularAlbedo.h's kErrA / kErrB rows)
+// the table's band of v (SpecularAlbedo.h's kErrA / kErrB rows)
 int band(double v) { return v < 1.0 / 31.0 ? 0 : (v < 0.2 ? 1 : 2); }
 
 // THE CONTROL's T: the integral over V of D Vis (F = 1) for a light at cosine mu, NO view cosine - by the GGX's own CDF
@@ -129,7 +129,7 @@ int main()
                     const double shipped = norm * esWide;
                     const double exact = (f0 * aSum + w * bSum) / cosSum;
                     const int b = band(mu);
-                    const double bar = (f0 * Ogre::PhotonSpecularAlbedo::kErrA[b] + w * Ogre::PhotonSpecularAlbedo::kErrB[b]) *
+                    const double bar = (f0 * Ogre::SpecularAlbedo::kErrA[b] + w * Ogre::SpecularAlbedo::kErrB[b]) *
                                        (1.0 + norm);
                     worstFurnace = std::max(worstFurnace, std::fabs(shipped - esPoint) / bar);
                     CHECK_MSG(std::fabs(shipped - esPoint) <= bar, "(1) THE LAMP's FURNACE: F0 %.2f r %.2f cos %.1f R/d %.2f - "

@@ -37,7 +37,7 @@ struct Answer
 	vec4 b;
 };
 layout( std430, set = 0, binding = 1 ) writeonly buffer AnswerBuf { Answer answers[]; };
-// (the count, then THE STORE'S TABLE: PhotonSpecularAlbedo::kTable's floats - the host's, as every card read takes them)
+// (the count, then THE STORE'S TABLE: SpecularAlbedo::kTable's floats - the host's, as every card read takes them)
 layout( std430, set = 0, binding = 2 ) readonly buffer CountBuf
 {
 	uint questionCount;

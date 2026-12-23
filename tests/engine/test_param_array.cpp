@@ -1,6 +1,6 @@
 // engine.param_array (NONDET-1 D2) - AN ARRAY PARAMETER OF OURS LONGER THAN 16 ELEMENTS REACHES ITS SHADER WHOLE
-// (irisgl/engine/src/photon/voxel/PhotonParamArray.h, the one door for it). A real Ogre ShaderParams::Param, no device.
-// LAW: PhotonParamArray::set( param, 64 values ) leaves the parameter holding all 64 (256 bytes, the values themselves,
+// (irisgl/engine/src/ParamArray.h, the one door for it). A real Ogre ShaderParams::Param, no device.
+// LAW: ParamArray::set( param, 64 values ) leaves the parameter holding all 64 (256 bytes, the values themselves,
 // through setManualValueEx onto the block's own storage); the block copies, so the caller's array may die; more values
 // than the block holds are REFUSED, never cut. RED before: the calls were setManualValue, which keeps 64 bytes and drops
 // the rest silently (OgreShaderParams.cpp:250) - shown below on the same Param, the negative control.
@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
-#include "photon/voxel/PhotonParamArray.h"
+#include "ParamArray.h"
 
 static int gFail = 0;
 static void check(bool ok, const char *what) { std::printf("%s: %s\n", ok ? "ok" : "FAIL", what); if (!ok) ++gFail; }
@@ -18,7 +18,7 @@ int main()
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     Ogre::ShaderParams::Param param;
     param.name = "injectBoxLo";
-    Ogre::PhotonParamArray<Ogre::uint32, 64u> block;
+    Ogre::ParamArray<Ogre::uint32, 64u> block;
     {
         std::vector<Ogre::uint32> values(64u);   // (dies before the reads below: the block copied it)
         for (Ogre::uint32 i = 0; i < 64u; ++i) values[i] = 1000u + i;

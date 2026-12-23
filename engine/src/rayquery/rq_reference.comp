@@ -91,7 +91,7 @@ layout( std430, set = 0, binding = 3 ) readonly buffer LightRows { vec4 lightRow
 // the raster's geometry: the slot's near row and the GPU scene's rows (jah_geom_rows.glsl's GeometryRow, three uvec4)
 layout( std430, set = 0, binding = 4 ) readonly buffer GeomRowOfSlot { uint geomRowOfSlot[]; };
 layout( std430, set = 0, binding = 5 ) readonly buffer GeomRows { uvec4 geomRows[]; };
-// JahSpecularAlbedo's table (PhotonSpecularAlbedo::kTable's floats, the host's)
+// JahSpecularAlbedo's table (SpecularAlbedo::kTable's floats, the host's)
 layout( std430, set = 0, binding = 6 ) readonly buffer EsTable { float esTable[]; };
 layout( set = 0, binding = 7 ) uniform Params
 {

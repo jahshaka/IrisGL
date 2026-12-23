@@ -3,7 +3,7 @@
 //
 // THIS ROW RUNS THE SHIPPED TEXT ON THE GPU (Engine::giLaw(GiLaw::Lobe): rq_lobe_law.comp compiles the fork's JahBrdf and
 // JahSpecularAlbedo as the build unwraps them for every ray job - jah_fork_brdf.glsl, jah_spec_albedo.glsl - and the
-// card's read, jah_card_view.glsl, on the shipped table PhotonSpecularAlbedo::kTable) and holds it against the SAME fork
+// card's read, jah_card_view.glsl, on the shipped table SpecularAlbedo::kTable) and holds it against the SAME fork
 // text compiled as C++ (irisgl/tests/support/lobe_energy.h, engine.lobe_energy's mirror, on the same table). THE LAWS:
 //   (1) PARITY: the GPU's coupled lobe g = a b / c, a = 1 - Es( mu_l ), b = 1 - Es( mu_v ), c = 1 - Es-bar, equals the
 //       mirror's per channel within FLOAT ROUNDING, propagated: both evaluate the same text in float. Each Es is a

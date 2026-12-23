@@ -1,4 +1,4 @@
-// THE SPECULAR LOBE'S ALBEDO TABLE ON THE GPU (PHOTON-3 stage 1): PhotonSpecularAlbedo.h's 2,112
+// THE SPECULAR LOBE'S ALBEDO TABLE ON THE GPU (PHOTON-3 stage 1): SpecularAlbedo.h's 2,112
 // floats (8,448 B, 528 float4s) in ONE immutable constant buffer for the whole process, read by
 // every shader that evaluates the lobe's integral through JahSpecularAlbedo (the fork's
 // Hlms/Pbs/Any/JahSpecularAlbedo_piece_all.any):
@@ -16,15 +16,15 @@
 // upload is a copy the device queue records, never inside a render pass) and destroyed by
 // releaseConstBuffer at its teardown, before Root. A different VaoManager than the one that
 // made it (only a missed release could leave one) releases the old buffer first.
-#ifndef JAH_PHOTON_SPECULAR_ALBEDO_BUFFER_H
-#define JAH_PHOTON_SPECULAR_ALBEDO_BUFFER_H
+#ifndef JAH_SPECULAR_ALBEDO_BUFFER_H
+#define JAH_SPECULAR_ALBEDO_BUFFER_H
 
 namespace Ogre
 {
     class ConstBufferPacked;
     class VaoManager;
 
-    namespace PhotonSpecularAlbedo
+    namespace SpecularAlbedo
     {
         /// The one buffer, created on the first call with `vaoManager` (render thread only).
         ConstBufferPacked *constBuffer( VaoManager *vaoManager );
@@ -32,7 +32,7 @@ namespace Ogre
         ConstBufferPacked *constBufferIfCreated();
         /// Destroys it - the engine's teardown, before the render system dies.
         void releaseConstBuffer();
-    }  // namespace PhotonSpecularAlbedo
+    }  // namespace SpecularAlbedo
 }  // namespace Ogre
 
 #endif

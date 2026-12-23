@@ -25,7 +25,7 @@
 #include "HlmsAtom.h"
 #include "Atmosphere.h"
 #include "photon/voxel/PhotonPassBinding.h"
-#include "photon/voxel/PhotonSpecularAlbedoBuffer.h"
+#include "SpecularAlbedoBuffer.h"
 #include "photon/voxel/PhotonIrradianceField.h"
 #include "photon/voxel/PhotonVoxelLighting.h"
 #include <CommandBuffer/OgreCbShaderBuffer.h>
@@ -325,7 +325,7 @@ void FogHlmsListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer *comm
     // engine's one immutable buffer, bound whole on every Hlms-type switch (HlmsPbs's own
     // pass buffers are re-bound at the same moment).
     if (pb.specAlbedoSlot > 0) {
-        if (Ogre::ConstBufferPacked *table = Ogre::PhotonSpecularAlbedo::constBufferIfCreated())
+        if (Ogre::ConstBufferPacked *table = Ogre::SpecularAlbedo::constBufferIfCreated())
             *commandBuffer->addCommand<Ogre::CbShaderBuffer>() =
                 Ogre::CbShaderBuffer(Ogre::PixelShader, Ogre::uint16(pb.specAlbedoSlot), table, 0, 0);
     }
@@ -446,7 +446,7 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     // The property, the root layout (setupRootLayout) and the binding (hlmsTypeChanged) read
     // this one number. The buffer exists from the engine's start (OgreEngine).
     pb.specAlbedoSlot = -1;
-    if (hlms && !casterPass && Ogre::PhotonSpecularAlbedo::constBufferIfCreated()) {
+    if (hlms && !casterPass && Ogre::SpecularAlbedo::constBufferIfCreated()) {
         const Ogre::int32 numPass =
             hlms->_getProperty(Ogre::Hlms::kNoTid, Ogre::IdString("num_pass_const_buffers"));
         pb.specAlbedoSlot = int(numPass) + 1;

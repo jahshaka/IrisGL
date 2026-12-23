@@ -1054,7 +1054,7 @@ int main(int argc, char **argv)
     // its B at most bandCodes(a' + d) (B rises with r). d, derived: the voxel's albedo rounds DOWN onto the merge's grid
     // (Voxelizer_piece_cs.any, THE LOBES ROUND DOWN), then the RGBA16_UNORM store rounds to nearest, up by at most
     // 0.5 / 65535 = 7.63e-6, re-emitted x (1 - Es-bar) <= 7.63e-6; the shader's Es-bar is the table's
-    // (PhotonSpecularAlbedo.h, r = 1: 0.0190222) against the fixture's quadrature (0.0190136), above it by 8.61e-6, which
+    // (SpecularAlbedo.h, r = 1: 0.0190222) against the fixture's quadrature (0.0190136), above it by 8.61e-6, which
     // moves a' by that x (1 - rho) = 8.6e-7: d = 8.5e-6 (~9e-4 codes of B at 0.902, dB/dr ~ 0.1 / (1 - r)^3 ~ 104). B's own
     // float rounding (a' a 32-bit float: ~1e-4 codes) is inside it. ITS CONTROL: a published band reads above B(0) - a
     // voxel that re-emits anything published its a' (the red-once arm deletes the publication: 0).

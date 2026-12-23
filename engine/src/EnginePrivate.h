@@ -3754,7 +3754,7 @@ private:
         const Ogre::HlmsSamplerblock *shadowTransmitDepthSampler = nullptr;
         Ogre::TextureGpu             *skyVis = nullptr;                 // PHOTON-7 10-4 R11 (the gather's sampler)
         /// PHOTON-3: the constant-buffer slot of the specular lobe's albedo table
-        /// (PhotonSpecularAlbedoBuffer.h) in this pass, -1 for a pass that declares none.
+        /// (SpecularAlbedoBuffer.h) in this pass, -1 for a pass that declares none.
         int                           specAlbedoSlot = -1;
     };
     static PassBinds sPass[Ogre::HLMS_MAX];                            // render thread only

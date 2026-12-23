@@ -93,10 +93,10 @@
 #include <string>
 
 #include "glsl_as_cpp.h"
-#include "photon/voxel/PhotonSpecularAlbedo.h"
+#include "SpecularAlbedo.h"
 
 // (the fork's JahSpecularAlbedo text reads the shipped table through it - (g)'s glint)
-#define JAH_SPEC_ALBEDO(k) (::Ogre::PhotonSpecularAlbedo::kTable[(k)])
+#define JAH_SPEC_ALBEDO(k) (::Ogre::SpecularAlbedo::kTable[(k)])
 namespace jahglsl {
 // THE INCLUDER's DECLARATIONS (what rq_reflect.comp's includes give the texts): the hit table's section of ONE target
 const uint kJahHitLightWords = 32u;   // (jah_rq_card_lights.glsl: the images' lamp read, the light table at word 64)

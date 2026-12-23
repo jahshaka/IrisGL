@@ -1,7 +1,7 @@
-// THE SPECULAR LOBE'S ALBEDO TABLE ON THE GPU (photon/voxel/PhotonSpecularAlbedoBuffer.h has the design).
-#include "photon/voxel/PhotonSpecularAlbedoBuffer.h"
+// THE SPECULAR LOBE'S ALBEDO TABLE ON THE GPU (SpecularAlbedoBuffer.h has the design).
+#include "SpecularAlbedoBuffer.h"
 
-#include "photon/voxel/PhotonSpecularAlbedo.h"
+#include "SpecularAlbedo.h"
 
 #include "Vao/OgreConstBufferPacked.h"
 #include "Vao/OgreVaoManager.h"
@@ -14,7 +14,7 @@ namespace Ogre
         ConstBufferPacked *gBuffer = nullptr;       // render thread only
     }  // namespace
 
-    namespace PhotonSpecularAlbedo
+    namespace SpecularAlbedo
     {
         ConstBufferPacked *constBuffer( VaoManager *vaoManager )
         {
@@ -43,5 +43,5 @@ namespace Ogre
             gBuffer = nullptr;
             gVaoManager = nullptr;
         }
-    }  // namespace PhotonSpecularAlbedo
+    }  // namespace SpecularAlbedo
 }  // namespace Ogre

@@ -21,7 +21,7 @@
 #include <OgreHlmsPbs.h>
 #include "photon/voxel/PhotonVoxelLighting.h"
 #include "photon/voxel/PhotonVoxelizerSourceBase.h"
-#include "photon/voxel/PhotonSpecularAlbedoBuffer.h"
+#include "SpecularAlbedoBuffer.h"
 #include <OgreDescriptorSetTexture.h>
 #include <OgreDescriptorSetUav.h>
 #include <OgreMesh2.h>
@@ -2904,10 +2904,10 @@ void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool
         }
     }
     mLightJob->_setUavBuffer(2u, bufSlot(mGiBuffer, Ogre::ResourceAccess::Read));
-    // ...and the lobe's integrals: the engine's one table (PhotonSpecularAlbedoBuffer.h), the
+    // ...and the lobe's integrals: the engine's one table (SpecularAlbedoBuffer.h), the
     // job's one constant buffer.
     mLightJob->setConstBuffer(
-        0u, Ogre::PhotonSpecularAlbedo::constBuffer(Ogre::Root::getSingleton().getRenderSystem()->getVaoManager()));
+        0u, Ogre::SpecularAlbedo::constBuffer(Ogre::Root::getSingleton().getRenderSystem()->getVaoManager()));
     mLightJob->setThreadsPerGroup(8u, 8u, 1u);
     // JAH_NOT_ESTIMATE( the card indirect's staleness: when to gather again ) covers Hlms/Jahshaka/JahCardIndirect_cs.glsl
     if (!mSensJob) mSensJob = hc->findComputeJobNoThrow("Jahshaka/CardSensitivity");

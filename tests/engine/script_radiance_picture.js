@@ -20,7 +20,7 @@
 //       At alpha 1 GGX's D is 1 / pi and, at v = 1, the height-correlated Smith visibility is 1 / (2 (mu + 1)) and
 //       V.H = sqrt((1 + mu) / 2), so (the azimuth giving 2 pi)
 //         Es(1, 1) = int_0^1 mu / (1 + mu) [F0 + (1 - F0) (1 - sqrt((1 + mu) / 2))^5] dmu    (kS 1; F0 1 gives 1 - ln 2)
-//       - the table's node (31, 31) is this integral (PhotonSpecularAlbedo.h: its nodes are the converged integral);
+//       - the table's node (31, 31) is this integral (SpecularAlbedo.h: its nodes are the converged integral);
 //   (5) no specular: envColourS gets nothing from the SH (AmbientLighting_piece_ps.any:77 writes envColourD only) and
 //       the scene has no probe, no sky, no planar.
 // SO L = albedo x A x (1 - Es(v, r)) / pi per channel. Es is computed HERE, by this script's own quadrature of (4) -
