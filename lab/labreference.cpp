@@ -368,6 +368,11 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
         if (cmd.region[2] > t.width || cmd.region[3] > t.height) return refused("compare: the region lies outside the take");
         std::memcpy(r, cmd.region, sizeof r);
     }
+    // THE NEW MODULE's RAYS (photon.module): a hit with no valid card gives no light, so its share is said with the laws
+    const GatherStatus g = ctx.scene->published().gi.gather;
+    if (g.photonHits)
+        std::printf("LAB REFERENCE the gather's rays: %u hit, %u of them no valid card (%.4f %%)\n", g.photonHits,
+                    g.photonHitsNoCard, 100.0 * double(g.photonHitsNoCard) / double(g.photonHits));
     // the LAW lines' name: the take's own (a stored take named by its path: its stem, ref.<scene>.<term>.<c>.*)
     return judge(std::filesystem::path(cmd.file).stem().string() + "." + cmd.term, t.width, t.height, r, t.batches, t.mean[k], t.se[k], t.even[k], t.pure, t.hits,
                  takes, t.key, liveKey, cmd.measure);

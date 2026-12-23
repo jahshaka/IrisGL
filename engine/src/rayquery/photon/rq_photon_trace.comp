@@ -1,0 +1,132 @@
+#version 460
+// JAH_ESTIMATE( pixel.diffuse, photon_probes ) the new gather's rays
+// rq_photon_trace.comp - THE NEW GATHER's RAYS: one workgroup a probe, one ray a direction of its equal-area map, jittered
+// inside its texel. A ray returns the radiance that arrives along it: the hit card's (jah_photon_hit.glsl), the sky's on
+// a miss. A HIT WITH NO VALID CARD RETURNS NO LIGHT AND IS COUNTED; its re-shading is the far cache's piece.
+// The texel holds the radiance and the distance travelled (-1: no ray, the direction is under the surface).
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_gather.glsl"
+#include "jah_ray_origin.glsl"
+#include "jah_half_round.glsl"
+
+layout( set = 0, binding = 0 ) uniform JahTlas tlas;
+layout( std430, set = 0, binding = 2 ) readonly buffer Probes { PhotonProbe probes[]; };
+layout( rgba16f, set = 0, binding = 3 ) uniform writeonly image2D probeAtlas;
+layout( set = 0, binding = 4 ) uniform samplerCube skyCube;
+#define JAH_ENV_CUBE_ON JAH_SKY_ON
+#define JAH_ENV_SAMPLE( d, l ) textureLod( skyCube, d, l ).xyz
+#define JAH_ENV_MIPS float( textureQueryLevels( skyCube ) )
+#define JAH_ENV_SH_C0 JAH_SKY_COLOUR
+#define JAH_ENV_SH_C1 vec3( 0.0 )
+#define JAH_ENV_SH_C2 vec3( 0.0 )
+#define JAH_ENV_SH_C3 vec3( 0.0 )
+#define JAH_ENV_SH_C4 vec3( 0.0 )
+#define JAH_ENV_SH_C5 vec3( 0.0 )
+#define JAH_ENV_SH_C6 vec3( 0.0 )
+#define JAH_ENV_SH_C7 vec3( 0.0 )
+#define JAH_ENV_SH_C8 vec3( 0.0 )
+#include "jah_environment.glsl"
+#define JAH_CARD_BINDING_BASE 5
+#define JAH_CARD_VIEW_BINDING_BASE 9
+#include "jah_rq_card_bindings.glsl"
+#define JAH_CARD_DEMAND 1
+#include "jah_rq_card_lights.glsl"
+#include "jah_rq_card.glsl"
+#include "photon/include/jah_photon_hit.glsl"
+layout( std430, set = 0, binding = 16 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };
+layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahGeomRows[]; };
+#define JAH_GEOM_ROW_OF( slot ) jahGeomRowOfSlot[slot]
+#define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
+#include "jah_rq_geom.glsl"
+#include "jah_rq_alpha.glsl"
+/// The frame's rays: traced, that hit, that hit no valid card, that left to the sky.
+layout( std430, set = 0, binding = 36 ) buffer Count { uint traced; uint hits; uint noCard; uint sky; } count;
+
+vec4 jahCardLobe( float v, float r )
+{
+	vec4 ab = vec4( 0.0 );
+	const uvec2 t = JAH_HIT_TABLE;
+	if( ( t.x | t.y ) != 0u )
+	{
+		jahSpecularAlbedo( v, r, ab.x, ab.y );
+		jahSpecularAlbedoHemi( r, ab.z, ab.w );
+	}
+	return ab;
+}
+
+void main()
+{
+	const ivec2 cell = ivec2( gl_WorkGroupID.xy );
+	const int eye = int( gl_WorkGroupID.z );
+	const ivec2 texel = ivec2( gl_LocalInvocationID.xy );
+	const uint index = photonProbeIndex( cell, eye );
+	const PhotonProbe probe = probes[index];
+	const uint lane = gl_LocalInvocationIndex;
+	const vec3 dir = photonDirOf( ( vec2( texel ) + photonSample( index * 64u + lane + 0x51ed270bu, uint( pv.grid.z ) ) ) /
+								  float( kProbeSide ) );
+	vec4 answer = vec4( 0.0, 0.0, 0.0, -1.0 );
+	if( probe.posW.w > 0.5 && dot( dir, probe.geomW.xyz ) > 0.0 )
+	{
+		const PhotonEye e = photonEye( eye );
+		const vec3 P = probe.posW.xyz;
+		const float carried = max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 );
+		const vec3 origin = jahViewRayOrigin( P, probe.geomW.xyz, carried, probe.geomW.w,
+											  JahViewDrawn( pv.proj.w, e.pos.xyz, e.rayDown.xyz, pv.size.y, e.pos.w > 0.5 ) );
+		// THE TRACE TEXEL's OWN IMAGE: the cone of its solid angle, 4 pi / 64 (a sky read's footprint)
+		const float spread = sqrt( kFourPi / float( kProbeSide * kProbeSide ) / 3.14159265 );
+		bool cut = false;
+		vec3 light = vec3( 0.0 );
+		float at = -1.0;
+		JahRq rq;
+		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, dir, pv.reach.x );
+		JAH_RQ_PROCEED( rq, cut )
+		atomicAdd( count.traced, 1u );
+		if( !cut && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE )
+		{
+			at = jahRqT( rq, true );
+			const uint slot = uint( jahRqCustomIndex( rq, true ) );
+			vec3 facing;
+			jahHitGeometricNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
+								   jahRqObjectToWorld( rq, true ), dir, facing );
+			bool ok;
+			light = photonCardRadiance( slot, origin + dir * at, facing, -dir, ok );
+			atomicAdd( count.hits, 1u );
+			if( !ok )
+				atomicAdd( count.noCard, 1u );
+		}
+		else
+		{
+			// past the near query's end the far copies stand in: geometry with no card of its own
+			bool far = false;
+			if( !cut && pv.reach.z > pv.reach.x )
+			{
+				JahRq rf;
+				JAH_RQ_INIT( rf, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, pv.reach.y, dir, pv.reach.z );
+				JAH_RQ_PROCEED( rf, cut )
+				far = !cut && jahRqType( rf, true ) == JAH_RQ_HIT_TRIANGLE;
+				if( far )
+					at = jahRqT( rf, true );
+			}
+			if( far || cut )
+			{
+				at = far ? at : pv.reach.x;
+				atomicAdd( count.hits, 1u );
+				atomicAdd( count.noCard, 1u );
+			}
+			else
+			{
+				light = jahEnvCone( dir, spread );
+				at = max( pv.reach.x, pv.reach.z );
+				atomicAdd( count.sky, 1u );
+			}
+		}
+		answer = vec4( finite3( light ) ? clamp( light, vec3( 0.0 ), vec3( kMaxRadiance ) ) : vec3( 0.0 ), at );
+	}
+	imageStore( probeAtlas, photonAtlasCorner( cell, eye ) + texel, jahRoundHalf( answer ) );
+}

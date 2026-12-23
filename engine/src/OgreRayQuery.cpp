@@ -132,6 +132,7 @@
 // the TLAS) and the one that is friends with the scene it reads.
 #include "HlmsAtom.h"
 #include "ScreenProbeGather.h"
+#include "photon/gather/PhotonGather.h"
 #include "SkinCache.h"
 #include "SurfaceCache.h"
 #include "VkDescriptorPools.h"
@@ -1847,6 +1848,7 @@ public:
 private:
     /// Made on the first frame a scene gathers, destroyed by close().
     ScreenProbeGather *mGather = nullptr;
+    PhotonGather *mPhotonGather = nullptr;   ///< the new module's, made at the first frame of a scene under photon.module
 
     // ---- HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1, RY-R3) ----------------
     // One more compute dispatch on the same frame command buffer and the same
@@ -3507,6 +3509,7 @@ void RayQueryTier::close() {
     for (Retired &r : mRetireBin)
         if (r.set && r.setPool) { vkFreeDescriptorSets(mVk, r.setPool, 1, &r.set); r.set = VK_NULL_HANDLE; }
     if (mGather) { mGather->close(); delete mGather; mGather = nullptr; }
+    if (mPhotonGather) { mPhotonGather->close(); delete mPhotonGather; mPhotonGather = nullptr; }
     // (`mDummyArray` — SURFACE-CACHE-0's 1x1x6 stand-in for the card spike's
     // five bindings — went with the spike at SURFACE-CACHE-1b; nothing in the
     // gather or the reflect job binds a 2D ARRAY.)
@@ -3771,6 +3774,7 @@ void RayQueryTier::forgetScene(OgreScene *scene) {
     for (Ahead &a : mAhead)
         a.refusedBy.erase(std::remove(a.refusedBy.begin(), a.refusedBy.end(), scene->historyId()), a.refusedBy.end());
     if (mGather) mGather->forgetScene(scene);
+    if (mPhotonGather) mPhotonGather->forgetScene(scene);
     forgetCardMovers(scene);
     forgetCardGather(scene);
     forgetVoxelSides(scene);
@@ -10864,12 +10868,18 @@ void RayQueryTier::releaseGatherBinding(const ReflectPassListener *key) {
 
 void RayQueryTier::forgetGather(const ReflectPassListener *key) {
     if (mGather) mGather->forget(key, key && key->mFoldsOnForget);
+    if (mPhotonGather) mPhotonGather->forget(key);
     releaseGatherBinding(key);   // (P3: an ahead registration of the view's goes with it)
     mRoutesOwed.erase(key);
 }
 
 void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) const {
     if (mGather) mGather->statsInto(scene, scene->gatherRestartKey(), out);
+    if (mPhotonGather) {
+        const PhotonGather::Rays r = mPhotonGather->rays(scene);
+        out.photonHits = r.hits;
+        out.photonHitsNoCard = r.noCard;
+    }
 }
 
 /// THE CARDS' VIEW READERS' REST DEMAND COMPLETE (PHOTON-7 stage 10, R3 (b), the lead's ruling): every reader of the
@@ -11164,6 +11174,12 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         noteRouteOwed(key, kAheadGather);   // (P3: its ahead registrations and its request-only hit decode)
         return;
     }
+    // THE NEW MODULE's PROBES AND RAYS (photon.module). Its output is not built yet: the old gather's picture stands.
+    if (scene->photonModule().on()) {
+        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
+        mPhotonGather->record(key, in);
+    } else if (mPhotonGather)
+        mPhotonGather->forget(key);
     if (!mGather) mGather = new ScreenProbeGather(*this);
     if (mAhead[kAheadGather].started && !mAhead[kAheadGather].ok) mGather->notePipelinesFailed(mAhead[kAheadGather].err);
     mGather->record(key, in);

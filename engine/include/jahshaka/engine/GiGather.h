@@ -61,6 +61,9 @@ struct GatherStatus {
     /// of this scene carries the prepass the probes read their surface from.
     bool running = false;
     unsigned stride = 0u, octRes = 0u, raysPerProbe = 0u;
+    /// THE NEW MODULE's RAYS (the arm photon.module; 0 with it off): the last finished frame's rays that hit, and those of
+    /// them that met no valid card and so returned no light.
+    unsigned photonHits = 0u, photonHitsNoCard = 0u;
     /// The uniform grid, in probes.
     unsigned probesX = 0u, probesY = 0u, probes = 0u;
     /// ...and the adaptive probes the last frame appended, against its cap.

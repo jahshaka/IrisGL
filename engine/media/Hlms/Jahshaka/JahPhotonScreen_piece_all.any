@@ -1,0 +1,20 @@
+// THE NEW GATHER's SCREEN INPUTS (photon/gather/PhotonGather.cpp's jobs): the prepass' normals (slot 0) and depth (slot 1), a
+// layer an eye where the target is a two-eye one, and the geometric normal over them. After JahPhotonGather.
+@piece( JahPhotonScreen )
+@property( texture0_texture_type == TextureTypes_Type2DArray )
+	vulkan_layout( ogre_t0 ) uniform texture2DArray gBufNormals;
+	vulkan_layout( ogre_t1 ) uniform texture2DArray sceneDepth;
+	#define jahPhotonNormals( q, e ) texelFetch( gBufNormals, ivec3( ( q ), ( e ) ), 0 ).xyz
+	#define jahPhotonDepth( q, e ) texelFetch( sceneDepth, ivec3( ( q ), ( e ) ), 0 ).x
+@else
+	vulkan_layout( ogre_t0 ) uniform texture2D gBufNormals;
+	vulkan_layout( ogre_t1 ) uniform texture2D sceneDepth;
+	#define jahPhotonNormals( q, e ) texelFetch( gBufNormals, ( q ), 0 ).xyz
+	#define jahPhotonDepth( q, e ) texelFetch( sceneDepth, ( q ), 0 ).x
+@end
+int gnEye = 0;
+#define JAH_GN_RAW( q ) jahPhotonDepth( q, gnEye )
+#define JAH_GN_WORLD( q, raw ) photonWorldAt( photonEye( gnEye ), ( vec2( q ) + 0.5 ) / pv.size.xy, \
+											  photonViewDistance( photonEye( gnEye ), raw ) )
+@insertpiece( JahPhotonSurface )
+@end

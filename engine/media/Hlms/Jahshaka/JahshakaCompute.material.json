@@ -249,6 +249,18 @@
 			"uav_units" : 1
 		},
 
+		"Jahshaka/PhotonPlace" :
+		{
+			"threads_per_group" : [8, 8, 1],
+			"thread_groups" : [1, 1, 1],
+			"source" : "JahPhotonPlace_cs",
+			"pieces" : ["CrossPlatformSettings_piece_all", "JahPhotonGather_piece_all.any", "JahPhotonSurface_piece_all.any", "JahPhotonScreen_piece_all.any"],
+			"inform_shader_of_texture_size" : false,
+			"inform_shader_of_texture_data_change" : true,
+			"textures" : [ {}, {} ],
+			"uav_units" : 2
+		},
+
 		"Jahshaka/HdrMeterBuild" :
 		{
 			"threads_per_group" : [8, 8, 1],

@@ -49,6 +49,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVoxelReaderParity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonModule.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/PhotonGather.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonGi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuCull.cpp
@@ -98,7 +99,7 @@ set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
 # source.script_build_id B4 holds it: every file the id's sources include, transitively, is an input.
 file(GLOB JAHSHAKA_ENGINE_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/*.h
-     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h)
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/*.h)
 list(SORT JAHSHAKA_ENGINE_PRIVATE_HEADERS)
 # THE ENGINE'S SCRIPT HOST (SCRIPT-IN-ENGINE-1; include/jahshaka/engine/Script.h): the value and the registry, the host,
 # and the ONE file that names the JavaScript engine (js_quickjs.cpp: source.script_neutral). ITS OWN ARCHIVE,
@@ -419,6 +420,22 @@ if(JAH_RAY_QUERY_OK)
     # rebuilt nothing on an edit and voided a negative control); DEPENDS keeps the source and the GENERATED inputs,
     # which a first build must order.
     set(JAH_RQ_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include")
+    # THE NEW PHOTON's JOBS (src/rayquery/photon; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md): "<job>;<symbol>"
+    foreach(_jah_photon "trace;krq_photonTraceSpv")
+        list(GET _jah_photon 0 _jah_photon_job)
+        list(GET _jah_photon 1 _jah_photon_var)
+        set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
+        set(_jah_photon_src "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/rq_photon_${_jah_photon_job}.comp")
+        add_custom_command(
+            OUTPUT "${_jah_photon_out}"
+            COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${_jah_photon_out}.d" --target-env spirv1.4 -S comp -x
+                    "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery" "-I${JAH_RQ_INCLUDE}" "-I${JAH_RQ_GEN_DIR}"
+                    --vn ${_jah_photon_var} -o "${_jah_photon_out}" "${_jah_photon_src}"
+            DEPENDS "${_jah_photon_src}" "${JAH_RQ_FORK_BRDF}" "${JAH_RQ_SPEC_ALBEDO}"
+            DEPFILE "${_jah_photon_out}.d"
+            COMMENT "Compiling the new gather's ${_jah_photon_job} job at SPIR-V 1.4"
+            VERBATIM)
+    endforeach()
     add_custom_command(
         OUTPUT "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h.d" --target-env spirv1.4 -S comp -x
@@ -721,6 +738,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_bindless_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_trace_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"
@@ -1144,6 +1162,8 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_params.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_strata.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_reproject.glsl"
+                             "${JAH_VOXEL_READER_INCLUDE}/jah_geometric_normal.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_law.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_half_round.glsl"
@@ -1213,6 +1233,18 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN5=${JAH_VOXEL_READER_INCLUDE}/jah_ray_origin.glsl
             -DIN6=${JAH_VOXEL_READER_INCLUDE}/jah_lamp_ray.glsl
             -DIN7=${JAH_VOXEL_READER_INCLUDE}/jah_oct_dir.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    # THE NEW GATHER's JOBS WITH NO RAYS (photon/gather/PhotonGather.cpp): the parameter block and the probe's record the
+    # trace reads too, and the prepass surface's two laws; their includes stripped (concatenated in their order)
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonGather -DSTRIP_INCLUDES=1
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonGather_piece_all.any
+            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl
+            -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any
+            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_geometric_normal.glsl
+            -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_ray_origin.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     # THE ONE DIFFUSE CONE INTEGRATOR (PHOTON-CARDS-2): the cone frame, the cone
     # sets, the start bias and the escape weight - read by the pixel shader's
