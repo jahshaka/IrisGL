@@ -282,7 +282,7 @@
 			"inform_shader_of_texture_size" : false,
 			"inform_shader_of_texture_data_change" : true,
 			"textures" : [ {}, {}, {}, {} ],
-			"uav_units" : 7
+			"uav_units" : 8
 		},
 
 		"Jahshaka/HdrMeterBuild" :

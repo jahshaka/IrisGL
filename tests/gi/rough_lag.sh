@@ -124,16 +124,15 @@
 #   roughness: it holds only when the lobe's history is TRANSPORTED to this pixel's normal and roughness (the word's normal
 #   and widened byte, rq_probe_integrate.comp). RED on the R8 key alone (k14 2.71 %, spikes/rlh1-s4/MEASURE-R8.md).
 #   One row (walk ~11 s + the law ~15 s), on the same functions as the session (its own walk and work dirs).
-# THE STARTS (RLH1-S4, the lead's ruling 15: VR first - the restart storm, 109,251 a frame, was the stage's worst defect):
-#   gi.walk_rough.nm_starts `rough_lag.sh <jahlab> <work dir> starts`: ONE session on photon-rough-nm - the walk, then its
-#   CONTROL in the same session (`material rough-<r> normalmap off` on the four strips, the same walk) - each walk's
-#   own-surface restarts a frame read from the stillness record's own_restarts (GatherStatus::ownSurfaceRestarts, the
-#   integrate's counter word 5). THE BAR, derived: the restarts a walk legitimately makes are the geometry's - the seams
-#   and the disocclusions the own-surface test meets - and a normal map changes no geometry (no depth, no edge), so the
-#   normal-mapped walk's mean a moving frame is the control's in expectation; the bar is the control's ORDER, twice its
-#   mean (a factor, not a spread: the frame-to-frame count is not Poisson - one edge's pixels restart together), against
-#   which the storm read ~2,700 x. A control that counts nothing fails (the counter must read). Red once with the old key
-#   (the word's byte from the widened alpha): spikes/rlh1-s4/red-once/gi.walk_rough.nm_starts.txt.
+# THE STARTS (RLH1-S4, the lead's ruling 15; RE-STATED on the new gather, the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section
+#   4, P1): gi.walk_rough.nm_starts `rough_lag.sh <jahlab> <work dir> starts`: ONE session on photon-rough-nm with
+#   photon.module at 1 - a 2 m strafe past the strips, then its CONTROL in the same session (`material rough-<r> normalmap
+#   off` on the four strips, the same strafe) - each walk's restarts a frame read from the stillness record's own_restarts
+#   (the surface pixels no texel of last frame lay on the plane of: JahPhotonIntegrate_cs's count, a function of the depth
+#   and the cameras alone). THE LAW, exact: a normal map changes no geometry (no depth, no edge), so on every moving frame
+#   the two walks restart THE SAME NUMBER of pixels. A strafe, because its leading border uncovers new surface each frame:
+#   a control that counts nothing fails (the counter must read). RED with a history refused where the shaded normal leaves the plane:
+#   spikes/photon-rewrite/red-once/gi.walk_rough.nm_starts.log (the lead repo's).
 set -u
 ENV_NAME=photon-rough
 if [ "${1:-}" = --env ]; then ENV_NAME=${2:?the env}; shift 2; fi
@@ -327,12 +326,12 @@ LAB=${1:?jahlab}; WALK=${2:?the walk dir}; PART=${3:?session, nm or starts}
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 if [ "$PART" = starts ]; then   # gi.walk_rough.nm_starts (the header): one session, the normal-mapped walk, then its control
     WD=$WALK; rm -rf "$WD"; mkdir -p "$WD"
-    S=0,1.6,2.4; T=0,0,-3; E=0,1.6,0.4
+    S=-1,1.6,1.4; T=-1,0,-4; E=1,1.6,1.4; F=1,0,-4
     {
-        printf 'arm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store\n'
-        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$T"
+        printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store\n'
+        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$F"
         for s in 45 55 65 75; do printf 'material rough-%s normalmap off\n' "$s"; done
-        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$T"
+        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$F"
     } > "$WD/starts.lab"
     "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-rough-nm --tier epic \
         --script "$WD/starts.lab" > "$WD/starts.log" 2>&1
@@ -351,15 +350,15 @@ nm, ctl = starts(sys.argv[1]), starts(sys.argv[2])
 if len(nm) < 30 or len(ctl) < 30:
     print('FAIL: a walk recorded %d / %d moving frames (60 each)' % (len(nm), len(ctl))); sys.exit(1)
 mn, mc = sum(nm) / len(nm), sum(ctl) / len(ctl)
-bar = 2.0 * mc
-print('LAW nm_starts.mean %.1f <= %.1f (2 x the control %.1f; %d / %d moving frames; max %d / %d)'
-      % (mn, bar, mc, len(nm), len(ctl), max(nm), max(ctl)))
+off = [i for i, (a, b) in enumerate(zip(nm, ctl)) if a != b]
+print('LAW nm_starts.frames_apart %d == 0 (of %d / %d moving frames; %.1f restarts a frame, the control %.1f, max %d / %d)'
+      % (len(off), len(nm), len(ctl), mn, mc, max(nm), max(ctl)))
 fails = []
 if mc < 1.0:
     fails.append('the control counts no restart (%.2f a frame): the counter reads nothing' % mc)
-elif mn > bar:
-    fails.append('the normal-mapped walk restarts %.1f histories a frame against the control\'s %.1f: its key moves '
-                 'with the view' % (mn, mc))
+if off or len(nm) != len(ctl):
+    fails.append('the normal map restarts histories the geometry does not: frame %d, %d against %d'
+                 % ((off[0], nm[off[0]], ctl[off[0]]) if off else (-1, len(nm), len(ctl))))
 for f in fails: print('FAIL: ' + f)
 print('gi.walk_rough.nm_starts: %s' % ('FAILED (%d)' % len(fails) if fails else 'PASSED'))
 sys.exit(1 if fails else 0)

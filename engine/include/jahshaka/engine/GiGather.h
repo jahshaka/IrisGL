@@ -64,8 +64,8 @@ struct GatherStatus {
     /// THE NEW MODULE's RAYS (the arm photon.module; 0 with it off): the last finished frame's rays that hit, and those of
     /// them that met no valid card and so returned no light.
     unsigned photonHits = 0u, photonHitsNoCard = 0u;
-    /// ...its diffuse mean's frames at the cap (0 on every frame inside a cap after an input moved: the view, the scene's
-    /// lights) and its published error, relative to the light (the mean over the probes; -1: none yet).
+    /// ...its diffuse mean's frames at the cap (0 on every frame inside a cap after an input moved: the view, a mover,
+    /// a light, a card) and its published error, relative to the light (the mean over the probes; -1: none yet).
     unsigned photonFramesAtCap = 0u;
     float photonSe = -1.0f;
     /// The uniform grid, in probes.
@@ -171,8 +171,8 @@ struct GatherStatus {
     /// looser test accepted (a depth delta between the 1 % and the 3 % bounds), summed over the gathered frames since
     /// the view began (a few frames late). 0 under gather.classOff by construction.
     unsigned long long foliageRuleAccepts = 0ull;
-    /// THE OWN-SURFACE RESTARTS (RLH1-S4): the pixels whose history the own-surface test started again (rq_probe_integrate
-    /// .comp's restart), summed over the gathered frames since the view began (a few frames late); gi.walk_rough.nm_starts.
+    /// THE RESTARTS (RLH1-S4): the pixels whose history began again (rq_probe_integrate.comp's own-surface test; with
+    /// photon.module on, PhotonGather's), summed over the view's frames (a few frames late); gi.walk_rough.nm_starts.
     unsigned long long ownSurfaceRestarts = 0ull;
     /// THE STARVED PIXELS AT THE HOLD (PHOTON-7 stage 10-3; L8 R2): the pixels whose rest took no sample by the hold - the
     /// diffuse's (the field's fallback answers them) and the rough specular's (the probe or the sky answers them) - the

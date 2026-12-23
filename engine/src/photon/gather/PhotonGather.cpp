@@ -157,11 +157,11 @@ bool PhotonGather::fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, 
 
 bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err) {
     const unsigned layers = in.stereo ? 2u : 1u;
-    if (v.probes && v.scene == in.scene && v.w == in.width && v.h == in.height && v.layers == layers &&
+    if (v.probes && v.sceneId == in.scene->historyId() && v.w == in.width && v.h == in.height && v.layers == layers &&
         v.stride == stride)
         return true;
     drop(v);
-    v.scene = in.scene;
+    v.sceneId = in.scene->historyId();
     v.w = in.width;
     v.h = in.height;
     v.layers = layers;
@@ -209,7 +209,7 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
     v.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
     v.probes = vao->createUavBuffer(v.gridW * v.gridH * layers, kProbeBytes, 0, nullptr, false);
     v.sh = vao->createUavBuffer(v.gridW * v.gridH * layers, kShBytes, 0, nullptr, false);
-    v.errors = vao->createUavBuffer(2u, sizeof(uint32_t), 0, nullptr, false);
+    v.errors = vao->createUavBuffer(3u, sizeof(uint32_t), 0, nullptr, false);
     return true;
 }
 
@@ -239,7 +239,7 @@ void PhotonGather::forget(const void *key) {
 
 void PhotonGather::forgetScene(const detail::OgreScene *scene) {
     for (auto it = mViews.begin(); it != mViews.end();) {
-        if (it->second.scene != scene) { ++it; continue; }
+        if (it->second.sceneId != scene->historyId()) { ++it; continue; }
         drop(it->second);
         it = mViews.erase(it);
     }
@@ -266,7 +266,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
     bool any = false;
     for (const auto &kv : mViews) {
         const View &v = kv.second;
-        if (v.scene != scene) continue;
+        if (v.sceneId != scene->historyId()) continue;
         s.rays.traced += v.last.traced;
         s.rays.hits += v.last.hits;
         s.rays.noCard += v.last.noCard;
@@ -274,6 +274,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);
+        s.restarts = std::max(s.restarts, v.restarts);
         any = true;
     }
     return s;
@@ -288,6 +289,20 @@ void PhotonGather::bind(const void *key) const {
     b.irradiance = v.irradiance;
     b.skyVis = v.skyVis;
     detail::FogHlmsListener::setProbeGather(v.sceneMgr, b);
+}
+
+bool PhotonGather::inputMoved(View &v, const GatherInputs &in) {
+    const detail::PhotonComponent &ph = in.scene->photon();
+    const unsigned long long close = ph.regionCloseSerial();
+    bool moved = v.restartKey != in.restartKey || close > v.inputClose + 1u;
+    if (close == v.inputClose + 1u) {
+        const GiChangedRegions &list = ph.changedRegions();
+        moved = moved || list.overflow || list.restart;
+        for (const GiChangedRegion &r : list.regions) moved = moved || r.kind != GiRegionKind::Slab;
+    }
+    v.restartKey = in.restartKey;
+    v.inputClose = close;
+    return moved;
 }
 
 void PhotonGather::record(const void *key, const GatherInputs &in, bool unweighted) {
@@ -344,11 +359,10 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     p.size[3] = float(v.stride);
     p.grid[0] = float(v.gridW);
     p.grid[1] = float(v.gridH);
-    p.grid[2] = float(v.frame & 0xFFFFFu);   // (a float holds it exactly)
+    p.grid[2] = float(v.moving.index(v.frame, v.sceneId, v.w, v.h));
     // THE MEAN: a camera cut restarts it; every other move is followed pixel by pixel
-    const bool moved = !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0 || v.restartKey != in.restartKey;
+    const bool moved = inputMoved(v, in) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
     v.still = moved ? 0u : v.still + 1u;
-    v.restartKey = in.restartKey;
     const auto &was = v.eyes[0], &now = p.eye[0];
     const bool follows = v.frame && !isCameraCut(was[0], was[2], was[3], was[4], now[0], now[2], now[3], now[4]);
     std::memcpy(p.last, v.eyes, sizeof(p.last));
@@ -436,23 +450,24 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
                          nullptr);
 
-    // THE FILTER AND THE INTEGRATE. The filter's errors are read back when the last read has arrived, never waited for.
-    if (v.errorTicket && v.errorTicket->queryIsTransferDone()) {
-        const uint32_t *e = static_cast<const uint32_t *>(v.errorTicket->map());
+    // THE FILTER AND THE INTEGRATE. Their counts are read back every frame, kRing frames late (as the rays' counts).
+    if (v.errorTickets[ring]) {
+        const uint32_t *e = static_cast<const uint32_t *>(v.errorTickets[ring]->map());
         v.se = e[1] ? float(e[0]) / 4096.0f / float(e[1]) : -1.0f;
-        v.errorTicket->unmap();
-        v.errorTicket.reset();
+        v.restarts += e[2];
+        v.errorTickets[ring]->unmap();
     }
     detail::photonFillBuffer(v.errors, 0u);
     run(filter, "photon.filter", { v.atlas },
         { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Write),
           slotOf(v.errors, Access::ReadWrite) },
         {}, v.gridW, v.gridH, v.layers);
-    if (!v.errorTicket) v.errorTicket = v.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
     const unsigned half = v.frame & 1u;
     run(integrate, "photon.integrate", { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u] },
-        { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read) },
+        { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read),
+          slotOf(v.errors, Access::ReadWrite) },
         { v.irradiance, v.skyVis, v.mean[half], v.surface[half] }, v.w, v.h, v.layers);
+    v.errorTickets[ring] = v.errors->readRequest(0u, 3u, /*accurateTracking=*/false);
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;

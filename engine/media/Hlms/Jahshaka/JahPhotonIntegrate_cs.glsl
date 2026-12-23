@@ -26,10 +26,12 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	vulkan_layout( ogre_t3 ) uniform texture2D lastSurface;
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
 @end
-layout( ogre_u3, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
-layout( ogre_u4, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
-layout( ogre_u5, rgba16f ) uniform restrict writeonly jahPhotonImage meanOut;
-layout( ogre_u6, rg16f ) uniform restrict writeonly jahPhotonImage surfaceOut;
+/// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused.
+layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; };
+layout( ogre_u4, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
+layout( ogre_u5, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
+layout( ogre_u6, rgba16f ) uniform restrict writeonly jahPhotonImage meanOut;
+layout( ogre_u7, rg16f ) uniform restrict writeonly jahPhotonImage surfaceOut;
 layout( local_size_x = @value( threads_per_group_x ),
 		local_size_y = @value( threads_per_group_y ),
 		local_size_z = @value( threads_per_group_z ) ) in;
@@ -88,6 +90,7 @@ void main()
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
 		vec4 was = vec4( 0.0 );
 		float wasN = 0.0, wasW = 0.0;
+		bool found = false;	// (a texel of last frame on this pixel's plane, whatever light it holds: geometry alone)
 		if( pv.history.y > 0.5 )
 		{
 			const PhotonEye b = photonLastEye( eye );
@@ -105,11 +108,12 @@ void main()
 						continue;
 					const vec4 m = jahPhotonFetch( lastMean, q, eye );
 					const vec2 s = jahPhotonFetch( lastSurface, q, eye ).xy;
-					if( m.w < 0.5 )
-						continue;
 					const vec3 then = photonWorldAt( b, ( vec2( q ) + 0.5 ) / pv.size.xy, s.y );
 					const float w = photonCellWeight( hf.x, hf.y, corner.x, corner.y ) *
 									( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ? 1.0 : 0.0 );
+					found = found || w > 0.0;
+					if( m.w < 0.5 )
+						continue;
 					was += vec4( m.xyz, s.x ) * w;
 					wasN += m.w * w;
 					wasW += w;
@@ -121,6 +125,8 @@ void main()
 			mean = was / wasW;
 			n = wasN / wasW;
 		}
+		if( !found )
+			atomicAdd( restarts, 1u );
 		if( W > 1e-4 && finite3( sampled.xyz ) && finite1( sampled.w ) )
 		{
 			n = min( n + 1.0, pv.history.x );

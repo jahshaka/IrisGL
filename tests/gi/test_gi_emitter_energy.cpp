@@ -1,28 +1,26 @@
-// gi.emitter_energy (PHOTON-7 stage 10-3, R2: energy is conserved) - AN EMITTER BRIGHTER THAN THE OLD MERGE CAP KEEPS
-// ITS LIGHT. The voxeliser's order-independent merge (VoxelMerge_piece_cs.any) sums every contribution on a fixed-point
-// grid; each contribution was CLAMPED to [0, 16] first, so any emitter over 16 entered the voxels at 16 - the light the
-// store re-emits and the bounce multiplies was cut (a material of 20 stored 16.0000 at c0 and c1, measured). The
-// emissive sum now takes a PER-VOXEL SHARED EXPONENT: a pre-pass writes each voxel's brightest contribution, and the
-// sum is taken relative to it (2^-18 of it) - exact, order-free, coupled to nothing outside the voxel.
-// THE FIXTURE: bounce_series' sealed room (8 x 4 x 8 m, 0.3 m slabs, albedo 0.5), every slab emitting E, High, the rays
-// on (the view gathers; the voxel sides are gathered by TLAS rays), the field and the cards off, the chain run to its
-// feedback's rest; two arms, E = 100 and 1000 (both over the old cap).
+// gi.emitter_energy (energy is conserved) - AN EMITTER KEEPS ITS LIGHT AT ANY E, in the new Photon (the arm photon.module):
+// read from the cards' emissive capture and from the light its probes bring the pixels. (The row held the voxel store's
+// merge, which cut every emitter at 16; re-targeted by the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P1.)
+// THE FIXTURE: a sealed room (8 x 4 x 8 m, 0.3 m slabs, albedo 0.5), every slab emitting E, no lamp and no sky; two arms,
+// E = 100 and 1000, each its own scene, every value of both under the ray's own ceiling (1024, jah_rq_finite.glsl).
 // THE LAWS:
-//   (1) THE STORE HOLDS THE MATERIAL: cascades 0 and 1's emissive volumes peak at E within the half-float store's step
-//       (2^-10 of E) and the merge's (2^-18);
-//   (2) THE BOUNCE FOLLOWS E: the inner-wall voxels' mean radiance over E is the same in both arms within two
-//       half-float steps (the series' limit E / (1 - a'(1 - e)) is linear in E; with (1) holding E in the store, the
-//       room's operator is the same at 100 and 1000; the sealed room's closed form E / (1 - a'), a' 0.5095: 2.0387 E).
-//       The hit read's path to the store is bounded by the half store's own 65504 (kMaxStoreRadiance, jah_rq_finite.glsl;
-//       GATHER-TRUTH-1 stage 2), never by the reflection's firefly ceiling 1024: RED with the hit's sum held at 1024
-//       (jah_rq_hit_radiance.glsl jahHitStoreRead) - E 1000 read L / E 1.521 = 1 + a' x 1024 / 1000 (2026-11-30).
-// RED before the fix: both arms stored 16 (L / E 0.2531 and 0.0253). A fixture (the engine alone, one small offscreen
-// view; 10 s budget, so two arms). Counted in frames.
+//   (1) THE CARDS HOLD THE MATERIAL: at a grid of points on the six inner faces the captured emissive and the card's
+//       radiance (its direct light alone, and there is no light but the emission) are E, within the emissive store's half step,
+//       a share of the value: RGB9E5 2^-9 (9 bits of mantissa, at least 256 of 512), R11G11B10F 2^-7 in red and green and
+//       2^-6 in blue (6 and 5 bits under a leading one). The device's format is the published one.
+//   (2) THE PROBES' LIGHT FOLLOWS E: every ray hits a card of radiance E, so a pixel's indirect diffuse is E times its own
+//       response, and the picture's mean over E is the same in both arms. Both arms draw the same rays (the sequence counts
+//       the frames since the scene's bind, and both read at the same frame), so what is left is rounding: two half-float
+//       steps, 2 / 1024.
+// RED with the ray's ceiling held at 256: spikes/photon-rewrite/red-once/gi.emitter_energy.log (the lead repo's).
 #include "jahshaka/engine/Engine.h"
+#include "jahshaka/engine/GiCards.h"
 #include "jahshaka/engine/GiParams.h"
 #include "jahshaka/engine/GiStatus.h"
-#include "jahshaka/engine/GiVoxels.h"
 #include "jahshaka/engine/Materials.h"
+#include "jahshaka/engine/Overlay.h"
+#include "jahshaka/engine/Pictures.h"
+#include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "../support/enginetesthelpers.h"
 
@@ -30,7 +28,6 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
-#include <vector>
 
 using namespace jahshaka::engine;
 
@@ -44,50 +41,22 @@ static int failures = 0;
 namespace {
 const float kRho = 0.5f;
 const float kHalfX = 4.0f, kHalfZ = 4.0f, kHeight = 4.0f, kThick = 0.3f;
+/// The frame both arms are read at: the cards at rest and the gather's mean long at its cap.
+const int kReadAt = 120;
 
-void slab(Scene *s, const Vec3 &centre, const Vec3 &size, float emission)
+NodeId slab(Scene *s, const Vec3 &centre, const Vec3 &size, float emission)
 {
     PbrParams p;
     p.albedo = Colour(kRho, kRho, kRho);
     p.roughness = 1.0f;
     p.emissive = Colour(emission, emission, emission);
     const NodeId n = s->createNode();
-    s->attachMesh(n, s->createMesh(enginetest::unitCubeMesh()), s->createPbrMaterial(p));
+    MeshData d = enginetest::unitCubeMesh();
+    d.cards = enginetest::boxCards(0.5f);
+    s->attachMesh(n, s->createMesh(d), s->createPbrMaterial(p));
     enginetest::setNodePosition(s, n, centre);
     enginetest::setNodeScale(s, n, size);
-}
-
-/// A cascade's inner-wall voxels' mean surface radiance (bounce_series' selection: covered, on the room's inner skin,
-/// a metre from the faces' edges; the brightest channel over the coverage).
-double innerWallMean(Scene *s, int cascade, size_t &count)
-{
-    count = 0;
-    GiVoxelVolume v;
-    if (!s->giVoxelLight(cascade, v) || !v.available || v.light.empty()) return -1.0;
-    const float cell = v.cell[0];
-    double sum = 0.0;
-    for (int z = 0; z < v.depth; ++z)
-        for (int y = 0; y < v.height; ++y)
-            for (int x = 0; x < v.width; ++x) {
-                const float p[3] = { v.origin[0] + cell * (x + 0.5f), v.origin[1] + cell * (y + 0.5f),
-                                     v.origin[2] + cell * (z + 0.5f) };
-                const bool inGrown = std::fabs(p[0]) < kHalfX + cell && std::fabs(p[2]) < kHalfZ + cell &&
-                                     p[1] > -cell && p[1] < kHeight + cell;
-                const bool inShrunk = std::fabs(p[0]) < kHalfX - cell && std::fabs(p[2]) < kHalfZ - cell &&
-                                      p[1] > cell && p[1] < kHeight - cell;
-                if (!inGrown || inShrunk) continue;
-                int near = 0;
-                near += std::fabs(p[0]) > kHalfX - 1.0f ? 1 : 0;
-                near += std::fabs(p[2]) > kHalfZ - 1.0f ? 1 : 0;
-                near += (p[1] < 1.0f || p[1] > kHeight - 1.0f) ? 1 : 0;
-                if (near > 1) continue;
-                const size_t i = ((size_t(z) * v.height + y) * v.width + x) * 4u;
-                const float c = v.light[i + 3];
-                if (!(c > 0.5f)) continue;
-                sum += std::max(std::max(v.light[i], v.light[i + 1]), v.light[i + 2]) / c;
-                ++count;
-            }
-    return count ? sum / double(count) : -1.0;
+    return n;
 }
 }   // namespace
 
@@ -98,73 +67,90 @@ int main(int, char **)
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    e->setArm("photon.module", 1.0);
     int frames = 1;
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
+    run(1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
     const float arms[2] = { 100.0f, 1000.0f };
     double ratio[2] = { -1.0, -1.0 };
     for (int k = 0; k < 2; ++k) {
         const float E = arms[k];
-        View *view = e->createOffscreenView("emitter_energy", 64, 64, Colour(0, 0, 0), OffscreenContract::Live);
+        View *view = e->createOffscreenView("emitter_energy", 128, 128, Colour(0, 0, 0), OffscreenContract::StillPicture);
         Scene *s = e->createScene("emitter_energy");
         if (!view || !s) { std::printf("FAIL: view/scene\n"); return 1; }
         view->setScene(s);
-        // THE ROUTE (CODING_RULES section 6, source.testing_rules R16): the gather over the store, GI paused (updateBudget 0)
-        enginetest::declareRoutes(view, s, enginetest::Routes().gather().store().paused(), k ? "E 1000" : "E 100");
+        if (!enginetest::requireRays(e, "the gather's rays")) return 1;
+        PostFxDesc fx;
+        fx.allowOffscreen = true;
+        fx.hdrReadback = true;
+        view->setPostFx(fx);
+        s->setPhotonView(PhotonView::Diffuse);
+        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store(), k ? "E 1000" : "E 100");
         float sh[27] = {};
         s->setAmbientSh(sh);
-        const float w = 2.0f * kHalfX + 2.0f * kThick, d = 2.0f * kHalfZ + 2.0f * kThick;
-        slab(s, Vec3(0.0f, -0.5f * kThick, 0.0f), Vec3(w, kThick, d), E);
-        slab(s, Vec3(0.0f, kHeight + 0.5f * kThick, 0.0f), Vec3(w, kThick, d), E);
-        slab(s, Vec3(-kHalfX - 0.5f * kThick, 0.5f * kHeight, 0.0f), Vec3(kThick, kHeight + 2.0f * kThick, d), E);
-        slab(s, Vec3(kHalfX + 0.5f * kThick, 0.5f * kHeight, 0.0f), Vec3(kThick, kHeight + 2.0f * kThick, d), E);
-        slab(s, Vec3(0.0f, 0.5f * kHeight, -kHalfZ - 0.5f * kThick), Vec3(w, kHeight + 2.0f * kThick, kThick), E);
-        slab(s, Vec3(0.0f, 0.5f * kHeight, kHalfZ + 0.5f * kThick), Vec3(w, kHeight + 2.0f * kThick, kThick), E);
-        enginetest::testCameraLookAt(view, Vec3(0.0f, 2.0f, 0.0f), Vec3(0.0f, 2.0f, -3.0f));
+        const float w = 2.0f * kHalfX + 2.0f * kThick, d = 2.0f * kHalfZ + 2.0f * kThick, h = kHeight + 2.0f * kThick;
+        struct Wall { NodeId node; Vec3 at, n, u, v; };   // (the inner face's middle, its normal, its half extents)
+        const Wall walls[6] = {
+            { slab(s, Vec3(0, -0.5f * kThick, 0), Vec3(w, kThick, d), E), Vec3(0, 0, 0), Vec3(0, 1, 0), Vec3(4, 0, 0), Vec3(0, 0, 4) },
+            { slab(s, Vec3(0, kHeight + 0.5f * kThick, 0), Vec3(w, kThick, d), E), Vec3(0, 4, 0), Vec3(0, -1, 0), Vec3(4, 0, 0), Vec3(0, 0, 4) },
+            { slab(s, Vec3(-kHalfX - 0.5f * kThick, 2, 0), Vec3(kThick, h, d), E), Vec3(-4, 2, 0), Vec3(1, 0, 0), Vec3(0, 2, 0), Vec3(0, 0, 4) },
+            { slab(s, Vec3(kHalfX + 0.5f * kThick, 2, 0), Vec3(kThick, h, d), E), Vec3(4, 2, 0), Vec3(-1, 0, 0), Vec3(0, 2, 0), Vec3(0, 0, 4) },
+            { slab(s, Vec3(0, 2, -kHalfZ - 0.5f * kThick), Vec3(w, h, kThick), E), Vec3(0, 2, -4), Vec3(0, 0, 1), Vec3(4, 0, 0), Vec3(0, 2, 0) },
+            { slab(s, Vec3(0, 2, kHalfZ + 0.5f * kThick), Vec3(w, h, kThick), E), Vec3(0, 2, 4), Vec3(0, 0, -1), Vec3(4, 0, 0), Vec3(0, 2, 0) } };
+        enginetest::testCameraLookAt(view, Vec3(3.0f, 0.8f, 3.0f), Vec3(-3.0f, 2.6f, -3.0f));
         GiParams gi;
         gi.mode = GiMode::Vct;
         gi.quality = GiQuality::High;
         gi.ddgi = GiToggle::Off;
-        gi.cards = false;
+        gi.cards = true;
         gi.bounces = true;
-        gi.updateBudget = 0;
         if (!s->setGlobalIllumination(gi)) { std::printf("FAIL: GI\n"); return 1; }
         e->waitForAsyncShaders();
-        int f = 0, quiet = 0;
-        for (; f < 900 && quiet < 8; ++f) {
-            run(1);
-            const GiStatus g = s->published().gi;
-            quiet = (!g.cascades.empty() && !g.chainOwed && !g.feedbackOwed) ? quiet + 1 : 0;
-        }
-        size_t n0 = 0;
-        const double L = innerWallMean(s, 0, n0);
-        ratio[k] = L > 0.0 ? L / E : -1.0;
-        bool storeOk = true;
-        for (int c = 0; c < 2; ++c) {
-            const GiVoxelStats vs = s->giVoxelStats(c);
-            const double tol = E * (1.0 / 1024.0 + 1.0 / 262144.0);
-            std::printf("   E %g: cascade %d's emissive store (%s) peaks at %.4f (%lld above 1)\n", E, c,
-                        vs.emissiveFormat.c_str(), double(vs.peakEmissive), vs.emissiveAboveOne);
-            storeOk = storeOk && std::fabs(double(vs.peakEmissive) - E) <= tol;
-        }
-        std::printf("   E %g: at rest after %d frames, %zu inner-wall voxels of cascade 0, mean radiance %.5f (L / E %.6f)\n",
-                    E, quiet >= 8 ? f - quiet : -1, n0, L, ratio[k]);
+        run(kReadAt);
+
+        const bool shared = s->published().gi.cards.emissiveFormat == "RGB9E5";
+        double worst = 0.0;   // (of the store's half step)
+        size_t points = 0u;
+        for (const Wall &m : walls)
+            for (int i = -3; i <= 3; ++i)
+                for (int j = -3; j <= 3; ++j) {
+                    const float a = float(i) / 4.0f, b = float(j) / 4.0f;
+                    const Vec3 p(m.at.x + a * m.u.x + b * m.v.x, m.at.y + a * m.u.y + b * m.v.y, m.at.z + a * m.u.z + b * m.v.z);
+                    CardSample cs;
+                    if (!s->readCardAt(p, m.n, cs, m.node) || !cs.ok) continue;
+                    for (int c = 0; c < 3; ++c) {
+                        const double half = E * std::ldexp(1.0, shared ? -9 : c == 2 ? -6 : -7);
+                        worst = std::max({ worst, std::fabs(double(cs.emissive[c]) - E) / half, std::fabs(double(cs.radiance[c]) - E) / half });
+                    }
+                    ++points;
+                }
+        ImageF img;
+        double sum = 0.0;
+        if (view->readPixelsHdr(img))
+            for (size_t i = 0; i < size_t(img.width) * img.height; ++i) sum += img.rgba[i * 4u + 1u];
+        ratio[k] = img.width ? sum / (double(img.width) * img.height) / E : -1.0;
+        const GatherStatus g = s->published().gi.gather;
+        std::printf("   E %g: %zu card points, the worst |value - E| %.3f of the half step (%s); the pixels' indirect diffuse / E %.6f; %u hits, %u "
+                    "with no valid card\n", E, points, worst, s->published().gi.cards.emissiveFormat.c_str(), ratio[k], g.photonHits, g.photonHitsNoCard);
         char msg[160];
-        std::snprintf(msg, sizeof(msg), "(1) E %g: cascades 0 and 1's emissive stores hold the material's E within the store's step", E);
-        CHECK(quiet >= 8 && storeOk, msg);
+        std::snprintf(msg, sizeof(msg), "(1) E %g: the cards' emissive and radiance hold the material's E within the store's step", E);
+        CHECK(points == 6u * 49u && worst <= 1.0, msg);
+        CHECK(g.photonHits > 0u && g.photonHitsNoCard == 0u, "every ray's hit is answered by a card");
         GiParams off;
         off.mode = GiMode::Off;
         s->setGlobalIllumination(off);
         run(2);
+        view->setScene(nullptr);
+        failures += enginetest::destroyView(e, view);
         e->destroyScene(s);
-        e->destroyView(view);
         run(2);
     }
     {
         char msg[160];
-        std::snprintf(msg, sizeof(msg), "(2) the room's radiance over E is the same at E 100 and 1000 within two half-float "
+        std::snprintf(msg, sizeof(msg), "(2) the pixels' light over E is the same at E 100 and 1000 within two half-float "
                                         "steps (%.6f against %.6f)", ratio[1], ratio[0]);
         CHECK(ratio[0] > 0.0 && ratio[1] > 0.0 && std::fabs(ratio[1] / ratio[0] - 1.0) <= 2.0 / 1024.0, msg);
     }
-    std::printf("\ngi.emitter_energy: %d frames, %d failure(s)\n", frames, failures);
+    std::printf("\nframes %d\ngi.emitter_energy: %s\n", frames, failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
 }

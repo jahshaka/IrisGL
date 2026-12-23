@@ -34,9 +34,11 @@ public:
         uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u;
     };
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
-    /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet).
+    /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most
+    /// surface pixels a view found no history for on their plane (added up over its frames).
     struct Status {
         Rays rays;
+        unsigned long long restarts = 0ull;
         unsigned framesAtCap = 0u;
         float se = -1.0f;
     };
@@ -51,7 +53,8 @@ private:
         VkDeviceSize bytes = 0u;
     };
     struct View {
-        const detail::OgreScene *scene = nullptr;
+        NodeId sceneId = 0u;   ///< OgreScene::historyId: a scene's address can come back, its id never does
+        detail::MovingSequence moving;   ///< the rays' sequence (MovingSample.h, the one rule)
         unsigned w = 0u, h = 0u, layers = 0u, stride = 0u, gridW = 0u, gridH = 0u;
         uint32_t frame = 0u;
         Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
@@ -63,17 +66,22 @@ private:
         /// The outputs (8 + 1 bytes a pixel an eye) and the history's two halves (12 each).
         Ogre::TextureGpu *irradiance = nullptr, *skyVis = nullptr, *mean[2] = {}, *surface[2] = {};
         Ogre::SceneManager *sceneMgr = nullptr;
-        Ogre::AsyncTicketPtr errorTicket;
+        Ogre::AsyncTicketPtr errorTickets[kRing];
         float se = -1.0f;
+        unsigned long long restarts = 0ull;
         float eyes[2][5][4] = {};          ///< the last recorded frame's
         unsigned long long restartKey = 0ull;
-        unsigned still = 0u;               ///< frames since an input moved (the eyes, the scene's restart key)
+        unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)
+        unsigned still = 0u;               ///< frames since an input moved (inputMoved)
         Rays last;
     };
     bool makePipeline(std::string &err);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
+    /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change
+    /// (a mover, an edit, a lamp, a relit card: every kind but the voxel store's own) - a list the view missed counts.
+    static bool inputMoved(View &v, const GatherInputs &in);
 
     GatherHost &mHost;
     std::map<const void *, View> mViews;

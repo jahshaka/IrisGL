@@ -702,10 +702,9 @@ jah_gpu_row(gi.opaque_bindings CLASS engine FRAMES 249 COMMAND test_gi_opaque_bi
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.opaque_bindings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
-# gi.emitter_energy (PHOTON-7 stage 10-3, R2; energy is conserved) - AN EMITTER OVER THE OLD MERGE CAP KEEPS ITS LIGHT:
-# bounce_series' sealed room with every slab emitting E = 100 and 1000 (High); the emissive stores hold E and the
-# room's radiance over E is the same in both (test_gi_emitter_energy.cpp says the laws). RED before: every emitter over 16
-# entered the voxels at 16. A fixture.
+# gi.emitter_energy (energy is conserved) - AN EMITTER KEEPS ITS LIGHT AT ANY E, in the new Photon (photon.module): a sealed
+# room with every slab emitting E = 100 and 1000; the cards' emissive capture holds E and the light the probes bring the
+# pixels, over E, is the same in both (test_gi_emitter_energy.cpp says the laws). A fixture.
 add_executable(test_gi_emitter_energy test_gi_emitter_energy.cpp)
 set_target_properties(test_gi_emitter_energy PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -718,7 +717,7 @@ target_compile_definitions(test_gi_emitter_energy PRIVATE
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_emitter_energy PRIVATE JahshakaEngine)
 add_dependencies(test_gi_emitter_energy JahshakaEngineMedia)
-jah_gpu_row(gi.emitter_energy CLASS engine FRAMES 102 COMMAND test_gi_emitter_energy
+jah_gpu_row(gi.emitter_energy CLASS engine FRAMES 250 COMMAND test_gi_emitter_energy
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.emitter_energy PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
@@ -1308,9 +1307,9 @@ if(TARGET jahlab)
                 nm ${CMAKE_CURRENT_BINARY_DIR}/work/walk_rough_nm_k14
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.walk_rough.nm PROPERTIES TIMEOUT 60 LABELS "engine")
-    # gi.walk_rough.nm_starts (RLH1-S4, the lead's ruling 15) — THE OWN-SURFACE RESTARTS of the normal-mapped walk within
-    # the control's order (2 x its mean; derived in rough_lag.sh's header), the control in the same session (the strips'
-    # normal maps taken off). RED with the old key (the widened byte): spikes/rlh1-s4/red-once/gi.walk_rough.nm_starts.txt.
+    # gi.walk_rough.nm_starts (RLH1-S4, the lead's ruling 15; on the new gather) — THE RESTARTS of a normal-mapped strafe are
+    # its control's, frame by frame (a normal map moves no geometry), the control in the same session (the strips' normal
+    # maps taken off): rough_lag.sh's header.
     jah_gpu_row(gi.walk_rough.nm_starts CLASS engine TOKENS 8 FRAMES 700
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/rough_lag.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/walk_rough_starts
                 starts
@@ -1364,18 +1363,16 @@ if(TARGET jahlab)
     set_tests_properties(gi.low_gather PROPERTIES TIMEOUT 60 LABELS "engine")
 endif()
 
-# gi.fast_update (PHOTON-7 stage 8B, B5's acceptance: LUMEN's FAST UPDATE) - photon-glass's mover slid 1.5 m in 60
-# frames in the gather's own picture (480x270): the probes the motion's hits reach counted (moving rays; their own F past
-# one half), and the settle to the bar after the motion at most HALF the fast update's off (8 frames, measured once with
-# the arm). fast_update.sh says the law and derives our N' from Lumen's. One jahlab session: 720 frames.
+# gi.fast_update - THE NEW GATHER's DIFFUSE LIGHT AFTER A MOTION (photon.module): photon-glass's mover slid 1.5 m in 60
+# frames, then still: the published state sees the motion, the picture settles inside the mean's cap, and on 40 frames no
+# pixel steps past the published error (fast_update.sh says the laws). One jahlab session.
 if(TARGET jahlab)
     jah_gpu_row(gi.fast_update CLASS engine FRAMES 720
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update PROPERTIES TIMEOUT 60 LABELS "engine")
-    # gi.fast_update.smoothed (AA-PROFILES-1 stage 3, the queue's BACK): the same session on the PRODUCT's picture (the
-    # smoothed SMAA, no pin) under the same law - a moved object shows at once (fast_update.sh says it).
+    # gi.fast_update.smoothed: the same session on the PRODUCT's picture (the smoothed SMAA, no pin) under the same laws.
     jah_gpu_row(gi.fast_update.smoothed CLASS engine FRAMES 720
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update_smoothed smoothed
