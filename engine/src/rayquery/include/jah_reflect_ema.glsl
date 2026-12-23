@@ -1,7 +1,8 @@
 // JAH_NOT_ESTIMATE( a helper: the reflection history's count, its variance's fold and its published error )
 // THE REFLECTION's CAPPED RUNNING MEAN (Lumen's temporal history: rq_reflect_temporal.comp's blend) and ITS OWN ERROR
 // (PHOTON-S2 (a), SPECS/PHOTON_S2_DESIGN.md: the reflection publishes its error). One text for the pass and for the CPU
-// row engine.ema_se_law, which reads these functions BY EXPRESSION and runs their recurrence in double precision.
+// row engine.ema_se_law, which COMPILES this file (float as double) and runs its recurrence: so the text stays plain
+// scalar GLSL a C++ compiler reads too (min, the arithmetic, no vector type).
 //
 // THE RECURRENCE: a texel's count N = min( N_hist c + 1, MaxFrames ) (c the confidence), the blend b = 1 / N, the mean
 // m' = m + b ( x - m ) (rq_reflect_temporal.comp, a mix) and the variance of the samples' luma, centred about the kept
@@ -26,10 +27,21 @@ float jahReflectVarFold( float histVar, float x, float kept, float blend )
 {
 	return ( 1.0 - blend ) * ( histVar + blend * ( x - kept ) * ( x - kept ) );
 }
-/// THE MEAN's STANDARD ERROR, SQUARED, of a history AT ITS CAP N (its variance v): v / ( 2 ( N - 1 ) ), unbiased; 0 at N <= 1.
-float jahReflectSe2( float var, float N )
+/// THE MEAN's STANDARD ERROR, SQUARED, of a history of count n under its cap N (its variance v) - ONE law for the view's
+/// published error and the per-texel instrument (PHOTON-S2 (b), the lead's ruling): AT THE CAP (n >= N, the constant
+/// blend 1 / N) v / ( 2 ( N - 1 ) ), unbiased (the derivation above); UNDER IT (1 < n < N, the blend 1 / n: the plain
+/// mean of the last n samples, v their population variance, E[v] = ( n - 1 ) / n sigma^2, the mean's variance
+/// sigma^2 / n) v / ( n - 1 ), unbiased; 0 at n <= 1 (one sample, or the deterministic lobe).
+/// APPROXIMATE between the two regimes (exact expectations, spikes/photon-s2b/REPORT.md): a count SHORTENED by its
+/// confidence (n = N_hist c + 1 < N) keeps an exponential history whose weights are not a plain mean's - it falls in
+/// the under-cap regime and its SE^2 reads high, up to 3.5x (c = 1/4 from a capped history; 2.0-3.5x for c in
+/// [0.1, 0.9]), easing as it ramps; and a texel that has JUST REACHED its cap still holds a plain mean's weights - the
+/// cap's form reads low, 0.5x on its first capped frame, within 10 % from 2N frames, within 1 % from ~3N.
+float jahReflectSe2( float var, float n, float N )
 {
-	return N > 1.0 ? var / ( 2.0 * ( N - 1.0 ) ) : 0.0;
+	if( n <= 1.0 )
+		return 0.0;
+	return n >= N ? var / ( 2.0 * ( n - 1.0 ) ) : var / ( n - 1.0 );
 }
 
 #endif

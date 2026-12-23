@@ -54,6 +54,7 @@
 #include "GpuCull.h"
 #include "GpuSceneSubstrate.h"   // the tables' one writer (GpuScene.h inside it)
 #include "photon/PhotonComponent.h"
+#include "photon/PhotonModule.h"
 #include "atom/AtomComponent.h"
 #include "jahshaka/engine/GpuSubstrate.h"
 #include "GpuVoxelGather.h"
@@ -2171,7 +2172,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(ReflectPortalScanDelay, "reflect.portalScanDelay") /* the sky portal scan's thread held N ms before its work: a LATE scan (a test door, rtreflect.portal_lag) */ \
     X(ReflectHandover, "reflect.handover") /* the perceptual roughness where the traced reflection hands the lobe to the gather's (kRayReflectHandover shipped) */ \
     X(ReferenceLampStrategy, "reference.lampStrategy") /* the reference's sized lamps by MIS (0), next-event estimation alone (1) or BRDF hits alone (2) (a test door, engine.reference_lamp_mis) */ \
-    X(UpscaleSharpen, "upscale.sharpen") /* the upscale's sharpen lobe, a scale (1 shipped; 0 = the upsample's own picture: U1-d's L3 and L4) */
+    X(UpscaleSharpen, "upscale.sharpen") /* the upscale's sharpen lobe, a scale (1 shipped; 0 = the upsample's own picture: U1-d's L3 and L4) */ \
+    X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,
@@ -4827,15 +4829,17 @@ public:
 
     bool setGlobalIllumination(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGlobalIllumination(p); })) return true;   // U3 4a: a message
+        mPhotonModule.latch(mEngine);
         return mPhoton.setGlobalIllumination(p);
     }
     bool setGiTuning(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGiTuning(p); })) return true;   // U3 4a: a message
+        mPhotonModule.latch(mEngine);
         return mPhoton.setGiTuning(p);
     }
     void refreshGlobalIllumination(GiRefreshReason reason) override {
         if (postScene([=](OgreScene &s) { s.refreshGlobalIllumination(reason); return true; })) return;   // U3 4a: a message
-        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); return mPhoton.refreshGlobalIllumination(reason); }
+        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); mPhotonModule.latch(mEngine); return mPhoton.refreshGlobalIllumination(reason); }
     /// OPEN_COVER_SPEC §2 A — see the boundary's note. Sticky, per scene.
     void setLoading(bool loading) override {
         if (postScene([=](OgreScene &s) { s.setLoading(loading); return true; })) return;   // U3 4a: a message
@@ -7139,6 +7143,7 @@ public:
     unsigned long long cloudGiSerial() const { return mCloudGiSerial; }
 private:
     PhotonComponent mPhoton{ *this, mRoot, mSceneMgr, mEngine, mError };
+    PhotonModule mPhotonModule;
     /// THE SCENE'S TWO GI SEAMS: every structural edit (an attach, a detach, a material or
     /// texture replaced, a light removed, a hide or a show) and every probe input reaches
     /// Photon through these (PhotonComponent::invalidateGiCaches / staleProbeGrid have the rules).

@@ -48,6 +48,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVideoReadback.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVoxelReaderParity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonGi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuCull.cpp

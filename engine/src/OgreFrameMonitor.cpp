@@ -1834,6 +1834,10 @@ constexpr ArmDef kArms[] = {
       "render scale 1 is the upsample's own - upscale.bounded (L3: the upsample within its four nearest texels) and "
       "upscale.edge (L4: the upsample's edge width) read it there. Pushed to the job Jahshaka/UpscaleSharpen's "
       "`sharpness` at each frame's latch (the job is process-wide, as the arm is)." },
+    { ArmId::PhotonModule, 0.0, 0.0, 1.0,
+      "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
+      "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "
+      "frame. 0 = shipped. Dies at the switch-over." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");
