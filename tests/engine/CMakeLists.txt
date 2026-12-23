@@ -1338,6 +1338,33 @@ add_test(NAME engine.render_scale_law COMMAND test_render_scale_law)
 set_tests_properties(engine.render_scale_law PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.render_scale_law)
 
+# engine.camera_record_law — THE CAMERA RECORD AS A PURE FUNCTION (ONE-CAMERA-1; CameraRecord.h; the law in
+# test_camera_record_law.cpp): a view's record from its description, its two sizes and the eyes it was handed, bit for bit.
+add_executable(test_camera_record_law test_camera_record_law.cpp)
+set_target_properties(test_camera_record_law PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_camera_record_law PRIVATE ${JAH_IRISGL_DIR}/engine/src ${JAH_IRISGL_DIR}/engine/include)
+add_test(NAME engine.camera_record_law COMMAND test_camera_record_law)
+set_tests_properties(engine.camera_record_law PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.camera_record_law)
+
+# engine.camera_record — ONE RECORD GIVES EVERY EYE (ONE-CAMERA-1; the law in test_engine_camera_record.cpp): the Ogre
+# camera reads back the record in its bits, a resize's first frame is square, a camera on a node and the headset's fixed eye.
+add_executable(test_engine_camera_record test_engine_camera_record.cpp)
+set_target_properties(test_engine_camera_record PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+set_source_files_properties(test_engine_camera_record.cpp PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS)
+target_include_directories(test_engine_camera_record PRIVATE
+    "${JAH_IRISGL_DIR}/engine/src" "${JAHSHAKA_ENGINE_BUILD_ID_DIR}")
+target_compile_definitions(test_engine_camera_record PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}" JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_engine_camera_record PRIVATE JahshakaEngine OgreNext)
+add_dependencies(test_engine_camera_record JahshakaEngineMedia)
+jah_gpu_row(engine.camera_record CLASS engine FRAMES 11 COMMAND test_engine_camera_record
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(engine.camera_record PROPERTIES TIMEOUT 60 LABELS "engine")
+
 # engine.texture_table — THE SCENE TEXTURE TABLE's LOGICAL IDS as a pure structure (PHOTON-S1 b; TextureTable.h says the
 # laws, test_texture_table.cpp the cases): one id a pool with Ogre's slices, a freed id held while a frame in flight can
 # read it and reused after (the smallest), a set bound's out-of-set count, in the set = written in the last built set

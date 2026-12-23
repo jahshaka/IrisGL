@@ -1396,7 +1396,9 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         for (auto &v : mViews) {
             const bool authoritative = v->isEnabled() && v->ogreScene() &&
                                        *driverSlot(v->ogreScene()) == v.get();
-            v->applyPendingResize(); v->updateParticles();
+            v->applyPendingResize();
+            v->buildCameraRecord(mPublishedFrames + 1ull);   // THE VIEW's ONE CAMERA WRITE, before anything reads it
+            v->updateParticles();
             v->syncLodTolerance();   // the view's pixel-error threshold on its cameras (ATOM-3 stage 1)
             if (authoritative) { v->noteGiCamera(); giDrivers.push_back(v.get()); }
             // THE ATMOSPHERE'S OBSERVER is the same driving camera (SKY-ATMOSPHERE-1):
@@ -1634,6 +1636,7 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
                         explicit BoxesCurrent(const std::vector<OgreScene *> &v) : s(v) { for (OgreScene *x : s) x->setBoxesCurrent(true); }
                         ~BoxesCurrent() { for (OgreScene *x : s) x->setBoxesCurrent(false); }
                     } boxesCurrent(updated);
+                    for (auto &v : mViews) v->copyRiddenPose();   // (a camera on a node: the graph's pose is the frame's)
                     for (auto &s : mScenes) s->runStashedGiPlan();
                     for (OgreView *v : giDrivers) v->updateGi();
                     // ...THEN WHAT ALWAYS FOLLOWED THE GI STEP, in its order: the scenes' pending work and the
@@ -3482,7 +3485,7 @@ void OgreEngine::drainFrameInput(FrameInput &handed, bool any, bool budgeted) {
             last = FrameInputScene();
             last.gi = gi;
             for (auto &q : mViews)   // ...and every view showing the scene (the view loop below runs after this one)
-                if (q->boundOgreScene() == sc) { q->mFrameApplied = FrameInputView(); q->mFrameAppliedW = q->mFrameAppliedH = 0; }
+                if (q->boundOgreScene() == sc) q->mFrameApplied = FrameInputView();
         }
         applyIfChanged(part.shadows, last.shadows, applied, [&](const ShadowDesc &v) { sc->setShadowSettings(v); });
         applyIfChanged(part.environmentLight, last.environmentLight, applied,
@@ -3546,18 +3549,7 @@ void OgreEngine::drainFrameInput(FrameInput &handed, bool any, bool budgeted) {
         applyIfChanged(part.shadows, last.shadows, viewApplied, [&](bool on) { v->applyShadows(on); });
         applyIfChanged(part.sampleCount, last.sampleCount, viewApplied, [&](unsigned n) { v->setSampleCount(n); });
         applyIfChanged(part.postFx, last.postFx, viewApplied, [&](const PostFxDesc &fx) { v->applyPostFx(fx); });
-        if (part.camera) {
-            // A RESIZE RE-APPLIES THE CAMERA: the framing hold and the ortho window are derived from the target's
-            // size inside setCamera, so the same description on a new size is a change.
-            const bool sizeMoved = v->width() != v->mFrameAppliedW || v->height() != v->mFrameAppliedH;
-            if (!last.camera || !(*last.camera == *part.camera) || sizeMoved) {
-                v->setCamera(*part.camera);
-                last.camera = part.camera;
-                v->mFrameAppliedW = v->width();
-                v->mFrameAppliedH = v->height();
-                ++viewApplied;
-            }
-        }
+        applyIfChanged(part.camera, last.camera, viewApplied, [&](const CameraDesc &c) { v->setCamera(c); });
         if (part.cameraNode && v->cameraNode() != *part.cameraNode) { v->setCameraNode(*part.cameraNode); ++viewApplied; }
         // THE HOST'S SETTERS (U3 stage 4a, decision 39 a): applied here, on the engine's side, by the setters' own
         // engine-side bodies (each keeps its same-value check).

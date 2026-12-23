@@ -811,16 +811,6 @@ void recordIdPass(AtomPassContext &ctx, bool late) {
     Ogre::Matrix4 vpm = Ogre::Matrix4::IDENTITY;
     GpuCull *cullPtr = nullptr;
     if (draw) {
-        // THE CAMERA'S ASPECT FIRST (CompositorPassScene::execute -> Viewport::
-        // _setupAspectRatio): the scene passes set it when they run, and this pass
-        // runs before all of them — a view sharing its camera with a view of another
-        // shape (an editor shot) would otherwise cull and project with the other one's.
-        {
-            const int aw = int(vpRect.mVpWidth * float(tw));
-            const int ah = int(vpRect.mVpHeight * float(th));
-            const Ogre::Real aspect = Ogre::Real(aw) / Ogre::Real(std::max(1, ah));
-            if (cam->getAutoAspectRatio() && cam->getAspectRatio() != aspect) cam->setAspectRatio(aspect);
-        }
         vpm = drawMatrixOf(cam, rpd);
         AtomOcclusionHistory &hist = view->atomOcclusionHistory();
         // WHICH PYRAMID THIS PASS TESTS AGAINST, and with which matrix.

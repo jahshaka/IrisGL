@@ -1031,6 +1031,7 @@ private:
     /// convention every auto-param consumer works in (the screen quads
     /// unproject a point at `rs_depth_range`'s far value).
     Ogre::Matrix4 mEyeProjectionRS[2];
+    LocatedEyes mLocated;   ///< the located pair as the view's camera record takes it
     Ogre::Vector3 mEyeWorldPos[2];
     /// BOTH eyes' four corner rays in world space (see the shader).
     Ogre::Vector3 mEyeCornerRay[2][4];
@@ -3032,9 +3033,10 @@ void VrSession::applyEyeViews() {
     // that moves the session View's camera desc moves the headset's frustum
     // with it; the session only supplies the VR-appropriate defaults at
     // create() (a 5 cm near plane — hands come closer than the desktop's 10 cm).
+    // (from the DESC: the camera takes this frame's from the builder, later in it.)
     Ogre::Camera *cam = mView ? mView->camera() : nullptr;
-    const float zNear = cam ? float(cam->getNearClipDistance()) : kVrDefaultNear;
-    const float zFar  = cam ? float(cam->getFarClipDistance()) : kVrDefaultFar;
+    const float zNear = cam ? cameraNear(mView->cameraDesc()) : kVrDefaultNear;
+    const float zFar  = cam ? cameraFar(mView->cameraDesc()) : kVrDefaultFar;
 
     Ogre::Matrix4 eyeToHead[2], proj[2], projRS[2];
     Ogre::Matrix4 head(headRot);
@@ -3054,11 +3056,8 @@ void VrSession::applyEyeViews() {
         // built from THIS camera's own near and far, and `getFrustumExtents(
         // FET_TAN_HALF_ANGLES)` divides the extents it unprojects from the
         // matrix by the Frustum's `mNearDist` (OgreFrustum.cpp:1361). The two
-        // are the same number here BY CONSTRUCTION — `zNear` IS
-        // `cam->getNearClipDistance()` a few lines up — and anything that ever
-        // builds a custom projection with a near plane the camera does not
-        // carry would get tangents scaled by the ratio of the two.
-        assert(!cam || std::fabs(float(cam->getNearClipDistance()) - zNear) < 1e-6f);
+        // are the same number: the builder writes the camera's clip planes from
+        // the same desc (OgreView::buildCameraRecord).
         proj[eye] = projectionFromFov(mViews[eye].fov, zNear, zFar);
         // ...AND THE RENDER SYSTEM'S CONVENTION, WHICH VrData DOES NOT APPLY
         // (F1, the critical one). `VrData::set` STORES the matrix raw
@@ -3149,6 +3148,23 @@ void VrSession::applyEyeViews() {
             eyes[eye].tanBottom = std::tan(mViews[eye].fov.angleDown);
         }
         mView->setStereoEyes(eyes[0], eyes[1]);
+        // ...AND THE RECORD's (CameraRecord.h), the same values: the camera's builder takes them later in this frame, and
+        // the mono control (eyeScreenshot) draws one of them.
+        const auto pose = [](const Ogre::Vector3 &p, const Ogre::Quaternion &q) {
+            return CameraPose{ Vec3(float(p.x), float(p.y), float(p.z)),
+                               Quat(float(q.x), float(q.y), float(q.z), float(q.w)) };
+        };
+        mLocated.head = pose(worldHead, worldHeadRot);
+        mLocated.poseSerial = mFramePoseSerial;
+        for (int eye = 0; eye < 2; ++eye) {
+            CameraEye &e = mLocated.eye[eye];
+            e.pose = pose(mEyeWorldPos[eye], mEyeWorldRot[eye]);
+            e.left = eyes[eye].tanLeft;
+            e.right = eyes[eye].tanRight;
+            e.top = eyes[eye].tanTop;
+            e.bottom = eyes[eye].tanBottom;
+        }
+        mView->setLocatedEyes(mLocated);
     }
     // WHERE THE WEARER'S HEAD ENDED UP, for the host that has to move them
     // (VrStatus::headPosition/headRotation). Reported in WORLD space, after the
@@ -4590,18 +4606,12 @@ bool VrSession::eyeScreenshot(unsigned eye, Image &out, std::string &error) {
         control->applyShadows(mView->shadows());
         if (control->setScene(mScene)) {
             CameraDesc desc;
-            desc.nearClip = float(mView->camera() ? mView->camera()->getNearClipDistance()
-                                                  : kVrDefaultNear);
-            desc.farClip = float(mView->camera() ? mView->camera()->getFarClipDistance()
-                                                 : kVrDefaultFar);
+            desc.nearClip = cameraNear(mView->cameraDesc());
+            desc.farClip = cameraFar(mView->cameraDesc());
             control->setCamera(desc);
-            if (Ogre::Camera *c = control->camera()) {
-                c->setPosition(mEyeWorldPos[eye]);
-                c->setOrientation(mEyeWorldRot[eye]);
-                // THE EYE'S EXACT PROJECTION, through the one call that
-                // converts it for this render system.
-                c->setCustomProjectionMatrix(true, mEyeProjection[eye]);
-            }
+            // THE EYE'S EXACT POSE AND PROJECTION, as the located pair holds them: the control's builder writes its camera
+            // from them every frame it renders.
+            control->setFixedEye(mLocated.eye[eye]);
             // READ UNTIL IT HOLDS STILL. The chain's history textures are new,
             // so the first frames of any chain are its own warm-up.
             //

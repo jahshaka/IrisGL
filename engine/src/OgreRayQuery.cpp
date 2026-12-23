@@ -2002,11 +2002,9 @@ public:
     /// pass, with no list bound otherwise (a hit no cache shades then has no sample
     /// this frame: the write-back's "unshaded" answer).
     void traceRayJobs(const ReflectPassListener *key, OgreView *view, Ogre::CompositorPass *next);
-    /// The hit decode pass's own pre-execute: the camera's auto aspect held, then
-    /// HlmsAtom armed over the list the traces filled.
+    /// The hit decode pass's own pre-execute: HlmsAtom armed over the list the traces filled.
     void beginHitDecode(const ReflectPassListener *key, OgreView *view, Ogre::CompositorPass *pass);
-    /// After it: HlmsAtom disarmed, the decode draws hidden, the camera's aspect
-    /// handed back.
+    /// After it: HlmsAtom disarmed, the decode draws hidden.
     void endHitDecode(const ReflectPassListener *key);
     /// The pass a photon pass of `view`'s chain serves (false = nothing to record:
     /// the tier is closed, a capture workspace, no next pass).
@@ -2117,12 +2115,8 @@ private:
         /// its variance bound (word 6), float bits held across the rest: as the newest retired frame of a rest read them,
         /// with that frame's rest tag.
         uint32_t cappedSe = 0u, stoppedSe = 0u, cappedVar = 0u, cappedTag = 0u;
-        /// Armed for the decode pass: the SceneManager whose draws are shown, and
-        /// the camera whose auto aspect is held off for the pass (the decode's
-        /// target is the list, not a picture — F7).
+        /// Armed for the decode pass: the SceneManager whose draws are shown.
         Ogre::SceneManager *armedSm = nullptr;
-        Ogre::Camera *pinnedCam = nullptr;
-        bool camAuto = false;
         /// THE REQUEST-ONLY DECODE (P3 (H)): the routes this armed decode serves AHEAD (nothing traced, a route owed: the
         /// list empty, its target unread - the pass is drawn only so its landed permutations are asked for), and the
         /// scene queue's placeholder draws + pending skips when it was armed (endHitDecode charges the difference).
@@ -14178,20 +14172,6 @@ void RayQueryTier::beginHitDecode(const ReflectPassListener *key, OgreView *view
                                   Ogre::CompositorPass *pass) {
     if (!view || !pass) return;
     HitView &hv = mHits[key];
-    // THE CAMERA'S AUTO ASPECT IS HELD OFF FOR THE DECODE PASS, ARMED OR NOT: the
-    // pass renders into the list (kHitListWidth x its rows) whether or not it decodes, and an
-    // auto-aspect camera is re-aspected by every PASS_SCENE it renders
-    // (OgreCompositorPassScene.cpp) — the projection the pass' shaders read, and
-    // the aspect Ogre's PlanarReflections matches cameras by (measured: a frame
-    // whose decode was skipped re-aspected the camera and the VR eyes' PBS pass
-    // changed permutation, vr.warmup). endHitDecode restores it.
-    if (!hv.pinnedCam) {
-        hv.pinnedCam = view->camera();
-        if (hv.pinnedCam) {
-            hv.camAuto = hv.pinnedCam->getAutoAspectRatio();
-            hv.pinnedCam->setAutoAspectRatio(false);
-        }
-    }
     if (!isOpen() || hv.decodeFrame != frameNow()) return;   // photon_trace filled no list
     if (!hv.live) return;
     const bool reflected = mReflects.count(key) && mReflects[key].finishPending;
@@ -14220,9 +14200,9 @@ void RayQueryTier::beginHitDecode(const ReflectPassListener *key, OgreView *view
     // answer); the next updateScene re-derives the twin.
     if (decodeTwinsStale(view->ogreScene())) { unmeasured(); return; }
     // ARM THE DECODE for this pass alone: the source (the list and the GPU scene's
-    // tables, re-read now — they are re-created when they grow), the scene's
-    // decode draws shown, and the camera's auto aspect held off so the pass'
-    // projection is the view's own (the target is the list, not a picture: F7).
+    // tables, re-read now — they are re-created when they grow) and the scene's
+    // decode draws shown. (The target is the list, not a picture: the camera's
+    // aspect is explicit, so the pass projects as the view does.)
     Ogre::HlmsManager *hm = Ogre::Root::getSingleton().getHlmsManager();
     auto *atom = hm ? dynamic_cast<HlmsAtom *>(hm->getHlms(HlmsAtom::kType)) : nullptr;
     OgreScene *scene = view->ogreScene();
@@ -14254,8 +14234,6 @@ void RayQueryTier::endHitDecode(const ReflectPassListener *key) {
     auto it = mHits.find(key);
     if (it == mHits.end()) return;
     HitView &hv = it->second;
-    if (hv.pinnedCam) hv.pinnedCam->setAutoAspectRatio(hv.camAuto);
-    hv.pinnedCam = nullptr;
     if (!hv.armedSm) return;
     // (H) THE REQUEST-ONLY DECODE's SET (P3): its draws that met an object not built (a placeholder or a skip)
     if (hv.aheadRoutes) {

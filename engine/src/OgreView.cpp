@@ -612,10 +612,6 @@ void OgreView::destroyPip() {
 
 void OgreView::applyLetterboxAndPip() {
     applyLetterbox();
-    // The shift's world-space offset is a function of the TARGET's aspect, so a
-    // resize moves it even though nothing touched the CameraDesc — same reason
-    // the letterbox rectangle is re-derived here. Free when nothing is shifted.
-    if (mCamera) applyLensShift(mCamera, mCameraDesc, viewAspect(mCameraDesc));
     applyPip();
 }
 
@@ -701,7 +697,9 @@ void OgreView::applyPip() {
         mPipCamera->setAspectRatio(c.constrainAspect && c.aspect > 0.0f ? c.aspect : rectAspect);
         // The inset is the same lens: a shifted camera is shifted in its own
         // preview too. The aspect here is the INNER rect's, not the target's.
-        applyLensShift(mPipCamera, c, c.constrainAspect && c.aspect > 0.0f ? c.aspect : rectAspect);
+        float shift[2];
+        lensShiftOffset(c, c.constrainAspect && c.aspect > 0.0f ? c.aspect : rectAspect, shift);
+        mPipCamera->setFrustumOffset(Ogre::Vector2(shift[0], shift[1]));
 
         // LIVE, all of it — no rebuild, spike T3. The workspace modifier places
         // (and scissors) every window pass of the inset node at the OUTER rect;
@@ -973,14 +971,9 @@ bool OgreView::setCameraNode(NodeId node) {
             if (!mCameraNode) return true;
             mCameraNode = 0;
             // Back onto the scene root, and back to the pushed pose — the
-            // description is still the last one the host sent.
+            // description is still the last one the host sent (buildCameraRecord).
             mCamera->detachFromParent();
             mScene->sceneManager()->getRootSceneNode(Ogre::SCENE_DYNAMIC)->attachObject(mCamera);
-            mCamera->setPosition(toOgre(mCameraDesc.position));
-            mCamera->setOrientation(Ogre::Quaternion(mCameraDesc.orientation.w,
-                                                     mCameraDesc.orientation.x,
-                                                     mCameraDesc.orientation.y,
-                                                     mCameraDesc.orientation.z));
             return true;
         }
         if (!mScene) { mError = "setCameraNode: this view has no scene"; return false; }
@@ -1019,18 +1012,7 @@ bool OgreView::setScene(Scene *scene) {
         }
         auto *s = static_cast<OgreScene *>(scene);
         mCamera = s->sceneManager()->createCamera(mIdentityName + "/Camera");
-        mCamera->setNearClipDistance(0.1f);
-        // Ogre's default far plane is 100000; PSSM splits computed over that range
-        // leave no shadow-map resolution for the actual scene (a View that is
-        // never handed a CameraDesc keeps these defaults).
-        mCamera->setFarClipDistance(1000.0f);
-        mCamera->setAutoAspectRatio(true);
-        // ...AND THE CAMERA THE ENGINE LAST APPLIED FROM A RECORD IS NOT THIS ONE: the drain applies a record's camera
-        // only when it differs from mFrameApplied's (OgreEngine::drainFrameInput), so a host re-sending its unchanged
-        // camera after a rebind left this fresh camera at the defaults above, for good (OPEN_REDS 2.2: the lab's world
-        // after a script lent its view, 57594 of 57600 px moved). Forgotten here: the next record's camera reaches it.
-        mFrameApplied.camera.reset();
-        mFrameAppliedW = mFrameAppliedH = 0;
+        // (its shape and pose are the record's, written before the first pass that draws through it: buildCameraRecord)
         mScene = s;
         // THE HOST'S RECORD IS THE HOST'S (decision 66; decision 45): written here only when the call in hand IS the host's
         // (an engine without records); under records the host wrote it at its own setScene.
@@ -1222,7 +1204,6 @@ bool OgreView::attachBlankWorkspace() {
             // Nothing is ever drawn through it: the only pass that names it
             // renders the overlay queues, which are screen-space.
             mBlankCamera = sm->createCamera(mIdentityName + "/BlankCamera");
-            mBlankCamera->setAutoAspectRatio(true);
         }
         if (mBlankWorkspaceDef.empty()) mBlankWorkspaceDef = mIdentityName + "/BlankWorkspace";
         // REBUILT EVERY TIME, because the two things the chain is made of can
@@ -1379,9 +1360,7 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
 
     const Ogre::Real reach = Ogre::Real(chain::smaaSearchReach(preset));
     const Ogre::Real w = Ogre::Real(std::max(1u, width())), h = pixels;
-    float inner[4] = { 0.0f, 0.0f, 1.0f, 1.0f };   // the picture's rect in the target (relative)
-    if (mCameraDesc.constrainAspect && mCameraDesc.aspect > 0.0f)
-        chain::letterboxRect(mCameraDesc.aspect, float(w / h), inner);
+    const float (&inner)[4] = mCameraRecord.letterbox;   // the picture's rect in the target (relative)
     const Ogre::Real ix0 = Ogre::Real(inner[0]) * w, iy0 = Ogre::Real(inner[1]) * h;
     const Ogre::Real iw = Ogre::Real(inner[2]) * w, ih = Ogre::Real(inner[3]) * h;
     for (unsigned eye = 0; eye < eyes; ++eye) {
@@ -1531,7 +1510,7 @@ void OgreView::detachScene(bool takeBlank) {
 void OgreView::setCamera(const CameraDesc &c) {
     if (postedAsField([&](FrameInputView &p) { p.camera = c; })) return;   // the host's: a field (U3 4a)
     JAH_TRY {
-        if (!mCamera) return;
+        // STORED, NOT WRITTEN: the frame's builder derives the record and the Ogre camera from it (buildCameraRecord).
         // TWO CAMERA PROPERTIES REACH THE GRAPH: the LETTERBOX (extra passes
         // and inset viewports) and the ORTHOGRAPHIC GATE in chainDesc() (which
         // clears SSR and SSAO for an axis view). Both go through the same "only
@@ -1542,99 +1521,7 @@ void OgreView::setCamera(const CameraDesc &c) {
         const ChainDesc before = chainDesc();
         mCameraDesc = c;
         if (!ChainDesc::sameShape(before, chainDesc())) rebuildWorkspaceDef();
-        applyLetterbox();
-        // THE POSE, unless the camera is RIDING A NODE (setCameraNode): then the
-        // node is the pose and these two fields are stale by definition — they
-        // were read outside the frame, and the node resolves inside it.
-        if (!mCameraNode) {
-            mCamera->setPosition(toOgre(c.position));
-            mCamera->setOrientation(Ogre::Quaternion(c.orientation.w, c.orientation.x,
-                                                     c.orientation.y, c.orientation.z));
-        }
-        mCamera->setNearClipDistance(std::max(c.nearClip, 0.001f));
-        mCamera->setFarClipDistance(std::max(c.farClip, c.nearClip + 0.01f));
-        if (c.orthographic) {
-            mCamera->setProjectionType(Ogre::PT_ORTHOGRAPHIC);
-            // The REAL target size, not the last requested one: an ortho view
-            // whose window is mid-resize would otherwise project through a stale
-            // aspect and its pick rays would miss.
-            const unsigned tw = width(), th = height();
-            const float aspect = th ? float(tw) / float(th) : 1.0f;
-            // orthoSize is the HALF vertical extent (the document camera's
-            // ortho(-orthoSize..+orthoSize) convention); Ogre's setOrthoWindow
-            // takes FULL extents. Passing orthoSize directly rendered 2x
-            // zoomed relative to the document's pick-ray mapping — off-center
-            // clicks then selected the wrong object in axis views.
-            mCamera->setOrthoWindow(2.0f * c.orthoSize * aspect, 2.0f * c.orthoSize);
-        } else {
-            mCamera->setProjectionType(Ogre::PT_PERSPECTIVE);
-            // THE WIDE-ASPECT FRAMING HOLD (CameraDesc::framingAspect). The
-            // aspect is the REAL target's, read here and not cached, for the
-            // same reason the ortho branch above reads it: a window mid-resize
-            // must project through the size it actually has. A camera with no
-            // hold (every authored one) — and every camera on a target at or
-            // below its framing aspect — takes the identity path and its
-            // fovDegrees reaches setFOVy bit-for-bit unchanged.
-            const unsigned tw = width(), th = height();
-            const float targetAspect = th ? float(tw) / float(th) : 1.0f;
-            const float fov = verticalFovForFramingAspect(c.fovDegrees, targetAspect,
-                                                          c.framingAspect);
-            mCamera->setFOVy(Ogre::Degree(std::max(1.0f, std::min(fov, 179.0f))));
-        }
-        // §7.4: setAutoAspectRatio is ON for every ordinary view (the image
-        // fills the target), and must be OFF for a constrained one or the
-        // camera adopts the target's aspect and the shot is stretched into the
-        // bars instead of fitted between them.
-        mCamera->setAutoAspectRatio(!chainDesc().letterbox);
-        if (chainDesc().letterbox) mCamera->setAspectRatio(c.aspect);
-        applyLensShift(mCamera, c, viewAspect(c));
     } JAH_CATCH(mError, );
-}
-
-// ---------------------------------------------------------------------------
-// LENS SHIFT (CAMERA_LENS_SPEC §3). The document authors a FRACTION OF THE
-// FRAME; a projection needs a world-space offset at the near plane. This is the
-// conversion, and it lives here — not in the document and not in the mirror —
-// because it needs the aspect the view is ACTUALLY rendering at, which only a
-// view knows.
-//
-// THE TRAP, verified in the pin (OgreFrustum.cpp:370-371): setFrustumOffset is
-// world-space and Ogre scales it internally by mNearDist / mFocalLength, where
-// mFocalLength is the STEREO divisor (default 1.0) and emphatically NOT a
-// camera lens — nothing in this program calls Frustum::setFocalLength. With the
-// default the near distance cancels, but the multiplication is written out
-// anyway: the cancellation is a property of a default somebody could change.
-//
-// The DOCUMENT does the identical arithmetic for its own projection matrix
-// (iris::lens::nearOffsetFromShift, CameraNode::updateCameraMatrices) so
-// picking rays land in the shifted image. The two must agree; the formula is
-// one line and the engine may not include the document's headers, so it is
-// spelled twice on purpose, each pointing at the other.
-float OgreView::viewAspect(const CameraDesc &c) const {
-    if (chainDesc().letterbox && c.aspect > 0.0f) return c.aspect;
-    const unsigned w = width(), h = height();
-    return h ? float(w) / float(h) : 1.0f;
-}
-
-void OgreView::applyLensShift(Ogre::Camera *camera, const CameraDesc &c, float aspect) {
-    if (!camera) return;
-    // Orthographic frusta ignore the offset entirely in the pin ("Unknown how
-    // to apply frustum offset to orthographic camera, just ignore here",
-    // OgreFrustum.cpp) — say so by zeroing rather than pretending.
-    if (c.orthographic || (c.lensShiftX == 0.0f && c.lensShiftY == 0.0f)) {
-        camera->setFrustumOffset(Ogre::Vector2::ZERO);
-        return;
-    }
-    const float nearDist = std::max(c.nearClip, 0.001f);
-    const float fovDeg   = std::max(1.0f, std::min(c.fovDegrees, 179.0f));
-    const float halfH    = std::tan(float(fovDeg) * 0.5f * 3.14159265f / 180.0f) * nearDist;
-    const float halfW    = halfH * (aspect > 0.0f ? aspect : 1.0f);
-    const float stereoFocal = camera->getFocalLength() > 0.0f ? camera->getFocalLength() : 1.0f;
-    const float scale    = nearDist / stereoFocal;
-    // offsetAtNear = shift * (2 * halfExtent); frustumOffset = offsetAtNear / scale
-    camera->setFrustumOffset(
-        Ogre::Vector2((c.lensShiftX * 2.0f * halfW) / scale,
-                      (c.lensShiftY * 2.0f * halfH) / scale));
 }
 
 // ---------------------------------------------------------------------------
@@ -1645,10 +1532,7 @@ void OgreView::applyLensShift(Ogre::Camera *camera, const CameraDesc &c, float a
 void OgreView::applyLetterbox() {
     if (mChainHandles.insetPasses.empty() && mChainHandles.scissorPasses.empty()) return;
     JAH_TRY {
-        const unsigned w = width(), h = height();
-        const float targetAspect = h ? float(w) / float(h) : 1.0f;
-        float inner[4];
-        chain::letterboxRect(mCameraDesc.aspect, targetAspect, inner);
+        const float (&inner)[4] = mCameraRecord.letterbox;
         for (Ogre::CompositorPassDef *p : mChainHandles.insetPasses) {
             auto &vp = p->mVpRect[0];
             vp.mVpLeft = inner[0]; vp.mVpTop = inner[1];
@@ -2235,70 +2119,41 @@ void OgreView::applyPendingResizeImpl() {
     } JAH_CATCH(mError, );
 }
 
-// THE VIEW CAMERA'S WORLD POSITION, THIS TICK (GI-SOCKET-CAM-1). The camera's
-// own getPosition() is LOCAL to the node it hangs from: a camera socketed to a
-// node (setCameraNode — the Player's avatar camera) carries an identity local
-// pose and would report the origin forever. getDerivedPosition() folds in the
-// parent, but from the parent's CACHED derived transform, which the scene
-// manager refreshes only inside the render — one tick behind a node moved this
-// tick. So the parent chain is brought up to date first (the same
-// _getDerived*Updated form the scene's other pre-render world reads use).
-// A camera under the root (the editor's, the VR session's — whose head pose is
-// written as the camera's own pose) reads exactly its own position, as before.
-static Ogre::Vector3 cameraWorldPosition(Ogre::Camera *cam) {
-    if (Ogre::Node *parent = cam->getParentNode()) parent->_getDerivedPositionUpdated();
-    return cam->getDerivedPosition();
-}
-
 void OgreView::updateParticles() {
     if (drawing() && mScene && mCamera)
-        mScene->sceneManager()->getParticleSystemManager2()->setCameraPosition(cameraWorldPosition(mCamera));
+        mScene->sceneManager()->getParticleSystemManager2()->setCameraPosition(toOgre(mCameraRecord.head.position));
 }
 
 void OgreView::noteGiCamera() {
     if (drawing() && mScene && mCamera) {
         // STILL = the same derived pose as the last note, bit for bit (the gather's own rest test reads the
         // basis the same way); a tracked head is never still.
-        const Ogre::Vector3 pos = cameraWorldPosition(mCamera);
-        const Ogre::Quaternion rot = mCamera->getDerivedOrientation();
+        const CameraRecord &r = mCameraRecord;
+        const Ogre::Vector3 pos = toOgre(r.head.position);
+        const Quat &hq = r.head.orientation;
+        const Ogre::Quaternion rot(hq.w, hq.x, hq.y, hq.z);
         const bool still = mGiNoteKnown && !mStereo && pos == mGiNotePos && rot == mGiNoteRot;
         mGiNotePos = pos;
         mGiNoteRot = rot;
         mGiNoteKnown = true;
-        // ...AND EACH EYE (PHOTON-7 stage 5, 5-2: the cards' demand reads displacement per eye): a stereo view's two from
-        // the rig (their own frusta), else the camera - each with one pixel's angle of its projection and its frustum's
-        // extents (PHOTON-7 stage 10-3, F2: a resize moves what the rays can hit).
+        // ...AND EACH EYE (PHOTON-7 stage 5, 5-2: the cards' demand reads displacement per eye), the record's: each with
+        // one pixel's angle of its projection and its frustum's extents (PHOTON-7 stage 10-3, F2: a resize moves what the
+        // rays can hit).
         GiEyePose eyes[2];
-        unsigned eyeCount = 0u;
-        const float rows = float(std::max(1u, renderHeight()));   // (a pixel of the 3D frame: the internal size)
-        if (const StereoEyeBasis *se = mStereo ? stereoEyes() : nullptr) {
-            for (unsigned k = 0; k < 2u; ++k) {
-                eyes[k].position = se[k].position;
-                eyes[k].orientation = se[k].orientation;
-                eyes[k].pixelAngle = (std::atan(se[k].tanTop) - std::atan(se[k].tanBottom)) / rows;
-                eyes[k].left = se[k].tanLeft;
-                eyes[k].right = se[k].tanRight;
-                eyes[k].top = se[k].tanTop;
-                eyes[k].bottom = se[k].tanBottom;
-                eyes[k].view = mIdentityId;
-            }
-            eyeCount = 2u;
-        } else {
-            eyes[0].position = pos;
-            eyes[0].orientation = rot;
-            eyes[0].pixelAngle = mCamera->getFOVy().valueRadians() / rows;
-            // (its frustum, the camera's own extents after this frame's resize: applyPendingResize runs first)
-            Ogre::Real l = 0, r = 0, t = 0, b = 0;
-            mCamera->getFrustumExtents(l, r, t, b, Ogre::FET_TAN_HALF_ANGLES);
-            eyes[0].left = float(l);
-            eyes[0].right = float(r);
-            eyes[0].top = float(t);
-            eyes[0].bottom = float(b);
-            eyes[0].orthographic = mCamera->getProjectionType() == Ogre::PT_ORTHOGRAPHIC;
-            eyes[0].view = mIdentityId;
-            eyeCount = 1u;
+        for (unsigned k = 0; k < r.eyes; ++k) {
+            const CameraEye &e = r.eye[k];
+            const Quat &q = e.pose.orientation;
+            eyes[k].position = toOgre(e.pose.position);
+            eyes[k].orientation = Ogre::Quaternion(q.w, q.x, q.y, q.z);
+            eyes[k].pixelAngle = e.pixelAngle;
+            eyes[k].left = e.left;
+            eyes[k].right = e.right;
+            eyes[k].top = e.top;
+            eyes[k].bottom = e.bottom;
+            eyes[k].orthographic = r.orthographic;
+            eyes[k].view = mIdentityId;
         }
-        mScene->noteGiCamera(pos, mStereo, still, eyes, eyeCount);
+        mScene->noteGiCamera(pos, mStereo, still, eyes, r.eyes);
     }
 }
 
@@ -2605,9 +2460,7 @@ void OgreView::beginFrameCapture() {
         // THE LIVE WRITES THE VIEW'S GRAPH TAKES (applyLetterbox, applyFixedExposure)
         // reach the capture's too: the same rectangle, the same fixed exposure.
         {
-            const unsigned w = width(), h = height();
-            float inner[4];
-            chain::letterboxRect(mCameraDesc.aspect, h ? float(w) / float(h) : 1.0f, inner);
+            const float (&inner)[4] = mCameraRecord.letterbox;
             for (Ogre::CompositorPassDef *p : mCaptureHandles.insetPasses) {
                 auto &vp = p->mVpRect[0];
                 vp.mVpLeft = inner[0]; vp.mVpTop = inner[1]; vp.mVpWidth = inner[2]; vp.mVpHeight = inner[3];

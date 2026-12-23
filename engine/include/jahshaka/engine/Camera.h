@@ -23,9 +23,9 @@ struct CameraDesc {
     ///
     /// On, the drawn region is the largest `aspect`-shaped rectangle that fits
     /// in the target (or in the PiP rect), centred, with bars in the remainder —
-    /// and the camera's own aspect ratio is FROZEN at `aspect` (Ogre's
-    /// setAutoAspectRatio goes off), because that is what stops the image being
-    /// stretched into the outer rectangle instead of fitted into the inner one.
+    /// and the camera's own aspect ratio is `aspect` itself, never the target's,
+    /// because that is what stops the image being stretched into the outer
+    /// rectangle instead of fitted into the inner one.
     bool  constrainAspect = false;
     /// The authored aspect (width / height), used only when constrainAspect.
     float aspect = 16.0f / 9.0f;

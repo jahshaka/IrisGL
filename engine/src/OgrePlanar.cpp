@@ -102,12 +102,8 @@ void WorkspaceListener::passEarlyPreExecute(Ogre::CompositorPass *pass) {
     // constant for the measurement, and Ogre's PlanarReflections sample for the
     // same idiom upstream.
     if (def->mIdentifier != kPlanarUpdatePassIdentifier) return;
-    // The aspect ratio must be the one the pass is actually rendering at. Our
-    // view cameras are setAutoAspectRatio(true), so the camera's own cached
-    // value is stale until Ogre updates it — read the viewport's.
-    const Ogre::Real aspect = mCamera->getAutoAspectRatio()
-                                  ? pass->getViewportAspectRatio(0u)
-                                  : mCamera->getAspectRatio();
+    // The aspect the pass renders at: the camera's own, explicit (OgreView::buildCameraRecord).
+    const Ogre::Real aspect = mCamera->getAspectRatio();
     // THE MIRRORS COMPILE THE WAY THEIR VIEW DOES (ASYNC-SHADERS-1). Each actor slot has a
     // workspace of its own, which a nested update would otherwise run BLOCKING — the
     // owner's smoke caught exactly that stall inside PlanarReflections::update. A mirror

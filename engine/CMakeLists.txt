@@ -68,6 +68,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreSurfaceCache.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreCameraRecord.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ReferenceTables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreVrSession.cpp

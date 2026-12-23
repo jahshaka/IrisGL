@@ -46,6 +46,7 @@
 // MeshPtrs and hands out UavBufferPackeds — but it knows nothing of Vulkan and
 // nothing of OgreScene's Node, which is what keeps it bindable from an
 // HlmsComputeJob and buildable on a platform with no ray queries.
+#include "CameraRecord.h"   // what a view looks through this frame (ONE-CAMERA-1)
 #include "AlphaMasks.h"   // the cut-outs' masks (ENGINE-POLISH-ATOM-1 stage 3)
 #include "BuildSets.h"   // the notice's "n of m" a set (SHADER-SYSTEM-1 stage 7.4a)
 #include "MovingSample.h"   // the moving sample index's one rule (TEST-STREAMLINE-1 3c)
@@ -1761,9 +1762,6 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
 void buildBlank(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
                 const Colour &background, bool overlays, bool displayEncode,
                 std::vector<std::string> &nodeDefsOut);
-/// The inner rectangle for a letterboxed view: the largest `aspect`-shaped
-/// rectangle centred in a target of `targetAspect`. Normalised coordinates.
-void letterboxRect(float aspect, float targetAspect, float inner[4]);
 /// THE INTERNAL EXTENT of a display extent at render scale `s` (UPSCALER-U1): Ogre's own arithmetic for a texture
 /// sized by a factor (TextureDefinitionBase::setupTexture, OgreTextureDefinition.cpp:363: ceilf(extent x factor)), so
 /// a size known BEFORE the chain exists (the HZB's level count is graph shape) is the size its targets will have.
@@ -7794,10 +7792,8 @@ public:
     bool setScene(Scene *scene) override;
     bool setCameraNode(NodeId node) override;
     NodeId cameraNode() const override { return mCameraNode; }
-    /// THE FRAME INPUT THIS VIEW LAST APPLIED (U0 3a): the drain's compare, and the target size the camera
-    /// was last applied at (the framing hold and the ortho window read the size: a resize re-applies it).
+    /// THE FRAME INPUT THIS VIEW LAST APPLIED (U0 3a): the drain's compare.
     FrameInputView mFrameApplied;
-    unsigned mFrameAppliedW = 0, mFrameAppliedH = 0;
 
     /// Unbinds the scene: workspace and camera go, the scene itself survives.
     /// `takeBlank` = "and put the clear-only chain up in its place", which is
@@ -7928,8 +7924,18 @@ public:
     void setStereoEyes(const StereoEyeBasis &left, const StereoEyeBasis &right) {
         mStereoEyes[0] = left; mStereoEyes[1] = right; mHaveStereoEyes = true;
     }
-    void clearStereoEyes() { mHaveStereoEyes = false; }
+    void clearStereoEyes() { mHaveStereoEyes = false; mLocatedEyes.reset(); }
     const StereoEyeBasis *stereoEyes() const { return mHaveStereoEyes ? mStereoEyes : nullptr; }
+    /// THE CAMERA RECORD's EYE INPUTS (CameraRecord.h), bit for bit: the pair a stereo view is located at (each frame, the
+    /// VR session's), or the one eye the headset's mono control draws. The desc keeps the clip planes.
+    void setLocatedEyes(const LocatedEyes &e) { mLocatedEyes = e; }
+    void setFixedEye(const CameraEye &e) { mFixedEye = e; }
+    /// THE ONE WRITER of this view's camera (OgreCameraRecord.cpp): once a frame, from the render loop, after the resize.
+    void buildCameraRecord(unsigned long long frame);
+    void copyRiddenPose();
+    /// What the frame drawn last looked through (before the first frame: a default record).
+    const CameraRecord &cameraRecord() const { return mCameraRecord; }
+    const CameraDesc &cameraDesc() const { return mCameraDesc; }
     /// THE GI DRIVER (VR_SPEC §3.4 / §7 item 6). The Photon cascade chain
     /// follows ONE camera per scene, and the engine elects it by creation order
     /// among enabled ON-SCREEN views — which would leave a VR session (whose
@@ -8289,17 +8295,6 @@ public:
     /// Writes the letterbox's inner rectangle onto the chain's inset passes and
     /// the bar/background colours (CAMERAS_SPEC §7.4). Live; never a rebuild.
     void applyLetterbox();
-    /// Converts the camera's FRACTION-OF-FRAME lens shift into Ogre's
-    /// world-space frustum offset and applies it (CAMERA_LENS_SPEC §3).
-    /// Re-derived every time because it depends on the fov, the near distance
-    /// AND the aspect the view is currently rendering at — so it runs from
-    /// setCamera AND once a frame, where a resize is noticed. Free (one
-    /// setFrustumOffset of zero) when nothing is shifted.
-    void applyLensShift(Ogre::Camera *camera, const CameraDesc &c, float aspect);
-    /// The aspect this view actually projects at: the authored one when the
-    /// camera constrains it, the TARGET's otherwise (which is what Ogre's auto
-    /// aspect ratio arrives at, one frame sooner).
-    float viewAspect(const CameraDesc &c) const;
     /// Pushes the inset's camera state and its two rectangles. LIVE: the
     /// workspace's viewport modifier and the scene pass's own mVpRect are both
     /// read per frame by Ogre, so moving or letterboxing the inset rebuilds
@@ -8518,6 +8513,9 @@ private:
     /// chain's identity — they change every frame and change no pass.
     StereoEyeBasis             mStereoEyes[2];
     bool                       mHaveStereoEyes = false;
+    std::optional<LocatedEyes> mLocatedEyes;   ///< setLocatedEyes
+    std::optional<CameraEye>   mFixedEye;      ///< setFixedEye
+    CameraRecord               mCameraRecord;
 
     Ogre::Root                *mRoot;
     Ogre::Window              *mWindow;

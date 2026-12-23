@@ -781,20 +781,6 @@ unsigned internalExtent(unsigned display, float s) {
 }
 
 // ---------------------------------------------------------------------------
-void letterboxRect(float aspect, float targetAspect, float inner[4]) {
-    inner[0] = 0.0f; inner[1] = 0.0f; inner[2] = 1.0f; inner[3] = 1.0f;
-    if (!(aspect > 0.0f) || !(targetAspect > 0.0f)) return;
-    if (aspect > targetAspect) {          // wider than the target: bars top and bottom
-        const float h = targetAspect / aspect;
-        inner[1] = (1.0f - h) * 0.5f;
-        inner[3] = h;
-    } else {                               // taller: bars left and right
-        const float w = aspect / targetAspect;
-        inner[0] = (1.0f - w) * 0.5f;
-        inner[2] = w;
-    }
-}
-
 namespace {
 
 /// Confines a pass to the letterbox's inner rectangle. The RECT itself is
@@ -4501,23 +4487,6 @@ void updateLooks(const ChainDesc &desc, double sceneSeconds) {
 float applyViewGlobals(Ogre::Root *root, Ogre::Camera *camera, const ChainDesc &desc,
                        unsigned viewWidth, unsigned viewHeight, OgreScene *scene, float meterTime) {
     float meterSeconds = -1.0f;
-    // THE ASPECT THE SCENE PASSES WILL DRAW AT (REFLECT-FIX-1), set FIRST — before
-    // updateSsao or anything else below reads the camera's projection. An
-    // auto-aspect camera is re-aspected by every PASS_SCENE it renders (Viewport::
-    // _setupAspectRatio), so here, before this view's passes, it still carries the aspect
-    // of whichever view drew with it last: measured on the selftest's pose B, whose
-    // 256x256 shot inherited the editor viewport's camera at 4:3 for its first frame —
-    // the march's reprojection was off by 0.3 in the matrix and its colours came from a
-    // horizontally squeezed history (the B2 pillars' reflections); SSAO's projection had
-    // the same fault. Set it as the pass will (the viewport's actual size, in Ogre's own
-    // arithmetic; the letterbox's inner rectangle when there is one).
-    if (camera && camera->getAutoAspectRatio() && viewWidth && viewHeight) {
-        float inner[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-        if (desc.letterbox) letterboxRect(desc.letterboxAspect, float(viewWidth) / float(viewHeight), inner);
-        const int actW = int(float(viewWidth) * inner[2]), actH = std::max(1, int(float(viewHeight) * inner[3]));
-        const Ogre::Real aspect = Ogre::Real(actW) / Ogre::Real(actH);
-        if (camera->getAspectRatio() != aspect) camera->setAspectRatio(aspect);
-    }
     if (desc.hdr) {
         // The tonemap quad's 8-bit write is dithered (fork feab041c6 (was 0079)); this pushes
         // only the diagnostic off switch, and the shader's default is
