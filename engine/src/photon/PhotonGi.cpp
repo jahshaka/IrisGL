@@ -7464,6 +7464,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
         mSurfaceCache->takeLateRelitBoxes(late);
         for (const SurfaceCache::RelitBox &b : late) appendRegion(b.scene ? GiRegionKind::CardScene : GiRegionKind::Card, b.box);
     }
+    mSurfaceCache->setDirectOnly(mScene.photonModule().on());   // (the new module's cards hold direct light alone)
     mSurfaceCache->update(view);
     for (const Ogre::Aabb &b : mSurfaceCache->relitInstanceBoxes()) appendRegion(GiRegionKind::Card, b);
 }

@@ -239,6 +239,8 @@ struct CardRec {
     /// re-injected), present at all in the cached layer, and when last marched.
     bool relightIndirect = false;
     bool indirectValid = false;
+    /// Its radiance is its direct light alone, relit since its capture with every lamp traced (setDirectOnly).
+    bool directValid = false;
     /// THE RELIGHT's CAUSE (PHOTON-7 stage 8B, (A), the lead's ruling): its next relight is a SCENE change's first round -
     /// a lamp's or the sun's write reached its direct half (the stale set's LAMP / LampShadow region or the sun's
     /// overflow; an Edit that a lamp reaches), or a material edit queued its recapture. That relight lists its instance as
@@ -991,10 +993,13 @@ private:
     } mTrace;
     /// The arms "cards.sunGridParity" and "cards.nullMove" as the frame latched them (the owner sets them before each
     /// trace).
-    bool mSunGridParity = false, mNullMove = false;
+    bool mSunGridParity = false, mNullMove = false, mDirectOnly = false;
 public:
     void setSunGridParity(bool on) { mSunGridParity = on; }
     void setNullMove(bool on) { mNullMove = on; }
+    /// THE NEW PHOTON's CARDS (photon/PhotonModule.h on; set before update): every relight stores the DIRECT half alone, no
+    /// indirect is gathered, and a card so relit since its capture carries kGpuCardDirect, the new read's validity.
+    void setDirectOnly(bool on) { mDirectOnly = on; }
 private:
     unsigned mStillTracedLastFrame = 0u, mStillTexelsLastFrame = 0u, mStillPending = 0u;
     unsigned long long mStillTraces = 0ull, mInvalidSun = 0ull, mCasterRetraces = 0ull;

@@ -227,6 +227,7 @@ struct CardGpuRec {
 static_assert(sizeof(CardGpuRec) == 272u, "the card record's layout is a contract with the ray job");
 constexpr unsigned kGpuCardCaptured = 1u;
 constexpr unsigned kGpuCardLit = 2u;
+constexpr unsigned kGpuCardDirect = 4u;   ///< CardRec::directValid: the new Photon's read takes it
 
 }   // namespace
 
@@ -1033,7 +1034,7 @@ bool SurfaceCache::compactOnePage(std::vector<std::vector<CardRec>> &cards, unsi
             c.since = mFrame;
             c.queued = true;
             c.lastUpdated = 0ull;
-            c.indirectValid = false;
+            c.indirectValid = c.directValid = false;
             c.relight = true;
             c.relightIndirect = true;
             c.roots |= roots;   // (moved for the arrival that needed the room: its root's work)
@@ -2216,8 +2217,20 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         CardRec &c = mCards[idx];
         c.relight = true;
         c.relightIndirect = true;
-        if (c.indirectValid) mTableDirty = true;   // the ray read falls back to the voxels
-        c.indirectValid = false;
+        if (c.indirectValid || c.directValid) mTableDirty = true;   // the ray read falls back to the voxels
+        c.indirectValid = c.directValid = false;
+    }
+    // The direct half alone: a card that holds an indirect half is relit without it, and none is ever owed one. Back to
+    // the old store, a direct-only card owes its gather.
+    for (CardRec &c : mCards) {
+        if (mDirectOnly) {
+            if (c.indirectValid) { c.indirectValid = false; c.relight = true; mTableDirty = true; }
+            c.relightIndirect = false;
+        } else if (c.directValid) {
+            c.directValid = false;
+            c.relight = c.relightIndirect = true;
+            mTableDirty = true;
+        }
     }
     const auto ready = [this](unsigned i) {
         const CardRec &c = mCards[i];
@@ -2783,6 +2796,7 @@ void SurfaceCache::relightCards() {
                                                 c.sceneCause });
             c.sceneCause = false;
         }
+        if (mDirectOnly && c.directValid == lampsUntraced) { c.directValid = !lampsUntraced; mTableDirty = true; }
         c.relight = lampsUntraced;   // its lamps unshadowed this once: relit again when the trace can run
         c.lastRelit = mFrame;
         ++mRelights;
@@ -4235,7 +4249,8 @@ bool SurfaceCache::syncBuffers() {
         rec.atlas[0] = c.atlasX;
         rec.atlas[1] = c.atlasY;
         rec.atlas[2] = c.size;
-        rec.atlas[3] = (c.lastUpdated ? kGpuCardCaptured : 0u) | (c.indirectValid ? kGpuCardLit : 0u);
+        rec.atlas[3] = (c.lastUpdated ? kGpuCardCaptured : 0u) | (c.indirectValid ? kGpuCardLit : 0u) |
+                       (c.directValid ? kGpuCardDirect : 0u);
         for (unsigned k = 0; k < kCardLampTable; ++k) rec.lamps[k] = k < c.lampCount ? c.lampIds[k] : 0u;
         std::memcpy(&mCardBufferCpu[size_t(i) * kCardGpuFloats], &rec, sizeof(rec));
     }
