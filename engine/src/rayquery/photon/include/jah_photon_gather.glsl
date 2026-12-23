@@ -117,22 +117,4 @@ vec3 photonRayDir( uint probe, ivec2 texel )
 }
 float photonSkyDistance() { return 65504.0; }
 
-/// The nine real spherical harmonics of a direction (three a column), and the clamped cosine's share of a band over pi.
-mat3 photonSh9( vec3 d )
-{
-	return mat3( vec3( 0.282095, 0.488603 * d.y, 0.488603 * d.z ),
-				 vec3( 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z ),
-				 vec3( 0.315392 * ( 3.0 * d.z * d.z - 1.0 ), 1.092548 * d.x * d.z, 0.546274 * ( d.x * d.x - d.y * d.y ) ) );
-}
-#define photonY0( y ) y[0].x
-#define photonY1( y ) y[0].y
-#define photonY2( y ) y[0].z
-#define photonY3( y ) y[1].x
-#define photonY4( y ) y[1].y
-#define photonY5( y ) y[1].z
-#define photonY6( y ) y[2].x
-#define photonY7( y ) y[2].y
-#define photonY8( y ) y[2].z
-float photonCosineOverPi( int k ) { return k == 0 ? 1.0 : ( k < 4 ? 2.0 / 3.0 : 0.25 ); }
-
 #endif   // JAH_PHOTON_GATHER_GLSL

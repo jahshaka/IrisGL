@@ -2,7 +2,8 @@
 // mean of the 3 x 3 probes' rays in it - a neighbour weighs by the plane and the normals (jah_photon_interp.glsl) and by the
 // PARALLAX, whether its hit is seen from this probe inside the same texel - and the map is projected onto the nine spherical
 // harmonics by EACH RAY's OWN direction, never the texel's centre (a centre reads the cosine 1.6 % high at 64 texels: the
-// Laplacian of a cosine over a cone of 0.25 rad). What is stored is E / pi's coefficients, the sky's share in w.
+// Laplacian of a cosine over a cone of 0.25 rad). What is stored is E / pi's coefficients, the sky's share in w, anchored at
+// the probe's normal to the rays' own cosine sum (jah_photon_sh.glsl).
 // A ray under the probe's surface brings no light and counts as the zero it is.
 // The probe's error is its own rays' spread (jah_probe_error.glsl). One thread a probe, an eye a slice.
 // No Hlms directive mark appears in any comment here.
@@ -34,6 +35,7 @@ void main()
 	const PhotonProbe me = probes[index];
 	@foreach( 9, n )
 	vec4 sh@n = vec4( 0.0 );@end
+	vec4 cosineSum = vec4( 0.0 );
 	float w2Var = 0.0, w2Measured = 0.0, energy = 0.0;
 	if( me.posW.w > 0.5 )
 	{
@@ -45,6 +47,7 @@ void main()
 			const vec4 own = texelFetch( probeAtlas, photonAtlasCorner( cell, eye ) + texel, 0 );
 			@foreach( 9, n )
 			vec4 t@n = vec4( 0.0 );@end
+			vec4 tCosine = vec4( 0.0 );
 			float A = 0.0, A2 = 0.0, As = 0.0, As2 = 0.0;
 			for( int k = 0; k < 9; ++k )
 			{
@@ -74,7 +77,9 @@ void main()
 				const mat3 y = photonSh9( dir );
 				@foreach( 9, n )
 				t@n += v * ( a * photonY@n( y ) );@end
-				const float lum = dot( v.xyz, vec3( 0.2126, 0.7152, 0.0722 ) ) * max( dot( dir, me.normalW.xyz ), 0.0 );
+				const float cosine = max( dot( dir, me.normalW.xyz ), 0.0 );
+				tCosine += v * ( a * cosine );
+				const float lum = dot( v.xyz, vec3( 0.2126, 0.7152, 0.0722 ) ) * cosine;
 				A += a;
 				A2 += a * a;
 				As += a * lum;
@@ -84,6 +89,7 @@ void main()
 				continue;
 			@foreach( 9, n )
 			sh@n += t@n / A;@end
+			cosineSum += tCosine / A;
 			energy += As / A;
 			const float var = jahTapMeanVar( A, A2, jahTapSpread( A, As, As2 ) );
 			if( var >= 0.0 )
@@ -101,6 +107,12 @@ void main()
 	}
 	// a direction's solid angle, and the clamped cosine's share per band over pi (1, 2/3, 1/4)
 	const float w = kFourPi / 64.0;
+	const mat3 atNormal = photonSh9( me.normalW.xyz );
+	vec4 band = vec4( 0.0 );
 	@foreach( 9, n )
-	probeSh[index * 9u + @nu] = sh@n * ( w * photonCosineOverPi( @n ) );@end
+	sh@n *= w * photonCosineOverPi( @n );
+	band += sh@n * photonY@n( atNormal );@end
+	sh0 += photonAnchor( cosineSum * ( w / 3.14159265 ), band );
+	@foreach( 9, n )
+	probeSh[index * 9u + @nu] = sh@n;@end
 }

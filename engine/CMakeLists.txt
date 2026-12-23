@@ -1165,6 +1165,7 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_geometric_normal.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_law.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl"
@@ -1248,6 +1249,7 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl
             -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl
             -DIN2=${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl
+            -DIN3=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any

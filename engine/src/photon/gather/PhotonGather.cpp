@@ -1,6 +1,6 @@
 // PhotonGather.cpp - the new Photon's screen gather (PhotonGather.h).
 // JAH_ESTIMATE( pixel.diffuse, photon_probes ) covers Hlms/Jahshaka/JahPhotonFilter_cs.glsl, Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl - the probes filtered, projected and read by the pixel
-// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
+// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
 // JAH_NOT_ESTIMATE( not an estimator of light: the parameters, the probes' placement and the prepass surface: geometry ) covers src/rayquery/photon/include/jah_photon_gather.glsl, src/rayquery/include/jah_geometric_normal.glsl, Hlms/Jahshaka/JahPhotonPlace_cs.glsl, Hlms/Jahshaka/JahPhotonScreen_piece_all.any, Hlms/Jahshaka/JahPhotonGather_piece_all.any, Hlms/Jahshaka/JahPhotonSurface_piece_all.any
 #include "photon/gather/PhotonGather.h"
 
