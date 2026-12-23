@@ -42,6 +42,34 @@ struct LocatedEyes {
     unsigned long long poseSerial = 0;   ///< the session's count of located poses (0: no session)
 };
 
+/// THE PUBLIC PAIR's (Camera.h EyePair) located form: each world eye is head x inHead, the one place it is derived. The
+/// other way round would lose the pair's offset far from the origin (above).
+inline LocatedEyes locatedEyes(const EyePair &p)
+{
+    LocatedEyes l;
+    const Quat &h = p.headOrientation;
+    l.head = { p.headPosition, h };
+    for (int i = 0; i < 2; ++i) {
+        const EyePair::Eye &from = p.eye[i];
+        const Vec3 &v = from.position;
+        const Quat &q = from.orientation;
+        l.inHead[i] = { v, q };
+        // the head's turn of v: v + 2 u x (u x v + w v), u the quaternion's vector part
+        const Vec3 a(h.y * v.z - h.z * v.y + h.w * v.x, h.z * v.x - h.x * v.z + h.w * v.y, h.x * v.y - h.y * v.x + h.w * v.z);
+        CameraEye &e = l.eye[i];
+        e.pose.position = Vec3(p.headPosition.x + (v.x + 2.0f * (h.y * a.z - h.z * a.y)),
+                               p.headPosition.y + (v.y + 2.0f * (h.z * a.x - h.x * a.z)),
+                               p.headPosition.z + (v.z + 2.0f * (h.x * a.y - h.y * a.x)));
+        e.pose.orientation = Quat(h.w * q.x + h.x * q.w + h.y * q.z - h.z * q.y, h.w * q.y + h.y * q.w + h.z * q.x - h.x * q.z,
+                                  h.w * q.z + h.z * q.w + h.x * q.y - h.y * q.x, h.w * q.w - h.x * q.x - h.y * q.y - h.z * q.z);
+        e.left = from.left;
+        e.right = from.right;
+        e.top = from.top;
+        e.bottom = from.bottom;
+    }
+    return l;
+}
+
 struct CameraRecord {
     unsigned   eyes = 1;   ///< 1 or 2
     CameraEye  eye[2];     ///< eye[1] is eye[0] in a mono view

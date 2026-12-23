@@ -251,7 +251,9 @@ bool Session::boot(std::string &error)
     }
     // THE ORDER (Engine.h:1971): a View before any Scene.
     if (mOpt.headless) {
-        mView = mEngine->createOffscreenView("jahlab", mOpt.width, mOpt.height, kViewClear, OffscreenContract::StillPicture);
+        mView = mOpt.stereo
+                    ? mEngine->createStereoView("jahlab", mOpt.width, mOpt.height, kViewClear, OffscreenContract::StillPicture)
+                    : mEngine->createOffscreenView("jahlab", mOpt.width, mOpt.height, kViewClear, OffscreenContract::StillPicture);
         // A STILL PICTURE: it gathers where the scene gathers (the editor screenshot's contract).
     } else {
         mView = mEngine->createView("jahlab", static_cast<NativeWindowHandle>(mWindow.viewHandle()), mOpt.width,
@@ -513,6 +515,23 @@ void Session::pumpWindow()
     }
 }
 
+/// `--stereo`: the camera as a head with an eye either side of it, its own lens in both. 63 mm: the mean adult's
+/// interpupillary distance (Dodgson 2004).
+static EyePair eyePairOf(const CameraDesc &c, float aspect)
+{
+    constexpr float kHalfIpd = 0.0315f;
+    const float up = std::tan(verticalFovForFramingAspect(c.fovDegrees, aspect, c.framingAspect) * 0.5f * 3.14159265f / 180.0f);
+    EyePair p;
+    p.headPosition = c.position;
+    p.headOrientation = c.orientation;
+    for (int i = 0; i < 2; ++i) {
+        p.eye[i].position = Vec3(i ? kHalfIpd : -kHalfIpd, 0.0f, 0.0f);
+        p.eye[i].left = -(p.eye[i].right = up * aspect);
+        p.eye[i].bottom = -(p.eye[i].top = up);
+    }
+    return p;
+}
+
 void Session::frame()
 {
     pumpWindow();
@@ -533,8 +552,10 @@ void Session::frame()
             // THE OFFSCREEN CHAIN'S OPT-IN (PostFxDesc::allowOffscreen): the world's post chain on the offscreen view, the
             // editor screenshot's door (enginesceneviewport.cpp takeScreenshot's Viewport grade) - and `reflections off`.
             const bool headless = mOpt.headless;
-            const bool hdr = mHdrReadback, reflectOff = mReflectOff;
-            fv.finish = [headless, hdr, reflectOff](FrameInputView &part, View *v) {
+            const bool hdr = mHdrReadback, reflectOff = mReflectOff, stereo = mOpt.stereo;
+            const float aspect = float(mOpt.width) / float(mOpt.height);
+            fv.finish = [headless, hdr, reflectOff, stereo, aspect](FrameInputView &part, View *v) {
+                if (stereo && part.camera) v->setEyePair(eyePairOf(*part.camera, aspect));
                 PostFxDesc fx = part.postFx ? *part.postFx : v->pushedPostFx();
                 if (headless) fx.allowOffscreen = true;
                 if (hdr) fx.hdrReadback = true;
@@ -1651,7 +1672,7 @@ bool Session::exec(const Command &c)
         ctx.scene = mScene;
         ctx.view = mView;
         const ViewFrames vf = mView->published();
-        ctx.width = vf.width;
+        ctx.width = mOpt.stereo ? vf.width / 2u : vf.width;
         ctx.height = vf.height;
         ctx.dir = verbFile("reference");
         ctx.frames = [this](int n) { renderFrames(n); };

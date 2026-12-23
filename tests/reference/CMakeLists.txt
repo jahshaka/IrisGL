@@ -53,26 +53,39 @@ endforeach()
 # cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
-# photon-room.indirect_d1: the same picture against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
-# cards hold no bounce, so the row alone runs with the arm photon.module at 1 (old Photon, which holds every bounce, reads
-# 1 / 0.776 = +29 % against it). It prints the share of the rays' hits with no valid card (0 expected).
+# photon-room.indirect_d1_corner: the edge view again, judged on 8 px either side of the corner line alone (the walls' rows
+# above the floor): a pixel beside an edge must read its own surface, and over the whole picture so narrow a line is lost.
+# The same laws and the same bars, taken of that region.
+# photon-room.indirect_d1 and .indirect_d1_edges: the same picture IN BOTH EYES of a stereo view (each eye against its own
+# camera's reference, the lines .left / .right), at the stop and at a corner with its floor lines
+# (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
+# cards hold no bounce, so these three alone run with the arm photon.module at 1 (old Photon, which holds every bounce, reads
+# 1 / 0.776 = +29 % against it). They print the share of the rays' hits with no valid card (0 expected).
 if(TARGET jahlab)
   # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
   # the gather's history 10 apart)
   set(_frames_photon-room 393)
   set(_frames_flat-mirror 577)
-  set(_frames_photon-room.indirect_d1 374)   # (6 to take the arm, a rest of 266, 102)
+  set(_frames_photon-room.indirect_d1 196)   # (6 to take the arm, a rest of 88, 102)
+  set(_frames_photon-room.indirect_d1_edges 196)
+  set(_frames_photon-room.indirect_d1_corner 196)
   foreach(_env photon-room flat-mirror)
     set(_terms whole indirect_d indirect_s)
     if(_env STREQUAL photon-room)
-      list(APPEND _terms indirect_d1)
+      list(APPEND _terms indirect_d1 indirect_d1_edges indirect_d1_corner)
     endif()
     foreach(_term ${_terms})
       set(_take ${_env})
+      set(_region)
       if(_term STREQUAL indirect_d1)
-        set(_take ${_env}.bounce1)
+        set(_take ${_env}.bounce1.eyes)
+      elseif(_term MATCHES "indirect_d1_(edges|corner)")
+        set(_take ${_env}.edges.bounce1.eyes)
+        if(_term STREQUAL indirect_d1_corner)
+          set(_region region 120,8,136,176)
+        endif()
       endif()
-      string(REPLACE indirect_d1 indirect_d _picture ${_term})
+      string(REGEX REPLACE "indirect_d1.*" indirect_d _picture ${_term})
       set(_row reference.photon.${_env}.${_term})
       set(_frames ${_frames_${_env}})
       if(DEFINED _frames_${_env}.${_term})
@@ -80,7 +93,7 @@ if(TARGET jahlab)
       endif()
       jah_gpu_row(${_row} CLASS engine FRAMES ${_frames}
           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab>
-                  ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_picture} ${_take} measure)
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_picture} ${_take} ${_region} measure)
       set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "measure;reference")
       jah_builds(none ROWS ${_row})   # (jahlab, its command's binary, alone)
     endforeach()

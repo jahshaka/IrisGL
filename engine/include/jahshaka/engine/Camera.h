@@ -91,6 +91,19 @@ struct CameraDesc {
     bool operator!=(const CameraDesc &o) const { return !(*this == o); }
 };
 
+/// THE EYE PAIR a stereo view looks through (View::setEyePair): the HEAD in the world and each eye IN THE HEAD's AXES, with
+/// its own frustum. The engine derives each eye's world pose from the two; a caller never gives both.
+struct EyePair {
+    struct Eye {
+        Vec3 position;       ///< metres, from the head
+        Quat orientation;    ///< a unit; the eye looks down its local -Z
+        float left = -1.0f, right = 1.0f, top = 1.0f, bottom = -1.0f;   ///< tangents of the half-angles
+    };
+    Vec3 headPosition;
+    Quat headOrientation;    ///< a unit
+    Eye  eye[2];             ///< left, right
+};
+
 /// The vertical angle of view that holds this camera's HORIZONTAL extent at
 /// the one it has on a frame of `framingAspect` — CameraDesc::framingAspect.
 ///

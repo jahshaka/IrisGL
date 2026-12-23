@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 using namespace jahshaka::engine;
@@ -64,17 +65,23 @@ std::string refusalNames(const ReferenceAnswer &a)
     return s;
 }
 
-/// The question of the view's whole picture (its camera, its clear colour), at the context's size; false (why) when the
-/// view gives no camera.
-bool viewQuestion(const ReferenceContext &ctx, unsigned width, unsigned height, ReferenceQuestion &q, std::string &why)
+/// THE FIRST EYE of a command (0 left, 1 right; `both` starts at the left).
+unsigned firstEye(const std::string &eye) { return eye == "right" ? 1u : 0u; }
+
+/// The question of the view's whole picture (the command's eye or eyes, its clear colour), at the context's size; false
+/// (why) when the view gives no such camera.
+bool viewQuestion(const ReferenceContext &ctx, const std::string &eye, unsigned width, unsigned height, ReferenceQuestion &q,
+                  std::string &why)
 {
     q = ReferenceQuestion();
     q.width = width;
     q.height = height;
-    if (!ctx.view->referenceCamera(q.camera[0])) {
-        why = "the view's camera: " + ctx.engine->lastError();
-        return false;
-    }
+    q.cameras = eye == "both" ? 2u : 1u;
+    for (unsigned k = 0; k < q.cameras; ++k)
+        if (!ctx.view->referenceCamera(q.camera[k], firstEye(eye) + k)) {
+            why = "the view's camera: " + ctx.engine->lastError();
+            return false;
+        }
     const Colour bg = ctx.view->pushedBackground();
     q.background[0] = bg.r;
     q.background[1] = bg.g;
@@ -181,12 +188,15 @@ enginetest::RefPlane crop(const std::vector<double> &rgb, unsigned w, const unsi
     return p;
 }
 
-std::vector<double> rgbOf(const ImageF &img)
+/// Eye `eye`'s half (a mono view's whole picture) of the view's radiance, w x h; false when the picture is another size.
+bool rgbOf(const ImageF &img, unsigned eye, unsigned w, unsigned h, std::vector<double> &v)
 {
-    std::vector<double> v(size_t(img.width) * img.height * 3u);
-    for (size_t i = 0; i < size_t(img.width) * img.height; ++i)
-        for (int c = 0; c < 3; ++c) v[i * 3u + size_t(c)] = double(img.rgba[i * 4u + size_t(c)]);
-    return v;
+    if (img.height != h || img.width % w || eye >= img.width / w) return false;
+    v.resize(size_t(w) * h * 3u);
+    for (size_t y = 0; y < h; ++y)
+        for (size_t x = 0; x < w; ++x)
+            for (size_t c = 0; c < 3u; ++c) v[(y * w + x) * 3u + c] = double(img.rgba[(y * img.width + eye * w + x) * 4u + c]);
+    return true;
 }
 
 /// The one law over each channel of `term` (the reference: mean, SE, its even half; the odd half 2 x mean - even) against
@@ -234,6 +244,7 @@ ReferenceOutcome judge(const std::string &name, unsigned w, unsigned h, const un
             o.laws = false;
             return o;
         }
+        std::printf("LAB REFERENCE %s.%s the bias with its sign %+.3f %%\n", name.c_str(), kChannel[c], res.bias);
         if (noisy.empty() && !(res.biasBar - kFloor <= kFloor && res.structureBarWidest <= kFloor)) {
             char s[256];
             std::snprintf(s, sizeof s, "takes too noisy to judge (%s: the noise's part of the bias bar %.3g %%, the structure "
@@ -275,10 +286,9 @@ bool showTerm(const ReferenceContext &ctx, const std::string &term, std::string 
 
 ReferenceOutcome take(const ReferenceContext &ctx, const ReferenceCommand &cmd)
 {
-    if (cmd.eye != "left") return refused("eye " + cmd.eye + ": a stereo view's eyes are S0 (e)'s read; this view is mono");
     ReferenceQuestion q;
     std::string why;
-    if (!viewQuestion(ctx, ctx.width, ctx.height, q, why)) return refused(why);
+    if (!viewQuestion(ctx, cmd.eye, ctx.width, ctx.height, q, why)) return refused(why);
     q.batches = cmd.batches;
     q.samplesPerBatch = cmd.paths;
     q.bounces = cmd.bounces;
@@ -309,8 +319,8 @@ ReferenceOutcome take(const ReferenceContext &ctx, const ReferenceCommand &cmd)
     t.env = referenceEnvironment(*ctx.engine);
     const std::string path = takePath(ctx, cmd.file);
     if (!writeTake(path, t)) return refused("take " + cmd.file + ": " + path + " could not be written");
-    std::printf("LAB REFERENCE TAKE %s key %s size %ux%u batches %u of %u paths (%u paths a pixel), bounces %u%s; driver %s "
-                "gpu %s\n", path.c_str(), t.key.c_str(), t.width, t.height, t.batches, t.samples, t.batches * t.samples,
+    std::printf("LAB REFERENCE TAKE %s key %s eye %s size %ux%u batches %u of %u paths (%u paths a pixel), bounces %u%s; driver %s "
+                "gpu %s\n", path.c_str(), t.key.c_str(), cmd.eye.c_str(), t.width, t.height, t.batches, t.samples, t.batches * t.samples,
                 t.bounces, t.bounces ? "" : " (uncut)", t.env.driver.c_str(), t.env.gpu.c_str());
     std::fflush(stdout);
     return ReferenceOutcome();
@@ -337,7 +347,7 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
     // THE LIVE KEY: the same question asked of the scene now (its size and seed the take's, the view's camera now)
     std::string liveKey;
     ReferenceQuestion q;
-    if (viewQuestion(ctx, t.width, t.height, q, why)) {
+    if (viewQuestion(ctx, cmd.eye, t.width, t.height, q, why)) {
         q.seed = t.seed;
         q.bounces = t.bounces;
         q.keyOnly = true;
@@ -347,21 +357,28 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
     }
     if (liveKey.empty()) std::printf("LAB REFERENCE no live key: %s\n", why.c_str());
     const size_t k = termIndex(cmd.term);
-    std::vector<double> takes[3];
+    // ONE EYE's PART of a stored array, camera-major
+    const auto eyeOf = [&](const auto &all, unsigned eye) {
+        const size_t n = all.size() / t.cameras;
+        return std::remove_cv_t<std::remove_reference_t<decltype(all)>>(all.begin() + std::ptrdiff_t(eye * n),
+                                                                        all.begin() + std::ptrdiff_t((eye + 1u) * n));
+    };
+    std::vector<double> takes[2][3];
     if (cmd.self) {
-        for (std::vector<double> &e : takes) e = t.mean[k];
+        for (unsigned eye = 0; eye < t.cameras; ++eye)
+            for (std::vector<double> &e : takes[eye]) e = eyeOf(t.mean[k], eye);
     } else if (liveKey == t.key) {   // the view's takes only for a comparison that can stand
         ImageF img[3];
         if (!showTerm(ctx, cmd.term, why) || !engineTakes(ctx, img, why)) return refused("compare " + cmd.file + ": " + why);
-        for (int j = 0; j < 3; ++j) {
-            if (img[j].width != t.width || img[j].height != t.height)
-                return refused("compare " + cmd.file + ": the view's picture is " + std::to_string(img[j].width) + "x" +
-                               std::to_string(img[j].height) + ", the take " + std::to_string(t.width) + "x" +
-                               std::to_string(t.height));
-            takes[j] = rgbOf(img[j]);
-        }
-    } else {
-        for (std::vector<double> &e : takes) e.assign(t.mean[k].size(), 0.0);   // the law refuses on the key first
+        for (unsigned eye = 0; eye < t.cameras; ++eye)
+            for (int j = 0; j < 3; ++j)
+                if (!rgbOf(img[j], firstEye(cmd.eye) + eye, t.width, t.height, takes[eye][j]))
+                    return refused("compare " + cmd.file + ": the view's picture is " + std::to_string(img[j].width) + "x" +
+                                   std::to_string(img[j].height) + ", the take " + std::to_string(t.width) + "x" +
+                                   std::to_string(t.height));
+    } else {   // the law refuses on the key first
+        for (unsigned eye = 0; eye < t.cameras; ++eye)
+            for (std::vector<double> &e : takes[eye]) e.assign(t.mean[k].size() / t.cameras, 0.0);
     }
     unsigned r[4] = { 0, 0, t.width, t.height };
     if (cmd.hasRegion) {
@@ -377,8 +394,19 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
         std::printf("LAB REFERENCE the gather's mean: %u frames at its cap, its published error %.3f %%\n",
                     g.photonFramesAtCap, 100.0 * double(g.photonSe));
     // the LAW lines' name: the take's own (a stored take named by its path: its stem, ref.<scene>.<term>.<c>.*)
-    return judge(std::filesystem::path(cmd.file).stem().string() + "." + cmd.term, t.width, t.height, r, t.batches, t.mean[k], t.se[k], t.even[k], t.pure, t.hits,
-                 takes, t.key, liveKey, cmd.measure);
+    const std::string name = std::filesystem::path(cmd.file).stem().string() + "." + cmd.term;
+    ReferenceOutcome out;
+    for (unsigned eye = 0; eye < t.cameras; ++eye) {
+        const ReferenceOutcome one =
+            judge(t.cameras == 2u ? name + (eye ? ".right" : ".left") : name, t.width, t.height, r, t.batches, eyeOf(t.mean[k], eye),
+                  eyeOf(t.se[k], eye), eyeOf(t.even[k], eye), eyeOf(t.pure, eye), eyeOf(t.hits, eye), takes[eye], t.key, liveKey,
+                  cmd.measure);
+        if (one.refused) return one;
+        const bool laws = out.laws && one.laws;
+        out = one;
+        out.laws = laws;
+    }
+    return out;
 }
 
 ReferenceOutcome region(const ReferenceContext &ctx, const ReferenceCommand &cmd)
@@ -387,7 +415,7 @@ ReferenceOutcome region(const ReferenceContext &ctx, const ReferenceCommand &cmd
     ReferenceQuestion q;
     std::string why;
     if (!showTerm(ctx, cmd.term, why)) return refused("region: " + why);
-    if (!viewQuestion(ctx, ctx.width, ctx.height, q, why)) return refused(why);
+    if (!viewQuestion(ctx, cmd.eye, ctx.width, ctx.height, q, why)) return refused(why);
     const unsigned *g = cmd.region;
     q.camera[0] = referenceRegionCamera(q.camera[0], ctx.width, ctx.height, g[0], g[1], g[2], g[3]);
     q.width = g[2] - g[0];
@@ -401,8 +429,8 @@ ReferenceOutcome region(const ReferenceContext &ctx, const ReferenceCommand &cmd
     std::vector<double> takes[3];
     const unsigned whole[4] = { g[0], g[1], g[2], g[3] };
     for (int j = 0; j < 3; ++j) {
-        if (img[j].width != ctx.width || img[j].height != ctx.height) return refused("region: the view's picture is not its size");
-        const std::vector<double> rgb = rgbOf(img[j]);
+        std::vector<double> rgb;
+        if (!rgbOf(img[j], 0u, ctx.width, ctx.height, rgb)) return refused("region: the view's picture is not its size");
         std::vector<double> &e = takes[j];
         for (unsigned y = whole[1]; y < whole[3]; ++y)
             for (unsigned x = whole[0]; x < whole[2]; ++x)

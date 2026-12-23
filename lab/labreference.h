@@ -13,6 +13,10 @@
 // input includes its environment: CODING_RULES § 5) - a comparison on another driver or card is refused by name. A stored
 // take answers only the scene its key was taken of, on the environment it names; a take of another version is refused by
 // name, never read (`jref 2` named no environment, `jref 1` had no hits).
+//
+// THE EYES (`eye left|right|both`, a take's and a comparison's): a stereo view's cameras by View::referenceCamera, both in
+// one dispatch and one file; a comparison asks the eye or eyes its take was made of (the key holds the cameras) and judges
+// each against its own half of the picture, the LAW lines ref.<file>.<term>.<left|right>.<c>.* when both.
 #pragma once
 
 #include "labcommands.h"
@@ -25,7 +29,7 @@ namespace jahshaka { namespace engine { class Engine; class Scene; class View; e
 namespace lab {
 
 /// What a verb runs against: the engine, the scene the view draws, the view (its camera and its radiance), the picture's
-/// size, the folder takes live in (<data root>/reference), the lab's frame (n frames drawn: the takes' gap), and THE
+/// size (ONE eye's in a stereo view, whose radiance is its eyes side by side), the folder takes live in (<data root>/reference), the lab's frame (n frames drawn: the takes' gap), and THE
 /// TERM's VIEW: shows the engine's own picture of a term (Scene::setPhotonView) and, when that switched the view, rests
 /// the scene again (the switch rebuilds the chain: its histories restart) - false (the reason printed) when it cannot;
 /// empty: no term but the one the view shows already can be judged.

@@ -1530,6 +1530,9 @@ public:
     /// Full camera state in one call (step 5). The document camera is pushed
     /// through this every frame. This is the ONLY way to move a View's camera.
     virtual void setCamera(const CameraDesc &) = 0;
+    /// Where a STEREO view's head and its two eyes are (Engine::createStereoView), from the next frame on; setCamera's clip
+    /// planes stay. False (lastError) for a mono view.
+    virtual bool setEyePair(const EyePair &) = 0;
     /// Rides the view's camera ON a scene node, instead of positioning it from
     /// the pushed CameraDesc (AVATAR_RIG_PERF_SPEC §4.6, phase P2b).
     ///
@@ -1860,9 +1863,10 @@ public:
     virtual bool readPixelsHdr(ImageF &out) = 0;
     /// THE REFERENCE's CAMERA OF THIS VIEW (PHOTON-REBUILD S0 a5; jahshaka/engine/Reference.h): the pinhole the view's
     /// camera drew its last frame with - its derived pose and its projection (lens shift and letterbox included) as
-    /// the reference's ray, so Scene::reference sees exactly the pixels readPixelsHdr reads. A TEST AND TOOL read. False
-    /// (lastError) for an orthographic camera or a STEREO view (its eyes are S0 (e)'s read).
-    virtual bool referenceCamera(ReferenceCamera &out) = 0;
+    /// the reference's ray, so Scene::reference sees exactly the pixels readPixelsHdr reads (`eye` 1: a stereo view's right
+    /// half). THE LAST DRAWN FRAME's: a camera set since is not in it. A TEST AND TOOL read. False (lastError) for an
+    /// orthographic camera, a mono view's eye 1, or a stereo view that has drawn no pair.
+    virtual bool referenceCamera(ReferenceCamera &out, unsigned eye = 0) = 0;
     /// Reads this View's REFLECTION texture back in float — the one HlmsPbs
     /// composites into the specular environment term (`envColourS = lerp(
     /// envColourS, rgb, a )`): rgb = the screen-space / ray-traced reflected
@@ -2072,6 +2076,10 @@ public:
                                        const Colour &background, OffscreenContract contract,
                                        TargetFormat format = TargetFormat::Rgba8Unorm,
                                        PictureHistory history = PictureHistory::Frames) = 0;
+    /// An offscreen view of TWO EYES with no headset: a layer an eye, each eyeWidth x eyeHeight, both drawn in every pass;
+    /// its width() and its readbacks are the pair's, side by side. It draws the pair of View::setEyePair.
+    virtual View  *createStereoView(const std::string &name, unsigned eyeWidth, unsigned eyeHeight,
+                                    const Colour &background, OffscreenContract contract) = 0;
     /// THE SHAPE A WINDOW's FINAL TARGET WILL HAVE, before any view is created on it (SHADER-SYSTEM-1 stage 7a, R4
     /// (A)): a TEMPORARY surface on `window` (the host's display connection, the one createView uses), the
     /// swapchain's own choice of format and its own validation of `requestedSamples` applied to it, the surface

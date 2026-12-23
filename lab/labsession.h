@@ -53,6 +53,7 @@ struct Options
     QString shaderCacheFrom;
     QString binDir;            ///< the binary's directory (media, lab/content)
     bool headless = false;     ///< an OFFSCREEN Vulkan view, no window (never EngineConfig::headless; DISPLAY still needed)
+    bool stereo = false;       ///< --stereo: the offscreen view has two eyes, `width` x `height` each
     bool readStdin = true;
     /// --no-idle-frames: the window draws no frame unasked (it waits on stdin as --headless does) - a card row's
     /// declared frames are then the frames it draws, never a count paced by the driver's wall clock

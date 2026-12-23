@@ -1931,13 +1931,38 @@ bool OgreView::readPixelsHdr(ImageF &out) {
     return readChainTexture(mChainHandles.radianceTexture, out, "readPixelsHdr");
 }
 
-bool OgreView::referenceCamera(ReferenceCamera &out) {
+bool OgreView::setEyePair(const EyePair &pair) {
+    if (hostPosts()) { bool r{}; mEngine->request([&](Engine &) { r = setEyePair(pair); }, nullptr); return r; }
+    if (mStereo) { setLocatedEyes(locatedEyes(pair)); return true; }
+    mError = "setEyePair: View '" + mIdentityName + "' is not stereo";
+    return false;
+}
+
+bool OgreView::referenceCamera(ReferenceCamera &out, unsigned eye) {
     // A READ IS A REQUEST (U3 stage 4a, decision 39 d): the host's call is answered on the engine's side.
-    if (hostPosts()) { bool r{}; mEngine->request([&](Engine &) { r = referenceCamera(out); }, nullptr); return r; }
+    if (hostPosts()) { bool r{}; mEngine->request([&](Engine &) { r = referenceCamera(out, eye); }, nullptr); return r; }
     if (!mCamera) { mError = "referenceCamera: View '" + mIdentityName + "' has no camera"; return false; }
-    if (mStereo) {
-        mError = "referenceCamera: View '" + mIdentityName + "' is stereo (its eyes are S0 (e)'s read)";
+    const auto pinhole = [&out](const Ogre::Vector3 &o, const Ogre::Vector3 &x, const Ogre::Vector3 &y, const Ogre::Vector3 &z) {
+        for (int k = 0; k < 3; ++k) {
+            out.origin[k] = o[size_t(k)];
+            out.x[k] = x[size_t(k)];
+            out.y[k] = y[size_t(k)];
+            out.z[k] = z[size_t(k)];
+        }
+        return true;
+    };
+    const CameraRecord &r = mCameraRecord;
+    if (eye >= (mStereo ? 2u : 1u) || (mStereo && r.eyes != 2u)) {
+        mError = "referenceCamera: View '" + mIdentityName + "' has drawn no eye " + std::to_string(eye) +
+                 (mStereo ? " (its pair: setEyePair, then a frame)" : " (it is mono)");
         return false;
+    }
+    if (mStereo) {   // THE RECORD's EYE: its tangents are the ray's own
+        const CameraEye &e = r.eye[eye];
+        const Ogre::Quaternion q(e.pose.orientation.w, e.pose.orientation.x, e.pose.orientation.y, e.pose.orientation.z);
+        const Ogre::Vector3 right = q * Ogre::Vector3::UNIT_X, up = q * Ogre::Vector3::UNIT_Y;
+        return pinhole(toOgre(e.pose.position), right * (0.5f * (e.right - e.left)), up * (0.5f * (e.top - e.bottom)),
+                       q * Ogre::Vector3::NEGATIVE_UNIT_Z + right * (0.5f * (e.right + e.left)) + up * (0.5f * (e.top + e.bottom)));
     }
     if (mCamera->getProjectionType() != Ogre::PT_PERSPECTIVE) {
         mError = "referenceCamera: View '" + mIdentityName + "' is orthographic (a pinhole has one origin)";
@@ -1954,13 +1979,7 @@ bool OgreView::referenceCamera(ReferenceCamera &out) {
                         forward = q * Ogre::Vector3::NEGATIVE_UNIT_Z;
     const Ogre::Vector3 x = right / P[0][0], y = up / P[1][1];
     const Ogre::Vector3 z = forward + right * (P[0][2] / P[0][0]) + up * (P[1][2] / P[1][1]);
-    for (int k = 0; k < 3; ++k) {
-        out.origin[k] = o[size_t(k)];
-        out.x[k] = x[size_t(k)];
-        out.y[k] = y[size_t(k)];
-        out.z[k] = z[size_t(k)];
-    }
-    return true;
+    return pinhole(o, x, y, z);
 }
 
 bool OgreView::readReflectionHdr(ImageF &out) {

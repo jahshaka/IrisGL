@@ -131,6 +131,7 @@ int main(int argc, char **argv)
             return 0;
         }
         else if (a == "--headless") opt.headless = true;
+        else if (a == "--stereo") opt.stereo = true;
         else if (a == "--no-stdin") opt.readStdin = false;
         else if (a == "--no-idle-frames") opt.idleFrames = false;
         else if (a == "--bake-only") opt.bakeOnly = true;
@@ -162,6 +163,7 @@ int main(int argc, char **argv)
     if (!opt.env.isEmpty() && !opt.file.isEmpty()) return usage("a file or --env, not both");
     if (!opt.env.isEmpty() && !lab::envs::find(opt.env.toStdString())) return usage("no such environment (--env-list)");
     if (opt.file.isEmpty() && opt.env.isEmpty() && opt.js.isEmpty()) return usage("no scene file (or --env <name>, or --js <file.js>)");
+    if (opt.stereo && !opt.headless) return usage("--stereo is --headless's (a window shows one eye)");
     if (!opt.js.isEmpty() && !QFileInfo(opt.js).isFile()) return usage("--js: no such file");
     if (opt.tier.isEmpty() && (!opt.env.isEmpty() || !opt.file.endsWith(QStringLiteral(".jlab"), Qt::CaseInsensitive)))
         opt.tier = QStringLiteral("epic");

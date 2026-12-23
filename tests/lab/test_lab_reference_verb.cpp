@@ -32,6 +32,9 @@
 //                (the sky pass's radiance scale) and the same comparison REFUSED by name ("stale key"). Red once
 //                (spikes/photon-s0v/red-once/lab.reference_verb.sky.txt): the atmosphere's constants and table out of
 //                the key - the stale comparison judged.
+//   eyes       - THE EYES (PHOTON P1): a mono view's right eye REFUSED by name; a stereo view of the furnace, `take pair ...
+//                eye both` one file of two cameras; `compare pair whole self eye both` judges each eye (0 % each) under its
+//                own name; the same take asked with `eye left` is another key: REFUSED "stale key".
 // The LAW lines (ref.furnace.whole.<r|g|b>.*) print to stdout, so the gate's record keeps them.
 // RED ONCE (the lead repo's spikes/photon-s0v/red-once/lab.reference_verb.txt): one scratch arm removes the three guards
 // at once - the live key taken as the stored one, the noise precondition, the self comparison's take the even half -
@@ -231,6 +234,29 @@ int main(int argc, char **argv)
     const lab::ReferenceOutcome skyStale = run(ctx, "reference compare sky whole self");
     CHECK(skyStale.refused && skyStale.why == "stale key",
           "sky: the atmosphere's brightness moved, the comparison refused by name (%s)", skyStale.why.c_str());
+
+    // eyes
+    const lab::ReferenceOutcome noEye = run(ctx, "reference take right eye right");
+    CHECK(noEye.refused && noEye.why.find("no eye 1") != std::string::npos, "eyes: a mono view's right eye refused by name (%s)",
+          noEye.why.c_str());
+    View *two = e->createStereoView("reference_eyes", 64, 64, Colour(0, 0, 0), OffscreenContract::Live);
+    CHECK(two && two->setScene(scene), "eyes: a stereo view (%s)", e->lastError().c_str());
+    if (two) {
+        two->setCamera(cam);
+        EyePair pair;
+        pair.eye[0].position = Vec3(-0.2f, 0.0f, 0.0f);
+        pair.eye[1].position = Vec3(0.2f, 0.0f, 0.0f);
+        two->setEyePair(pair);
+        enginetest::frames(e, 2);
+        ctx.view = two;
+        const lab::ReferenceOutcome pairTaken = run(ctx, "reference take pair batches 128 eye both");
+        CHECK(!pairTaken.refused, "eyes: both eyes in one take (%s)", pairTaken.why.c_str());
+        const lab::ReferenceOutcome pairSelf = run(ctx, "reference compare pair whole self eye both");
+        CHECK(!pairSelf.refused && pairSelf.laws && pairSelf.bias == 0.0, "eyes: each eye judged against its own half (%s)",
+              pairSelf.why.c_str());
+        const lab::ReferenceOutcome oneOfTwo = run(ctx, "reference compare pair whole self eye left");
+        CHECK(oneOfTwo.refused && oneOfTwo.why == "stale key", "eyes: the pair's take is not the left eye's (%s)", oneOfTwo.why.c_str());
+    }
 
     std::printf("%s\n", gFailures ?("lab.reference_verb: FAILED (" + std::to_string(gFailures) + ")").c_str()
                                   : "lab.reference_verb: PASSED");

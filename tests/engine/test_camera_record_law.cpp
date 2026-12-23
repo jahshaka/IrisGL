@@ -7,6 +7,8 @@
 //  (e) orthographic: the half-extents are orthoSize x the record's aspect, and orthoSize;
 //  (f) NO HISTORY: a record built at size A and then at B is the one built at B alone;
 //  (g) located eyes and a fixed eye pass through;
+//  (i) the public pair (EyePair): the head and the eyes in it pass through, and each world eye is head x inHead - a head
+//      turned 120 degrees about (1, 1, 1), its quaternion's four parts 0.5: the turn takes (x, y, z) to (z, x, y), no rounding;
 //  (h) THE CULL LAW: every corner of both eyes' frusta, at near and at far, lies inside the pair's one cull frustum, on an
 //      asymmetric pair whose RIGHT side is the narrower. Its numbers are dyadic, so the comparison has no rounding.
 #include "CameraRecord.h"
@@ -164,6 +166,22 @@ int main()
     check(mono.eyes == 1 && same(mono.eye[0].pose, pair.eye[1].pose) && sameFrustum(mono.eye[0], pair.eye[1]) &&
               same(mono.head, pair.eye[1].pose), "(g) the fixed eye is the one eye and the head");
 
+    {
+        EyePair p;
+        p.headPosition = Vec3(8.0f, 16.0f, 32.0f);
+        p.headOrientation = Quat(0.5f, 0.5f, 0.5f, 0.5f);
+        for (int i = 0; i < 2; ++i) {
+            p.eye[i].position = Vec3(i ? 0.25f : -0.25f, 0.5f, 0.125f);
+            p.eye[i].orientation = Quat(i ? 1.0f : 0.0f, 0.0f, 0.0f, i ? 0.0f : 1.0f);   // (the right eye half a turn about X)
+            p.eye[i].left = -1.5f + float(i);
+        }
+        const LocatedEyes l = locatedEyes(p);
+        const CameraPose left = { Vec3(8.125f, 15.75f, 32.5f), p.headOrientation },
+                         right = { Vec3(8.125f, 16.25f, 32.5f), Quat(0.5f, 0.5f, -0.5f, -0.5f) };
+        check(same(l.head, { p.headPosition, p.headOrientation }) && same(l.inHead[1], { p.eye[1].position, p.eye[1].orientation }) &&
+                  same(l.eye[1].left, -0.5f) && same(l.eye[1].top, 1.0f), "(i) the head, the eyes in it and their tangents pass through");
+        check(same(l.eye[0].pose, left) && same(l.eye[1].pose, right), "(i) each world eye is head x inHead");
+    }
     {
         constexpr float kHalfIpd = 0.03125f, kNear = 0.0625f, kFar = 512.0f;
         CameraEye e[2];

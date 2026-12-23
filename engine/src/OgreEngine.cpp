@@ -892,6 +892,24 @@ bool OgreEngine::adoptOffscreenView(std::unique_ptr<OgreView> view) {
     } JAH_CATCH(mLastError, false);
 }
 
+View *OgreEngine::createStereoView(const std::string &name, unsigned eyeWidth, unsigned eyeHeight,
+                                   const Colour &background, OffscreenContract contract) {
+    if (hostPosts()) {   // a join, as createView is
+        View *made = nullptr;
+        mRenderThread.runOn([&] {
+            EngineSideScope engineSide;
+            applyPendingEngineMessages();
+            made = createStereoView(name, eyeWidth, eyeHeight, background, contract);
+            moveErrorToHost();
+        });
+        return made;
+    }
+    EngineSideScope engineSide;
+    OgreView *v = createOffscreen(name, eyeWidth * 2u, eyeHeight, background, 2u, contract);
+    if (v) v->setStereo(true);
+    return v;
+}
+
 OgreView *OgreEngine::createStereoPairView(const std::string &name, unsigned eyeW,
                                            unsigned eyeH, const Colour &background) {
     return createOffscreen(name, eyeW * 2u, eyeH, background, 2u, OffscreenContract::Live);   // (a stereo pair presents)

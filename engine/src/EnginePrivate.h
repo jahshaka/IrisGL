@@ -8206,7 +8206,8 @@ public:
 
     bool readPixels(Image &out) override;
     bool readPixelsHdr(ImageF &out) override;
-    bool referenceCamera(ReferenceCamera &out) override;
+    bool referenceCamera(ReferenceCamera &out, unsigned eye) override;
+    bool setEyePair(const EyePair &) override;
     bool readReflectionHdr(ImageF &out) override;
     /// Downloads one of this view's chain textures (a local of its scene node)
     /// into float: the radiance readback and the reflection readback share it.
@@ -8896,6 +8897,8 @@ public:
     /// THE VR SESSION'S EYE PAIR (LAYERED-STEREO-1): an offscreen view whose target
     /// is BORN a two-layer array (one eye per layer, `eyeW` x `eyeH`), so the
     /// session's setStereo has nothing to re-create. Its width() is the pair's.
+    View *createStereoView(const std::string &name, unsigned eyeWidth, unsigned eyeHeight, const Colour &background,
+                           OffscreenContract contract) override;
     OgreView *createStereoPairView(const std::string &name, unsigned eyeW, unsigned eyeH,
                                    const Colour &background);
     OgreView *createOffscreen(const std::string &name, unsigned width, unsigned height,

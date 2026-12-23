@@ -221,7 +221,7 @@ const std::vector<VerbDoc> &verbs()
           "destroys it). A run's scenes and views END WITH ITS HOST - at the next run, `js clear` or the lab's end: Run "
           "pressed twice starts clean" },
         { "reference", "reference take <file> [batches <n>] [paths <n>] [bounces <n>] [eye left|right|both] | reference "
-          "compare <file> [term] [region x0,y0,x1,y1] [self] [measure] | reference region x0,y0,x1,y1 [term] [batches]", 2, 10,
+          "compare <file> [term] [region x0,y0,x1,y1] [eye left|right|both] [self] [measure] | reference region x0,y0,x1,y1 [term] [batches]", 2, 12,
           "THE REFEREE (Scene::reference, a plain path tracer over the scene's own structure, "
           "materials and lights, through the view's camera): `take` traces the view's picture, `batches` (even, default 32) "
           "of `paths` paths a pixel (default 64, at most 4096), each path cut after `bounces` bounces past the first surface "
@@ -241,7 +241,7 @@ const std::vector<VerbDoc> &verbs()
           "one law): BIAS and STRUCTURE judge, OUTSIDE is printed; takes whose noise lifts either bar past its 1 % floor are "
           "REFUSED, `takes too noisy to judge`. `measure`: the laws are printed and gate nothing. `region` traces those "
           "pixels live (`batches`, even, default 32) and judges them the same way. term: emit, direct_d, direct_s, indirect_d, indirect_s, whole (default). eye: a "
-          "mono view's is left; right and both are S0 (e)'s" },
+          "mono view's is left (default); `--stereo` has right and both, a comparison asks its take's and judges each" },
         { "help", "help", 0, 0, "print this table" },
         { "echo", "echo words...", 0, 64, "print the words (an agent's sync marker on stdout)" },
         { "quit", "quit", 0, 0, "end the run" },
@@ -557,6 +557,8 @@ std::string helpText()
          "  --camera x,y,z,tx,ty,tz   the camera at the start\n"
          "  --tier low|medium|high|epic   the World Mode at the start (default epic, a new scene's)\n"
          "  --size WxH          the window / offscreen size (default 1920x1080)\n"
+         "  --stereo            (with --headless) two eyes, --size each, 63 mm apart about the camera, its lens in both: a\n"
+         "                      layer an eye, the pictures side by side\n"
          "  --print-shader-identity   the engine's shader identity for this binary's media/ (no window, no GPU); exits\n"
          "  --merge-shader-cache <into> <from>   <from>'s shader cache entries joined into <into> (no window, no GPU);\n"
          "                      exits 0 merged, 1 REFUSED (a corrupt or foreign-identity input: <into> untouched)\n"
@@ -632,6 +634,11 @@ bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out
         out.batches = unsigned(n);
         return true;
     };
+    const auto eye = [&](const std::string &w) {
+        if (w != "left" && w != "right" && w != "both") { error = "eye '" + w + "' is not left, right or both"; return false; }
+        out.eye = w;
+        return true;
+    };
     if (words.size() < 2) { error = "a mode and its argument"; return false; }
     const std::string &mode = words[0];
     size_t i = 2;
@@ -652,8 +659,7 @@ bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out
                 if (!whole(v, 0, 62, n)) return false;   // ReferenceQuestion::bounces' range
                 out.bounces = unsigned(n);
             } else if (k == "eye") {
-                if (v != "left" && v != "right" && v != "both") { error = "eye '" + v + "' is not left, right or both"; return false; }
-                out.eye = v;
+                if (!eye(v)) return false;
             } else {
                 error = "'" + k + "' is not batches, paths, bounces or eye";
                 return false;
@@ -670,8 +676,11 @@ bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out
             else if (w == "region") {
                 if (i + 1 >= words.size() || !region(words[i + 1])) { if (error.empty()) error = "region without x0,y0,x1,y1"; return false; }
                 ++i;
+            } else if (w == "eye") {
+                if (i + 1 >= words.size()) { error = "eye without left, right or both"; return false; }
+                if (!eye(words[++i])) return false;
             } else if (!term(w)) {
-                error = "'" + w + "' is not a term (emit, direct_d, direct_s, indirect_d, indirect_s, whole), region, self or measure";
+                error = "'" + w + "' is not a term (emit, direct_d, direct_s, indirect_d, indirect_s, whole), region, eye, self or measure";
                 return false;
             }
         }
