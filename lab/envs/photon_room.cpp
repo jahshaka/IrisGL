@@ -3,12 +3,13 @@
 // Photon specs measure them (the stillness door reads them under motion).
 //
 // photon-room — AN ENCLOSED ROOM. An 8 m cube room (walls 0.3 m thick, inside x, z in [-4, 4], y in [0, 8]) with ONE
-// 1 x 1 m opening in its +Z wall, a lamp (kFixtureLampIntensity, 8) 6 m up, every surface matte at albedo rho = 0.5.
+// 1 x 1 m opening in its +Z wall, a lamp (kFixtureLampIntensity, 8) 6 m up, every surface matte at the picked colour 0.5,
+// which is sRGB: 8-bit 128, linear albedo rho = ((128/255 + 0.055) / 1.055)^2.4 = 0.2159.
 // THE EXPECTATION. (1) THE BOUNCE RESIDUAL (ENGINE.md PHOTON-5: "bounces run to a residual"): the light volume's energy
 // ratio between two passes r = E2 / E1 is, for an enclosed diffuse room, the fraction of each bounce's light that
-// lands on a wall again and is re-emitted: r = rho (1 - A_open / A_inside) = 0.5 x (1 - 1 / 384) = 0.4987, and the
-// injection runs n = ceil(log(0.02 (1 - r)) / log r) = 7 passes (at most 8) — the residual of the geometric series
-// then under 2 %; the multi-bounce gain 1 / (1 - r) = 1.995. (2) THE PROBE KEEP RULE (kProbeFacesOfGeometry = 2 of six
+// lands on a wall again and is re-emitted: r = rho (1 - A_open / A_inside) = 0.2159 x (1 - 1 / 384) = 0.2153, and the
+// injection runs n = ceil(log(0.02 (1 - r)) / log r) = 3 passes (at most 8) — the residual of the geometric series
+// then under 2 %; the multi-bounce gain 1 / (1 - r) = 1.274. (2) THE PROBE KEEP RULE (kProbeFacesOfGeometry = 2 of six
 // faces): every probe inside a sealed room photographs geometry in six directions — ALL of them are kept.
 //
 #include "envbuild.h"
@@ -435,7 +436,8 @@ void stopRoom(double, iris::Vec3 &eye, iris::Vec3 &target)
 std::vector<Prediction> expectRoom(const Built &, const Optics &)
 {
     const double inside = 6.0 * 64.0, open = 1.0;
-    const double r = kRho * (1.0 - open / inside);
+    const double rho = iris::linearOf(iris::SrgbColor::fromRgbF(kRho, kRho, kRho)).r;   // the material's linear albedo
+    const double r = rho * (1.0 - open / inside);
     const double n = std::ceil(std::log(0.02 * (1.0 - r)) / std::log(r));
     return { { "bounceRatio", r, "r = rho (1 - A_open / A_inside): the energy ratio of two passes" },
              { "passes", std::min(8.0, n), "n = ceil(log(0.02 (1 - r)) / log r), at most 8: the residual under 2 %" },
@@ -445,9 +447,9 @@ std::vector<Prediction> expectRoom(const Built &, const Optics &)
 
 std::string describeRoom()
 {
-    return "photon-room: an enclosed 8 m room (one 1 x 1 m opening, a lamp, matte walls of albedo 0.5). Predicts the "
-           "BOUNCE RESIDUAL — r = rho (1 - A_open/A_inside) = 0.4987, n = ceil(log(0.02 (1-r)) / log r) = 7 passes, "
-           "the gain 1/(1-r) = 1.995 — and THE KEEP RULE: every probe inside sees >= 2 faces of geometry, all kept.";
+    return "photon-room: an enclosed 8 m room (one 1 x 1 m opening, a lamp, matte walls of linear albedo 0.216, sRGB 0.5). Predicts the "
+           "BOUNCE RESIDUAL — r = rho (1 - A_open/A_inside) = 0.2153, n = ceil(log(0.02 (1-r)) / log r) = 3 passes, "
+           "the gain 1/(1-r) = 1.274 — and THE KEEP RULE: every probe inside sees >= 2 faces of geometry, all kept.";
 }
 
 }   // namespace

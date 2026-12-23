@@ -301,7 +301,7 @@ jah_builds(none ROWS lab.envs_build)
 # law): the lab's `reference` lines - parsed by labcommands.cpp, run by labreference.cpp, both compiled in - against an
 # engine fixture's furnace with a lamp inside: the view's pinhole exact, a take converged and stored, the take against
 # itself at bias and outside 0 exactly with the keys agreeing, an unconverged take refused, a comparison after the lamp
-# moved refused for its stale key. The LAW lines ref.furnace.whole.<r|g|b>.* in the record. 4 frames.
+# moved refused for its stale key. The LAW lines ref.furnace.whole.<r|g|b>.* in the record; a capped take keys apart.
 if(UNIX AND NOT APPLE)
     add_executable(test_lab_reference_verb test_lab_reference_verb.cpp ${JAH_IRISGL_DIR}/lab/labcommands.cpp
                    ${JAH_IRISGL_DIR}/lab/labreference.cpp)

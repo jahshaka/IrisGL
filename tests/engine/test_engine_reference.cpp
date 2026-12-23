@@ -1,5 +1,5 @@
 // engine.reference_furnace / _lamp_plane / _lamp_small / _mirror / _seeds / _streams / _cull / _back_face / _sky / _lamp_mis /
-// _rect_mis / _rect_plane / _texture / _normal_map / _cutout (PHOTON-REBUILD S0 a3, a4; SPECS/team/architect/
+// _rect_mis / _rect_plane / _texture / _normal_map / _cutout (PHOTON-REBUILD S0 a3, a4; the lead repo's
 // SPECS/REFEREE_SPEC.md) - THE REFERENCE
 // AGAINST CLOSED FORMS. Scene::reference
 // (rq_reference.comp, a plain path tracer over the scene's own TLAS and tables) on scenes whose radiance is known exactly;

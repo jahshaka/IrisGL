@@ -4,7 +4,7 @@
 // Scene::reference through View::referenceCamera, stored as a .jref with its KEY; the comparison is the ONE law of
 // irisgl/referee/referencelaw.h (judgeAgainstReference, printReferenceLaws, referenceKey), linked, never copied.
 //
-// THE FILE `<dir>/<file>.jref`: a text header, one `<word> <values>` a line - `jref 2`, `key <sha256 hex>`, `size <w> <h>`,
+// THE FILE `<dir>/<file>.jref`: a text header, one `<word> <values>` a line - `jref 3`, `key <sha256 hex>`, `size <w> <h>`,
 // `cameras <n>`, `batches <B>`, `samples <paths a batch>`, `seed <s>`, `bounces <n>` (the path's cap, 0 none), `counts <cut>
 // <non-finite> <strays> <sky escapes>`, `end` - then the doubles, little-endian: the pure mask (w x h x cameras bytes),
 // then for each term in ReferenceTerm's order its mean, its SE and its EVEN half (w x h x cameras x 3 doubles each; the

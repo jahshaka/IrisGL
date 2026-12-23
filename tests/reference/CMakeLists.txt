@@ -53,17 +53,28 @@ endforeach()
 # cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
+# photon-room.indirect_d1: the same picture against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
+# cards hold no bounce. An engine that holds every bounce reads 1 / 0.776 = +29 % against it.
 if(TARGET jahlab)
   # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
   # the gather's history 10 apart)
   set(_frames_photon-room 393)
   set(_frames_flat-mirror 577)
   foreach(_env photon-room flat-mirror)
-    foreach(_term whole indirect_d indirect_s)
+    set(_terms whole indirect_d indirect_s)
+    if(_env STREQUAL photon-room)
+      list(APPEND _terms indirect_d1)
+    endif()
+    foreach(_term ${_terms})
+      set(_take ${_env})
+      if(_term STREQUAL indirect_d1)
+        set(_take ${_env}.bounce1)
+      endif()
+      string(REPLACE indirect_d1 indirect_d _picture ${_term})
       set(_row reference.photon.${_env}.${_term})
       jah_gpu_row(${_row} CLASS engine FRAMES ${_frames_${_env}}
           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab>
-                  ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_term} measure)
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_picture} ${_take} measure)
       set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "measure;reference")
       jah_builds(none ROWS ${_row})   # (jahlab, its command's binary, alone)
     endforeach()
