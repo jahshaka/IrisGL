@@ -1014,6 +1014,7 @@ bool OgreView::setScene(Scene *scene) {
         mCamera = s->sceneManager()->createCamera(mIdentityName + "/Camera");
         // (its shape and pose are the record's, written before the first pass that draws through it: buildCameraRecord)
         mScene = s;
+        if (mStereo) createCullCamera();
         // THE HOST'S RECORD IS THE HOST'S (decision 66; decision 45): written here only when the call in hand IS the host's
         // (an engine without records); under records the host wrote it at its own setScene.
         if (callIsTheHosts()) mBoundScene = scene;
@@ -1120,10 +1121,16 @@ void OgreView::setVrHdrReadbackOverride(bool on) {
     if (mStereo) setPostFx(mPostFx);   // (setVrSsrOverride's reason)
 }
 
-void OgreView::setStereo(bool on, const std::string &cullCamera) {
-    if (mStereo == on && mCullCameraName == cullCamera) return;
+/// THE CULL CAMERA, made with the scene's own camera or when a bound view turns stereo: before the workspace, whose passes
+/// find it by name and hold it raw. detachScene destroys it after them.
+void OgreView::createCullCamera() {
+    mCullCamera = mScene->sceneManager()->createCamera(mCullCameraName);
+}
+
+void OgreView::setStereo(bool on) {
+    if (mStereo == on) return;
     mStereo = on;
-    mCullCameraName = cullCamera;
+    mCullCameraName = on ? mIdentityName + "/CullCamera" : std::string();
     // THE POLICY FOLLOWS THE FLAG (lane EYE-GRADE-1). A view told it is stereo
     // after its description was pushed — which is the order the session builds
     // in — must re-filter what it is holding, or it would render one chain
@@ -1148,6 +1155,8 @@ void OgreView::setStereo(bool on, const std::string &cullCamera) {
     // it is recreated between the detach and the rebuild — one rebuild.
     JAH_TRY {
         const bool hadWorkspace = detachWorkspace();
+        if (mCullCamera) { mScene->sceneManager()->destroyCamera(mCullCamera); mCullCamera = nullptr; }
+        if (mStereo && mScene) createCullCamera();
         // Only when the shape is wrong: the session's pair is BORN layered
         // (OgreEngine::createStereoPairView), and ending a session makes it 2D.
         if (mTexture && mTexture->getNumSlices() != stereoTargetLayers(mStereo)) {
@@ -1481,6 +1490,7 @@ void OgreView::detachScene(bool takeBlank) {
         mPip = ViewPipDesc{};
         if (mCamera && mScene && mScene->sceneManager()) mScene->sceneManager()->destroyCamera(mCamera);
         mCamera = nullptr;
+        if (mCullCamera) { mScene->sceneManager()->destroyCamera(mCullCamera); mCullCamera = nullptr; }
         // The camera rode a node of the scene that is going away.
         mCameraNode = 0;
         if (mScene) mScene->noteAtomPbsView(this, false, false);

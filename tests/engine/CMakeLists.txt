@@ -1348,7 +1348,8 @@ set_tests_properties(engine.camera_record_law PROPERTIES TIMEOUT 60 LABELS "engi
 jah_no_display(engine.camera_record_law)
 
 # engine.camera_record — ONE RECORD GIVES EVERY EYE (ONE-CAMERA-1; the law in test_engine_camera_record.cpp): the Ogre
-# camera reads back the record in its bits, a resize's first frame is square, a camera on a node and the headset's fixed eye.
+# camera reads back the record in its bits, a resize's first frame is square, a camera on a node, the headset's fixed eye
+# and a stereo pair drawn with no headset.
 add_executable(test_engine_camera_record test_engine_camera_record.cpp)
 set_target_properties(test_engine_camera_record PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
@@ -1361,7 +1362,7 @@ target_compile_definitions(test_engine_camera_record PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}" JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_engine_camera_record PRIVATE JahshakaEngine OgreNext)
 add_dependencies(test_engine_camera_record JahshakaEngineMedia)
-jah_gpu_row(engine.camera_record CLASS engine FRAMES 11 COMMAND test_engine_camera_record
+jah_gpu_row(engine.camera_record CLASS engine FRAMES 12 COMMAND test_engine_camera_record
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.camera_record PROPERTIES TIMEOUT 60 LABELS "engine")
 

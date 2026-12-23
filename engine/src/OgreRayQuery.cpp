@@ -2366,6 +2366,11 @@ private:
     /// the contact rays and the reflection rays cannot drift apart.
     static EyeBasisF eyeBasis(bool ortho, const Ogre::Vector3 &pos, const Ogre::Quaternion &rot,
                               float el, float er, float et, float eb);
+    static EyeBasisF eyeBasis(bool ortho, const CameraEye &e) {   ///< an eye of the view's record (CameraRecord.h)
+        const Quat &q = e.pose.orientation;
+        return eyeBasis(ortho, toOgre(e.pose.position), Ogre::Quaternion(q.w, q.x, q.y, q.z), e.left, e.right, e.top,
+                        e.bottom);
+    }
     /// THE LETTERBOX (SSR-LETTERBOX-1's ray half): a constrained-aspect camera
     /// draws the target's INNER rectangle while a compute pass addresses the
     /// whole target, so the basis is EXPANDED to the target on the CPU.
@@ -8184,7 +8189,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // the session each located frame; a stereo view without them declines
     // rather than tracing one mono answer for two eyes.
     const bool stereo = view->stereo();
-    const StereoEyeBasis *eyes = view->stereoEyes();
+    const CameraRecord &record = view->cameraRecord();
     unsigned traceW = ssrRow >= 2 ? fullW : std::max(1u, fullW / 2u);
     unsigned traceH = ssrRow >= 2 ? fullH : std::max(1u, fullH / 2u);
     // A STEREO VIEW'S TEXTURES ARE LAYERED, one eye per layer (LAYERED-STEREO-1):
@@ -8347,14 +8352,6 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     Ogre::Real fl = 0, fr = 0, ft = 0, fb = 0;
     cam->getFrustumExtents(fl, fr, ft, fb,
                            ortho ? Ogre::FET_PROJ_PLANE_POS : Ogre::FET_TAN_HALF_ANGLES);
-    // ONE IMAGE'S BASIS, from a pose and a frustum (lane REFLECT-VR-1). The
-    // arithmetic is exactly what the single-camera path did; it is a function
-    // now because a stereo target needs it twice, from two poses and two
-    // frustums, and having two copies of it is how they would drift apart.
-    const auto makeEye = [ortho](const Ogre::Vector3 &pos, const Ogre::Quaternion &rot,
-                                 float el, float er, float et, float eb) {
-        return eyeBasis(ortho, pos, rot, el, er, et, eb);
-    };
     // THE EYES, OR THE ONE CAMERA. A stereo view whose eyes have not been
     // pushed yet declines: tracing the head's frustum for both eyes maps each
     // eye's picture onto the head's one frustum, which is not a small
@@ -8373,12 +8370,10 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // (A measurement arm, latched per frame — lane TEST-1 deleted its env door.)
     const bool monoEyes = stereo && arm(ArmId::ReflectMonoEyes, false);
     if (stereo && !monoEyes) {
-        if (!eyes) { bail("a stereo view with no located eyes"); return; }
-        for (int i = 0; i < 2; ++i)
-            eyeB[i] = makeEye(eyes[i].position, eyes[i].orientation, eyes[i].tanLeft,
-                              eyes[i].tanRight, eyes[i].tanTop, eyes[i].tanBottom);
+        if (record.eyes < 2u) { bail("a stereo view with no located eyes"); return; }
+        for (int i = 0; i < 2; ++i) eyeB[i] = eyeBasis(ortho, record.eye[i]);
     } else {
-        eyeB[0] = makeEye(camPos, q, float(fl), float(fr), float(ft), float(fb));
+        eyeB[0] = eyeBasis(ortho, camPos, q, float(fl), float(fr), float(ft), float(fb));
         // Written, never read in the mono case (`stereo.x` is 0): a uniform
         // buffer with a half-initialised tail is a thing to read in a debugger
         // one day. Under the measurement arm above it IS read, and reading the
@@ -10952,8 +10947,8 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     // not been pushed yet DECLINES — gathering the head's frustum across a
     // two-eye target would place every probe at a wrong world point.
     const bool stereo = view->stereo();
-    const StereoEyeBasis *eyes = view->stereoEyes();
-    if (stereo && !eyes) {
+    const CameraRecord &record = view->cameraRecord();
+    if (stereo && record.eyes < 2u) {
         if (mGather && mGather->holds(key)) mGather->forget(key);
         return;
     }
@@ -11132,9 +11127,7 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     const Ogre::Quaternion q = cam->getDerivedOrientation();
     EyeBasisF eyeB[2];
     if (stereo) {
-        for (int i = 0; i < 2; ++i)
-            eyeB[i] = eyeBasis(ortho, eyes[i].position, eyes[i].orientation, eyes[i].tanLeft,
-                               eyes[i].tanRight, eyes[i].tanTop, eyes[i].tanBottom);
+        for (int i = 0; i < 2; ++i) eyeB[i] = eyeBasis(ortho, record.eye[i]);
     } else {
         Ogre::Real fl = 0, fr = 0, ft = 0, fb = 0;
         cam->getFrustumExtents(fl, fr, ft, fb,
@@ -15064,16 +15057,12 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
     }
     pp.knobs3[1] = 2.0f * std::tan(0.5f * cam->getFOVy().valueRadians()) / float(std::max(ev.height, 1u));
     pp.knobs3[2] = float(kRayMaskNearField | kRayMaskFar);
-    // THE EYES (the panes in front of a record's fragment, F5): a stereo view's located eyes, else the camera
-    {
-        const StereoEyeBasis *eyes = view->stereo() ? view->stereoEyes() : nullptr;
-        const Ogre::Vector3 c = cam->getDerivedPosition();
-        for (int e = 0; e < 2; ++e) {
-            const Ogre::Vector3 at = eyes ? Ogre::Vector3(eyes[e].position) : c;
-            pp.eye[e][0] = float(at.x);
-            pp.eye[e][1] = float(at.y);
-            pp.eye[e][2] = float(at.z);
-        }
+    // THE EYES (the panes in front of a record's fragment, F5): the record's (one eye twice in a mono view)
+    for (int e = 0; e < 2; ++e) {
+        const Vec3 &at = view->cameraRecord().eye[e].pose.position;
+        pp.eye[e][0] = at.x;
+        pp.eye[e][1] = at.y;
+        pp.eye[e][2] = at.z;
     }
     std::memcpy(l.params[ring].mapped, &pp, sizeof(pp));
     GlassEscapeAddParams ap{};

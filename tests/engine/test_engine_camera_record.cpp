@@ -7,6 +7,8 @@
 //      operations, so an element is off by at most 8 x 2^-24 of the element (the off-axis ones: of 1, (|l| + |r|) / w).
 //  (2) A RESIZE's FIRST FRAME IS SQUARE: 4:3 resized to 1:1 shows a world square on the same number of columns and rows. Its
 //      edges lie on pixel boundaries, half a pixel from any centre, so the counts are exact.
+//  (3) A STEREO PAIR WITH NO HEADSET: a view handed a located pair of asymmetric eyes (setLocatedEyes) draws two layers, and
+//      each shows a world edge at the pixel ITS eye's tangents give - (5)'s bar, in both layers of one frame.
 //  (4) A CAMERA THAT RIDES A NODE: the record's pose is the camera's at pass time, bit for bit, the node moved every frame.
 //  (5) THE FIXED EYE (the headset's mono control, OgreVrSession.cpp eyeScreenshot): an asymmetric eye's picture has a world
 //      edge at the pixel its tangents give. The edges are placed 0.25 pixel off a pixel centre: far above the arithmetic's
@@ -235,6 +237,31 @@ int main()
     }
     control->setScene(nullptr);
     e->destroyView(control);
+
+    // ---- (3) the pair: the same two eyes, in one frame, with no session
+    OgreView *pair = static_cast<OgreEngine *>(e)->createStereoPairView("pair", kEyeSide, kEyeSide, kBlack);
+    CHECK(pair != nullptr, "a stereo pair view (%s)", e->lastError().c_str());
+    if (!pair) return 1;
+    pair->setStereo(true);
+    pair->setScene(plane);
+    LocatedEyes located;
+    located.head.position = Vec3(0.0f, 0.0f, 2.0f);
+    for (int i = 0; i < 2; ++i) {
+        located.eye[i] = eyeAt(i);
+        located.inHead[i].position = Vec3(i ? 0.5f : -0.5f, 0.0f, 0.0f);
+    }
+    located.poseSerial = 7;
+    pair->setLocatedEyes(located);
+    enginetest::frames(e, 1);
+    CHECK(pair->readPixels(img) && img.width == 2u * kEyeSide && img.height == kEyeSide, "(3) one frame of two layers");
+    for (int i = 0; i < 2; ++i)
+        CHECK(showsTheEdges(img, unsigned(i) * kEyeSide, eyeAt(i), i ? "the right layer" : "the left layer"),
+              "(3) the layer has the edges where its own eye's tangents put them");
+    const CameraRecord &two = pair->cameraRecord();
+    CHECK(two.eyes == 2u && two.width == kEyeSide && two.poseSerial == 7u && same(two.eye[1].left, eyeAt(1).left),
+          "(3) the record holds the pair, at one eye's size");
+    pair->setScene(nullptr);
+    e->destroyView(pair);
     e->destroyScene(plane);
     e->destroyScene(scene);
     std::printf("engine.camera_record: %s (%d)\n", failures ? "FAILED" : "PASSED", failures);

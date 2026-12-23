@@ -53,12 +53,15 @@ void OgreView::buildCameraRecord(unsigned long long frame)
     lensShiftOffset(mCameraDesc, shotAspectOf(in), shift);
     mCamera->setFrustumOffset(Ogre::Vector2(shift[0], shift[1]));
 
-    if (in.located) return;   // THE SESSION WRITES A LOCATED VIEW's pose and projection (applyEyeViews), this frame
-    if (in.fixed) {
+    mCamera->setVrData(in.located ? &mVrData : nullptr);   // (a stereo view with no pair yet draws the one camera twice)
+    if (in.located || in.fixed) {
         mCamera->setPosition(toOgre(r.head.position));
         mCamera->setOrientation(orientationOf(r.head.orientation));
-        // through the one call that converts it for this render system
+        // EYE 0's PROJECTION ON THE CAMERA ITSELF, through the one call that converts it for this render system. In stereo
+        // the Hlms reads VrData; the low-level screen quads (the sky's) read the camera's auto-params, and their second
+        // instance the right eye's corner rays (VrSession::syncStereoQuads).
         mCamera->setCustomProjectionMatrix(true, projectionOf(r.eye[0], r.nearClip, r.farClip));
+        if (in.located) writeEyePair(*in.located);
         return;
     }
     mCamera->setCustomProjectionMatrix(false);
@@ -71,6 +74,36 @@ void OgreView::buildCameraRecord(unsigned long long frame)
         mCamera->setPosition(toOgre(mCameraDesc.position));
         mCamera->setOrientation(orientationOf(mCameraDesc.orientation));
     }
+}
+
+/// THE STEREO PASSES' TWO EYES (VrData) AND THEIR ONE CULL CAMERA, from the record just built.
+void OgreView::writeEyePair(const LocatedEyes &located)
+{
+    const CameraRecord &r = mCameraRecord;
+    Ogre::RenderSystem *rs = mRoot->getRenderSystem();
+    Ogre::Matrix4 eyeToHead[2], projection[2];
+    for (int i = 0; i < 2; ++i) {
+        eyeToHead[i] = Ogre::Matrix4(orientationOf(located.inHead[i].orientation));
+        eyeToHead[i].setTrans(toOgre(located.inHead[i].position));
+        // CONVERTED HERE: VrData stores the matrix raw and HlmsPbs uploads it raw, so nothing on that path turns a
+        // [-1,1] depth into this render system's reverse one (the pin's Tutorial_OpenVR converts before the set too).
+        // Raw, every depth test in the headset runs backwards.
+        rs->_convertProjectionMatrix(projectionOf(r.eye[i], r.nearClip, r.farClip), projection[i]);
+    }
+    mVrData.set(eyeToHead, projection);
+
+    if (!mCullCamera) return;
+    // TANGENT extents, never a custom matrix: Ogre then builds the projection itself and may re-derive the near plane for
+    // the shadow splits and Forward+, which is what this camera is for.
+    const float halfIpd =
+        0.5f * (toOgre(located.inHead[1].position) - toOgre(located.inHead[0].position)).length();
+    const CullFrustum c = cullFrustum(r.eye, halfIpd, r.nearClip, r.farClip);
+    mCullCamera->setFrustumExtents(c.left, c.right, c.top, c.bottom, Ogre::FET_TAN_HALF_ANGLES);
+    mCullCamera->setNearClipDistance(c.nearClip);
+    mCullCamera->setFarClipDistance(c.farClip);
+    const Ogre::Quaternion q = orientationOf(r.head.orientation);
+    mCullCamera->setPosition(toOgre(r.head.position) + q * Ogre::Vector3(0.0f, 0.0f, c.back));   // (+Z is behind)
+    mCullCamera->setOrientation(q);
 }
 
 // THE POSE OF A CAMERA THAT RIDES A NODE, copied into the record: by the builder above, and again at the head of

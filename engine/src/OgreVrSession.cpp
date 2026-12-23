@@ -55,7 +55,6 @@
 
 #include <algorithm>
 #include <utility>
-#include <cassert>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -224,26 +223,6 @@ std::string vkFormatName(int64_t f) {
     default: break;
     }
     return std::to_string(f);
-}
-
-/// The standard OpenXR asymmetric projection in OGRE's convention ([-1,1]
-/// depth, +Y up). `Camera::setCustomProjectionMatrix` hands it to
-/// `RenderSystem::_convertProjectionMatrix`, which applies the Vulkan clip-space
-/// correction (and our reverse depth) itself — so this must NOT pre-apply
-/// either. Lifted verbatim from the phase-1a spike, where it was proved by the
-/// "left eye == a mono render at that eye's projection" check, 0 of 3,609,088
-/// bytes different.
-Ogre::Matrix4 projectionFromFov(const XrFovf &fov, float zNear, float zFar) {
-    const float l = std::tan(fov.angleLeft), r = std::tan(fov.angleRight);
-    const float d = std::tan(fov.angleDown), u = std::tan(fov.angleUp);
-    const float w = r - l, h = u - d;
-    Ogre::Matrix4 m = Ogre::Matrix4::ZERO;
-    m[0][0] = 2.0f / w;   m[0][2] = (r + l) / w;
-    m[1][1] = 2.0f / h;   m[1][2] = (u + d) / h;
-    m[2][2] = -(zFar + zNear) / (zFar - zNear);
-    m[2][3] = -(2.0f * zFar * zNear) / (zFar - zNear);
-    m[3][2] = -1.0f;
-    return m;
 }
 
 Ogre::Quaternion toOgreQuat(const XrQuaternionf &q) {
@@ -1021,16 +1000,6 @@ private:
     XrCompositionLayerProjectionView mProjViews[2] = {};
 
     unsigned    mEyeWidth = 0, mEyeHeight = 0;
-    Ogre::VrData mVrData;
-    /// The per-eye projections in OGRE's [-1,1] depth convention, BEFORE the
-    /// render system's reverse-Z conversion (F1). VrData holds the converted
-    /// pair because nothing on the Hlms path converts; this is what a caller
-    /// that converts for itself (Camera::setCustomProjectionMatrix) needs.
-    Ogre::Matrix4 mEyeProjection[2];
-    /// ...and the same pair AFTER the render system's conversion, which is the
-    /// convention every auto-param consumer works in (the screen quads
-    /// unproject a point at `rs_depth_range`'s far value).
-    Ogre::Matrix4 mEyeProjectionRS[2];
     LocatedEyes mLocated;   ///< the located pair as the view's camera record takes it
     Ogre::Vector3 mEyeWorldPos[2];
     /// BOTH eyes' four corner rays in world space (see the shader).
@@ -1066,7 +1035,6 @@ private:
     std::string mHamSource;              ///< "runtime", "off" or "none"
 
     OgreView   *mView = nullptr;
-    Ogre::Camera *mCullCamera = nullptr;
 
     /// THE RIG, as the host placed it (setOrigin). Identity = the room's origin
     /// at the world origin facing -Z, which is what a session that nobody
@@ -1412,14 +1380,6 @@ bool VrSession::create(std::string &reason) {
               mImages[0].size(), mEyeWidth, mEyeHeight);
     }
 
-    // THE CULL CAMERA (VR_SPEC §2.5): one frustum for both eyes, so the two
-    // eyes cull and light identically. Its projection is written per frame from
-    // the union of the located fovs; it lives in the scene and dies with the
-    // session.
-    mCullCamera = mScene->sceneManager()->createCamera("JahshakaVrCullCamera");
-    mCullCamera->setNearClipDistance(kVrDefaultNear);
-    mCullCamera->setFarClipDistance(kVrDefaultFar);
-
     // THE VIEW. Offscreen, the eye PAIR (setStereo below makes its target two
     // layers, one eye each; its width is the pair's), and the ONE offscreen view in this
     // engine that keeps the post chain (PostFxDesc::allowOffscreen) — because
@@ -1474,7 +1434,7 @@ bool VrSession::create(std::string &reason) {
         fx.aa = AaMethod::Smaa;
         mView->applyPostFx(fx);   // the policy is applied by setStereo, below
     }
-    mView->setStereo(true, "JahshakaVrCullCamera");
+    mView->setStereo(true);
     // THE TWO HELPER CHANNELS (kVrHelperBit's two-bit rule, phase 4; owner
     // 2026-09-17). Until this lane the session's view simply INHERITED
     // `mHelpersVisible = true` and never said so, which is a different thing
@@ -1534,7 +1494,6 @@ bool VrSession::create(std::string &reason) {
     cam.nearClip = kVrDefaultNear;
     cam.farClip = kVrDefaultFar;
     mView->setCamera(cam);
-    if (mView->camera()) mView->camera()->setVrData(&mVrData);
     mView->addWorkspaceListener(this);
     // ...and never the capture's (CLOSE-SHOT-2): the eyes are submitted once a frame.
     mView->excludeFromCapture(this);
@@ -2991,11 +2950,9 @@ void VrSession::beginFrame() {
 // THE EYES, FROM `mViews`.
 //
 // IN: `mViews[2]` (the runtime's located views) plus the rig (`mOriginPos`/`mOriginRot`) and the world scale.
-// OUT: `mIpd`, the session View's camera pose and custom projection,
-// `mVrData` (both eyes' eye-to-head and reverse-Z projections), the
-// unconverted/converted projection pairs, the eyes' world poses and corner
-// rays, `mAsymmetricFov`, `mWorldHeadPos`/`mWorldHeadRot`, the cull camera and
-// the stereo screen quads.
+// OUT: `mIpd`, `mLocated` (handed to the session's View, whose builder writes its
+// cameras from it), the eyes' world poses and corner rays, `mAsymmetricFov`,
+// `mWorldHeadPos`/`mWorldHeadRot` and the stereo screen quads.
 //
 // It deliberately does NOT touch `mHavePose`, `mRendered` or the hands: those
 // are statements about the RUNTIME having answered (beginFrame's).
@@ -3029,59 +2986,6 @@ void VrSession::applyEyeViews() {
     const Ogre::Vector3 worldHead = mOriginPos + mOriginRot * (headPos * mConfig.worldScale);
     const Ogre::Quaternion worldHeadRot = mOriginRot * headRot;
 
-    // THE CLIP PLANES ARE THE VIEW'S, NOT A PAIR OF CONSTANTS (F10). A host
-    // that moves the session View's camera desc moves the headset's frustum
-    // with it; the session only supplies the VR-appropriate defaults at
-    // create() (a 5 cm near plane — hands come closer than the desktop's 10 cm).
-    // (from the DESC: the camera takes this frame's from the builder, later in it.)
-    Ogre::Camera *cam = mView ? mView->camera() : nullptr;
-    const float zNear = cam ? cameraNear(mView->cameraDesc()) : kVrDefaultNear;
-    const float zFar  = cam ? cameraFar(mView->cameraDesc()) : kVrDefaultFar;
-
-    Ogre::Matrix4 eyeToHead[2], proj[2], projRS[2];
-    Ogre::Matrix4 head(headRot);
-    head.setTrans(headPos);
-    const Ogre::Matrix4 headInv = head.inverseAffine();
-    Ogre::RenderSystem *rs = Ogre::Root::getSingleton().getRenderSystem();
-    for (int eye = 0; eye < 2; ++eye) {
-        Ogre::Matrix4 eyeWorld(eyeRot[eye]);
-        eyeWorld.setTrans(eyePos[eye]);
-        eyeToHead[eye] = headInv * eyeWorld;
-        // THE SCALE, in the one place it can be right: the eye separation is a
-        // distance in the ROOM, so at world scale s the eyes are s times
-        // further apart in the world.
-        eyeToHead[eye].setTrans(eyeToHead[eye].getTrans() * mConfig.worldScale);
-        // THE INVARIANT fork 6130df9d1 (was 0078) DEPENDS ON, stated where it is
-        // established rather than where it is consumed: the matrix below is
-        // built from THIS camera's own near and far, and `getFrustumExtents(
-        // FET_TAN_HALF_ANGLES)` divides the extents it unprojects from the
-        // matrix by the Frustum's `mNearDist` (OgreFrustum.cpp:1361). The two
-        // are the same number: the builder writes the camera's clip planes from
-        // the same desc (OgreView::buildCameraRecord).
-        proj[eye] = projectionFromFov(mViews[eye].fov, zNear, zFar);
-        // ...AND THE RENDER SYSTEM'S CONVENTION, WHICH VrData DOES NOT APPLY
-        // (F1, the critical one). `VrData::set` STORES the matrix raw
-        // (OgreCamera.h:51-56) and HlmsPbs multiplies it raw into the pass
-        // buffer with only the texture-flip on Y (OgreHlmsPbs.cpp:2240-2252) —
-        // nothing on that path converts a [-1,1] GL-depth projection into this
-        // render system's REVERSE-Z [1,0] range (OgreRenderSystem.cpp:112 sets
-        // mReverseDepth). Only `Camera::setCustomProjectionMatrix` converts,
-        // which is the path phase 1a proved and the path this pump does NOT
-        // use for the eyes. The pin's own VR sample converts before the set
-        // (Tutorial_OpenVR/OpenVRCompositorListener.cpp:136-151), and so do we.
-        // Left raw, every depth test in the headset runs inverted: the picture
-        // is not subtly wrong, it is sorted backwards.
-        if (rs) rs->_convertProjectionMatrix(proj[eye], projRS[eye]);
-        else    projRS[eye] = proj[eye];
-    }
-    mVrData.set(eyeToHead, projRS);
-    // The UNCONVERTED pair is kept for anything that needs a plain projection
-    // (the suite's mono control renders through setCustomProjectionMatrix,
-    // which converts for itself, and would double-convert one of these).
-    mEyeProjection[0] = proj[0];
-    mEyeProjection[1] = proj[1];
-    mEyeProjectionRS[0] = projRS[0];
-    mEyeProjectionRS[1] = projRS[1];
     // THE HIDDEN-AREA MESH (HAM-1), the first frame the eyes are located and
     // again whenever the runtime moves a fov. One compare per eye otherwise.
     ensureHiddenAreaMesh();
@@ -3091,26 +2995,6 @@ void VrSession::applyEyeViews() {
         std::fabs(mViews[0].fov.angleUp - mViews[1].fov.angleUp) > 1e-6f ||
         std::fabs(mViews[0].fov.angleDown - mViews[1].fov.angleDown) > 1e-6f;
 
-    if (cam) {
-        cam->setPosition(worldHead);
-        cam->setOrientation(worldHeadRot);
-        cam->setVrData(&mVrData);
-        // THE RENDERING CAMERA CARRIES THE LEFT EYE'S PROJECTION, and it is not
-        // cosmetic (F2). Everything drawn by the Hlms takes its matrices from
-        // VrData and never looks at the camera's own projection — but the three
-        // SCREEN QUADS are low-level materials whose shaders read Ogre's
-        // AUTO-PARAMS, and an auto-param is the RENDERING camera's. Left at the
-        // View's CameraDesc angle, the sky in the headset would be drawn
-        // through a 45-degree frustum while the eyes render at eighty-odd.
-        //
-        // With the left eye's projection here, ONE stereo shader is correct
-        // everywhere: the first instance (the left eye) takes the auto-params
-        // it is already given, the second takes the right eye's pair written
-        // below, and the SAME material drawn by any OTHER pass in the process —
-        // the desktop mirror view, a probe capture, a thumbnail — takes that
-        // pass's own camera's auto-params and is therefore right too.
-        cam->setCustomProjectionMatrix(true, mEyeProjection[0]);
-    }
     // THE EYES' WORLD POSES, kept for the mono control (vrEyeScreenshot): the
     // same composition the shader performs, `headToEye^-1` applied to the head,
     // so a control render cannot drift from what the eye actually drew.
@@ -3127,45 +3011,29 @@ void VrSession::applyEyeViews() {
         mEyeWorldPos[eye] = mOriginPos + mOriginRot * (eyePos[eye] * mConfig.worldScale);
         mEyeWorldRot[eye] = mOriginRot * eyeRot[eye];
     }
-    // ...AND ONTO THE VIEW, for the passes that must answer PER EYE (lane
-    // REFLECT-VR-1; @see StereoEyeBasis). The ray-traced reflection is the
-    // first: it traces one ray per pixel from the camera it is given, and the
-    // camera it is given is the HEAD. The eyes are pushed here, in the frame
-    // they were located for and from the same numbers the picture was rendered
-    // with, rather than recomposed later from the camera and VrData.
-    if (mView) {
-        StereoEyeBasis eyes[2];
-        for (int eye = 0; eye < 2; ++eye) {
-            eyes[eye].position = mEyeWorldPos[eye];
-            eyes[eye].orientation = mEyeWorldRot[eye];
-            // The runtime's own frustum, as tangents — the same sense
-            // `Frustum::getFrustumExtents(FET_TAN_HALF_ANGLES)` returns and the
-            // same numbers `projectionFromFov` above built the matrix from, so
-            // a ray and a rasterised pixel cannot disagree about the frustum.
-            eyes[eye].tanLeft   = std::tan(mViews[eye].fov.angleLeft);
-            eyes[eye].tanRight  = std::tan(mViews[eye].fov.angleRight);
-            eyes[eye].tanTop    = std::tan(mViews[eye].fov.angleUp);
-            eyes[eye].tanBottom = std::tan(mViews[eye].fov.angleDown);
-        }
-        mView->setStereoEyes(eyes[0], eyes[1]);
-        // ...AND THE RECORD's (CameraRecord.h), the same values: the camera's builder takes them later in this frame, and
-        // the mono control (eyeScreenshot) draws one of them.
-        const auto pose = [](const Ogre::Vector3 &p, const Ogre::Quaternion &q) {
-            return CameraPose{ Vec3(float(p.x), float(p.y), float(p.z)),
-                               Quat(float(q.x), float(q.y), float(q.z), float(q.w)) };
-        };
-        mLocated.head = pose(worldHead, worldHeadRot);
-        mLocated.poseSerial = mFramePoseSerial;
-        for (int eye = 0; eye < 2; ++eye) {
-            CameraEye &e = mLocated.eye[eye];
-            e.pose = pose(mEyeWorldPos[eye], mEyeWorldRot[eye]);
-            e.left = eyes[eye].tanLeft;
-            e.right = eyes[eye].tanRight;
-            e.top = eyes[eye].tanTop;
-            e.bottom = eyes[eye].tanBottom;
-        }
-        mView->setLocatedEyes(mLocated);
+    // ...AND ONTO THE VIEW, whose builder makes this frame's camera record of them (OgreView::buildCameraRecord): the head
+    // camera, both eyes' projections and the cull camera, near and far from the view's desc - a host that moves the
+    // desc's clip planes moves the headset's. The mono control (eyeScreenshot) draws one of the same two eyes.
+    const auto pose = [](const Ogre::Vector3 &p, const Ogre::Quaternion &q) {
+        return CameraPose{ Vec3(float(p.x), float(p.y), float(p.z)),
+                           Quat(float(q.x), float(q.y), float(q.z), float(q.w)) };
+    };
+    const Ogre::Quaternion toHead = headRot.Inverse();
+    mLocated.head = pose(worldHead, worldHeadRot);
+    mLocated.poseSerial = mFramePoseSerial;
+    for (int eye = 0; eye < 2; ++eye) {
+        const XrFovf &fov = mViews[eye].fov;
+        CameraEye &e = mLocated.eye[eye];
+        e.pose = pose(mEyeWorldPos[eye], mEyeWorldRot[eye]);
+        e.left = std::tan(fov.angleLeft);
+        e.right = std::tan(fov.angleRight);
+        e.top = std::tan(fov.angleUp);
+        e.bottom = std::tan(fov.angleDown);
+        // THE SCALE, in the one place it can be right: the eye separation is a distance in the ROOM, so at world scale s
+        // the eyes are s times further apart in the world.
+        mLocated.inHead[eye] = pose(toHead * (eyePos[eye] - headPos) * mConfig.worldScale, toHead * eyeRot[eye]);
     }
+    if (mView) mView->setLocatedEyes(mLocated);
     // WHERE THE WEARER'S HEAD ENDED UP, for the host that has to move them
     // (VrStatus::headPosition/headRotation). Reported in WORLD space, after the
     // rig, because that is the only frame a locomotion rule can reason in.
@@ -3201,54 +3069,6 @@ void VrSession::applyEyeViews() {
         const float ys[4] = { u, u, d, d };
         for (int c = 0; c < 4; ++c)
             mEyeCornerRay[eye][c] = mEyeWorldRot[eye] * Ogre::Vector3(xs[c], ys[c], -1.0f);
-    }
-    if (mCullCamera) {
-        // THE CULL FRUSTUM MUST CONTAIN BOTH EYES, AND A UNION OF ANGLES AT THE
-        // HEAD DOES NOT (F6). Two frusta that share an apex are contained by
-        // the widest angles; two frusta whose apexes are an IPD apart are not —
-        // each eye sees a sliver past the other's edge, and an object in that
-        // sliver is culled out of the frame it belongs in (and missing from the
-        // Forward+ light grid at the wider eye's edge, which is the same defect
-        // one shading term later).
-        //
-        // The pin's own recipe closes it (Tutorial_OpenVR's
-        // OpenVRCompositorListener.cpp:161-171): take the union of the TANGENT
-        // extents, then PULL THE APEX BACK along the head's -Z by
-        // (ipd/2) / |tan(leftmost)| — the distance at which the widened frustum
-        // from the single apex swallows both eyes' — and give the near and far
-        // planes that same offset so nothing near or far is lost to the move.
-        //
-        // TANGENT extents, not a custom projection matrix: Ogre then builds the
-        // projection itself (so the render system's reverse-Z conversion
-        // happens where it always happens) and may re-derive the near plane for
-        // the PSSM and Forward+ passes, which is exactly what this camera is for.
-        const float tanL = std::min(std::tan(mViews[0].fov.angleLeft),
-                                    std::tan(mViews[1].fov.angleLeft));
-        const float tanR = std::max(std::tan(mViews[0].fov.angleRight),
-                                    std::tan(mViews[1].fov.angleRight));
-        const float tanU = std::max(std::tan(mViews[0].fov.angleUp),
-                                    std::tan(mViews[1].fov.angleUp));
-        const float tanD = std::min(std::tan(mViews[0].fov.angleDown),
-                                    std::tan(mViews[1].fov.angleDown));
-        mCullCamera->setCustomProjectionMatrix(false);
-        mCullCamera->setFrustumExtents(tanL, tanR, tanU, tanD,
-                                       Ogre::FrustrumExtentsType::FET_TAN_HALF_ANGLES);
-        const float halfIpd = 0.5f * mIpd * mConfig.worldScale;
-        // THE NARROWER SIDE DECIDES, which is where this parts company with the
-        // tutorial (V2F-5). The pin's sample divides by |tan(left)| alone
-        // (OpenVRCompositorListener.cpp:167) — fine for a symmetric pair, wrong
-        // for a headset whose eyes are asymmetric: if the RIGHT extent is the
-        // narrower one, an apex pulled back by the LEFT one does not swallow
-        // the right eye's outer sliver and that sliver is culled out of the
-        // frame it belongs in. The offset a cone needs is set by its tightest
-        // side, so the smaller tangent is the divisor.
-        const float narrow = std::min(std::fabs(tanL), std::fabs(tanR));
-        const float offset = narrow > 1e-6f ? halfIpd / narrow : 0.0f;
-        mCullCamera->setNearClipDistance(std::max(zNear + offset, 0.001f));
-        mCullCamera->setFarClipDistance(zFar + offset);
-        // +Z in camera space is BEHIND the eye (Ogre cameras look down -Z).
-        mCullCamera->setPosition(worldHead + worldHeadRot * Ogre::Vector3(0.0f, 0.0f, offset));
-        mCullCamera->setOrientation(worldHeadRot);
     }
     // THE SCREEN QUADS, with the poses this frame located (F2).
     syncStereoQuads();
@@ -3934,7 +3754,7 @@ void VrSession::destroyXr() {
 VrSession::~VrSession() {
     // ORDER (VR_SPEC §4.3's teardown): the XR objects first — never between
     // xrBeginFrame and xrEndFrame — then the mirror, then the View (which takes
-    // its workspace and its RTT), then the cull camera, which goes LAST because
+    // its workspace, its RTT and its cameras; the cull camera goes LAST there because
     // a pass holds a raw Camera* and destroying it first segfaults on the next
     // frame (the PiP lane's T6).
     destroyXr();
@@ -3957,16 +3777,8 @@ VrSession::~VrSession() {
     sColourEncodedOnce = true;
     if (mView) {
         mView->removeWorkspaceListener(this);
-        if (mView->camera()) mView->camera()->setVrData(nullptr);
-        // AND THE EYES GO WITH IT: a view with no session has no eyes, and a
-        // pass that read stale ones would trace last session's poses.
-        mView->clearStereoEyes();
         mEngine->destroyView(mView);
         mView = nullptr;
-    }
-    if (mCullCamera && mScene && mScene->sceneManager()) {
-        mScene->sceneManager()->destroyCamera(mCullCamera);
-        mCullCamera = nullptr;
     }
 }
 
@@ -3995,7 +3807,7 @@ VrSession::~VrSession() {
 // THE SPACE THE VERTICES ARE IN is the view's TANGENT space: the plane z = -1
 // of that eye's frustum, +Y up, so a vertex (x, y) is a direction (x, y, -1).
 // Mapping it into that eye's clip rectangle is therefore exactly the eye's own
-// four tangents, which is the same quantity `projectionFromFov` builds the
+// four tangents, which is the same quantity `eyeProjection` (CameraRecord.h) builds the
 // projection from:
 //
 //     ndc.x = (2x - (tanR + tanL)) / (tanR - tanL)
@@ -4327,8 +4139,7 @@ void VrSession::destroyHiddenAreaMesh() {
 // AND THE CLONE IS CORRECT IN EVERY OTHER PASS TOO, which is what makes the
 // swap safe: the stereo shader takes the FIRST eye's ray from Ogre's ordinary
 // auto-params — the rendering camera's own inverse view-projection, which for
-// the VR view is the left eye's (see the camera's setCustomProjectionMatrix
-// above) and for the desktop mirror view, a probe capture or a thumbnail is
+// the VR view is the left eye's (OgreView::buildCameraRecord) and for the desktop mirror view, a probe capture or a thumbnail is
 // that camera's. Only VIEW 1 reads the pair written here, and outside a
 // multiview pass gl_ViewIndex is 0 (the Vulkan rule).
 void VrSession::syncStereoQuads() {

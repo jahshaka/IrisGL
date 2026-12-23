@@ -7,8 +7,8 @@
 // THE LAW BELOW IS A PURE FUNCTION of (the desc, the two sizes, the eyes handed over): no history, no Ogre, no Vulkan
 // (engine.camera_record_law drives it alone). It answers in the bits Ogre's own frustum reads back, so its arithmetic is
 // Frustum::calcProjectionParameters' (OgreFrustum.cpp), written out and kept in its order.
-// NOT IN IT: a projection matrix (eyeProjection derives it), the cull frustum (the builder's), a previous-frame eye (a
-// history may skip frames: each keeps a COPY of the eye it was written with), jitter.
+// NOT IN IT: a projection matrix (eyeProjection derives it), the cull frustum (cullFrustum does), a previous-frame eye
+// (a history may skip frames: each keeps a COPY of the eye it was written with), jitter.
 #include <algorithm>
 #include <cmath>
 #include "jahshaka/engine/Camera.h"
@@ -35,6 +35,10 @@ struct CameraEye {
 struct LocatedEyes {
     CameraPose head;   ///< the rendering camera's pose: the point between the eyes
     CameraEye  eye[2];
+    /// Each eye in the HEAD's axes, world units (the world scale applied): VrData's eye-to-head. Handed over, not derived
+    /// from the world poses: at 1 km from the origin a world position is held to 0.06 mm, the pair's own 33 mm offset
+    /// must not be.
+    CameraPose inHead[2];
     unsigned long long poseSerial = 0;   ///< the session's count of located poses (0: no session)
 };
 
@@ -187,6 +191,29 @@ inline void eyeProjection(const CameraEye &e, float zNear, float zFar, float m[4
     m[2][2] = -(zFar + zNear) / (zFar - zNear);
     m[2][3] = -(2.0f * zFar * zNear) / (zFar - zNear);
     m[3][2] = -1.0f;
+}
+
+/// THE CULL FRUSTUM OF A PAIR: one frustum that contains both eyes', so they cull and light alike. The union of the
+/// tangents holds two frusta that share an apex; these stand halfIpd either side of the head, so the apex is pulled
+/// BACK along the head's +Z by halfIpd / the NARROWER side's tangent - the distance at which the tighter side swallows
+/// its eye - and near and far move with it.
+struct CullFrustum {
+    float left = 0.0f, right = 0.0f, top = 0.0f, bottom = 0.0f;   ///< tangents
+    float back = 0.0f;                                            ///< the apex behind the head
+    float nearClip = 0.0f, farClip = 0.0f;
+};
+inline CullFrustum cullFrustum(const CameraEye eye[2], float halfIpd, float zNear, float zFar)
+{
+    CullFrustum c;
+    c.left = std::min(eye[0].left, eye[1].left);
+    c.right = std::max(eye[0].right, eye[1].right);
+    c.top = std::max(eye[0].top, eye[1].top);
+    c.bottom = std::min(eye[0].bottom, eye[1].bottom);
+    const float narrow = std::min(std::fabs(c.left), std::fabs(c.right));
+    c.back = narrow > 1e-6f ? halfIpd / narrow : 0.0f;
+    c.nearClip = std::max(zNear + c.back, 0.001f);
+    c.farClip = zFar + c.back;
+    return c;
 }
 
 }}}   // namespace jahshaka::engine::detail

@@ -1224,36 +1224,6 @@ constexpr size_t kPbrTextureSlotCount = size_t(PbrTextureSlot::Count);
 // view has always had; the effect switches (HDR + tonemap, bloom, SSAO, SMAA,
 // SSR, refraction) become extra fields here and extra nodes in OgreChain.cpp,
 // and nothing outside those two places has to learn about them.
-/// WHERE THE TWO EYES OF A STEREO VIEW ARE, in the world (lane REFLECT-VR-1).
-///
-/// WHY THE VIEW HAS TO CARRY IT. Under instanced stereo the RENDERING camera is
-/// the HEAD: one camera, one position, one projection (the left eye's, so the
-/// low-level screen quads' auto-params are an eye's — OgreVrSession.cpp F2),
-/// and the per-eye pair rides `Ogre::VrData` where only the Hlms reads it. Any
-/// pass of OURS that has to answer PER EYE — the ray-traced reflection is the
-/// first — cannot get an eye out of the camera it is handed, and must not guess
-/// one: an eye is the runtime's own pose, carried by the rig, and the session
-/// is the only thing that knows all three.
-///
-/// So the session pushes both eyes onto its View each frame, in the frame the
-/// eyes were located for, and a pass reads them from there. A view with none
-/// (every desktop view, and a session's before its first located frame) says so
-/// — `OgreView::stereoEyes()` returns null and the pass declines rather than
-/// inventing a mono answer for two eyes.
-struct StereoEyeBasis {
-    /// The eye in WORLD space, after the world scale and the rig's origin.
-    Ogre::Vector3    position = Ogre::Vector3::ZERO;
-    /// Which way it looks. The two eyes' orientations are the same on every
-    /// runtime measured (OgreVrSession.cpp says so where it builds the head),
-    /// but nothing here assumes it.
-    Ogre::Quaternion orientation = Ogre::Quaternion::IDENTITY;
-    /// Its frustum as TANGENTS of the half-angles, in the same sense as
-    /// `Ogre::Frustum::getFrustumExtents(FET_TAN_HALF_ANGLES)`: left and bottom
-    /// negative, right and top positive, and asymmetric per eye on real
-    /// hardware (which is exactly why one mono frustum cannot serve both).
-    float tanLeft = 0.0f, tanRight = 0.0f, tanTop = 0.0f, tanBottom = 0.0f;
-};
-
 /// THE HIT DECODE PASS (ChainDesc::hitDecode): its listener records the ray
 /// jobs' TRACES before it (they write the hit list it shades) and arms HlmsAtom's
 /// hit mode for its length; the WRITE-BACK and the filters follow in the opaque
@@ -7888,10 +7858,10 @@ public:
     // ---- VR (SPECS/VR_SPEC.md §4.3) ---------------------------------------
     /// Makes this view's chain a STEREO one: the target becomes two layers, one
     /// eye each, and every pass draws both through multiview (ChainDesc::stereo).
-    /// `cullCamera` is the name of a camera sitting between the eyes. Recreates
+    /// Its cull camera (both eyes cull and light by one frustum) is the view's own. Recreates
     /// the target and rebuilds the workspace definition.
-    /// Called only by the VR session, on the View it owns.
-    void setStereo(bool on, const std::string &cullCamera);
+    /// Called by the VR session, on the View it owns, and by a fixture that needs two eyes and no headset.
+    void setStereo(bool on);
     /// A FAULT A PASS OF THIS VIEW's FRAME FOUND (the reflection's shape refusal, PHOTON-7-9A): written to the engine's
     /// error sink, which the frame publishes as its error (RenderThread::finishPublish) - never a silent frame.
     void noteFrameFault(const std::string &text) { mError = text; }
@@ -7917,21 +7887,15 @@ public:
     /// happened to leave in the process-wide materials. @see globalsPushes.
     void noteGlobalsPush() { ++mGlobalsPushes; }
     unsigned long long globalsPushes() const { return mGlobalsPushes; }
-    /// THE TWO EYES THIS VIEW IS RENDERING, this frame (@see StereoEyeBasis).
-    /// Pushed by the VR session every frame it locates them, dropped when the
-    /// session ends; read by the ray-traced reflection so each eye's pixels get
-    /// rays from that eye. Null until a session pushes a located pair.
-    void setStereoEyes(const StereoEyeBasis &left, const StereoEyeBasis &right) {
-        mStereoEyes[0] = left; mStereoEyes[1] = right; mHaveStereoEyes = true;
-    }
-    void clearStereoEyes() { mHaveStereoEyes = false; mLocatedEyes.reset(); }
-    const StereoEyeBasis *stereoEyes() const { return mHaveStereoEyes ? mStereoEyes : nullptr; }
     /// THE CAMERA RECORD's EYE INPUTS (CameraRecord.h), bit for bit: the pair a stereo view is located at (each frame, the
-    /// VR session's), or the one eye the headset's mono control draws. The desc keeps the clip planes.
+    /// VR session's; a fixture's with no session), or the one eye the headset's mono control draws. The desc keeps the clip
+    /// planes. A stereo view with no pair yet has a one-eyed record: a pass that answers per eye declines.
     void setLocatedEyes(const LocatedEyes &e) { mLocatedEyes = e; }
     void setFixedEye(const CameraEye &e) { mFixedEye = e; }
     /// THE ONE WRITER of this view's camera (OgreCameraRecord.cpp): once a frame, from the render loop, after the resize.
     void buildCameraRecord(unsigned long long frame);
+    void writeEyePair(const LocatedEyes &located);
+    void createCullCamera();
     void copyRiddenPose();
     /// What the frame drawn last looked through (before the first frame: a default record).
     const CameraRecord &cameraRecord() const { return mCameraRecord; }
@@ -8509,13 +8473,11 @@ private:
     /// an author why something they can see on the desktop is not in the
     /// headset. size_t(-1) = nothing said yet.
     size_t                     mVrPolicyDropped = size_t(-1);
-    /// The located eyes of THIS frame (@see StereoEyeBasis). Not part of the
-    /// chain's identity — they change every frame and change no pass.
-    StereoEyeBasis             mStereoEyes[2];
-    bool                       mHaveStereoEyes = false;
     std::optional<LocatedEyes> mLocatedEyes;   ///< setLocatedEyes
     std::optional<CameraEye>   mFixedEye;      ///< setFixedEye
     CameraRecord               mCameraRecord;
+    Ogre::VrData               mVrData;                 ///< the located pair as a stereo pass reads it
+    Ogre::Camera              *mCullCamera = nullptr;   ///< a stereo view's, in its scene (createCullCamera)
 
     Ogre::Root                *mRoot;
     Ogre::Window              *mWindow;

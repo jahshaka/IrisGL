@@ -6,7 +6,9 @@
 //  (d) the lens shift moves the tangents by shift x 2 x the half-extent, and is exactly 0 when nothing is shifted;
 //  (e) orthographic: the half-extents are orthoSize x the record's aspect, and orthoSize;
 //  (f) NO HISTORY: a record built at size A and then at B is the one built at B alone;
-//  (g) located eyes and a fixed eye pass through.
+//  (g) located eyes and a fixed eye pass through;
+//  (h) THE CULL LAW: every corner of both eyes' frusta, at near and at far, lies inside the pair's one cull frustum, on an
+//      asymmetric pair whose RIGHT side is the narrower. Its numbers are dyadic, so the comparison has no rounding.
 #include "CameraRecord.h"
 
 #include <cstdio>
@@ -161,6 +163,30 @@ int main()
     const CameraRecord mono = makeCameraRecord(one);
     check(mono.eyes == 1 && same(mono.eye[0].pose, pair.eye[1].pose) && sameFrustum(mono.eye[0], pair.eye[1]) &&
               same(mono.head, pair.eye[1].pose), "(g) the fixed eye is the one eye and the head");
+
+    {
+        constexpr float kHalfIpd = 0.03125f, kNear = 0.0625f, kFar = 512.0f;
+        CameraEye e[2];
+        e[0].left = -1.5f;  e[0].right = 0.25f;
+        e[1].left = -1.25f; e[1].right = 0.5f;
+        for (CameraEye &x : e) { x.top = 1.0f; x.bottom = -1.25f; }
+        const CullFrustum c = cullFrustum(e, kHalfIpd, kNear, kFar);
+        bool inside = true;
+        for (int i = 0; i < 2; ++i)
+            for (float depth : { kNear, kFar })
+                for (float tx : { e[i].left, e[i].right })
+                    for (float ty : { e[i].bottom, e[i].top }) {
+                        const float x = (i ? kHalfIpd : -kHalfIpd) + tx * depth, y = ty * depth, d = depth + c.back;
+                        const bool in = x >= c.left * d && x <= c.right * d && y >= c.bottom * d && y <= c.top * d &&
+                                        d >= c.nearClip && d <= c.farClip;
+                        if (!in)
+                            std::printf("    eye %d at depth %g: (%.9g, %.9g) outside [%.9g, %.9g]\n", i, double(depth), double(x),
+                                        double(y), double(c.left * d), double(c.right * d));
+                        inside = inside && in;
+                    }
+        check(inside, "(h) the cull frustum holds every corner of both eyes at near and far");
+        check(same(c.back, 0.0625f), "(h) its apex stands back by halfIpd over the narrower side's tangent");
+    }
 
     std::printf("engine.camera_record_law: %s (%d)\n", gFail ? "FAILED" : "PASSED", gFail);
     return gFail ? 1 : 0;
