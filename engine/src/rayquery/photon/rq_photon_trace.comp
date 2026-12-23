@@ -92,8 +92,10 @@ void main()
 			vec3 facing;
 			jahHitGeometricNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
 								   jahRqObjectToWorld( rq, true ), dir, facing );
+			// (the half angle of the cap that holds one ray's share of the sphere, 1 / 64: 0.2507, a roughness of 0.4413)
+			const float cone = acos( 1.0 - 2.0 / float( kProbeSide * kProbeSide ) );
 			bool ok;
-			light = photonCardRadiance( slot, origin + dir * at, facing, -dir, ok );
+			light = photonCardRadiance( slot, origin + dir * at, facing, -dir, cone, ok );
 			atomicAdd( count.hits, 1u );
 			if( !ok )
 				atomicAdd( count.noCard, 1u );
