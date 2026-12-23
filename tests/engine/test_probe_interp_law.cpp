@@ -2,10 +2,11 @@
 // SHADER's HEADER jah_photon_interp.glsl IS COMPILED HERE (float as double), so the weights are the integrate's own.
 // LAWS: (1) ON ONE PLANE a field linear over it is reproduced EXACTLY by the four probes' normalised read, a probe standing at
 // its cell's centre (its place's mean): the four bilinear weights sum to 1 and their first moment is the pixel's place. The
-// error is the arithmetic's: a sum of 8 products of doubles, each under the field's largest value F, 16 eps F.
-// (2) NOTHING CROSSES AN EDGE: a probe off the pixel's plane by the tolerance or more, or whose normal is at its tolerance or
-// past it, weighs exactly 0, so a pixel beside an edge of depth or of normal reads its own surface's value exactly (the
-// same bound). (3) The weights are 1 on the plane at equal normals.
+// error is the arithmetic's: a sum of 8 products of doubles, each under the largest term F, 16 eps F.
+// (2) AN EDGE CHANGES NOTHING: a probe off the pixel's plane by the tolerance or more, or whose normal is at its tolerance or
+// past it, weighs exactly 0, and a pixel beside that edge still reads its own surface's LINEAR field exactly (the same bound),
+// at every place between the centres and whichever side the edge is on.
+// (3) The weights are 1 on the plane at equal normals.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,37 +26,63 @@ static void check(bool ok, const char *what, double got, double bound) {
     if (!ok) ++gFailed;
 }
 
+/// THE INTEGRATE's LOOP (JahPhotonIntegrate_cs.glsl) at the place ( ax, ay ) between the cells' centres, `field` being a
+/// probe's value by its cell and `surface` its two weights' product.
+template <class Field, class Surface> static double readAt(double ax, double ay, Field field, Surface surface) {
+    const int bx = int(std::floor(ax)), by = int(std::floor(ay));
+    double sum = 0.0, W = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        const int x = bx + (k & 1), y = by + (k >> 1);
+        const double cell = law::photonCellWeight(ax - bx, ay - by, k & 1, k >> 1), w = cell * surface(x, y);
+        sum += w * field(x, y);
+        W += w;
+        double line = w;
+        for (int axis = 0; axis < 2 && line <= 0.0; ++axis) {   // not on the surface: the two probes inward, row then column
+            const int dx = axis ? 0 : 1 - 2 * (k & 1), dy = axis ? 1 - 2 * (k >> 1) : 0;
+            line = cell * surface(x + dx, y + dy) * surface(x + 2 * dx, y + 2 * dy);
+            sum += line * (law::kPhotonEdgeNear * field(x + dx, y + dy) + law::kPhotonEdgeFar * field(x + 2 * dx, y + 2 * dy));
+            W += line;
+        }
+    }
+    return sum / W;
+}
+
 int main() {
     const double eps = 2.220446049250313e-16, stride = 16.0, dist = 3.0, pixel = 0.004;
-    double linear = 0.0, depthEdge = 0.0, normalEdge = 0.0, F = 0.0;
+    double linear = 0.0, edge[2] = {}, F = 0.0;
     for (int py = 0; py < 64; ++py)
         for (int px = 0; px < 64; ++px) {
             const double ax = (px + 0.5) / stride - 0.5, ay = (py + 0.5) / stride - 0.5;
-            const double fx = ax - std::floor(ax), fy = ay - std::floor(ay);
-            const auto field = [&](double x, double y) { return 1.0 + 0.4 * x - 0.3 * y; };   // (over the plane, in metres)
-            double sum = 0.0, W = 0.0, cut[2] = {}, cutW[2] = {};
-            for (int j = 0; j < 2; ++j)
-                for (int i = 0; i < 2; ++i) {
-                    const double x = (std::floor(ax) + i + 0.5) * stride * pixel, y = (std::floor(ay) + j + 0.5) * stride * pixel;
-                    const double v = field(x, y), cell = law::photonCellWeight(fx, fy, i, j);
-                    const double w = cell * law::photonPlaneWeight(0.0, dist) * law::photonNormalWeight(1.0);
-                    F = std::max(F, std::fabs(v));
-                    sum += w * v;
-                    W += w;
-                    // the right-hand probes on another surface: 1 % of the distance behind, or turned to the tolerance
-                    const double other = i ? 100.0 : 1.0;
-                    const double d = cell * law::photonPlaneWeight(i ? 0.01 * dist * 1.0000001 : 0.0, dist);
-                    const double n = cell * law::photonNormalWeight(i ? 0.9 : 1.0);
-                    cut[0] += d * other; cutW[0] += d;
-                    cut[1] += n * other; cutW[1] += n;
+            // (over the plane, in metres; F also bounds the largest term of a read through two probes)
+            const auto field = [&](int x, int y) {
+                const double v = 1.0 + 0.4 * (x + 0.5) * stride * pixel - 0.3 * (y + 0.5) * stride * pixel;
+                F = std::max(F, 2.0 * std::fabs(v));
+                return v;
+            };
+            const double here = 1.0 + 0.4 * (px + 0.5) * pixel - 0.3 * (py + 0.5) * pixel;
+            const auto plane = [&](int, int) { return law::photonPlaneWeight(0.0, dist) * law::photonNormalWeight(1.0); };
+            linear = std::max(linear, std::fabs(readAt(ax, ay, field, plane) - here));
+            // an edge past the pixel, on each of its four sides: the probes beyond it hold 100 and lie on another surface, 1 %
+            // of the distance behind (0) or turned to the tolerance (1)
+            for (int side = 0; side < 4; ++side)
+                for (int kind = 0; kind < 2; ++kind) {
+                    const auto beyond = [&](int x, int y) {
+                        const int at = side < 2 ? x : y, base = int(std::floor(side < 2 ? ax : ay));
+                        return side % 2 ? at < base + 1 : at > base;
+                    };
+                    const auto lit = [&](int x, int y) { return beyond(x, y) ? 100.0 : field(x, y); };
+                    const auto surface = [&](int x, int y) {
+                        const bool off = beyond(x, y);
+                        return law::photonPlaneWeight(off && kind == 0 ? 0.01 * dist * 1.0000001 : 0.0, dist) *
+                               law::photonNormalWeight(off && kind == 1 ? 0.9 : 1.0);
+                    };
+                    edge[kind] = std::max(edge[kind], std::fabs(readAt(ax, ay, lit, surface) - here));
                 }
-            linear = std::max(linear, std::fabs(sum / W - field((px + 0.5) * pixel, (py + 0.5) * pixel)));
-            depthEdge = std::max(depthEdge, std::fabs(cut[0] / cutW[0] - 1.0));
-            normalEdge = std::max(normalEdge, std::fabs(cut[1] / cutW[1] - 1.0));
         }
-    check(linear <= 16.0 * eps * F, "linear_on_a_plane", linear, 16.0 * eps * F);
-    check(depthEdge <= 16.0 * eps, "depth_edge", depthEdge, 16.0 * eps);
-    check(normalEdge <= 16.0 * eps, "normal_edge", normalEdge, 16.0 * eps);
+    const double bound = 16.0 * eps * F;
+    check(linear <= bound, "linear_on_a_plane", linear, bound);
+    check(edge[0] <= bound, "linear_at_a_depth_edge", edge[0], bound);
+    check(edge[1] <= bound, "linear_at_a_normal_edge", edge[1], bound);
     const double whole = std::fabs(law::photonPlaneWeight(0.0, dist) * law::photonNormalWeight(1.0) - 1.0);
     check(whole <= 16.0 * eps, "whole_on_the_plane", whole, 16.0 * eps);
     std::printf("engine.probe_interp_law: %s\n", gFailed ? "FAILED" : "PASSED");

@@ -1,7 +1,8 @@
 // Jahshaka - THE NEW GATHER's INTEGRATE (photon/gather/PhotonGather.cpp), at every pixel: the four probes around it by the
-// weights of jah_photon_interp.glsl over the pixel's own geometric plane, their E / pi at the pixel's shaded normal, folded
-// into THE CAPPED RUNNING MEAN (blend 1 / n up to the cap): the history is found through last frame's camera of the same eye
-// and accepted by its distance off the pixel's plane. A pixel no probe answers this frame keeps its history as it stands.
+// weights of jah_photon_interp.glsl over the pixel's own geometric plane (in place of one that is not on it, the straight
+// line through the two inward of it), their E / pi at the pixel's shaded normal, folded into THE CAPPED RUNNING MEAN (blend
+// 1 / n up to the cap): the history is found through last frame's camera of the same eye and accepted by its distance off the
+// pixel's plane. A pixel no probe answers this frame keeps its history as it stands.
 // Out: jahProbeIrradiance (E / pi, w = 1 where there is any), jahSkyVis (the sky's cosine-weighted share).
 // The history is 12 bytes a pixel an eye, twice: rgba16f (the mean, its count), rg16f (the sky's mean, the view distance).
 // No Hlms directive mark appears in any comment here.
@@ -36,6 +37,20 @@ layout( local_size_x = @value( threads_per_group_x ),
 		local_size_y = @value( threads_per_group_y ),
 		local_size_z = @value( threads_per_group_z ) ) in;
 
+uint probeAt( ivec2 cell, int eye )
+{
+	return photonProbeIndex( clamp( cell, ivec2( 0 ), ivec2( pv.grid.xy ) - 1 ), eye );
+}
+/// How much a probe stands on the pixel's surface (point P, plane G, seen at `dist`): 0 not at all.
+float onSurface( uint probe, vec3 P, vec3 G, float dist )
+{
+	const PhotonProbe q = probes[probe];
+	if( q.posW.w < 0.5 )
+		return 0.0;
+	return pv.history.z < 0.5 ? photonPlaneWeight( dot( G, q.posW.xyz - P ), dist ) * photonNormalWeight( dot( G, q.geomW.xyz ) )
+							  : 1.0;
+}
+
 void main()
 {
 	const ivec2 px = ivec2( gl_GlobalInvocationID.xy );
@@ -57,7 +72,6 @@ void main()
 		const vec3 G = jahGeometricNormal( px, res, raw, P, N, V );
 
 		// THE FRAME's SAMPLE
-		const ivec2 grid = ivec2( pv.grid.xy );
 		const vec2 at = ( vec2( px ) + 0.5 ) / pv.size.w - 0.5;
 		const ivec2 base = ivec2( floor( at ) );
 		const vec2 f = at - vec2( base );
@@ -67,16 +81,27 @@ void main()
 		for( int k = 0; k < 4; ++k )
 		{
 			const ivec2 corner = ivec2( k & 1, k >> 1 );
-			const uint probe = photonProbeIndex( clamp( base + corner, ivec2( 0 ), grid - 1 ), eye );
-			const PhotonProbe q = probes[probe];
-			float w = q.posW.w > 0.5 ? photonCellWeight( f.x, f.y, corner.x, corner.y ) : 0.0;
-			if( pv.history.z < 0.5 )
-				w *= photonPlaneWeight( dot( G, q.posW.xyz - P ), dist ) * photonNormalWeight( dot( G, q.geomW.xyz ) );
-			if( w <= 0.0 )
-				continue;
+			const float c = photonCellWeight( f.x, f.y, corner.x, corner.y );
+			uint probe = probeAt( base + corner, eye ), far = probe;
+			float w = c * onSurface( probe, P, G, dist ), wFar = 0.0;
 			W += w;
-			@foreach( 9, n )
-			sh@n += probeSh[probe * 9u + @nu] * w;@end
+			for( int axis = 0; axis < 2 && w <= 0.0; ++axis )
+			{
+				const ivec2 in1 = axis == 0 ? ivec2( 1 - 2 * corner.x, 0 ) : ivec2( 0, 1 - 2 * corner.y );
+				probe = probeAt( base + corner + in1, eye );
+				far = probeAt( base + corner + 2 * in1, eye );
+				const float line = c * onSurface( probe, P, G, dist ) * onSurface( far, P, G, dist );
+				W += line;
+				w = line * kPhotonEdgeNear;
+				wFar = line * kPhotonEdgeFar;
+			}
+			for( int read = 0; read < ( wFar < 0.0 ? 2 : 1 ) && w > 0.0; ++read )
+			{
+				const uint at9 = ( read == 0 ? probe : far ) * 9u;
+				const float wr = read == 0 ? w : wFar;
+				@foreach( 9, n )
+				sh@n += probeSh[at9 + @nu] * wr;@end
+			}
 		}
 		vec4 sampled = vec4( 0.0 );
 		if( W > 1e-4 )
