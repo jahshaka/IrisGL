@@ -211,6 +211,30 @@ jah_gpu_row(gi.card_bounce_fixed_point CLASS engine FRAMES 1060 VERDICTS matte l
 jah_builds(test_gi_card_bounce_fixed_point ROWS gi.card_bounce_fixed_point)
 set_tests_properties(gi.card_bounce_fixed_point PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
+# gi.card_scene - THE CARDS' LIGHT IS THE SCENE's OWN (photon.module): what casts, the lamps' order, a door opened in play, the
+# open fraction beside a moved still block - the cards' twins of gi.voxel_casters.*, gi.light_order and gi.soft_mover_ghost. A
+# SESSION, a verdict a scene (test_gi_card_scene.cpp says the laws).
+add_executable(test_gi_card_scene test_gi_card_scene.cpp)
+set_target_properties(test_gi_card_scene PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_card_scene PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_card_scene PRIVATE JahshakaEngine)
+target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_card_scene JahshakaEngineMedia)
+set(_verdicts object light order ghost open_lamp open_sun)
+jah_gpu_row(gi.card_scene CLASS engine FRAMES 780 VERDICTS ${_verdicts}
+         COMMAND ${JAH_SESSION_RUN} --row gi.card_scene --class engine
+                 -- $<TARGET_FILE:test_gi_card_scene> gi.card_scene -- ${_verdicts}
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_builds(test_gi_card_scene ROWS gi.card_scene)
+set_tests_properties(gi.card_scene PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                     TIMEOUT 60 LABELS "engine")
 # gi.mirror_closed_form - A MIRROR WALL CONSERVES ENERGY IN THE CARDS' BOUNCE (photon.module): a small emitting room twice, all
 # matte and with one wall a near-mirror; the matte faces' mean ratio is a seeded path-traced reference's within 3 SE
 # (test_gi_mirror_closed_form.cpp states the law).
@@ -1367,7 +1391,7 @@ endif()
 # frames, then still: the published state sees the motion, the picture goes to the settled one at the mean's own rate and is
 # there twice the cap after the last card moved, but for what the cards' own mean still owes, and on the 60 frames after the stop no pixel steps past the published error
 # (fast_update.sh says the laws). One jahlab session.
-# card_follow: the cards' recursions (CardSchedule.h) for the shell rows - this one's, gi.card_follow_bound's, the reference rows'.
+# card_follow: the cards' recursions (CardSchedule.h) for the shell rows - this one's, gi.card_follow_bound's, gi.bounce_not_starved's, the reference rows'.
 add_executable(card_follow card_follow.cpp)
 set_target_properties(card_follow PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_include_directories(card_follow PRIVATE ${JAH_IRISGL_DIR}/engine/src)
@@ -1386,9 +1410,16 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/relight_frame_budget
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.relight_frame_budget.count PROPERTIES TIMEOUT 60 LABELS "engine")
+    # gi.relight_frame_budget.spread - A LAMP's STEP COSTS NO FRAME MORE THAN THE CARDS' MILLISECONDS (card_frame_spread.sh says
+    # the law): the area lamp's step on the GPU monitor. One session.
+    jah_gpu_row(gi.relight_frame_budget.spread CLASS engine FRAMES 1600
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_frame_spread.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/card_frame_spread
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.relight_frame_budget.spread PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.bounce_not_starved - A LAMP-LIT MOVER DOES NOT STOP THE CARDS' BOUNCE (bounce_not_starved.sh says the laws). One session.
     jah_gpu_row(gi.bounce_not_starved CLASS engine FRAMES 1200
-        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bounce_not_starved.sh $<TARGET_FILE:jahlab>
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bounce_not_starved.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/bounce_not_starved
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.bounce_not_starved PROPERTIES TIMEOUT 60 LABELS "engine")

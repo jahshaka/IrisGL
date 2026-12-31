@@ -2,9 +2,9 @@
 // worked on in a frame, what each costs, and how many frames a lamp's step then takes to show. No engine type, no state: the
 // caller hands the cards and the eyes in and carries out the answer. Its row: engine.card_priority.
 //
-// THE ORDER: a card never lit; then a card whose direct light a scene change made stale; then a card due a bounce visit. In a
-// class, the greatest age / distance to the nearest eye; a tie goes to the lower card index. The visits run after the direct
-// work and take what it leaves, never less than THE FLOOR, 1 / kVisitFloor of the budget: a light that never holds still
+// THE ORDER: a card never lit; then a card whose direct light a scene change made stale; then a card due a bounce visit. The
+// direct classes go by the greatest age / distance to the nearest eye, the visits by age alone (every card in its turn, so that
+// no card waits longer than a round: packedRound); a tie goes to the lower card index. The visits run after the direct work and take what it leaves, never less than THE FLOOR, 1 / kVisitFloor of the budget: a light that never holds still
 // spreads its direct work over more frames and does not stop the bounce.
 //
 // THE BUDGET is trace calls a frame, known before the dispatch. The frame stops at the first card that does not fit, so a large
@@ -79,6 +79,13 @@ inline uint64_t directBudget(uint64_t budget, bool visitOwed) { return visitOwed
 /// What the frame may reach with its visits, `spent` charged already: the budget, or one large direct card and the floor.
 inline uint64_t visitBudget(uint64_t budget, uint64_t spent) { return std::max(budget, spent + budget / kVisitFloor); }
 
+/// THE PACKED ROUND: the frames in which the floor alone visits each of `cards` once. Every frame takes at least the whole visits
+/// of the largest card that fit the floor, the oldest first, so no card waits this long. 0: the floor holds none.
+inline unsigned packedRound(uint64_t cards, uint64_t largestTexels, uint64_t budget) {
+    const uint64_t each = budget / kVisitFloor / std::max<uint64_t>(bounceCharge(largestTexels), 1u);
+    return each ? unsigned((cards + each - 1u) / each) : 0u;
+}
+
 /// CAN `caster`'s SHADOW OF A LAMP REACH A CARD (boxes, min and max; `source` a point's or an area light's)? Every ray of the
 /// lamp to the card ends in ( 1 - t ) source + t card, 0 <= t <= 1: at each t that is a box, so the caster is met exactly where
 /// six inequalities linear in t hold together.
@@ -98,7 +105,9 @@ inline bool mayShadow(const float sourceMin[3], const float sourceMax[3], const 
     return from <= to;
 }
 
-inline double priorityOf(const Card &c) { return double(c.age) / double(std::max(c.distance, kNearestEye)); }
+inline double priorityOf(const Card &c) {
+    return c.work == Work::Bounce ? double(c.age) : double(c.age) / double(std::max(c.distance, kNearestEye));
+}
 
 /// `a` is served before `b`.
 inline bool servedBefore(const Card &a, const Card &b) {

@@ -1,0 +1,357 @@
+// gi.card_scene - THE CARDS' LIGHT IS THE SCENE's OWN (the arm photon.module; the lead repo's
+// spikes/photon-rewrite/LEAD-RULINGS-P2-PREFLIGHT.md, 5): what the voxel rows gi.voxel_casters.*, gi.light_order and
+// gi.soft_mover_ghost hold of the voxel store, held of the cards, and the open fraction beside a still caster that moved. The
+// voxel rows die with the voxels. What is read is the floor's cards at the points of a grid (Scene::readCardAt): their direct
+// light (`radiance`, alone at this arm), their bounce and its standard error, their open fraction.
+//   object    what casts in the raster sun casts on the cards and nothing else: a floor of one normal and one albedo under a sun
+//             has ONE direct light, so under a slab that casts no shadow it is the open floor's (>= 0.98 of it), and under one
+//             that casts it is 0 (<= 0.02).
+//   light     the same floor, the sun's castShadows off: both patches the open floor's.
+//   order     60 lamps of one rank, more than a card's table of 48, between pillars: which 48 have a visibility of their own is the
+//             tie's, broken by the world. Created in one order and then in the reverse, the floor's direct light is the same, bit
+//             for bit.
+//   ghost     a still door in a sunlit court is made Movable and slid 1.6 m open. At rest the floor is A FRESH SCENE's, made with the
+//             door where it ended (the GI off and on again is no oracle: the cards outlive it): (1) its direct light and its open fraction within one store step at every point, (2)
+//             its bounce within 3 of the two means' standard error, over the closed door's footprint and over the whole grid.
+//             CONTROL: the closed door's floor is neither.
+//   open_lamp a still block standing on the floor is moved to another place, no sun in the scene; the texels it covered open, those
+//             it covers now close: at rest the floor's open fraction is a fresh scene's at every point (one 8-bit step), its direct
+//             light too, and no card but the block's own was captured again (the re-trace, not a re-capture, did it).
+//             CONTROL: the block covered texels of the grid in both places.
+//   open_sun  the same under a sun alone.
+// RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
+// A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
+#include "jahshaka/engine/Engine.h"
+#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Lights.h"
+#include "jahshaka/engine/Published.h"
+#include "jahshaka/engine/Sky.h"
+#include "../support/enginetesthelpers.h"
+#include "../support/session.h"
+#include "card_rounds.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace jahshaka::engine;
+
+static int failures = 0;
+static void check(bool ok, const char *what)
+{
+    std::printf(ok ? "  ok   %s\n" : "  FAIL %s\n", what);
+    if (!ok) ++failures;
+}
+
+namespace {
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun" };
+const Colour kGrey(0.6f, 0.6f, 0.6f);
+const Vec3 kSun(0.2f, -1.0f, 0.1f);
+
+struct World {
+    Engine *e;
+    int *frames;
+    View *view = nullptr;
+    Scene *s = nullptr;
+    NodeId floor = 0;
+
+    void run(int n) { enginetest::frames(e, n); *frames += n; }
+    bool open(const Vec3 &eye, const Vec3 &target)
+    {
+        view = e->createOffscreenView("card_scene", 128, 128, Colour(0, 0, 0), OffscreenContract::StillPicture);
+        s = e->createScene("card_scene");
+        if (!view || !s || !enginetest::requireRays(e, "the cards are traced")) { check(false, "the view, the scene, the rays"); return false; }
+        view->setScene(s);
+        view->setShadows(true);
+        enginetest::testCameraLookAt(view, eye, target);
+        floor = box(Vec3(0.0f, -0.2f, 0.0f), Vec3(8.0f, 0.4f, 8.0f), kGrey);
+        return floor != 0;
+    }
+    NodeId box(const Vec3 &at, const Vec3 &size, const Colour &albedo) { return enginetest::leakroom::addSlab(s, albedo, at, size, true); }
+    /// The GI on, and the cards at rest: none waits, no card arrived or was relit for 30 frames, and,
+    /// where the bounce is read, every mean at its cap.
+    bool light(bool bounce)
+    {
+        GiParams gi;
+        gi.mode = GiMode::Vct;
+        gi.quality = GiQuality::High;
+        gi.ddgi = GiToggle::Off;
+        gi.cards = true;
+        if (!s->setGlobalIllumination(gi)) return false;
+        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store(), "gi.card_scene's view");
+        e->waitForAsyncShaders();
+        return rest(bounce);
+    }
+    bool rest(bool bounce)
+    {
+        unsigned long long relights = ~0ull, admitted = ~0ull;
+        int quiet = 0;
+        for (int f = 0; f < 1200 && quiet < 30; ++f) {
+            run(1);
+            const CardCacheStatus c = s->published().gi.cards;
+            const bool still = c.built && c.cardsResident && !c.queueLength && c.relights == relights && c.admitted == admitted &&
+                               (!bounce || c.bounceFramesAtCap);
+            relights = c.relights;
+            admitted = c.admitted;
+            quiet = still ? quiet + 1 : 0;
+        }
+        return quiet >= 30;
+    }
+    /// The floor's cards at the points of a grid of `step`; false: a point no lit card holds.
+    bool read(std::vector<CardSample> &out, float x0, float z0, float x1, float z1, float step)
+    {
+        out.clear();
+        for (int j = 0; z0 + (float(j) + 0.5f) * step < z1; ++j)
+            for (int i = 0; x0 + (float(i) + 0.5f) * step < x1; ++i) {
+                CardSample c;
+                if (!s->readCardAt(Vec3(x0 + (float(i) + 0.5f) * step, 0.0f, z0 + (float(j) + 0.5f) * step), Vec3(0, 1, 0), c, floor) ||
+                    !c.ok || !c.lit) return false;
+                out.push_back(c);
+            }
+        return !out.empty();
+    }
+    NodeId sun(bool shadows)
+    {
+        const NodeId n = enginetest::addDirectionalLight(s, kSun, 3.0f);
+        LightDesc l;   // (as addDirectionalLight made it)
+        l.type = LightType::Directional;
+        l.colour = Colour(1.f, 1.f, 1.f);
+        l.intensity = 3.0f / 3.14159265358979323846f;
+        l.castShadows = shadows;
+        return n && s->setLight(n, l) ? n : 0;
+    }
+    NodeId lamp(const Vec3 &at, float intensity, float range)
+    {
+        const NodeId n = s->createNode();
+        LightDesc l;
+        l.type = LightType::Point;
+        l.colour = Colour(1.0f, 0.9f, 0.8f);
+        l.intensity = intensity;
+        l.range = range;
+        l.castShadows = true;
+        enginetest::setNodePosition(s, n, at);
+        return s->setLight(n, l) ? n : 0;
+    }
+    void close()
+    {
+        GiParams off;
+        off.mode = GiMode::Off;
+        if (s) s->setGlobalIllumination(off);
+        run(2);
+        if (view) { view->setScene(nullptr); failures += enginetest::destroyView(e, view); }
+        if (s) e->destroyScene(s);
+        view = nullptr;
+        s = nullptr;
+        run(2);
+    }
+};
+
+double mean3(const float *c) { return (double(c[0]) + double(c[1]) + double(c[2])) / 3.0; }
+double meanDirect(const std::vector<CardSample> &c)
+{
+    double sum = 0.0;
+    for (const CardSample &x : c) sum += mean3(x.radiance);
+    return sum / double(std::max<size_t>(c.size(), 1u));
+}
+/// The points whose direct light is more than one half-float step apart, and whose open fraction is more than one 8-bit step.
+void apart(const std::vector<CardSample> &a, const std::vector<CardSample> &b, size_t &light, size_t &opens)
+{
+    light = opens = a.size() == b.size() ? 0u : a.size() + b.size();
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        bool off = false;
+        for (int k = 0; k < 3; ++k)
+            off = off || std::fabs(a[i].radiance[k] - b[i].radiance[k]) > std::ldexp(std::max(a[i].radiance[k], b[i].radiance[k]), -10);
+        light += off ? 1u : 0u;
+        opens += std::fabs(a[i].open - b[i].open) > 1.001f / 255.0f ? 1u : 0u;
+    }
+}
+
+void casters(World &w, bool sunCasts)
+{
+    if (!w.open(Vec3(0.0f, 2.5f, 3.5f), Vec3(0.0f, 0.0f, 0.5f))) return;
+    const NodeId caster = w.box(Vec3(-1.0f, 0.85f, 0.0f), Vec3(1.2f, 0.1f, 1.2f), kGrey);
+    const NodeId other = w.box(Vec3(1.0f, 0.85f, 0.0f), Vec3(1.2f, 0.1f, 1.2f), kGrey);
+    w.s->setNodeCastShadow(other, false);
+    check(caster && other && w.sun(sunCasts) && w.light(false), "the slabs and the sun are up, the cards at rest");
+    // (each patch the shadow's footprint, the slab displaced by 0.8 m x the sun's slope, less 0.3 m; the open floor past both)
+    const float sx = 0.8f * kSun.x / -kSun.y, sz = 0.8f * kSun.z / -kSun.y;
+    std::vector<CardSample> under, beside, open;
+    check(w.read(under, -1.0f + sx - 0.3f, sz - 0.3f, -1.0f + sx + 0.3f, sz + 0.3f, 0.06f) &&
+              w.read(beside, 1.0f + sx - 0.3f, sz - 0.3f, 1.0f + sx + 0.3f, sz + 0.3f, 0.06f) &&
+              w.read(open, -1.5f, 1.3f, 1.5f, 1.8f, 0.1f) && meanDirect(open) > 0.0, "every patch is read, the open floor lit");
+    const double whole = std::max(meanDirect(open), 1e-30), rc = meanDirect(under) / whole, rn = meanDirect(beside) / whole;
+    std::printf("   the open floor %.6f; under the caster %.4f of it, under the slab that casts nothing %.4f\n", whole, rc, rn);
+    if (sunCasts) check(rc <= 0.02, "control: under the slab that casts the direct light is 0 (<= 0.02 of the open floor's)");
+    else check(rc >= 0.98, "a sun that casts no shadow lights the floor under the casting slab (>= 0.98)");
+    check(rn >= 0.98, "the slab that casts no shadow takes no light from the floor under it (>= 0.98)");
+}
+
+void order(World &w)
+{
+    if (!w.open(Vec3(0.0f, 2.5f, 3.5f), Vec3(0.0f, 0.0f, 0.0f))) return;
+    for (int k = 0; k < 6; ++k) {
+        const float a = 6.2831853f * (float(k) + 0.3f) / 6.0f;
+        check(w.box(Vec3(1.4f * std::cos(a), 0.5f, 1.4f * std::sin(a)), Vec3(0.3f, 1.0f, 0.3f), kGrey) != 0, "a pillar");
+    }
+    const int kLamps = 60;
+    std::vector<CardSample> read[2];
+    unsigned most = 0u, table = 0u;
+    for (int turn = 0; turn < 2; ++turn) {
+        std::vector<NodeId> lamps;
+        for (int i = 0; i < kLamps; ++i) {
+            const int k = turn ? kLamps - 1 - i : i;
+            const float a = 6.2831853f * float(k) / float(kLamps);
+            lamps.push_back(w.lamp(Vec3(2.6f * std::cos(a), 0.7f + 0.05f * float(k % 7), 2.6f * std::sin(a)), 0.2f, 12.0f));
+        }
+        check(w.light(false) && w.read(read[turn], -2.0f, -2.0f, 2.0f, 2.0f, 0.3f), "the lamps are up, the cards at rest and read");
+        most = w.s->published().gi.cards.cardLampsMax;
+        if (!read[turn].empty()) table = read[turn][0].lampCount;
+        for (NodeId n : lamps) w.s->removeNode(n);
+        w.run(2);
+    }
+    size_t apartFloats = 0u, lit = 0u;
+    for (size_t i = 0; i < std::min(read[0].size(), read[1].size()); ++i)
+        for (int k = 0; k < 3; ++k) {
+            apartFloats += std::memcmp(&read[0][i].radiance[k], &read[1][i].radiance[k], 4) != 0 ? 1u : 0u;
+            lit += read[0][i].radiance[k] > 0.0f ? 1u : 0u;
+        }
+    std::printf("   %u lamps reach a card, its table holds %u; %zu of %zu floats lit, %zu differ between the orders\n", most, table,
+                lit, read[0].size() * 3u, apartFloats);
+    check(most == unsigned(kLamps) && table == 48u, "control: more lamps reach the floor's card than its table holds");
+    check(2u * lit > read[0].size() * 3u && read[0].size() == read[1].size() && apartFloats == 0u,
+          "the floor's direct light is the same, bit for bit, whatever order the lamps were made in");
+}
+
+void ghost(World &w)
+{
+    const Vec3 size(1.0f, 2.0f, 0.1f);
+    const auto court = [&](const Vec3 &doorAt, bool movable) -> NodeId {   // the court at rest, its door
+        if (!w.open(Vec3(0.0f, 1.6f, 3.0f), Vec3(0.4f, 0.4f, -1.0f))) return 0;
+        SkyDesc sky;
+        sky.mode = SkyMode::Cubemap;
+        std::vector<unsigned char> face(8 * 8 * 4, 200);
+        for (int f = 0; f < 6; ++f) sky.faces[f] = w.s->createTexture(8, 8, face.data(), true, false);
+        const NodeId n = w.box(doorAt, size, Colour(0.9f, 0.2f, 0.1f));
+        if (movable) w.s->setNodeMovable(n, true);
+        return w.s->setSky(sky) && n && w.sun(true) && w.light(true) ? n : 0;
+    };
+    Vec3 at(0.0f, 1.0f, -0.95f);   // (a row of the grid under its middle)
+    const NodeId door = court(at, false);
+    check(door != 0, "the court and its closed door are up and at rest");
+    if (!door) return;
+    const auto read = [&](std::vector<CardSample> &out) { return w.read(out, -1.0f, -1.6f, 2.6f, -0.4f, 0.1f); };
+    std::vector<CardSample> closed, moved, fresh;
+    check(read(closed), "the closed door's floor is read");
+    w.s->setNodeMovable(door, true);
+    for (int f = 1; f <= 32; ++f) {
+        at.x = 0.05f * float(f);
+        w.s->setNodeTransform(door, at, Quat(), size);
+        w.run(1);
+    }
+    check(w.rest(true) && read(moved), "the opened door comes to rest, its floor read");
+    w.close();
+    check(court(at, true) && read(fresh), "a fresh court with its door open comes to rest, its floor read");
+    if (closed.size() != fresh.size() || moved.size() != fresh.size()) { check(false, "the three readings are one grid"); return; }
+    size_t light = 0u, opens = 0u, lightWas = 0u, opensWas = 0u;
+    apart(moved, fresh, light, opens);
+    apart(closed, fresh, lightWas, opensWas);
+    const auto bounce = [&](const std::vector<CardSample> &a, bool foot, double &off, double &se) {
+        double sum = 0.0, squares = 0.0;
+        size_t n = 0u;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const float *p = fresh[i].position;
+            if (foot && (std::fabs(p[0]) > 0.6f || std::fabs(p[2] + 0.95f) > 0.3f)) continue;
+            sum += mean3(a[i].bounce) - mean3(fresh[i].bounce);
+            for (const CardSample *c : { &a[i], static_cast<const CardSample *>(&fresh[i]) })
+                squares += double(c->bounceSe) * c->bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c->bounce), 6.1e-5), -10));
+            ++n;
+        }
+        off = sum / double(std::max<size_t>(n, 1u));
+        se = std::sqrt(squares) / double(std::max<size_t>(n, 1u));
+    };
+    double off[2], se[2], offWas, seWas;
+    bounce(moved, true, off[0], se[0]);
+    bounce(moved, false, off[1], se[1]);
+    bounce(closed, true, offWas, seWas);
+    std::printf("   %zu points: %zu apart in direct light and %zu in their open fraction (closed: %zu and %zu); the bounce off the fresh "
+                "court's by %+.6f at the closed door's foot, %+.6f over the grid (SE %.6f, %.6f; closed: %+.6f, SE %.6f)\n",
+                fresh.size(), light, opens, lightWas, opensWas, off[0], off[1], se[0], se[1], offWas, seWas);
+    check(lightWas > 0u && opensWas > 0u && std::fabs(offWas) > 3.0 * seWas, "control: the closed door's floor is another in all three");
+    check(light == 0u && opens == 0u, "(1) no closed door in the floor's direct light or its open fraction");
+    check(std::fabs(off[0]) <= 3.0 * se[0] && std::fabs(off[1]) <= 3.0 * se[1], "(2) nor in its bounce, within 3 of the means' error");
+}
+
+void opened(World &w, bool sun)
+{
+    const Vec3 size(0.8f, 0.8f, 0.8f), first(-0.97f, 0.4f, 0.02f), last(0.94f, 0.4f, 0.02f);
+    const auto stand = [&](const Vec3 &at) -> NodeId {   // the scene at rest, its block
+        if (!w.open(Vec3(0.0f, 2.5f, 3.5f), Vec3(0.0f, 0.0f, 0.0f))) return 0;
+        const NodeId n = w.box(at, size, kGrey);
+        return n && (sun ? w.sun(true) : w.lamp(Vec3(0.0f, 2.5f, 1.0f), 2.0f, 12.0f)) && w.light(false) ? n : 0;
+    };
+    const NodeId block = stand(first);
+    check(block != 0, "the block and its light are up, the cards at rest");
+    if (!block) return;
+    const auto read = [&](std::vector<CardSample> &out) { return w.read(out, -1.6f, -0.7f, 1.6f, 0.7f, 0.1f); };
+    std::vector<CardSample> before, moved, fresh;
+    check(read(before), "the floor is read");
+    const CardCacheStatus was = w.s->published().gi.cards;
+    w.s->setNodeTransform(block, last, Quat(), size);
+    check(w.rest(false) && read(moved), "the block stands elsewhere, the cards at rest and read");
+    const unsigned long long captured = w.s->published().gi.cards.captures - was.captures;
+    w.close();
+    check(stand(last) && read(fresh), "a fresh scene with the block there is at rest and read");
+    size_t light = 0u, opens = 0u, lightWas = 0u, opensWas = 0u, covered[2] = {};
+    apart(moved, fresh, light, opens);
+    apart(before, fresh, lightWas, opensWas);
+    for (const CardSample &c : before) covered[0] += c.open < 0.9f && c.position[0] < 0.0f ? 1u : 0u;
+    for (const CardSample &c : fresh) covered[1] += c.open < 0.9f && c.position[0] > 0.0f ? 1u : 0u;
+    std::printf("   %zu points: %zu apart in their open fraction, %zu in direct light (before the move: %zu and %zu); the block covered %zu "
+                "of them, then %zu; %llu cards captured\n", fresh.size(), opens, light, opensWas, lightWas, covered[0], covered[1], captured);
+    check(covered[0] > 0u && covered[1] > 0u && opensWas >= covered[0] + covered[1] && lightWas > 0u,
+          "control: the block covered the floor in both places");
+    check(captured <= 6u, "control: no card but the block's six was captured again");
+    check(opens == 0u, "the floor's open fraction is a fresh scene's at every point");
+    check(light == 0u, "...and its direct light");
+}
+}   // namespace
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) { std::printf("FAIL: usage: test_gi_card_scene <row> <verdict>...\n"); return 1; }
+    for (int a = 2; a < argc; ++a)
+        if (std::none_of(std::begin(kVerdicts), std::end(kVerdicts), [&](const char *v) { return std::string(argv[a]) == v; })) {
+            std::printf("FAIL: unknown verdict '%s'\n", argv[a]);
+            return 1;
+        }
+    std::string err;
+    auto engine = Engine::create(enginetest::testEngineConfig("test-gi-card-scene-ogre.log"), err);
+    if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
+    Engine *e = engine.get();
+    e->setArm("photon.module", 1.0);
+    int frames = 1;
+    enginetest::frames(e, 1);   // (an arm is taken at the next frame's top)
+    enginetest::Session session(argv[1]);
+    for (int a = 2; a < argc; ++a) {
+        const std::string v = argv[a];
+        const int before = failures;
+        session.begin(v);
+        World w;
+        w.e = e;
+        w.frames = &frames;
+        if (v == "object" || v == "light") casters(w, v == "object");
+        else if (v == "order") order(w);
+        else if (v == "ghost") ghost(w);
+        else opened(w, v == "open_sun");
+        w.close();
+        session.end(v, failures == before);
+    }
+    std::printf("\nframes %d\n%s: %s (%d failure%s)\n", frames, argv[1], session.exitCode() ? "FAILED" : "PASSED", failures,
+                failures == 1 ? "" : "s");
+    return session.exitCode();
+}

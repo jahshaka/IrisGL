@@ -1,6 +1,6 @@
 // engine.card_priority - THE CARDS' ONE SCHEDULE (engine/src/photon/cards/CardSchedule.h, compiled as it is). Exact laws:
-//   order   - the classes first (never lit, stale direct, bounce); in a class age / distance to the nearest eye; ties by index,
-//             whatever order the cards came in.
+//   order   - the classes first (never lit, stale direct, bounce); in a direct class age / distance to the nearest eye, the
+//             visits by age alone; ties by index, whatever order the cards came in.
 //   eyes    - the nearest of BOTH eyes; 0 inside the box, and inside the floor age alone orders.
 //   unit    - every distance past the floor scaled by one factor, every age by another: the same order.
 //   charge  - texels x (lamps + strata^2 x area lights) (64 / 36 / 16 rays at 8 / 6 / 4 strata); a visit texels x 2 x 2.
@@ -10,6 +10,8 @@
 //             visited in 8 frames; and a direct card over T leaves the floor whole.
 //   shadow  - mayShadow is the segments' own answer: against 27 x 27 segments source to card through 4000 random triples of boxes,
 //             every caster met is told, and one told is met once the caster grows by the segments' spacing.
+//   turn    - the visits' round: 60 cards of mixed sizes beside direct work without end, the largest a third of the floor: no card
+//             ever waits packedRound frames, three visits a frame at the least.
 //   spent   - what the frame has charged already counts against T, and then no card passes over it.
 //   served  - no card starves. While card i waits past R x F frames (R the largest distance over the smallest, F the frames the
 //             whole set's work needs at T less its largest card), a card j served before it has age_j >= age_i d_j / d_i >= F, so
@@ -18,7 +20,8 @@
 //             24 with the direct light in one frame, the spec's table.
 //   settled - the stale share under the cap is Gamma(n + r) / (Gamma(n + 1) Gamma(r)), the product's closed form; past it every visit
 //             leaves 1 - (1 - r) / 32 of it: the least n that leaves 1 / 255 is that form's, 88 at r 0.2153 and 238 at 0.5.
-// Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority.txt): the age left out of priorityOf.
+// Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority*.txt): the age left out of priorityOf; the visits
+// ordered by age / distance; the floor, the shadow.
 #include "photon/cards/CardSchedule.h"
 
 #include <cstdio>
@@ -48,24 +51,24 @@ static std::vector<uint32_t> order(std::vector<Card> cards) {
 }
 
 int main() {
-    // order (priorities of the bounces: 7 -> 10 / 2 = 5, 3 and 5 -> 20 / 4 = 5, 9 -> 30 / 5 = 6, 1 -> 4 / 4 = 1)
-    std::vector<Card> set = { card(7, Work::Bounce, 10, 2), card(5, Work::Bounce, 20, 4), card(3, Work::Bounce, 20, 4),
-                              card(9, Work::Bounce, 30, 5), card(1, Work::Bounce, 4, 4), card(8, Work::Direct, 1, 50),
+    // order (the visits by age: 9, then 3 and 5, 7, 1, though 7 is the nearest; the stale by age / distance: 8 at 1 / 10, 6 at 2 / 50)
+    std::vector<Card> set = { card(7, Work::Bounce, 10, 1), card(5, Work::Bounce, 20, 4), card(3, Work::Bounce, 20, 4),
+                              card(9, Work::Bounce, 30, 5), card(1, Work::Bounce, 4, 4), card(8, Work::Direct, 1, 10),
                               card(6, Work::Direct, 2, 50), card(4, Work::NeverLit, 0, 90), card(2, Work::NeverLit, 1, 90) };
-    const std::vector<uint32_t> want = { 2, 4, 6, 8, 9, 3, 5, 7, 1 };
+    const std::vector<uint32_t> want = { 2, 4, 8, 6, 9, 3, 5, 7, 1 };
     bool same = order(set) == want;
     for (size_t k = 1; k < set.size(); ++k) {
         std::rotate(set.begin(), set.begin() + 1, set.end());
         same = same && order(set) == want;
     }
-    CHECK(same, "order: classes, then age / distance, ties by index, from every rotation of the list");
+    CHECK(same, "order: classes, then age / distance (the visits: age), ties by index, from every rotation of the list");
 
     // eyes
     const float lo[3] = { 0, 0, 0 }, hi[3] = { 1, 1, 1 }, eyes[2][3] = { { -9, 0.5f, 0.5f }, { 4, 0.5f, 5 } };
     const float inside[1][3] = { { 0.5f, 0.5f, 0.5f } };
     CHECK(distanceToEyes(lo, hi, eyes, 1u) == 9.0f && distanceToEyes(lo, hi, eyes, 2u) == 5.0f &&
               distanceToEyes(lo, hi, inside, 1u) == 0.0f, "eyes: 9 m from the first eye alone, 5 m from the nearer of two, 0 inside");
-    CHECK(order({ card(1, Work::Bounce, 3, 0.0f), card(2, Work::Bounce, 4, 0.9f) }) == std::vector<uint32_t>({ 2, 1 }),
+    CHECK(order({ card(1, Work::Direct, 3, 0.0f), card(2, Work::Direct, 4, 0.9f) }) == std::vector<uint32_t>({ 2, 1 }),
           "eyes: inside the floor the older card is first, not the nearer");
 
     // unit
@@ -114,6 +117,18 @@ int main() {
     CHECK(directBudget(wide, false) == wide && visitBudget(wide, 5u * wide) == 5u * wide + wide / 8u,
           "floor: none kept with no visit owed; whole beside a direct card over the budget");
 
+    // turn
+    std::vector<Card> turns;
+    for (uint32_t i = 0; i < 60u; ++i) turns.push_back(card(i, Work::Bounce, 0, 1.0f + float((i * 7u) % 60u) * 0.25f, i % 3u ? 100u : 25u));
+    const unsigned round = packedRound(turns.size(), 100u, wide);
+    uint32_t waited = 0u;
+    for (unsigned frame = 0; frame < 2000u; ++frame) {
+        for (Card &c : turns) ++c.age;
+        for (const Card &c : schedule(turns, visitBudget(wide, 8400u), 8, 8400u).served) turns[c.index].age = 0u;
+        for (const Card &c : turns) waited = std::max(waited, c.age);
+    }
+    CHECK(round == 20u && waited < round, "turn: the longest wait for a visit %u frames, under the packed round's %u", waited, round);
+
     // shadow
     unsigned seed = 1u, met = 0u, missed = 0u, loose = 0u;
     const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return float(seed >> 8u) / 16777216.0f; };
@@ -159,9 +174,9 @@ int main() {
     std::vector<Card> room;
     uint64_t work = 0u, largest = 0u;
     for (uint32_t i = 0; i < 60u; ++i) {
-        room.push_back(card(i, Work::Bounce, 0, 1.0f + float((i * 7u) % 60u) * 0.25f, 40u + (i * 13u) % 90u));
-        work += bounceCharge(room.back().texels);
-        largest = std::max(largest, bounceCharge(room.back().texels));
+        room.push_back(card(i, Work::Direct, 0, 1.0f + float((i * 7u) % 60u) * 0.25f, 4u * (40u + (i * 13u) % 90u)));
+        work += chargeOf(room.back(), 8u);
+        largest = std::max(largest, chargeOf(room.back(), 8u));
     }
     const uint64_t budget = 2000u, F = (work + budget - largest - 1u) / (budget - largest);
     const double R = 15.75, bound = (R + 1.0) * double(F);

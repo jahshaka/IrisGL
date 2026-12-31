@@ -1,0 +1,62 @@
+#!/bin/bash
+# gi.relight_frame_budget.spread - A LAMP's STEP COSTS NO FRAME MORE THAN THE CARDS' MILLISECONDS (the arm photon.module; the lead
+# repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P2). photon-area at its settled light: its area lamp takes 64 rays a texel, so a
+# step owes far more direct work than one frame's budget holds. Three still runs of 60 frames and three steps of the lamp's
+# intensity, 60 frames each, on the GPU monitor. A frame's card work is the sum of its rows cards.light (the lamps' rays and the
+# relight), photon.cards.trace and photon.cards.fold.
+#   (1) the largest frame of any step less the largest still one is at most S + e: S = 1.0 ms, the cards' milliseconds a frame at
+#       this tier (ruled), e the range of the still runs' largest frames. e over S / 2 is too noisy to judge: the row fails and
+#       says so, never a pass.
+#   CONTROLS: each step owed at least three budgets of lamps' calls (the GPU's count); the monitor named the lamps' work in a step.
+# RED ONCE (the lead repo's spikes/photon-rewrite/red-once/gi.relight_frame_budget.spread.txt): the direct work's cap removed.
+# usage: card_frame_spread.sh <jahlab> <work dir>
+set -u
+LAB=${1:?jahlab}; WD=${2:?work dir}
+[ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
+rm -rf "${WD:?}"; mkdir -p "$WD"
+REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'
+{
+  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
+  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  printf 'photon diffuse\n'"$REST"
+  for k in 1 2 3; do printf 'monitor 60 still%d.txt\n' "$k"; done
+  for k in 1 2 3; do
+    printf 'status s.json\nlamp area intensity %d\nmonitor 60 step%d.txt\nstatus s.json\n'"$REST" $((6 + 6 * (k % 2))) "$k"
+  done
+  echo quit
+} > "$WD/f.lab"
+"$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-area --script "$WD/f.lab" > "$WD/f.log" 2>&1
+rc=$?
+grep -E '^LAB UNTIL' "$WD/f.log"
+[ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
+python3 -I - "$WD/data" <<'PY'
+import json, re, sys
+d, S = sys.argv[1], 1.0
+fails = 0
+def check(ok, what):
+    global fails
+    print(("  ok: " if ok else "  FAIL: ") + what)
+    fails += not ok
+def frames(name):   # each frame's (card work, lamps' and relight's part), ms
+    out = []
+    for line in open("%s/%s.txt" % (d, name)):
+        if not line.startswith("F "): continue
+        ms = lambda row: sum(float(v) for v in re.findall(r"row:%s=([\d.]+)" % re.escape(row), line))
+        out.append((ms("cards.light") + ms("photon.cards.trace") + ms("photon.cards.fold"), ms("cards.light")))
+    return out
+c = [json.loads(l)["gi"]["cards"] for l in open(d + "/s.json")]
+owed = [b["lampCalls"] - a["lampCalls"] for a, b in zip(c[::2], c[1::2])]
+still, step = [[frames("%s%d" % (n, k)) for k in (1, 2, 3)] for n in ("still", "step")]
+largest = [[max(f[0] for f in run) for run in runs] for runs in (still, step)]
+e, spread = max(largest[0]) - min(largest[0]), max(largest[1]) - max(largest[0])
+print("  the largest frame of card work, ms: still %s, step %s; the lamps' part of a step's %.3f; a step's calls %s of %d a frame"
+      % (*[" ".join("%.3f" % v for v in l) for l in largest], max(f[1] for r in step for f in r), " ".join(map(str, owed)), c[0]["traceBudget"]))
+check(all(len(r) == 60 for r in still + step) and min(largest[0]) > 0.0 and all(max(f[1] for f in r) > 0.0 for r in step),
+      "control: every frame was timed, the bounce at rest and the lamps' work in each step")
+check(min(owed) >= 3 * c[0]["traceBudget"] > 0, "control: a step owes three frames' budgets or more")
+check(e <= S / 2, "the still runs agree within S / 2 (%.3f ms): else too noisy to judge" % e)
+print("LAW spread.ms %.3f <= %.3f" % (spread, S + e))
+check(spread <= S + e, "(1) no frame of a step costs more than the cards' milliseconds over a still one")
+print("gi.relight_frame_budget.spread: %s" % ("FAILED (%d)" % fails if fails else "PASSED"))
+sys.exit(1 if fails else 0)
+PY
