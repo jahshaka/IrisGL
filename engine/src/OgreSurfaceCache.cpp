@@ -2249,7 +2249,7 @@ float SurfaceCache::eyeDistance(const CardRec &c) const {
 }
 
 // A card's direct relight in trace calls: a ray a texel to each lamp that reaches its box and to the sun (the still world's
-// and the movers', where they are due), the strata squared to each area light.
+// and the movers', where they are due: `sunRays`' bits 1 and 2), the strata squared to each area light; bit 4, its open fraction.
 unsigned long long SurfaceCache::directCallsOf(const CardRec &c, unsigned sunRays) const {
     SceneLightList::Consumer box;
     const float hd = c.halfDepth + captureMargin(c.halfDepth);
@@ -2264,7 +2264,7 @@ unsigned long long SurfaceCache::directCallsOf(const CardRec &c, unsigned sunRay
         if (l->getType() == Ogre::Light::LT_AREA_LTC) ++areas;
         else ++lamps;
     }
-    return cards::directCharge((unsigned long long)c.size * c.size, lamps, areas, mAreaStrata);
+    return cards::directCharge((unsigned long long)c.size * c.size, lamps, areas, mAreaStrata, (sunRays & 4u) != 0u);
 }
 
 void SurfaceCache::noteCharge(unsigned long long calls) {
@@ -2279,7 +2279,7 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
     const unsigned owed = charged ? sunRays & ~unsigned(c.chargedRays) : sunRays;
     if (charged && !owed) return true;
     const unsigned long long texels = (unsigned long long)c.size * c.size;
-    const unsigned long long calls = charged ? texels * ((owed & 1u) + (owed >> 1u & 1u)) : directCallsOf(c, sunRays);
+    const unsigned long long calls = charged ? texels * ((owed & 1u) + (owed >> 1u & 1u) + (owed & 4u ? cards::kOpenCalls : 0u)) : directCallsOf(c, sunRays);
     if (!force && mCharge && mCharge + calls > mTraceBudget) return false;
     c.chargedRays = (unsigned char)(charged ? c.chargedRays | sunRays : sunRays);
     c.chargedAt = mFrame;
@@ -2314,7 +2314,8 @@ void SurfaceCache::scheduleDirect() {
     for (const cards::Card &k : due) {
         const CardRec &c = mCards[k.index];
         const unsigned sunRays = (c.queued || c.stillPending ? 1u : 0u) |
-                                 (c.moverPending || (c.queued && !mMovers.empty()) ? 2u : 0u);
+                                 (c.moverPending || (c.queued && !mMovers.empty()) ? 2u : 0u) |
+                                 (c.queued || (c.stillPending && c.tracesOpen()) ? 4u : 0u);
         if (mPlanned.size() >= kMaxRelights || !chargeDirect(k.index, sunRays)) break;
         if (c.queued) {
             aimCamera(c, unsigned(mBatch.size()));
@@ -4110,6 +4111,7 @@ void SurfaceCache::traceSun() {
             if (!hit[i]) continue;
             CardRec &c = mCards[i];
             if (!c.stillPending) ++mCasterRetraces;
+            c.openStale = true;
             pendStill(c);
         }
         mTraceSunCost.stepOneMicros =
@@ -4122,6 +4124,25 @@ void SurfaceCache::traceSun() {
         }
         mTraceSunCost.casterHitDigest = mTraceSunCost.casterHits ? digest : 0ull;
     }
+
+    // ...AND THE CARDS IT TOUCHES, WITH OR WITHOUT A SUN (the new Photon): a texel's open fraction changes where a solid
+    // comes to hold it or leaves it, so where the caster's old or new box meets the card's.
+    if (mDirectOnly)
+        for (const CardCasterMove &m : mf.casterMoves) {
+            for (CardRec &c : mCards) {
+                if (!landed(c) || c.lastUpdated == mFrame || mInstances[c.instance].node == m.node) continue;
+                const float hd = c.halfDepth + captureMargin(c.halfDepth);
+                bool was = true, is = true;   // (a null box meets none)
+                for (int k = 0; k < 3; ++k) {
+                    const float h = std::fabs(c.u[k]) * c.halfU + std::fabs(c.v[k]) * c.halfV + std::fabs(c.d[k]) * hd;
+                    was = was && m.oldMin[k] <= c.centre[k] + h && m.oldMax[k] >= c.centre[k] - h;
+                    is = is && m.newMin[k] <= c.centre[k] + h && m.newMax[k] >= c.centre[k] - h;
+                }
+                if (!was && !is) continue;
+                c.openStale = true;
+                pendStill(c);
+            }
+        }
 
     // 1b. THE STILL TRACE: this frame's batch whole (a capture is not readable
     //     until its sun term is), then the stale cards oldest first, nearest among
@@ -4147,10 +4168,10 @@ void SurfaceCache::traceSun() {
         const size_t room = mRelight.size() < kMaxRelights ? kMaxRelights - mRelight.size() : 0u;
         size_t taken = 0u;
         if (mDirectOnly)
-            for (unsigned idx : mBatch) chargeDirect(idx, 1u, true);   // (charged with its capture: nothing is added)
+            for (unsigned idx : mBatch) chargeDirect(idx, 5u, true);   // (charged with its capture: nothing is added)
         for (unsigned idx : stale) {
             const unsigned cost = mCards[idx].size * mCards[idx].size;
-            if (mDirectOnly ? !chargeDirect(idx, 1u) : taken && spent + cost > mLightBudget) break;
+            if (mDirectOnly ? !chargeDirect(idx, mCards[idx].tracesOpen() ? 5u : 1u) : taken && spent + cost > mLightBudget) break;
             if (still.size() >= room) break;
             still.push_back(idx);
             spent += cost;
@@ -4166,6 +4187,7 @@ void SurfaceCache::traceSun() {
                 const Ogre::Vector3 cam = c.centre + c.d * (c.halfDepth + captureMargin(c.halfDepth));
                 r[0] = float(c.atlasX); r[1] = float(c.atlasY); r[2] = float(c.size); r[3] = c.sunLift;
                 r[4] = cam.x; r[5] = cam.y; r[6] = cam.z;
+                r[7] = !mDirectOnly || c.tracesOpen() ? 0.0f : 1.0f;   // (1: the open layer stands, no test ray)
                 r[8] = c.u.x; r[9] = c.u.y; r[10] = c.u.z; r[11] = std::max(2.0f * c.halfU, 1e-4f);
                 r[12] = c.v.x; r[13] = c.v.y; r[14] = c.v.z; r[15] = std::max(2.0f * c.halfV, 1e-4f);
                 r[16] = c.d.x; r[17] = c.d.y; r[18] = c.d.z;
@@ -4188,6 +4210,7 @@ void SurfaceCache::traceSun() {
                 for (unsigned idx : still) {
                     CardRec &c = mCards[idx];
                     c.stillPending = false;
+                    c.openStale = false;
                     c.openValid = true;   // (the still trace wrote this capture's open layer)
                     ++mStillTraces;
                     ++mStillTracedLastFrame;

@@ -24,6 +24,9 @@ namespace cards {
 
 constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
 constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls at most: the near query, and the far one or a continued ray
+/// THE OPEN FRACTION's trace calls a texel at most (rq_card_movers.comp): 8 sub-points, each a buried test (one trace) and an
+/// inside test (two).
+constexpr unsigned kOpenCalls = 8u * 3u;
 constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mean, in visits
 /// THE DISTANCE's FLOOR, metres. An eye inside a card's box is at distance 0, whose priority would be endless: that card would
 /// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
@@ -56,9 +59,10 @@ inline float distanceToEyes(const float boxMin[3], const float boxMax[3], const 
     return best;
 }
 
-/// A direct relight's trace calls: a ray a texel to each lamp, the tier's strata squared to each area light.
-inline uint64_t directCharge(uint64_t texels, uint32_t lamps, uint32_t areaLights, uint32_t areaStrata) {
-    return texels * (uint64_t(lamps) + uint64_t(areaStrata) * areaStrata * areaLights);
+/// A direct relight's trace calls: a ray a texel to each lamp, the tier's strata squared to each area light; `open`: the
+/// texels' open fraction traced with it (a capture; a still caster moved by the card).
+inline uint64_t directCharge(uint64_t texels, uint32_t lamps, uint32_t areaLights, uint32_t areaStrata, bool open = false) {
+    return texels * (uint64_t(lamps) + uint64_t(areaStrata) * areaStrata * areaLights + (open ? kOpenCalls : 0u));
 }
 /// A bounce visit's, at most.
 inline uint64_t bounceCharge(uint64_t texels) { return texels * kBounceRays * kCallsARay; }

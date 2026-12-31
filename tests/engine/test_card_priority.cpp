@@ -70,6 +70,7 @@ int main() {
     // charge
     CHECK(directCharge(1000, 3, 2, 8) == 131000u && directCharge(1000, 3, 2, 6) == 75000u && directCharge(1000, 3, 2, 4) == 35000u &&
               bounceCharge(1000) == 4000u, "charge: 1000 texels, 3 lamps, 2 area lights: 131000 / 75000 / 35000; a visit 4000");
+    CHECK(directCharge(1000, 3, 0, 8, true) == 27000u, "charge: the open fraction's 8 sub-points of 3 traces with it: 27000");
 
     // budget
     const uint64_t T = 1000u;

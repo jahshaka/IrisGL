@@ -371,7 +371,8 @@ void main()
 		// 0, which the test traces, plus the depth quantum): a coarse level's floor lies up to that drift above level 0,
 		// and with the quantum alone its own face fell outside the segment (spikes/gt1/GT1-LAUNCH40.md)
 		vec3 open = vec3( 1.0, 0.0, 0.0 );
-		if( p.knobs.y > 0.5 )
+		// (the still mode's camPos.w is 1 where the layer stands: no still thing moved by this card since its test)
+		if( p.knobs.y > 0.5 && !( r.camPos.w > 0.5 ) )
 		{
 			const vec3 Pc = cardPoint( r, ivec2( t ), depth );
 			gnCard = r;
