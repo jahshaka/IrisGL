@@ -876,6 +876,24 @@ jah_gpu_row(gi.uncarded_calls CLASS engine FRAMES 76 COMMAND test_gi_uncarded_ca
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.uncarded_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.far_shut_box - no light enters a shut box the far cache's coarse probes hardly see (photon.module; test_gi_far_shut_box.cpp says the law).
+add_executable(test_gi_far_shut_box test_gi_far_shut_box.cpp)
+set_target_properties(test_gi_far_shut_box PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_far_shut_box PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_far_shut_box PRIVATE JahshakaEngine)
+target_include_directories(test_gi_far_shut_box PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_far_shut_box JahshakaEngineMedia)
+jah_gpu_row(gi.far_shut_box CLASS engine FRAMES 305 COMMAND test_gi_far_shut_box
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_shut_box PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.mover_sky - THE TWIN of gi.mover_bus_sky on the new Photon (photon.module): a mover with no card takes its share of the floor's
 # sky and gives it back (test_gi_photon_twins.cpp says the laws).
 # gi.refused_hits - THE TWIN of gi.hit_list_demand: a ray whose hit cannot be read is no sample, on the cards and in the picture.
@@ -1516,13 +1534,26 @@ if(TARGET jahlab)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update.smoothed PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.no_black_disocclusion - NO NEWLY SEEN PIXEL IS BLACK, over a mover's slide and a camera's turn (no_black_disocclusion.sh says
-    # the law). A MEASURE row, its counts printed, until a pixel no probe answers reads the far cache at its own point (P3's commit
-    # 4 drops `measure` here and it gates). One session.
+    # the law). A MEASURE row, its counts printed: the far cache answers all but 4 pixels of one frame of the slide; at 0 it gates
+    # (P3's commit 4). One session.
     jah_gpu_row(gi.no_black_disocclusion CLASS engine FRAMES 900
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/no_black_disocclusion.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/no_black_disocclusion measure
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "measure;engine")
+    # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
+    # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off.
+    foreach(_part leak dark)
+        set(_row gi.far_no_leak)
+        if(_part STREQUAL dark)
+            set(_row gi.sealed_prebuild_dark.diffuse)
+        endif()
+        jah_gpu_row(${_row} CLASS engine FRAMES 540
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/far_sealed.sh $<TARGET_FILE:jahlab>
+                    ${CMAKE_CURRENT_BINARY_DIR}/work/far_sealed_${_part} ${_part}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "engine")
+    endforeach()
     # gi.pass_building_writes_nothing - A PASS WHOSE PIPELINE IS STILL BUILDING WRITES NOTHING AND KEEPS ITS LAST VALUE, and
     # its frame is published incomplete, for the new Photon's six jobs (the gather's four, the cards' two): photon-room in the lab's asynchronous window, the background compiler held slow while
     # they are first asked for (pass_building.sh says the laws). One session; its frames before the light are the hold's.

@@ -132,7 +132,7 @@ public:
     virtual VkCommandBuffer gatherFrameCmd() = 0;
     /// THE MATERIAL TABLE AT A HIT (jah_photon_material.glsl), this frame's: the texture table's set, the rows' device address,
     /// a pool's slots. False: no table yet. The set's layout stands from the tier's open.
-    struct MaterialTableAt { VkDescriptorSet set = VK_NULL_HANDLE; uint64_t rows = 0u; uint32_t slots = 0u; float refuse = 0.0f; };   // refuse: photon.refuseHits
+    struct MaterialTableAt { VkDescriptorSet set = VK_NULL_HANDLE; uint64_t rows = 0u; uint32_t slots = 0u; float refuse = 0.0f, arms = 0.0f; };   // refuse: photon.refuseHits; arms: PhotonView's reach.w
     virtual bool gatherMaterials(MaterialTableAt &out) = 0;
     virtual VkDescriptorSetLayout gatherMaterialsLayout() const = 0;
 

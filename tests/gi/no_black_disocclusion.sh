@@ -1,7 +1,7 @@
 #!/bin/bash
 # gi.no_black_disocclusion - NO NEWLY SEEN PIXEL IS BLACK (the arm photon.module; the lead repo's
 # spikes/photon-rewrite/LEAD-RULINGS-P2-PREFLIGHT.md, 36). A surface pixel with no history and no probe on its own surface is
-# stored with no light (JahPhotonIntegrate_cs.glsl's count `unlit`, a view's last finished frame of it: gi.gather.photonUnlit).
+# lit by the far cache; one that has no answer there either is stored with no light (JahPhotonIntegrate_cs.glsl's count `unlit`, a view's last finished frame of it: gi.gather.photonUnlit).
 # THE LAW: on EVERY frame of a mover's slide and of a camera's turn that count is 0 - a maximum, never a percentile: one black
 # pixel on one frame is a flicker.
 # THE SCENE: photon-glass, once its light has settled; its mover slid 1.5 m in 60 frames, then the camera turned 90 degrees in 60

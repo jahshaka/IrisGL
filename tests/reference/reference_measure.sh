@@ -1,5 +1,5 @@
 #!/bin/bash
-# reference_measure.sh <jahlab> <card_follow> <work dir> <env> <term> <take> [region x0,y0,x1,y1] [measure] [uncarded] - ONE ROW OF THE REFEREE (tests/reference/CMakeLists.txt;
+# reference_measure.sh <jahlab> <card_follow> <work dir> <env> <term> <take> [region x0,y0,x1,y1] [refuse] [measure] [uncarded] - ONE ROW OF THE REFEREE (tests/reference/CMakeLists.txt;
 # the lead repo's SPECS/REFEREE_SPEC.md): the stored take's view (reference_views.sh), its world's
 # height fog OFF (the referee traces no fog and refuses a fogged scene; the take is of the same fogless scene), the
 # engine's own picture of the term shown FIRST (labreference.cpp showTerm), so the scene rests once, `rest` (bound 3000
@@ -11,6 +11,8 @@
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}; ENV=${4:?env}; TERM_=${5:?term}; TAKE=${6:?take}; MODE=${*:7}
 ROW="reference.photon.${WD##*/}"
+# (`refuse`: no card answers a hit, the arm cards.refuse; the far cache's probes are then waited for as the cards are)
+REFUSE=''; case " $MODE " in *" refuse "*) REFUSE=1; MODE=${MODE/refuse/} ;; esac
 STORE=${JAH_REFERENCE_STORE:-}
 . "$(dirname "$0")/reference_views.sh"
 view_of "$TAKE"
@@ -30,6 +32,7 @@ case "$TAKE" in photon-room.*|photon-court|photon-area|photon-area.*)
     ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
     WAIT="until gi.cards.bounceVisitsLeast >= $VISITS 3000\nuntil gi.gather.photonFramesAtCap >= $N 600\n" ;;
 esac
+[ -z "$REFUSE" ] || { ARM="arm cards.refuse 1\n$ARM"; WAIT="until gi.gather.farVisitsLeast >= $VISITS 9000\n$WAIT"; }
 # (`hdr` before the rest: the radiance readback rebuilds the view's chain, so turned on by the comparison it would start the
 # gather's mean again two frames before the first take)
 printf 'fog off\nhdr\n'"$ARM"'photon %s\n'"$WAIT"'reference compare %s/%s.jref %s %s %s\nquit\n' "$TERMVIEW" "$STORE" "$TAKE" "$TERM_" "$EYE" "$MODE" > "$WD/row.lab"

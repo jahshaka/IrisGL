@@ -36,6 +36,21 @@ vec2 photonOctOf( vec3 n )
 	return n.z >= 0.0 ? p : ( 1.0 - abs( p.yx ) ) * vec2( p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0 );
 }
 
+/// photonOctOf's direction, and photonDirOf's place in its map.
+vec3 photonOctDir( vec2 p )
+{
+	const float z = 1.0 - abs( p.x ) - abs( p.y );
+	const vec2 q = z >= 0.0 ? p : ( 1.0 - abs( p.yx ) ) * vec2( p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0 );
+	return normalize( vec3( q, z ) );
+}
+vec2 photonUvOf( vec3 d )
+{
+	const vec2 a = abs( d.xy );
+	const float r = sqrt( max( 1.0 - abs( d.z ), 0.0 ) ), t = a.x + a.y > 0.0 ? atan( a.y, a.x ) * 0.636619772 : 0.0;
+	const vec2 q = d.z < 0.0 ? vec2( 1.0 - t * r, 1.0 - ( 1.0 - t ) * r ) : vec2( ( 1.0 - t ) * r, t * r );
+	return q * vec2( d.x < 0.0 ? -0.5 : 0.5, d.y < 0.0 ? -0.5 : 0.5 ) + 0.5;
+}
+
 #ifdef JAH_PHOTON_FAR_MARKS
 /// The frame's marks, a bit an entry (FarPool.h take).
 layout( std430, set = 0, binding = 39 ) buffer FarMarks { uint farMarks[]; };
@@ -55,6 +70,92 @@ void photonFarMark( vec3 P )
 		if( ( farMarks[i >> 5u] & b ) == 0u )
 			atomicOr( farMarks[i >> 5u], b );
 	}
+}
+#endif
+
+#ifdef JAH_PHOTON_FAR_READ
+/// THE ARMS (pv.reach.w's bits): every read is 0 (far.off); a read asks no probe's plane (far.distanceOff).
+const uint kFarArmOff = 1u, kFarArmNoPlane = 2u;
+/// The map's texel past its edge: the one the sphere has there.
+ivec2 photonFarWrap( ivec2 q )
+{
+	q = q.x < 0 || q.x > 7 ? ivec2( clamp( q.x, 0, 7 ), 7 - q.y ) : q;
+	return q.y < 0 || q.y > 7 ? ivec2( 7 - q.x, clamp( q.y, 0, 7 ) ) : q;
+}
+/// A STORED PLANE's ERROR at a point d metres from the probe, over d: the bound of its half floats. The normal's two octahedral
+/// numbers are each off by at most e = 2^-12 (half a step in [ 1/2, 1 )), the third by 2e, over a length of at least 1 / sqrt( 3 ):
+/// sqrt( 6 ) sqrt( 3 ) e = 0.00104; the height, at most d on that plane, by half of 2^-10: 0.00049. Together 0.00153, held at 0.002.
+/// So a wall's own point is lifted by it before the test, and a point further before the plane than it is NOT ON THE SURFACE MET.
+const float kFarPlaneError = 0.002;
+/// THE READ at P, on a surface of plane normal G and shading normal N: the mean radiance arriving about N (E / pi), the sky's share in w.
+/// `from` is P lifted off its surface. A level gives its eight probes about P by the trilinear weight times the probe's fade-in;
+/// ONE ANSWERS ONLY IF `from` IS NOT BEHIND THE PLANE of the surface it met in that direction (a direction not yet sent, or one that
+/// met a surface's back, answers no point). A POINT BEFORE THAT PLANE is not on what the direction met, whose rays may all have passed
+/// beside what stands between: then the eight directions beside it are asked too, and one refusal is enough. What a level does not
+/// take the next coarser one is asked for; WHERE EVERY PROBE IT HOLDS THERE REFUSES, a coarser one answers only if its direction met
+/// the very plane the point stands on: it is further away and sees the walls between in less than one direction. The sum is divided
+/// by the weight it took: a refusal darkens nothing. No probe answers: 0, `answered` false, never the sky. Past the outermost
+/// level's reach the light gives way to none, by the point's distance from the head.
+/// (No ray proves the way free, for a job with none reads the same: spikes/photon-rewrite/LEAD-RULINGS-RUN.md 15.)
+vec4 photonFarRead( vec3 P, vec3 from, vec3 G, vec3 N, out bool answered )
+{
+	const uint arms = uint( pv.reach.w );
+	const vec3 rel = abs( P - pv.farHead.xyz );
+	const float away = max( rel.x, max( rel.y, rel.z ) );
+	const vec2 inB = photonUvOf( N ) * 6.0 + 1.0;
+	vec4 sum = vec4( 0.0 );
+	float left = 1.0, past = 1.0, cell = 1.0;
+	bool shut = false;
+	const int levels = ( arms & kFarArmOff ) != 0u ? 0 : int( pv.farHead.w );
+	for( int l = 0; l < levels && left > 1e-4; ++l, cell *= 2.0 )
+	{
+		const float share = clamp( ( kFarReach - away / cell ) / kFarBlend, 0.0, 1.0 );
+		if( !( share > 0.0 ) )
+			continue;
+		past *= 1.0 - share;
+		const vec3 at = P / cell - kFarOffset, low = floor( at ), f = at - low;
+		vec4 got = vec4( 0.0 );
+		float took = 0.0, refused = 0.0;
+		for( int k = 0; k < 8; ++k )
+		{
+			const vec3 o = vec3( k & 1, ( k >> 1 ) & 1, k >> 2 ), c = low + o, t = mix( 1.0 - f, f, o );
+			const ivec3 m = ivec3( c - float( kFarSide ) * floor( ( c + 0.5 ) / float( kFarSide ) ) );
+			const uint e = JAH_FAR_INDEX( photonFarEntry( ( ( l * kFarSide + m.z ) * kFarSide + m.y ) * kFarSide + m.x ) );
+			const float w = t.x * t.y * t.z * float( e >> 16u ) / kFarFade;
+			if( !( w > 0.0 ) )
+				continue;
+			const int place = int( e & 0xffffu ) - 1;
+			if( ( arms & kFarArmNoPlane ) == 0u )
+			{
+				const vec3 to = from - ( c + kFarOffset ) * cell;
+				const float d = length( to );
+				const ivec2 dirAt = clamp( ivec2( photonUvOf( to / max( d, 1e-6 ) ) * 8.0 ), ivec2( 0 ), ivec2( 7 ) );
+				const vec4 plane = JAH_FAR_ATLAS( photonFarTile( place, 2 ) + dirAt );
+				const vec3 x = to + G * ( kFarPlaneError * d );
+				const float before = dot( photonOctDir( plane.xy ), x ) + plane.z;
+				const bool stands = dot( photonOctDir( plane.xy ), to - ( from - P ) ) + plane.z > kFarPlaneError * d;
+				bool sees = plane.w > 0.5 && !( before < 0.0 );
+				sees = sees && !( shut && stands );
+				for( int b = 0; b < 9 && sees && stands; ++b )
+				{
+					const vec4 beside = JAH_FAR_ATLAS( photonFarTile( place, 2 ) + photonFarWrap( dirAt + ivec2( b % 3, b / 3 ) - 1 ) );
+					sees = !( beside.w > 0.5 ) || !( dot( photonOctDir( beside.xy ), x ) + beside.z < 0.0 );
+				}
+				if( !sees )
+				{
+					refused += w;
+					continue;
+				}
+			}
+			got += JAH_FAR_ATLAS_AT( vec2( photonFarTile( place, 1 ) ) + inB ) * w;
+			took += w;
+		}
+		sum += got * ( left * share );
+		left *= 1.0 - share * took;
+		shut = shut || ( refused > 0.0 && !( took > 0.0 ) );
+	}
+	answered = left < 1.0;
+	return answered ? sum * ( ( 1.0 - past ) / ( 1.0 - left ) ) : vec4( 0.0 );
 }
 #endif
 

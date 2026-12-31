@@ -2,7 +2,8 @@
 // weights of jah_photon_interp.glsl over the pixel's own geometric plane (in place of one that is not on it, the straight
 // line through the two inward of it, by row, by column, then by the diagonal: the picture's border has no probe past it), their E / pi at the pixel's shaded normal, folded into THE CAPPED RUNNING MEAN (blend
 // 1 / n up to the cap): the history is found through last frame's camera of the same eye and accepted by its distance off the
-// pixel's plane, its light tested by its bits as the sample is. A pixel no probe answers this frame keeps its history as it stands.
+// pixel's plane, its light tested by its bits as the sample is. A PIXEL NONE OF ITS PROBES ANSWERS takes the far cache's light at its own point
+// (jah_photon_far.glsl) as its sample; where that has no answer either it keeps its history as it stands.
 // Out: jahProbeIrradiance (E / pi, w = 1 where there is any), jahSkyVis (the sky's cosine-weighted share).
 // The history is 12 bytes a pixel an eye, twice: rgba16f (the mean, its count), rg16f (the sky's mean, the view distance).
 // No Hlms directive mark appears in any comment here.
@@ -10,6 +11,20 @@
 #define JAH_PHOTON_JOB 1
 @insertpiece( JahPhotonGather )
 @insertpiece( JahPhotonProbes )
+#define JAH_FAR_INDEX( q ) texelFetch( farIndexTex, q, 0 ).x
+#define JAH_FAR_ATLAS( q ) texelFetch( farAtlasTex, q, 0 )
+#define JAH_FAR_ATLAS_AT( p ) farAtlasAt( p )
+#define JAH_PHOTON_FAR_READ
+vulkan_layout( ogre_t4 ) uniform utexture2D farIndexTex;
+vulkan_layout( ogre_t5 ) uniform texture2D farAtlasTex;
+vec4 farAtlasAt( vec2 p )
+{
+	const vec2 q = p - 0.5, f = fract( q );
+	const ivec2 c = ivec2( floor( q ) );
+	return mix( mix( JAH_FAR_ATLAS( c ), JAH_FAR_ATLAS( c + ivec2( 1, 0 ) ), f.x ),
+				mix( JAH_FAR_ATLAS( c + ivec2( 0, 1 ) ), JAH_FAR_ATLAS( c + ivec2( 1, 1 ) ), f.x ), f.y );
+}
+@insertpiece( JahPhotonFar )
 
 layout( std430, ogre_U1 ) readonly restrict buffer Probes { PhotonProbe probes[]; };
 layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
@@ -28,7 +43,7 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
 @end
 /// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused, those stored
-/// with no light: no history, and no probe on their surface.
+/// with no light: no history, no probe on their surface and no answer of the far cache's.
 layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; uint unlit; };
 layout( ogre_u4, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
 layout( ogre_u5, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
@@ -103,13 +118,16 @@ void main()
 			}
 		}
 		vec4 sampled = vec4( 0.0 );
-		if( W > 1e-4 )
+		bool answered = W > 1e-4;
+		if( answered )
 		{
 			const mat3 y = photonSh9( N );
 			@foreach( 9, n )
 			sampled += sh@n * photonY@n( y );@end
 			sampled /= W;
 		}
+		else
+			sampled = photonFarRead( P, P + G * ( 0.001 * dist ), G, N, answered );
 
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
 		vec4 was = vec4( 0.0 );
@@ -151,12 +169,12 @@ void main()
 		}
 		if( !found )
 			atomicAdd( restarts, 1u );
-		if( W > 1e-4 && finite3( sampled.xyz ) && finite1( sampled.w ) )
+		if( answered && finite3( sampled.xyz ) && finite1( sampled.w ) )
 		{
 			n = min( n + 1.0, pv.history.x );
 			mean = mix( mean, sampled, 1.0 / n );
 		}
-		if( !( n > 0.0 ) )
+		if( !answered && !( n > 0.0 ) )
 			atomicAdd( unlit, 1u );
 	}
 	// THE MEAN IS KEPT SIGNED: nine coefficients can read under zero beside a bright direction, and a clamp inside a mean is a

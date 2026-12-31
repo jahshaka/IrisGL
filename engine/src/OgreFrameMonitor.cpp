@@ -1848,6 +1848,16 @@ constexpr ArmDef kArms[] = {
       "A TEST DOOR (jah_photon_ray.glsl): this share of the new Photon's rays that hit is refused, at random, as a hit whose map "
       "is not up yet is: no sample, for the screen's rays and the cards'. gi.refused_hits compares the light with the "
       "unrefused room's. Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::CardsRefuse, 0.0, 0.0, 1.0,
+      "A TEST ARM (jah_photon_hit.glsl): 1 = no card answers a hit of the new Photon's rays; each is shaded from its material, one "
+      "lamp's direct light and the far cache's. reference.photon.photon-room.indirect_d_uncarded is judged under it. Read "
+      "each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::FarOff, 0.0, 0.0, 1.0,
+      "THE FAR CACHE's DEFECT ARM (jah_photon_far.glsl): 1 = every read of it is 0, so a hit no card answers loses every "
+      "bounce after the first. Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::FarDistanceOff, 0.0, 0.0, 1.0,
+      "THE FAR CACHE's LEAK ARM (jah_photon_far.glsl): 1 = a read asks no probe's stored plane, so a probe outside a wall lights "
+      "the room inside it. Read each frame. 0 = shipped. Heard with photon.module 1." },
     { ArmId::PhotonModule, 0.0, 0.0, 1.0,
       "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
       "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "

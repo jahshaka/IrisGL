@@ -300,10 +300,10 @@
 			"threads_per_group" : [8, 8, 1],
 			"thread_groups" : [1, 1, 1],
 			"source" : "JahPhotonIntegrate_cs",
-			"pieces" : ["CrossPlatformSettings_piece_all", "JahPhotonGather_piece_all.any", "JahPhotonProbes_piece_all.any", "JahPhotonSurface_piece_all.any", "JahPhotonScreen_piece_all.any"],
+			"pieces" : ["CrossPlatformSettings_piece_all", "JahPhotonGather_piece_all.any", "JahPhotonProbes_piece_all.any", "JahPhotonSurface_piece_all.any", "JahPhotonScreen_piece_all.any", "JahPhotonFar_piece_all.any"],
 			"inform_shader_of_texture_size" : false,
 			"inform_shader_of_texture_data_change" : true,
-			"textures" : [ {}, {}, {}, {} ],
+			"textures" : [ {}, {}, {}, {}, {}, {} ],
 			"uav_units" : 8
 		},
 

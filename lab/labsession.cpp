@@ -805,7 +805,7 @@ std::string Session::statusJson()
       << ",\"photonHitsBack\":" << gi.gather.photonHitsBack << ",\"photonShadowRays\":" << gi.gather.photonShadowRays
       << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts
       << ",\"farProbes\":" << gi.gather.farProbes << ",\"farInUse\":" << gi.gather.farInUse << ",\"farUnplaced\":" << gi.gather.farUnplaced
-      << ",\"farRays\":" << gi.gather.farRays << ",\"farCalls\":" << gi.gather.farCalls << ",\"farVisits\":" << gi.gather.farVisits
+      << ",\"farRays\":" << gi.gather.farRays << ",\"farVisitsLeast\":" << gi.gather.farVisitsLeast << ",\"farFramesAtCap\":" << gi.gather.farFramesAtCap << ",\"farCalls\":" << gi.gather.farCalls << ",\"farVisits\":" << gi.gather.farVisits
       << ",\"farSe\":" << gi.gather.farSe;
     {
         // ...and THE FAST UPDATE's instrument (PHOTON-7 stage 8B, B5): the most probes of the retained frames' records (the

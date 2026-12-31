@@ -244,7 +244,7 @@ struct CardRec {
     /// THE BOUNCE: its mean's visits since it last started (0: the next sample replaces what it holds: a scene change met the
     /// card, SurfaceCache::staleSet), whether the Indirect layer holds a value of this capture's, and the last visit's frame.
     unsigned bounceVisits = 0u;
-    unsigned bounceSince = 0u;   ///< its visits since the last change of any card (mBounceChanges)
+    unsigned bounceSince = 0u;   ///< its visits since the last change of any card (mBounceChanges); kSinceNew: it has just arrived
     unsigned bounceDraw = 0u;   ///< the next visit's draw (cards::nextDraw), from 0 with the mean
     bool bounceHeld = false;
     unsigned long long lastBounce = 0ull;
@@ -368,6 +368,7 @@ struct CardSceneView {
     /// sky, a change with no box or a cascade injected whole: every card's indirect). The indirect's other changes are
     /// the GPU's accumulation (accumulateIndirect). `frame` is the engine's (the report's lag is counted in it).
     std::vector<Ogre::Aabb> directBoxes, indirectBoxes;
+    unsigned farVisits = 0u;   ///< the far cache's probes a frame at this tier
     bool allDirect = false, allIndirect = false;
     /// ...and where the NEW PHOTON's bounce starts its mean again beside those of the direct half: an edit's, a material's and a
     /// mover's swept box; `allRestart` the sky, or a change with no box.
@@ -510,6 +511,12 @@ struct CardBounceTrace {
 struct FarTrace {
     Ogre::Vector3 eyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
     unsigned eyeCount = 0u;
+    unsigned visits = 0u;   ///< the frame's at most, charged before the cards' work
+    /// The scene changes since the last call: the boxes whose probes start their means again, or every probe's; a count that moves
+    /// with every change of the light the cards hold.
+    const std::vector<Ogre::Aabb> *restart = nullptr;
+    bool restartAll = false;
+    unsigned long long changes = 0ull;
 };
 struct CardGatherTrace {
     const float *records = nullptr;
@@ -1082,6 +1089,9 @@ private:
     CardCacheStatus::CallCounts mCallCounts;
     std::vector<unsigned> mPlanned;
     Ogre::Vector3 mEyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
+    unsigned mFarVisits = 0u;                 ///< the far cache's a frame (FarTrace)
+    std::vector<Ogre::Aabb> mFarRestart;
+    bool mFarRestartAll = false;
     unsigned mEyeCount = 1u, mTraceBudget = 0u;
     unsigned long long mDirectBudget = 0ull;   ///< the budget less the visits' floor (cards::directBudget) and the debt paid
     unsigned long long mCharge = 0ull, mChargeMax = 0ull, mChargeCardMax = 0ull;
@@ -1191,7 +1201,10 @@ private:
     void harvestIndirectReports(unsigned long long frame);
     unsigned mLightBudget = 0u;
     unsigned mRelitLastFrame = 0u, mRelitTexelsLastFrame = 0u;
-    unsigned long long mRelights = 0ull;
+    unsigned long long mRelights = 0ull, mFirstRelights = 0ull;   ///< ...of them, the first of a card that arrived
+    static constexpr unsigned kSinceNew = ~0u - 1u;
+    /// A count that moves with every change of the light the cards hold, none for a card's arrival.
+    unsigned long long lightChanges() const { return mBounceMet + (mRelights - mFirstRelights) + mEvicted; }
     unsigned long long mInvalidRadiance = 0ull;
     float mLightMs = 0.0f;
     /// The batch's pass definitions (ours), for the per-card viewport.

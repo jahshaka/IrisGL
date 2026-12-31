@@ -1806,7 +1806,8 @@ public:
     VkCommandBuffer gatherFrameCmd() override { return frameCmd(); }
     bool gatherMaterials(MaterialTableAt &out) override {
         if (!mTexTableSet || mMatSlots.published() < 0) return false;
-        out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)) };
+        out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)),
+                float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
@@ -11200,6 +11201,8 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         const PhotonGather::FarStatus f = mPhotonGather->farStatus(scene);
         out.farProbes = f.probes;
         out.farInUse = f.inUse;
+        out.farVisitsLeast = f.least;
+        out.farFramesAtCap = f.atCap;
         out.farUnplaced = f.unplaced;
         out.farRays = f.rays;
         out.farCalls = f.calls;

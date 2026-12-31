@@ -54,9 +54,16 @@ layout( std430, set = 0, binding = 37 ) readonly buffer JahHitInstances { uvec4 
 #define JAH_MATERIAL_ROWS floatBitsToUint( pv.material.xy )
 #define JAH_MATERIAL_SLOTS uint( pv.material.z )
 #include "photon/include/jah_photon_material.glsl"
-#include "photon/include/jah_photon_hit.glsl"
+/// The far cache's index and atlas, as the frame's fold left them.
+layout( set = 0, binding = 40 ) uniform usampler2D farIndexTex;
+layout( set = 0, binding = 41 ) uniform sampler2D farAtlasTex;
+#define JAH_FAR_INDEX( q ) texelFetch( farIndexTex, q, 0 ).x
+#define JAH_FAR_ATLAS( q ) texelFetch( farAtlasTex, q, 0 )
+#define JAH_FAR_ATLAS_AT( p ) textureLod( farAtlasTex, ( p ) / vec2( textureSize( farAtlasTex, 0 ) ), 0.0 )
 #define JAH_PHOTON_FAR_MARKS
+#define JAH_PHOTON_FAR_READ
 #include "photon/include/jah_photon_far.glsl"
+#include "photon/include/jah_photon_hit.glsl"
 
 vec4 jahCardLobe( float v, float r )
 {

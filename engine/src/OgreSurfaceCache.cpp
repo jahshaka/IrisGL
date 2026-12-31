@@ -3,6 +3,7 @@
 // behind the scratch-and-copy route are all in SurfaceCache.h; this file is the
 // mechanism.
 #include "photon/cards/CardSchedule.h"
+#include "photon/far/FarLattice.h"
 #include "EnginePrivate.h"
 #include "SurfaceCache.h"
 #include "AtomPass.h"
@@ -2157,9 +2158,15 @@ void SurfaceCache::photonUpdate() {
     }
     if (mDirectOnly && mMoverHooks.far) {
         FarTrace eyes;
+        eyes.visits = mFarVisits;
+        eyes.restart = &mFarRestart;
+        eyes.restartAll = mFarRestartAll;
+        eyes.changes = lightChanges();
         eyes.eyeCount = mEyeCount;
         for (unsigned e = 0; e < mEyeCount; ++e) eyes.eyes[e] = mEyes[e];
         mMoverHooks.far(eyes);
+        mFarRestart.clear();
+        mFarRestartAll = false;
     }
     bounceCards();
     detail::monitor::PhaseScope phase("cards.tables.pass", rs);   // (the plan's own sync is cards.tables)
@@ -2255,6 +2262,11 @@ void SurfaceCache::staleSet(const CardSceneView &view) {
         }
         return false;
     };
+    if (mFarVisits) {   // (the far cache's probes are met by the same changes: SurfaceCache::mFarRestart waits for its next frame)
+        mFarRestart.insert(mFarRestart.end(), view.restartBoxes.begin(), view.restartBoxes.end());
+        mFarRestart.insert(mFarRestart.end(), view.directBoxes.begin(), view.directBoxes.end());
+        mFarRestartAll = mFarRestartAll || view.allDirect || view.allRestart;
+    }
     bool direct = view.allDirect, indirect = view.allIndirect;
     unsigned long long regionRoot = 0ull;   // (R3 (c): a region's or an overflow's work is its own root's)
     for (CardRec &c : mCards) {
@@ -3052,6 +3064,7 @@ void SurfaceCache::relightCards() {
         }
         if (mDirectOnly && c.directValid == lampsUntraced) { c.directValid = !lampsUntraced; mTableDirty = true; }
         c.relight = lampsUntraced;   // its lamps unshadowed this once: relit again when the trace can run
+        if (mDirectOnly && !c.lastRelit) { ++mFirstRelights; c.bounceSince = kSinceNew; }
         c.lastRelit = mFrame;
         ++mRelights;
         ++mRelitLastFrame;
@@ -3083,11 +3096,18 @@ void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
     // THE LAST CHANGE of any card (met by a scene change, relit, gone): a mean's samples until now read other light, so what a
     // reader waits for is counted from here, for every card.
-    if (const unsigned long long changes = mBounceMet + mRelights + mEvicted; changes != mBounceChanges) {
+    if (const unsigned long long changes = lightChanges(); changes != mBounceChanges) {
         mBounceChanges = changes;
         mBounceAtCap = 0u;
         for (CardRec &c : mCards) c.bounceSince = 0u;
     }
+    // A CARD THAT ARRIVES CHANGES NO LIGHT: its hits were shaded from the surface's material until now. Its own mean holds no sample
+    // older than itself, so once whole it is as stale as the world it read when it came: its count goes on from theirs.
+    unsigned theirs = ~0u;
+    for (const CardRec &c : mCards)
+        if (c.size && c.lastRelit && c.bounceSince != kSinceNew) theirs = std::min(theirs, c.bounceSince);
+    for (CardRec &c : mCards)
+        if (c.bounceSince == kSinceNew) c.bounceSince = theirs == ~0u ? 0u : theirs;
     const uint64_t kBudget = GiQualityFacts().cardTraceCalls;   // the largest tier's: the samples' room
     constexpr unsigned kMaxVisits = 1024u;
     const unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
@@ -3176,7 +3196,7 @@ unsigned SurfaceCache::mostBounceWait() const {
 unsigned SurfaceCache::leastBounceVisits() const {
     unsigned least = ~0u;
     for (const CardRec &c : mCards)
-        if (c.size) least = std::min(least, c.bounceSince);
+        if (c.size) least = std::min(least, c.bounceSince == kSinceNew || !c.lastRelit ? 0u : c.bounceVisits < cards::kCapVisits ? std::min(c.bounceVisits, c.bounceSince) : c.bounceSince);
     return least == ~0u ? 0u : least;
 }
 
@@ -4801,6 +4821,9 @@ void SurfaceCache::update(const CardSceneView &view) {
     mAreaLights = 0u;
     for (const Ogre::Light *l : sceneLightListOf(mSceneMgr).byRank(mSceneMgr))
         mAreaLights += l->getType() == Ogre::Light::LT_AREA_LTC && l->getParentNode() ? 1u : 0u;
+    // THE FAR CACHE IS PAID FIRST: its visits' most trace calls come off the budget before the cards' work is chosen
+    mFarVisits = mDirectOnly && mMoverHooks.far ? view.farVisits : 0u;
+    mTraceBudget -= unsigned(std::min<uint64_t>(far::chargeOf(mFarVisits, mAreaLights), mTraceBudget));
     readCallCounts();
     mCharge = 0ull;
     mVisitExcess = 0ull;

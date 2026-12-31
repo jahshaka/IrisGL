@@ -46,11 +46,11 @@ constexpr unsigned kCapFrames = 10u;
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kBindings = 40u;
-static_assert(kBindings == kHitSetBindings + 7u, "the hit set and the three jobs' seven");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kBindings = 42u;
+static_assert(kBindings == kHitSetBindings + 9u, "the hit set and the three jobs' nine");
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
-constexpr unsigned kFarVisits = 256u;   ///< its visits a frame: High and Epic; Medium half, Low a quarter
+constexpr unsigned kFarVisits = far::visitsAFrame(0);   ///< its most visits a frame
 constexpr unsigned kFarRecords = kFarVisits + far::kPoolProbes;   ///< ...and every entry a frame can have to clear
 
 /// jah_photon_far.glsl's PhotonFarVisit.
@@ -77,9 +77,10 @@ void materialsInto(const GatherHost::MaterialTableAt &at, ViewParams &p) {
     std::memcpy(p.material, &at.rows, sizeof(at.rows));
     p.material[2] = float(at.slots);
     p.material[3] = at.refuse;
+    p.reach[3] = at.arms;
 }
 
-void bindInto(VkWriteDescriptorSet (&w)[kBindings], VkDescriptorSet set, unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b,
+void bindInto(VkWriteDescriptorSet *w, VkDescriptorSet set, unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b,
               const VkDescriptorImageInfo *i) {
     w[at].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     w[at].dstSet = set;
@@ -169,6 +170,8 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     own(kSamples, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);   // (the cards' and the far cache's: the screen's job names no such binding)
     own(kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    own(kFarIndex, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    own(kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -228,6 +231,25 @@ bool PhotonGather::fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, 
     if (!mHost.gatherMakeBuffer(bytes, usage, host, b.buffer, b.memory, host ? &b.mapped : nullptr, err)) return false;
     b.bytes = bytes;
     return true;
+}
+
+// The far cache as every ray job reads it: its marks written, its index and atlas read.
+bool PhotonGather::bindFar(FarWrite &out, VkWriteDescriptorSet *w, VkDescriptorSet set, const Far &f) {
+    const VkImageView index = mHost.gatherView(f.index, detail::RayViewKind::Sampled), atlas = mHost.gatherView(f.atlas, detail::RayViewKind::Sampled);
+    if (!mHost.gatherInputsMade("photon far cache", { index, atlas })) return false;
+    out.marks = wholeOf(f.marks);
+    out.index = { mHost.gatherPointSampler(), index, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    out.atlas = { mHost.gatherLinearSampler(), atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    bindInto(w, set, kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &out.marks, nullptr);
+    bindInto(w, set, kFarIndex, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &out.index);
+    bindInto(w, set, kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &out.atlas);
+    return true;
+}
+void PhotonGather::farTransitions(Ogre::BarrierSolver &solver, Ogre::ResourceTransitionArray &trans, const Far &f) {
+    const Ogre::uint8 stage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
+    solver.resolveTransition(trans, f.marks, Ogre::ResourceAccess::ReadWrite, stage);
+    for (Ogre::TextureGpu *t : { f.index, f.atlas })
+        solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, stage);
 }
 
 bool PhotonGather::makeSet(VkDescriptorSet &set, std::string &err) {
@@ -460,7 +482,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
             {}, v.gridW, v.gridH, v.layers);
     };
     const auto runIntegrate = [&](const JobRun &run) {
-        run(integrate, "photon.integrate", { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u] },
+        run(integrate, "photon.integrate", { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u], far->index, far->atlas },
             { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read),
               slotOf(v.errors, Access::ReadWrite) },
             { v.irradiance, v.skyVis, v.mean[half], v.surface[half] }, v.w, v.h, v.layers);
@@ -549,7 +571,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     detail::atomBufferOf(instances, bufs[3].buffer, bufs[3].offset);
     detail::atomBufferOf(v.probes, bufs[1].buffer, bufs[1].offset);
     const VkDescriptorImageInfo img = { VK_NULL_HANDLE, atlas, VK_IMAGE_LAYOUT_GENERAL };
-    const VkDescriptorBufferInfo marks = wholeOf(far->marks);
+    FarWrite farWrite;
     const auto put = [&](unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b, const VkDescriptorImageInfo *i) {
         bindInto(w, v.sets[ring], at, type, b, i);
     };
@@ -558,7 +580,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     put(kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2], nullptr);
     put(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[3], nullptr);
     put(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
-    put(kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &marks, nullptr);
+    if (!bindFar(farWrite, w, v.sets[ring], *far)) return true;
     updateSet(mHost.gatherDevice(), w);
 
     // THE PLACEMENT: an eye a slice, both in the one dispatch
@@ -572,7 +594,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
         solver.resolveTransition(trans, v.probes, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
-        solver.resolveTransition(trans, far->marks, Ogre::ResourceAccess::ReadWrite, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        farTransitions(solver, trans, *far);
         solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         solver.resolveTransition(trans, v.atlas, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
@@ -751,14 +773,14 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     detail::atomBufferOf(instances, bufs[3].buffer, bufs[3].offset);
     detail::atomBufferOf(c.samples, bufs[4].buffer, bufs[4].offset);
     const VkDescriptorImageInfo img = { VK_NULL_HANDLE, open, VK_IMAGE_LAYOUT_GENERAL };
-    const VkDescriptorBufferInfo marks = wholeOf(far->marks);
+    FarWrite farWrite;
+    if (!bindFar(farWrite, w, c.sets[ring], *far)) return false;
     const VkDescriptorType store = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     bindInto(w, c.sets[ring], kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0], nullptr);
     bindInto(w, c.sets[ring], kProbes, store, &bufs[1], nullptr);
     bindInto(w, c.sets[ring], kCounts, store, &bufs[2], nullptr);
     bindInto(w, c.sets[ring], kInstances, store, &bufs[3], nullptr);
     bindInto(w, c.sets[ring], kSamples, store, &bufs[4], nullptr);
-    bindInto(w, c.sets[ring], kMarks, store, &marks, nullptr);
     bindInto(w, c.sets[ring], kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
     updateSet(mHost.gatherDevice(), w);
 
@@ -772,7 +794,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         solver.resolveTransition(trans, c.visits, Ogre::ResourceAccess::Read, stage);
         solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, stage);
         solver.resolveTransition(trans, c.samples, Ogre::ResourceAccess::Write, stage);
-        solver.resolveTransition(trans, far->marks, Ogre::ResourceAccess::ReadWrite, stage);
+        farTransitions(solver, trans, *far);
         solver.resolveTransition(trans, job.open, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Read, stage);
         hitSetTransitions(solver, trans, hits);
         rs->executeResourceTransition(trans);
@@ -870,8 +892,6 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     std::string err;
     Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
     Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
-    const GiQuality tier = scene->photon().giParams().quality;
-    const unsigned most = tier == GiQuality::Low ? 64u : tier == GiQuality::Medium ? 128u : kFarVisits;
     if (mFailed || !job.eyeCount) return;
     Far *made = farOf(scene);
     if (!made) return;
@@ -887,6 +907,13 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
         head.z += eyes[e].z / job.eyeCount;
     }
     f.pool->follow(head, f.cleared);
+    if (job.restartAll) f.pool->restartAll();
+    for (const Ogre::Aabb &b : *job.restart) {
+        const Ogre::Vector3 lo = b.getMinimum(), hi = b.getMaximum();
+        f.pool->restart({ lo.x, lo.y, lo.z }, { hi.x, hi.y, hi.z });
+    }
+    if (f.changes != job.changes) f.pool->lightChanged();
+    f.changes = job.changes;
     if (f.markTickets[ring]) {
         f.pool->take(static_cast<const uint32_t *>(f.markTickets[ring]->map()), f.markedAbout[ring], f.frame, f.cleared);
         f.markTickets[ring]->unmap();
@@ -922,8 +949,10 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
         if (!ready) return scene->photonModule().noteDeferred();
     }
     // THE FRAME's RECORDS: the visits first, then the entries to clear, what does not fit the next frame's
-    const std::vector<uint32_t> places = f.pool->visit(eyes, int(job.eyeCount), most, f.frame);
+    const std::vector<uint32_t> places = f.pool->visit(eyes, int(job.eyeCount), job.visits, f.frame);
     f.sum.inUse = f.pool->inUse();
+    f.sum.least = f.pool->leastSince(f.frame);
+    f.sum.atCap = f.sum.least >= far::kCapVisits ? f.sum.atCap + 1u : 0u;
     std::vector<FarVisit> records;
     for (uint32_t p : places) {
         const far::Probe &q = f.pool->probes()[p];
@@ -976,14 +1005,15 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     HitSetWrite hitWrite;
     if (!hitWrite.write(mHost, f.sets[ring], kHitSlots, hits, geomSlots ? f.rowOfSlot[ring].buffer : VK_NULL_HANDLE, w, err)) return;
     const VkDescriptorBufferInfo params = { f.params[ring].buffer, 0u, VK_WHOLE_SIZE }, counts = { f.counts[ring].buffer, 0u, VK_WHOLE_SIZE },
-                                 visits = wholeOf(f.visits), slots = wholeOf(instances), samples = wholeOf(f.samples), marks = wholeOf(f.marks);
+                                 visits = wholeOf(f.visits), slots = wholeOf(instances), samples = wholeOf(f.samples);
+    FarWrite farWrite;
+    if (!bindFar(farWrite, w, f.sets[ring], f)) return;
     const VkDescriptorType store = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     bindInto(w, f.sets[ring], kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &params, nullptr);
     bindInto(w, f.sets[ring], kProbes, store, &visits, nullptr);
     bindInto(w, f.sets[ring], kCounts, store, &counts, nullptr);
     bindInto(w, f.sets[ring], kInstances, store, &slots, nullptr);
     bindInto(w, f.sets[ring], kSamples, store, &samples, nullptr);
-    bindInto(w, f.sets[ring], kMarks, store, &marks, nullptr);
     updateSet(mHost.gatherDevice(), w);
 
     rs->endRenderPassDescriptor();
@@ -996,7 +1026,7 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
         solver.resolveTransition(trans, f.visits, Access::Read, stage);
         solver.resolveTransition(trans, instances, Access::Read, stage);
         solver.resolveTransition(trans, f.samples, Access::Write, stage);
-        solver.resolveTransition(trans, f.marks, Access::ReadWrite, stage);
+        farTransitions(solver, trans, f);
         hitSetTransitions(solver, trans, hits);
         rs->executeResourceTransition(trans);
     }

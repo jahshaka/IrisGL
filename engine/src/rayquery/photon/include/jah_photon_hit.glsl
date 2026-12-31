@@ -20,7 +20,7 @@
 // alone. The second hit reads its bounce by the directional albedo whatever its lobe, as every rougher one does: no recursion.
 //
 // A HIT NO CARD ANSWERS (photonUncardedRadiance: a mover, a skinned mesh, a far copy, a sheet's back, a card not yet lit) is
-// shaded from its material: what it emits and ONE LAMP's DIRECT LIGHT. Every light's unshadowed light toward the ray is worked
+// shaded from its material: what it emits, the light every surface sends it (THE FAR CACHE's, jah_photon_far.glsl) and ONE LAMP's DIRECT LIGHT. Every light's unshadowed light toward the ray is worked
 // out with no ray, one light is drawn with the probability its luminance is of their sum, one shadow ray asks for it, and its
 // light is divided by that probability: unbiased, and never above the unshadowed sum. Its noise is the reader's mean's to carry.
 //
@@ -36,6 +36,9 @@
 
 const uint kPhotonCardBounce = 8u;	///< ...kGpuCardBounce: the Indirect layer holds the card's bounce
 const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radiance is the direct half alone
+
+/// THE ARM cards.refuse (pv.reach.w): no hit is answered by a card.
+const uint kArmNoCard = 4u;
 
 /// The half angle of the cap that holds the share `share` of the sphere: the cone one ray of 1 / share stands for.
 float photonRayCone( float share ) { return acos( 1.0 - 2.0 * share ); }
@@ -205,7 +208,7 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 #ifdef JAH_CARD_DEMAND
 	jahCardDemand( slot, pick, facing );
 #endif
-	ok = pick.ok && ( jahCards[pick.card].atlas.w & kPhotonCardDirect ) != 0u;
+	ok = pick.ok && ( jahCards[pick.card].atlas.w & kPhotonCardDirect ) != 0u && ( uint( pv.reach.w ) & kArmNoCard ) == 0u;
 	if( !ok )
 		return vec3( 0.0 );
 	const vec3 axis = jahCards[pick.card].axis.xyz;
@@ -246,7 +249,7 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 }
 
 /// THE LIGHT AT A HIT NO CARD ANSWERS, toward the ray (`dir` its direction, `t` its length, `from` the hit lifted off its surface):
-/// its emission and one drawn lamp's direct light. False: NO SAMPLE.
+/// its emission, the far cache's light and one drawn lamp's direct light. False: NO SAMPLE.
 bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, vec3 dir, float t, vec3 P, vec3 from,
 							 vec3 facing, float cone, vec2 u, out vec3 light )
 {
@@ -257,16 +260,25 @@ bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary
 	light = s.m.emissive;
 	const uvec2 a = JAH_HIT_TABLE;
 	// (MaterialTable.h kUnlitWordBit: an Unlit material is its colour, emitted, and nothing else)
-	if( ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u || ( a.x | a.y ) == 0u )
+	if( ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u )
 		return true;
 	const vec3 V = -dir, N = s.N;
 	const float r = max( s.m.roughness, 0.0316228 );   // (alpha 0.001, the raster's floor)
 	const vec3 kD = s.m.albedo * ( 1.0 - s.m.metalness );
+	bool answered;
+	const vec3 around = photonFarRead( P, from, facing, N, answered ).xyz;
+	if( ( a.x | a.y ) == 0u )
+	{
+		light += around * kD;
+		return true;
+	}
 	const vec3 F0 = mix( s.m.f0, s.m.albedo, s.m.metalness ) * s.m.specular, w = s.m.specular;
 	float vA, vB, hA, hB;
 	jahSpecularAlbedo( clamp( dot( N, V ), 0.0, 1.0 ), r, vA, vB );
 	jahSpecularAlbedoHemi( r, hA, hB );
 	const vec3 sentV = vec3( 1.0 ) - ( F0 * vA + w * vB ), sentBar = vec3( 1.0 ) - ( F0 * hA + w * hB );
+	// (as a card sends on its stored bounce: the light about the hit by the diffuse share and the lobe's directional albedo)
+	light += around * ( kD * sentV + ( vec3( 1.0 ) - sentV ) );
 	const float floored = max( r, sqrt( kJahSphereLobeK * cone ) );
 	JahHitTableRef T = JahHitTableRef( a );
 	const uint base = T.u[2], count = photonLightCount( T );

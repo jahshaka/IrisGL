@@ -57,9 +57,10 @@ public:
     /// ...and each dispatch's trace calls by the cache's frame, those landed since the last call (called once a frame).
     void cardCalls(const detail::OgreScene *scene, std::vector<CardCallCount> &out);
     /// The far cache of the scene: its probes, those read lately, the cells that found no place at the newest marks; the visits
-    /// made; the newest finished dispatch's rays, trace calls and directions refused; its means' relative standard error (-1: none).
+    /// made; the fewest visits since the last change of the light of a probe the rays still read, and the frames that has been a whole cap;
+    /// the newest finished dispatch's rays, trace calls and directions refused; its means' relative standard error (-1: none).
     struct FarStatus {
-        uint32_t probes = 0u, inUse = 0u, unplaced = 0u, rays = 0u, calls = 0u, refused = 0u;
+        uint32_t probes = 0u, inUse = 0u, unplaced = 0u, least = 0u, atCap = 0u, rays = 0u, calls = 0u, refused = 0u;
         unsigned long long visits = 0ull;
         float se = -1.0f;
     };
@@ -128,6 +129,7 @@ private:
     /// A scene's far cache: the atlas and the index every reader binds, the marks every ray job writes, the job's own ring.
     struct Far {
         uint32_t frame = 0u;
+        unsigned long long changes = 0ull;   ///< FarTrace::changes, as last heard
         std::unique_ptr<far::Pool> pool;
         std::vector<uint32_t> cleared;   ///< the index's entries that hold nothing any more and still say they do
         far::Point head, markedAbout[kRing];
@@ -144,6 +146,9 @@ private:
             for (int k = 0; k < 4; ++k) to[k] = float(at[k]);
         }
     };
+    struct FarWrite { VkDescriptorBufferInfo marks{}; VkDescriptorImageInfo index{}, atlas{}; };
+    bool bindFar(FarWrite &out, VkWriteDescriptorSet *w, VkDescriptorSet set, const Far &f);
+    void farTransitions(Ogre::BarrierSolver &solver, Ogre::ResourceTransitionArray &trans, const Far &f);
     /// The scene's, made at its first use (null: no room for another scene's).
     Far *farOf(const detail::OgreScene *scene);
     void drop(Far &f);

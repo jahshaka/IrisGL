@@ -23,6 +23,7 @@ namespace far {
 constexpr uint32_t kPoolProbes = 8192u;
 constexpr uint64_t kKeepFrames = 64u;    ///< a probe not read for longer waits for no visit
 constexpr uint32_t kFadeVisits = 8u;     ///< a probe's weight rises to 1 over its first visits
+constexpr uint32_t kCapVisits = 32u;     ///< its mean's cap (JahPhotonFarFold_cs.glsl)
 
 struct Probe {
     Cell cell;
@@ -30,6 +31,7 @@ struct Probe {
     uint32_t visits = 0u;    ///< since its mean started
     uint32_t seen = 0u;      ///< since it was made, to kFadeVisits
     uint32_t draw = 0u;      ///< the next visit's draw
+    uint32_t since = 0u;     ///< its visits since the light last changed anywhere
     uint64_t lastRead = 0u, lastVisit = 0u;
 };
 
@@ -87,6 +89,25 @@ public:
             mPlaceOf[w.entry] = int(p);
         }
     }
+    /// A SCENE CHANGE in the box `lo` to `hi`: a probe one of whose eight cells it meets starts its mean again at its next visit and keeps
+    /// its value until then; its weight stands. Its draws start again with it: a probe restarted on every frame of a motion
+    /// sends the same rays each time, and what it holds moves with the scene alone.
+    void restart(const Point &lo, const Point &hi) {
+        for (Probe &q : mProbes) {
+            if (q.level < 0) continue;
+            const double s = cellSize(q.level), x = probeAt(q.cell.x, q.level), y = probeAt(q.cell.y, q.level), z = probeAt(q.cell.z, q.level);
+            if (x + s >= lo.x && x - s <= hi.x && y + s >= lo.y && y - s <= hi.y && z + s >= lo.z && z - s <= hi.z) q.visits = q.draw = 0u;
+        }
+    }
+    void restartAll() { for (Probe &q : mProbes) q.visits = q.draw = 0u; }
+    void lightChanged() { for (Probe &q : mProbes) q.since = 0u; }
+    /// The fewest visits since then of a probe read inside kKeepFrames (0 with none): what a reader waits for.
+    uint32_t leastSince(uint64_t frame) const {
+        uint32_t least = ~0u;
+        for (const Probe &q : mProbes)
+            if (q.level >= 0 && q.lastRead + kKeepFrames >= frame) least = std::min(least, q.since);
+        return least == ~0u ? 0u : least;
+    }
     /// The places a frame visits, at most `most`: taken as visited. `eyes` may be none (then the head's distance orders).
     std::vector<uint32_t> visit(const Point *eyes, int eyeCount, uint32_t most, uint64_t frame) {
         std::vector<Turn> turns;
@@ -113,6 +134,7 @@ public:
         Probe &q = mProbes[place];
         ++q.visits;
         ++q.draw;
+        ++q.since;
         q.seen = std::min(q.seen + 1u, kFadeVisits);
         q.lastVisit = frame;
     }

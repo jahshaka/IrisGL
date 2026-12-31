@@ -2179,6 +2179,9 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GatherInterpUnweighted, "gather.interpUnweighted") /* 1 = the new gather's plane and normal weights off: the judge row's defect arm */ \
     X(CardFixedDirections, "cards.fixedDirections") /* 1 = every texel of every card sends the same sixteen rays for ever: the judge rows' defect arm */ \
     X(PhotonRefuseHits, "photon.refuseHits") /* the share of the new Photon's hits refused at random, as a hit whose map is not up is (a test door, gi.refused_hits) */ \
+    X(CardsRefuse, "cards.refuse") /* 1 = no hit of the new Photon's is answered by a card: every one is shaded from its material and the far cache (a kept test arm: the uncarded gate row) */ \
+    X(FarOff, "far.off") /* 1 = every read of the far cache is 0: the uncarded gate row's defect arm */ \
+    X(FarDistanceOff, "far.distanceOff") /* 1 = a read of the far cache asks no probe's plane, so light passes a wall: gi.far_no_leak's defect arm */ \
     X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
 
 enum class ArmId : unsigned {

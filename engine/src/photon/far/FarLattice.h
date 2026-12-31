@@ -75,6 +75,8 @@ inline double levelWeight(const Point &p, const Point &head, int level) {
 inline double nearRay(int levels, double farPlane) { return std::min(double(kSide / 2) * cellSize(levels - 1), farPlane); }
 
 constexpr uint32_t kRaysAVisit = 64u;   ///< one a direction of the probe's 8 x 8 map
+/// The probes a frame visits, by the tier's place below the highest: High and Epic 0, Medium 1, Low 2.
+constexpr uint32_t visitsAFrame(int below) { return 256u >> below; }
 /// A RAY's TRACE CALLS AT MOST, W: the near query, the continued ray's, the far copies', and the one shadow ray of the uncarded
 /// hit that ends it.
 constexpr uint32_t kCallsARay = 4u;

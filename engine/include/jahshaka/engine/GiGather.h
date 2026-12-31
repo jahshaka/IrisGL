@@ -70,7 +70,9 @@ struct GatherStatus {
     float photonSe = -1.0f;
     /// ...its FAR CACHE: the pool's probes held (of 8,192), those read lately, the cells asked for that found no place; the newest
     /// finished frame's rays and trace calls; the probes' visits made; the means' relative standard error (-1: none yet).
-    unsigned farProbes = 0u, farInUse = 0u, farUnplaced = 0u, farRays = 0u, farCalls = 0u;
+    /// `farVisitsLeast`: the fewest visits since the last change of the light of a probe the rays still read; `farFramesAtCap` the
+    /// frames that has been a whole mean's.
+    unsigned farProbes = 0u, farInUse = 0u, farVisitsLeast = 0u, farFramesAtCap = 0u, farUnplaced = 0u, farRays = 0u, farCalls = 0u;
     unsigned long long farVisits = 0ull;
     float farSe = -1.0f;
     /// The uniform grid, in probes.

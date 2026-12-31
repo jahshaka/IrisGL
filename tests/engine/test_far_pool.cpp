@@ -86,6 +86,35 @@ int main()
     }
     CHECK(points > 1500u && missing == 0u && unasked == 0u, "marks: %u of %u points without their eight probes at a level that holds them, %u probes no point asked for", missing, points, unasked);
 
+    // a scene change in a box: the probes one of whose cells it meets start again, keep their weight, and no other does
+    {
+        Pool pool(kLevels);
+        const Point head;
+        Bits bits = none();
+        for (int i = 0; i < 300; ++i) mark(bits, { within(-15, 15), within(-3, 3), within(-15, 15) }, head);
+        std::vector<uint32_t> cleared;
+        pool.follow(head, cleared);
+        pool.take(bits.data(), head, 1u, cleared);
+        for (uint32_t p = 0u; p < kPoolProbes; ++p)
+            for (int v = 0; v < 9 && pool.probes()[p].level >= 0; ++v) pool.visited(p, 2u);
+        const uint32_t whole = pool.leastSince(2u);
+        const Point lo = { 1.0, 0.0, -2.0 }, hi = { 2.5, 1.0, -1.0 };
+        pool.restart(lo, hi);
+        unsigned wrong = 0u, met = 0u, held = 0u;
+        for (const Probe &q : pool.probes()) {
+            if (q.level < 0) continue;
+            const double s = cellSize(q.level);
+            const auto on = [&](int c, double a, double b) { return probeAt(c, q.level) + s >= a && probeAt(c, q.level) - s <= b; };
+            const bool meets = on(q.cell.x, lo.x, hi.x) && on(q.cell.y, lo.y, hi.y) && on(q.cell.z, lo.z, hi.z);
+            met += meets;
+            ++held;
+            wrong += (q.visits == 0u) != meets || (q.draw == 0u) != meets || q.seen != kFadeVisits;
+        }
+        pool.lightChanged();
+        CHECK(met && met < held && !wrong && whole == 9u && pool.leastSince(2u) == 0u, "restart: %u of %u probes met, %u wrong; the least visits %u, after a change %u", met, held,
+              wrong, whole, pool.leastSince(2u));
+    }
+
     // follow
     {
         Pool pool(kLevels);
