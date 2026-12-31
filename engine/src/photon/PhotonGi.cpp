@@ -7281,7 +7281,8 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // the cache exists exactly where the ray tier does (`rayTracingResolved`,
     // the device's answer) and costs nothing elsewhere.
     // Off refuses it; on (the default) resolves against the rays.
-    const bool want = mGi.cards && mScene.rayTracingResolved();
+    // The new Photon has cards at every tier (without one a hit brings it no light): the scene's row is the old one's alone.
+    const bool want = (mGi.cards || mScene.photonModule().on()) && mScene.rayTracingResolved();
     if (!want) {
         if (mSurfaceCache) mSurfaceCache.reset();
         return;

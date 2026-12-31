@@ -1417,6 +1417,12 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/card_frame_spread
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.relight_frame_budget.spread PROPERTIES TIMEOUT 60 LABELS "engine")
+    # gi.cards_every_tier - THE NEW PHOTON HAS ITS CARDS AT EVERY TIER (cards_every_tier.sh says the law). One session.
+    jah_gpu_row(gi.cards_every_tier CLASS engine FRAMES 750
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cards_every_tier.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/cards_every_tier
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.cards_every_tier PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.bounce_not_starved - A LAMP-LIT MOVER DOES NOT STOP THE CARDS' BOUNCE (bounce_not_starved.sh says the laws). One session.
     jah_gpu_row(gi.bounce_not_starved CLASS engine FRAMES 1200
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bounce_not_starved.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
