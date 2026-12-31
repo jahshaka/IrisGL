@@ -5190,6 +5190,8 @@ public:
     /// THE REFERENCE (PHOTON-REBUILD S0 a3): defined in OgreRayQueryReference.cpp.
     bool reference(const ReferenceQuestion &question, ReferenceAnswer &answer) override;
     bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) override;
+    bool hitMaterials(const std::vector<HitMaterialAsk> &asks, MaterialId unwritten,
+                      std::vector<HitMaterialAnswer> &answers, unsigned &refused) override;
     bool materialSetterSchedules(MaterialId material, unsigned setter, bool &scheduled) override;
     bool refreshGiLighting() override {
         if (postScene([=](OgreScene &s) { return s.refreshGiLighting(); })) return true;   // U3 4a: a message

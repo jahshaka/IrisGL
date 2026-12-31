@@ -42,6 +42,8 @@ enum class ShadingModel;
 enum class FaceCull;
 struct PbrParams;
 struct MaterialRowFields;
+struct HitMaterialAsk;
+struct HitMaterialAnswer;
 struct BillboardInstance;
 enum class BillboardLayer;
 enum class ParticleEmitterShape;

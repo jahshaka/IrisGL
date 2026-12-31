@@ -1194,6 +1194,12 @@ public:
     /// material's PbrParams). A TEST path: two independent derivations of one material. An Unlit
     /// material's reference is its colour as emission alone. False (lastError) for an unknown material or one with no row, a closed tier, or a row not uploaded yet (render a frame first).
     virtual bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) = 0;
+    /// THE TABLE AT A HIT (gi.hit_reads_table): `asks` traced through the scene's own structure, each hit's material as the
+    /// new module's rays read it (jah_photon_material.glsl); `refused` the card's count of the hits it refused. `unwritten`
+    /// (0 none): that material's maps read as NOT WRITTEN in the bound set for this call. A TEST path like traceRays, which
+    /// blocks. False (lastError) where it cannot trace, or where the card's written ids are not the host's.
+    virtual bool hitMaterials(const std::vector<HitMaterialAsk> &asks, MaterialId unwritten,
+                              std::vector<HitMaterialAnswer> &answers, unsigned &refused) = 0;
     /// THE PERMUTATION SETTERS SCHEDULE AN UPLOAD (PHOTON-S1 d, the fork's commit; engine.material_table_frame): calls
     /// ONE of PBS's five permutation-only setters - `setter` 0 the workflow, 1 the alpha test's compare, 2 a map's uv
     /// set, 3 the diffuse map as grayscale, 4 the emissive map as a lightmap - with a value the material does not hold,

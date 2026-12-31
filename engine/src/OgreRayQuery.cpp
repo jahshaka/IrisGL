@@ -115,6 +115,7 @@
 #include "rayquery/rq_card_law_spv.h"
 #include "rayquery/rq_lobe_law_spv.h"
 #include "rayquery/rq_bindless_law_spv.h"
+#include "rayquery/rq_photon_hit_law_spv.h"   // the material table read at a hit (gi.hit_reads_table)
 #include "rayquery/rq_reference_spv.h"
 #include "ReferenceTables.h"   // the reference's batch (PHOTON-REBUILD S0 a3: RayQueryTier::referenceBatch)
 #include "rayquery/rq_sun_contact_spv.h"
@@ -584,6 +585,10 @@ public:
     /// and destroyed inside the call, blocking - a suite, never a frame.
     bool bindlessLawBlocking(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes,
                              std::string &err);
+    /// gi.hit_reads_table's harness (rq_photon_hit_law.comp; Scene::hitMaterials): `withheld` the array ids read as unwritten.
+    bool hitMaterialsBlocking(OgreScene *scene, const std::vector<HitMaterialAsk> &asks, const std::vector<uint32_t> &withheld,
+                              const TextureTableIds &ids, uint32_t slotsPerPool, std::vector<HitMaterialAnswer> &out,
+                              unsigned &refused, std::string &err);
     /// THE SCENE TEXTURE TABLE's BINDLESS SET (PHOTON-S1 b; TextureTable.h): the set jah_bindless.glsl's unsized binding
     /// reads - ITS OWN SET, binding 2 (below it the ids it wrote, a bit each, and the maps' sampler): entry i = the pool master holding logical id i, an id with no pool unwritten
     /// (partially bound). Called once a frame before the frame's ray jobs; when the table's generation moved, a NEW pool and
@@ -6845,6 +6850,239 @@ bool RayQueryTier::bindlessLawBlocking(const std::vector<float> &arrayCodes, uns
     if (pipeLayout) vkDestroyPipelineLayout(mVk, pipeLayout, nullptr);
     if (setLayout) vkDestroyDescriptorSetLayout(mVk, setLayout, nullptr);
     return ok;
+}
+
+// THE TABLE AT A HIT, its harness (PHOTON-REBUILD P3; rq_photon_hit_law.comp): the scene's structure, its geometry rows and
+// instances, the published material rows and THE FRAME's OWN texture set, asked by one ray a question. Every object made
+// here goes with the call (a suite's, never a frame's).
+bool RayQueryTier::hitMaterialsBlocking(OgreScene *scene, const std::vector<HitMaterialAsk> &asks,
+                                        const std::vector<uint32_t> &withheld, const TextureTableIds &ids,
+                                        uint32_t slotsPerPool, std::vector<HitMaterialAnswer> &out, unsigned &refused,
+                                        std::string &err) {
+    out.clear();
+    refused = 0u;
+    SceneAs *sa = isOpen() ? asOf(scene) : nullptr;
+    detail::GpuScene *gs = scene ? &scene->gpuScene() : nullptr;
+    Ogre::UavBufferPacked *const rows = gs && gs->live() ? gs->geomBuffer() : nullptr;
+    Ogre::UavBufferPacked *const instances = gs && gs->live() ? gs->instanceBuffer() : nullptr;
+    if (!sa || !sa->tlas || !sa->live || !sa->instanceCount || !rows || !instances || sa->geomRowOfSlot.empty() ||
+        !mTexTableSet || mMatSlots.published() < 0 || asks.empty()) {
+        err = "hitMaterials: no question, or the scene's structure or its tables are not up (render a frame first)";
+        return false;
+    }
+    // THE CARD's WRITTEN IDS ARE THE HOST's (TextureTableIds::inSet), every id of the set
+    auto *bits = static_cast<uint32_t *>(mTexTableMask.mapped);
+    for (uint32_t id = 0u; id < std::min(ids.slotCount(), uint32_t(mTexTableMask.size / 4u) * 32u); ++id)
+        if (((bits[id >> 5u] >> (id & 31u)) & 1u) != (ids.inSet(id) ? 1u : 0u)) {
+            err = "hitMaterials: array id " + std::to_string(id) + " is not written alike on the card and the host";
+            return false;
+        }
+    {
+        const Ogre::uint8 stage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
+        Ogre::ResourceTransitionArray trans;
+        mRs->getBarrierSolver().resolveTransition(trans, rows, Ogre::ResourceAccess::Read, stage);
+        mRs->getBarrierSolver().resolveTransition(trans, instances, Ogre::ResourceAccess::Read, stage);
+        mRs->executeResourceTransition(trans);
+    }
+    mRs->flushCommands();
+    constexpr uint32_t kBindings = 7u, kAnswerFloats = 48u;
+    const char *const kName = "rayquery/photon-hit-law";
+    struct Head { uint32_t counts[4] = {}; uint32_t at[4] = {}; } head;
+    head.counts[0] = uint32_t(asks.size());
+    head.counts[1] = uint32_t(sa->geomRowOfSlot.size());
+    head.counts[2] = slotsPerPool;
+    const uint64_t at[2] = { alphaTableOf(scene), mMatSlots.bind(frameNow()) };
+    std::memcpy(head.at, at, sizeof at);
+    static_assert(sizeof(HitMaterialAsk) == 8u * sizeof(float), "rq_photon_hit_law.comp's Ask");
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkPipelineLayout pipeLayout = VK_NULL_HANDLE;
+    VkShaderModule module = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkCommandPool cmdPool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    RawBuffer buf[4];   // the questions, the answers, the slots' rows, the head
+    const auto run = [&]() -> bool {
+        const VkDeviceSize size[4] = { asks.size() * sizeof(HitMaterialAsk),
+                                       16u + asks.size() * kAnswerFloats * sizeof(float),
+                                       sa->geomRowOfSlot.size() * sizeof(uint32_t), sizeof(Head) };
+        for (int i = 0; i < 4; ++i)
+            if (!makeBuffer(size[i], i == 3 ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
+                            false, buf[i], err))
+                return false;
+        std::memcpy(buf[0].mapped, asks.data(), size_t(size[0]));
+        std::memset(buf[1].mapped, 0, size_t(size[1]));
+        std::memcpy(buf[2].mapped, sa->geomRowOfSlot.data(), size_t(size[2]));
+        std::memcpy(buf[3].mapped, &head, sizeof head);
+        VkDescriptorSetLayoutBinding b[kBindings] = {};
+        for (uint32_t i = 0; i < kBindings; ++i) {
+            b[i].binding = i;
+            b[i].descriptorType = i == 0u ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+                                  : i == 6u ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            b[i].descriptorCount = 1u;
+            b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        DescriptorPoolPlan plan;
+        if (!plan.makeLayout(mVk, b, kBindings, 1u, setLayout, err, kName) || !plan.create(mVk, kName, 0u, pool, err))
+            return false;
+        const VkDescriptorSetLayout layouts[2] = { setLayout, mTexTableLayout };
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 2u;
+        pli.pSetLayouts = layouts;
+        VkShaderModuleCreateInfo smi{};
+        smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        smi.codeSize = sizeof(krq_photonHitLawSpv);
+        smi.pCode = krq_photonHitLawSpv;
+        VkComputePipelineCreateInfo cpi{};
+        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cpi.stage.pName = "main";
+        VkDescriptorSetAllocateInfo dai{};
+        dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        dai.descriptorPool = pool;
+        dai.descriptorSetCount = 1u;
+        dai.pSetLayouts = &setLayout;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        bool made = vkCreatePipelineLayout(mVk, &pli, nullptr, &pipeLayout) == VK_SUCCESS &&
+                    vkCreateShaderModule(mVk, &smi, nullptr, &module) == VK_SUCCESS;
+        cpi.stage.module = module;
+        cpi.layout = pipeLayout;
+        made = made && createComputePipeline(cpi, &pipeline, kName) == VK_SUCCESS &&
+               vkAllocateDescriptorSets(mVk, &dai, &set) == VK_SUCCESS;
+        if (!made) { err = "hitMaterials: the harness could not be made"; return false; }
+        VkWriteDescriptorSetAccelerationStructureKHR as{};
+        as.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+        as.accelerationStructureCount = 1u;
+        as.pAccelerationStructures = &sa->tlas;
+        VkDescriptorBufferInfo info[kBindings] = {};
+        const int own[kBindings] = { -1, 0, 1, 2, -1, -1, 3 };
+        VkWriteDescriptorSet w[kBindings] = {};
+        for (uint32_t i = 0; i < kBindings; ++i) {
+            if (own[i] >= 0) {
+                info[i].buffer = buf[own[i]].buffer;
+                info[i].range = VK_WHOLE_SIZE;
+            } else if (i) {
+                Ogre::UavBufferPacked *o = i == 4u ? rows : instances;
+                info[i].buffer = static_cast<Ogre::VulkanBufferInterface *>(o->getBufferInterface())->getVboName();
+                info[i].offset = VkDeviceSize(o->_getFinalBufferStart()) * o->getBytesPerElement();
+                info[i].range = o->getTotalSizeBytes();
+            }
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[i].dstSet = set;
+            w[i].dstBinding = i;
+            w[i].descriptorCount = 1u;
+            w[i].descriptorType = b[i].descriptorType;
+            if (i) w[i].pBufferInfo = &info[i];
+            else w[i].pNext = &as;
+        }
+        vkUpdateDescriptorSets(mVk, kBindings, w, 0u, nullptr);
+        VkCommandPoolCreateInfo pci{};
+        pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        pci.queueFamilyIndex = mDev->mGraphicsQueue.getFamilyIdx();
+        VkCommandBufferAllocateInfo cai{};
+        cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1u;
+        VkFenceCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        made = vkCreateCommandPool(mVk, &pci, nullptr, &cmdPool) == VK_SUCCESS;
+        cai.commandPool = cmdPool;
+        if (!made || vkAllocateCommandBuffers(mVk, &cai, &cmd) != VK_SUCCESS ||
+            vkCreateFence(mVk, &fci, nullptr, &fence) != VK_SUCCESS) {
+            err = "hitMaterials: no command buffer";
+            return false;
+        }
+        VkCommandBufferBeginInfo bi{};
+        bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(cmd, &bi);
+        const VkDescriptorSet sets[2] = { set, mTexTableSet };
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeLayout, 0u, 2u, sets, 0u, nullptr);
+        JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
+        vkCmdDispatch(cmd, (head.counts[0] + 63u) / 64u, 1u, 1u);
+        VkMemoryBarrier toHost{};
+        toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0u, 1u, &toHost, 0u,
+                             nullptr, 0u, nullptr);
+        vkEndCommandBuffer(cmd);
+        VkSubmitInfo si{};
+        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        si.commandBufferCount = 1u;
+        si.pCommandBuffers = &cmd;
+        // THE WITHHELD IDS: their bits down while the card reads them (this call waits for it), then as the build wrote them
+        for (const uint32_t id : withheld) bits[id >> 5u] &= ~(1u << (id & 31u));
+        bool ok = vkQueueSubmit(mDev->mGraphicsQueue.mQueue, 1, &si, fence) == VK_SUCCESS;
+        ok = ok && vkWaitForFences(mVk, 1u, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+        for (const uint32_t id : withheld) bits[id >> 5u] |= 1u << (id & 31u);
+        if (!ok) { err = "hitMaterials: the job did not complete (submit or device-lost wait failed)"; return false; }
+        std::memcpy(&refused, buf[1].mapped, sizeof(uint32_t));
+        const auto *f = reinterpret_cast<const float *>(static_cast<const char *>(buf[1].mapped) + 16u);
+        out.resize(asks.size());
+        for (HitMaterialAnswer &a : out) {
+            const auto v3 = [&f](float *to, int lane) { std::memcpy(to, f + 4 * lane, 3u * sizeof(float)); return f[4 * lane + 3]; };
+            a.hit = f[0] > 0.5f;
+            a.refused = f[1] > 0.5f;
+            a.lod = f[3];
+            a.row.metalness = v3(a.row.albedo, 1);
+            a.row.roughness = v3(a.row.f0, 2);
+            a.row.normalMapWeight = v3(a.row.specular, 3);
+            a.row.alphaCutoff = v3(a.row.emissive, 4);
+            for (int c = 0; c < 2; ++c) { a.row.uvScale[c] = f[20 + c]; a.row.uvBias[c] = f[22 + c]; }
+            a.row.uvCos = f[24]; a.row.uvSin = f[25];
+            a.row.cutout = f[26] > 0.5f; a.row.emissiveAsLightmap = f[27] > 0.5f;
+            a.row.baseMaps = unsigned(f[28]); a.row.baseMapsInSet = unsigned(f[29]);
+            a.metalness = v3(a.albedo, 8);
+            a.roughness = v3(a.emissive, 9);
+            v3(a.normal, 10);
+            v3(a.facing, 11);
+            f += kAnswerFloats;
+        }
+        return true;
+    };
+    const bool ok = run();
+    if (fence) vkDestroyFence(mVk, fence, nullptr);
+    if (cmdPool) vkDestroyCommandPool(mVk, cmdPool, nullptr);
+    if (pool) vkDestroyDescriptorPool(mVk, pool, nullptr);
+    if (pipeline) vkDestroyPipeline(mVk, pipeline, nullptr);
+    if (module) vkDestroyShaderModule(mVk, module, nullptr);
+    if (pipeLayout) vkDestroyPipelineLayout(mVk, pipeLayout, nullptr);
+    if (setLayout) vkDestroyDescriptorSetLayout(mVk, setLayout, nullptr);
+    for (RawBuffer &x : buf) dropBuffer(x);
+    return ok;
+}
+
+bool OgreScene::hitMaterials(const std::vector<HitMaterialAsk> &asks, MaterialId unwritten,
+                             std::vector<HitMaterialAnswer> &answers, unsigned &refused) {
+    if (hostPosts()) { bool r = false; requestOnEngine([&] { r = hitMaterials(asks, unwritten, answers, refused); }); return r; }
+    JAH_HOST_CALL("Scene::hitMaterials");
+    if (!mEngine || !mEngine->mRayTier || !mEngine->mMaterialTable || !mEngine->mTextureTable) {
+        mError = "hitMaterials: the ray tier is not open";
+        return false;
+    }
+    const MaterialTable &mt = *mEngine->mMaterialTable;
+    const TextureTableIds &ids = mEngine->mTextureTable->ids();
+    std::vector<uint32_t> withheld;
+    if (const auto m = mMaterials.find(unwritten); m != mMaterials.end()) {
+        const uint32_t word = m->second.shadingUnlit
+                                  ? m->second.unlitWord
+                                  : HlmsAtom::materialWordOf(hlmsFor(m->second)->getDatablock(
+                                        Ogre::IdString(m->second.datablockName)));
+        const uint32_t row = word == HlmsAtom::kNoMaterialWord ? word : materialRowOf(word, mt.slotsPerPool());
+        if (mt.live(row))
+            for (const uint32_t map : kMaterialBaseMaps)
+                if (const uint32_t id = mt.rows()[row].arrayIds[map]; id != kMaterialNoArray && ids.inSet(id))
+                    withheld.push_back(id);
+    }
+    std::string err;
+    if (mEngine->mRayTier->hitMaterialsBlocking(this, asks, withheld, ids, mt.slotsPerPool(), answers, refused, err)) return true;
+    mError = err;
+    return false;
 }
 
 void RayQueryTier::syncTextureTable(TextureTable &table) {

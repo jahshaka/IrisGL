@@ -624,6 +624,26 @@ jah_gpu_row(gi.card_law CLASS engine FRAMES 2 COMMAND test_gi_card_law
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_law PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.hit_reads_table (PHOTON-REBUILD P3) - A RAY's HIT READS THE MATERIAL THE RASTER SHADES WITH: the material table's row
+# decoded on the card as the host decodes it, a 1024-texel map's exact texel, the cone's level, the normal map's frame, an
+# Unlit surface, a map not written refused and counted, a cut-out's texel from both sides (test_gi_hit_reads_table.cpp says
+# the laws). An engine fixture: rays through Scene::hitMaterials's test-only job.
+add_executable(test_gi_hit_reads_table test_gi_hit_reads_table.cpp)
+set_target_properties(test_gi_hit_reads_table PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_hit_reads_table PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_hit_reads_table PRIVATE JahshakaEngine)
+add_dependencies(test_gi_hit_reads_table JahshakaEngineMedia)
+jah_gpu_row(gi.hit_reads_table CLASS engine FRAMES 24 COMMAND test_gi_hit_reads_table
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.hit_reads_table PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.lobe_parity (MATERIAL-ENERGY-1 stage 4) - THE COUPLED DIFFUSE LOBE THE RAY JOBS COMPILE IS THE PIXEL'S: the fork's
 # JahBrdf / JahSpecularAlbedo as the build unwraps them for the ray jobs and the card's read (jah_card_view.glsl), on the
 # GPU through Engine::giLaw's test-only job, against the same fork text compiled as C++ (irisgl/tests/support/lobe_energy.h) and

@@ -10,6 +10,15 @@
 
 layout( set = JAH_BINDLESS_SET, binding = JAH_BINDLESS_BINDING ) uniform texture2DArray jahBindlessArrays[];
 
+/// The array named by `arrayId` FILTERED at `at` (u, v, slice), `width` the footprint in the array's whole width, log2: the
+/// level is width + log2 of its texels a side. The image marked as the fetch's is, and for its reason.
+vec4 jahBindlessSample( uint arrayId, vec3 at, float width, sampler s )
+{
+	const ivec2 side = textureSize( nonuniformEXT( sampler2DArray( jahBindlessArrays[nonuniformEXT( arrayId )], s ) ), 0 ).xy;
+	return textureLod( nonuniformEXT( sampler2DArray( jahBindlessArrays[nonuniformEXT( arrayId )], s ) ), at,
+					   width + 0.5 * log2( float( side.x ) * float( side.y ) ) );
+}
+
 /// The texel `at` (x, y, slice) at mip `lod` of the array named by `arrayId` - an index that may differ lane to lane.
 /// The combined image the fetch reads is itself nonuniformEXT: glslang does not carry the index's NonUniform through the
 /// sampler2DArray constructor, and the fetch's image operand must carry it (VUID-RuntimeSpirv-subgroupSize-10149;

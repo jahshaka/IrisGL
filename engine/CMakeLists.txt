@@ -331,6 +331,17 @@ if(JAH_RAY_QUERY_OK)
         DEPFILE "${JAH_RQ_GEN_DIR}/rq_bindless_law_spv.h.d"
         COMMENT "Compiling the bindless law compute shader at SPIR-V 1.4"
         VERBATIM)
+    # gi.hit_reads_table's harness (PHOTON-REBUILD P3): the material table read at a ray's hit - a test-only job, same rule.
+    add_custom_command(
+        OUTPUT "${JAH_RQ_GEN_DIR}/rq_photon_hit_law_spv.h"
+        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_photon_hit_law_spv.h.d" --target-env spirv1.4 -S comp -x
+                "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include" "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery" "-I${JAH_RQ_GEN_DIR}"
+                --vn krq_photonHitLawSpv -o "${JAH_RQ_GEN_DIR}/rq_photon_hit_law_spv.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/rq_photon_hit_law.comp"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/rq_photon_hit_law.comp"
+        DEPFILE "${JAH_RQ_GEN_DIR}/rq_photon_hit_law_spv.h.d"
+        COMMENT "Compiling the hit's material law compute shader at SPIR-V 1.4"
+        VERBATIM)
     # THE REFERENCE (PHOTON-REBUILD S0 a3): the plain path tracer every Photon estimate is judged against - a tool and
     # test job (Scene::reference), its pipeline made at its first call, same rule.
     add_custom_command(
@@ -738,6 +749,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_card_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_lobe_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_bindless_law_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_hit_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_trace_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_cards_spv.h"

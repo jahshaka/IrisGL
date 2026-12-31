@@ -1,0 +1,82 @@
+#version 460
+// JAH_NOT_ESTIMATE( not an estimator of light: a test-only job, no frame runs it ) (gi.hit_reads_table's GPU half)
+// rq_photon_hit_law.comp - THE TABLE AT A HIT, ASKED DIRECTLY: one ray a question through the scene's own structure, its
+// hit's row decoded and its surface read by jah_photon_material.glsl, the text every ray of the new module shades by. A
+// test-only job (Scene::hitMaterials): nothing in a frame dispatches it.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
+
+struct Ask { vec4 from; vec4 dir; };	///< the origin and the cone's half angle; the direction and the reach
+struct Answer { vec4 v[12]; };			///< OgreRayQuery.cpp hitMaterialsBlocking reads it
+layout( std140, set = 0, binding = 6 ) uniform Head
+{
+	uvec4 counts;	///< the rays, the geometry slots, a pool's slots, 0
+	uvec4 at;		///< the alpha table's address, the material rows'
+} head;
+#define JAH_ALPHA_TABLE head.at.xy
+#define JAH_GEOM_SLOTS head.counts.y
+#define JAH_MATERIAL_ROWS head.at.zw
+#define JAH_MATERIAL_SLOTS head.counts.z
+#define JAH_MATERIAL_SET 1
+layout( set = 0, binding = 0 ) uniform JahTlas tlas;
+layout( std430, set = 0, binding = 1 ) readonly buffer Asks { Ask asks[]; };
+layout( std430, set = 0, binding = 2 ) buffer Answers { uvec4 refused; Answer answers[]; };
+layout( std430, set = 0, binding = 3 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };
+layout( std430, set = 0, binding = 4 ) readonly buffer JahGeomRows { uvec4 jahGeomRows[]; };
+#define JAH_GEOM_ROW_OF( slot ) jahGeomRowOfSlot[slot]
+#define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
+#include "jah_rq_geom.glsl"
+#include "jah_rq_alpha.glsl"
+layout( std430, set = 0, binding = 5 ) readonly buffer JahHitInstances { uvec4 jahHitInstances[]; };
+#define JAH_HIT_INSTANCE( s, k ) jahHitInstances[( s ) * 10u + ( k )]
+#include "photon/include/jah_photon_material.glsl"
+
+void main()
+{
+	const uint i = gl_GlobalInvocationID.x;
+	if( i >= head.counts.x )
+		return;
+	const Ask q = asks[i];
+	bool cut = false;
+	JahRq rq;
+	JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, q.from.xyz, 0.0, q.dir.xyz, q.dir.w );
+	JAH_RQ_PROCEED( rq, cut )
+	if( cut || jahRqType( rq, true ) != JAH_RQ_HIT_TRIANGLE )
+	{
+		answers[i].v[0] = vec4( 0.0 );
+		return;
+	}
+	const uint slot = uint( jahRqCustomIndex( rq, true ) );
+	const uint geometry = uint( jahRqGeometry( rq, true ) ), primitive = uint( jahRqPrimitive( rq, true ) );
+	const mat4x3 o2w = jahRqObjectToWorld( rq, true );
+	vec3 facing;
+	jahHitGeometricNormal( slot, geometry, primitive, o2w, q.dir.xyz, facing );
+	PhotonSurface s;
+	const bool ok = photonSurface( slot, geometry, primitive, jahRqBary( rq, true ), o2w, q.dir.xyz, jahRqT( rq, true ),
+								   q.from.w, facing, s );
+	if( !ok )
+		atomicAdd( refused.x, 1u );
+	answers[i].v[0] = vec4( 1.0, ok ? 0.0 : 1.0, float( slot ), ok ? s.lod : 0.0 );
+	const uint word = JAH_HIT_INSTANCE( slot, 9u ).x;
+	if( word == kPhotonNoWord )
+		return;
+	const PhotonMaterial m = photonDecodeRow( JahMaterialRowsRef( head.at.zw ), photonRowBase( word ) );
+	answers[i].v[1] = vec4( m.albedo, m.metalness );
+	answers[i].v[2] = vec4( m.f0, m.roughness );
+	answers[i].v[3] = vec4( m.specular, m.normalWeight );
+	answers[i].v[4] = vec4( m.emissive, m.alphaCutoff );
+	answers[i].v[5] = m.uvScaleBias;
+	answers[i].v[6] = vec4( m.uvTurn, ( ( m.perm >> 3u ) & 15u ) != 1u ? 1.0 : 0.0, float( ( m.perm >> 11u ) & 1u ) );
+	answers[i].v[7] = vec4( float( m.maps ), float( m.inSet ), 0.0, 0.0 );
+	if( !ok )
+		return;
+	answers[i].v[8] = vec4( s.m.albedo, s.m.metalness );
+	answers[i].v[9] = vec4( s.m.emissive, s.m.roughness );
+	answers[i].v[10] = vec4( s.N, 0.0 );
+	answers[i].v[11] = vec4( facing, 0.0 );
+}

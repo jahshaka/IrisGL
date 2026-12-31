@@ -443,4 +443,17 @@ struct MaterialRowFields {
     unsigned baseMaps = 0u, baseMapsInSet = 0u;
 };
 
+/// One ray of Scene::hitMaterials: a unit direction, the half angle of the cone it stands for (its maps' level), its reach.
+struct HitMaterialAsk { float from[3] = {}; float cone = 0.0f; float dir[3] = {}; float reach = 0.0f; };
+/// ...and its hit as the card read it: the material table's row decoded, then the surface with its maps. `refused`: NO
+/// SAMPLE (a map not written in the bound set, or a material with no row) - the surface is then not filled.
+struct HitMaterialAnswer {
+    bool hit = false, refused = false;
+    float lod = 0.0f;   ///< the footprint in a map's whole width, log2
+    MaterialRowFields row;
+    float albedo[3] = {}; float metalness = 0.0f;
+    float emissive[3] = {}; float roughness = 0.0f;
+    float normal[3] = {}, facing[3] = {};   ///< shading (the normal map's), and the triangle's on the ray's side
+};
+
 }}  // namespace jahshaka::engine
