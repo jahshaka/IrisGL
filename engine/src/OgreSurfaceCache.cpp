@@ -2321,18 +2321,26 @@ void SurfaceCache::readCallCounts() {
     FrameCalls &slot = mFrameCalls[last % kCallFrames];
     if (slot.frame) {   // (kCallFrames ago: every job's count has landed)
         ++mCallCounts.frames;
-        mCallCounts.over += slot.calls > slot.charge ? 1u : 0u;
+        mCallCounts.over += slot.calls > std::max(slot.budget, slot.charge) + cards::kOpenExcess * slot.openTexels ? 1u : 0u;
         mCallCounts.calls = slot.calls;
         mCallCounts.charge = slot.charge;
+        mCallCounts.openTexelsLast = slot.openTexels;
         mCallCounts.callsMost = std::max(mCallCounts.callsMost, slot.calls);
     }
-    slot = FrameCalls{ mDirectOnly && last ? last : 0ull, mCharge, 0ull };
+    slot = FrameCalls{ mDirectOnly && last ? last : 0ull, mCharge, 0ull, mTraceBudget, 0ull, 0ull };
+    if (!mDirectOnly) mCallDebt = 0ull;
     if (!mMoverHooks.callCounts) return;
     mCallsLanded.clear();
     mMoverHooks.callCounts(mCallsLanded);
     for (const CardCallCount &c : mCallsLanded) {
         FrameCalls &f = mFrameCalls[c.frame % kCallFrames];
-        if (f.frame == c.frame) f.calls += c.calls;
+        if (f.frame == c.frame) {
+            f.calls += c.calls;
+            f.openTexels += c.openTexels;
+            const unsigned long long owed = f.calls > f.charge ? f.calls - f.charge : 0ull;
+            mCallDebt += owed - f.debited;
+            f.debited = owed;
+        }
         mCallCounts.lampCalls += c.lampCalls;
         mCallCounts.openCalls += c.openCalls;
         mCallCounts.openTexels += c.openTexels;
@@ -2346,7 +2354,7 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
     if (charged && !owed) return true;
     const unsigned long long texels = (unsigned long long)c.size * c.size;
     const unsigned long long calls = charged ? texels * ((owed & 1u) + (owed >> 1u & 1u) + (owed & 4u ? cards::kOpenCalls : 0u)) : directCallsOf(c, sunRays);
-    if (!force && mCharge && mCharge + calls > mDirectBudget) return false;
+    if (!force && (mCharge || mCallPay) && mCharge + calls > mDirectBudget) return false;
     c.chargedRays = (unsigned char)(charged ? c.chargedRays | sunRays : sunRays);
     c.chargedAt = mFrame;
     noteCharge(calls);
@@ -2355,10 +2363,13 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
 
 // THE FRAME's DIRECT WORK: the captures owed (a capture carries its first relight: it is admitted when that fits; one
 // workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale; the visits' floor is
-// kept out of it while a card is owed one.
+// kept out of it while a card is owed one or will be by the frame's end, and so is the debt it pays.
 void SurfaceCache::scheduleDirect() {
     mDirectBudget = cards::directBudget(mTraceBudget, !mBounceOff && std::any_of(mCards.begin(), mCards.end(),
-                                                          [this](const CardRec &c) { return visitOwed(c); }));
+                                                          [](const CardRec &c) { return c.size != 0u; }));
+    mCallPay = std::min(mCallDebt, mDirectBudget);
+    mDirectBudget -= mCallPay;
+    mCallDebt -= mCallPay;
     const auto ask = [this](unsigned i) {
         const CardRec &c = mCards[i];
         cards::Card k;
@@ -3081,7 +3092,7 @@ void SurfaceCache::bounceCards() {
     }
     mBounceWork = round;
     mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
-    cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget, mCharge), mAreaStrata, mCharge);
+    cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget - mCallPay, mCharge, mTraceBudget), mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
     if (f.served.empty()) return;
     if (!mBounceMoments) {

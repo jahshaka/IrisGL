@@ -1061,7 +1061,9 @@ private:
     void noteCharge(unsigned long long calls);
     /// THE CHARGE AGAINST THE GPU's COUNT: each of the last frames' charge and what its jobs counted, judged once all have landed.
     void readCallCounts();
-    struct FrameCalls { unsigned long long frame = 0ull, charge = 0ull, calls = 0ull; };
+    /// ...and `debited` what it added to mCallDebt, the calls past their charges the direct work still owes; mCallPay this frame's part.
+    struct FrameCalls { unsigned long long frame = 0ull, charge = 0ull, calls = 0ull, budget = 0ull, openTexels = 0ull, debited = 0ull; };
+    unsigned long long mCallDebt = 0ull, mCallPay = 0ull;
     static constexpr unsigned kCallFrames = 8u;
     FrameCalls mFrameCalls[kCallFrames];
     std::vector<CardCallCount> mCallsLanded;
@@ -1069,7 +1071,7 @@ private:
     std::vector<unsigned> mPlanned;
     Ogre::Vector3 mEyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
     unsigned mEyeCount = 1u, mTraceBudget = 0u;
-    unsigned long long mDirectBudget = 0ull;   ///< the budget less the visits' floor (cards::directBudget)
+    unsigned long long mDirectBudget = 0ull;   ///< the budget less the visits' floor (cards::directBudget) and the debt paid
     unsigned long long mCharge = 0ull, mChargeMax = 0ull, mChargeCardMax = 0ull;
     /// The bounce's marks of each slot's six faces, the newest and the one before, its clock, and a round of visits in frames.
     std::vector<unsigned long long> mBounceMarks, mBouncePrev;

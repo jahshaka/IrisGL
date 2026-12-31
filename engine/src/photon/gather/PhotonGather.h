@@ -5,6 +5,7 @@
 // compute job through photon/PhotonDispatch.h's door.
 #pragma once
 
+#include "photon/cards/CardSchedule.h"
 #include "ScreenProbeGather.h"
 #include "SurfaceCache.h"
 
@@ -54,7 +55,7 @@ public:
     Status status(const detail::OgreScene *scene) const;
 
 private:
-    static constexpr unsigned kRing = 3u, kMaxViews = 8u;
+    static constexpr unsigned kRing = cards::kCountRing, kMaxViews = 8u;
     struct Buffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;

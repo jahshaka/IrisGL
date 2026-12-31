@@ -1406,7 +1406,7 @@ if(TARGET jahlab)
     # gi.relight_frame_budget.count - THE CARDS' WORK IS BOUNDED ON EVERY FRAME (relight_frame_budget.sh says the laws): the GPU's
     # count of its trace calls against the charge, the charge against the budget. One session.
     jah_gpu_row(gi.relight_frame_budget.count CLASS engine FRAMES 900
-        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/relight_frame_budget.sh $<TARGET_FILE:jahlab>
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/relight_frame_budget.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/relight_frame_budget
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.relight_frame_budget.count PROPERTIES TIMEOUT 60 LABELS "engine")

@@ -545,6 +545,7 @@ const Table<CardCacheStatus::CallCounts> &Record<CardCacheStatus::CallCounts>::t
         JAH_FIELD(CardCacheStatus::CallCounts, lampCalls),
         JAH_FIELD(CardCacheStatus::CallCounts, openCalls),
         JAH_FIELD(CardCacheStatus::CallCounts, openTexels),
+        JAH_FIELD(CardCacheStatus::CallCounts, openTexelsLast),
     });
     return t;
 }

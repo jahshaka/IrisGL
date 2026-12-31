@@ -9,7 +9,10 @@
 //
 // THE BUDGET is trace calls a frame, known before the dispatch. The frame stops at the first card that does not fit, so a large
 // card is never passed over for ever; the first direct card always passes (one card may cost more than the budget: the frame is
-// then that card and the floor). Nothing is carried from frame to frame.
+// then that card and the floor). No room is carried from frame to frame; A DEBT is: the open fraction is charged at its cost in
+// free space, and what the GPU counted past a frame's charge is taken from the direct work of the frames after its count lands
+// (kCountLag), until it is paid. While a debt outlasts a frame's direct share no direct work is served and so none is added:
+// what is owed is never more than the last kCountLag frames' excess, whatever the texels.
 #ifndef JAH_PHOTON_CARD_SCHEDULE_H
 #define JAH_PHOTON_CARD_SCHEDULE_H
 
@@ -24,9 +27,13 @@ namespace cards {
 
 constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
 constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls at most: the near query, and the far one or a continued ray
-/// THE OPEN FRACTION's trace calls a texel at most (rq_card_movers.comp): 8 sub-points, each a buried test (one trace) and an
-/// inside test (two).
-constexpr unsigned kOpenCalls = 8u * 3u;
+/// THE OPEN FRACTION's trace calls a texel (rq_card_movers.comp), as charged: in free space 4 sub-points, each a buried test (one
+/// trace) and an inside test that ends on its first half-line (one).
+constexpr unsigned kOpenCalls = 4u * 2u;
+/// ...and past the charge at most: 8 sub-points of 3 traces where none of the 4 is open.
+constexpr unsigned kOpenExcess = 8u * 3u - kOpenCalls;
+/// A GPU count's ring, in dispatches (both jobs' rings are held to it), and the frames until the schedule has read a frame's.
+constexpr unsigned kCountRing = 3u, kCountLag = kCountRing + 1u;
 constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mean, in visits
 /// THE DISTANCE's FLOOR, metres. An eye inside a card's box is at distance 0, whose priority would be endless: that card would
 /// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
@@ -74,10 +81,11 @@ inline uint64_t chargeOf(const Card &c, uint32_t areaStrata) {
     return c.work == Work::Bounce ? bounceCharge(c.texels) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);
 }
 
-/// The direct work's share of a frame: all of it with no visit owed.
+/// The direct work's share of a frame: all of it with no visit owed or coming.
 inline uint64_t directBudget(uint64_t budget, bool visitOwed) { return visitOwed ? budget - budget / kVisitFloor : budget; }
-/// What the frame may reach with its visits, `spent` charged already: the budget, or one large direct card and the floor.
-inline uint64_t visitBudget(uint64_t budget, uint64_t spent) { return std::max(budget, spent + budget / kVisitFloor); }
+/// What the frame may reach with its visits, `spent` charged already: `left` of the budget (what no debt took), or one large direct
+/// card and the floor.
+inline uint64_t visitBudget(uint64_t left, uint64_t spent, uint64_t budget) { return std::max(left, spent + budget / kVisitFloor); }
 
 /// THE PACKED ROUND: the frames in which the floor alone visits each of `cards` once. Every frame takes at least the whole visits
 /// of the largest card that fit the floor, the oldest first, so no card waits this long. 0: the floor holds none.

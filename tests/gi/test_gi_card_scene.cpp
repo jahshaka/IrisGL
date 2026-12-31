@@ -22,8 +22,12 @@
 //   buried    THE FRAME's BUDGET UNDER WORK THAT NEVER ENDS: fins stand deep in a closed block, a rod in it moves through them all on
 //             every frame, and a plate slides over them under the sun: each frame owes their large cards the still trace, the open
 //             fraction again (where no sub-point is open: the dearest texels) and the mover's trace, several frames' worth of T.
-//             (1) what a frame's budget charged is traced on it: no card paid for its sun trace and got none.
-//             CONTROL: cards waited for both traces on every frame of motion, and the texels were dear (over 16 calls each).
+//             (1) what a frame's budget charged is traced on it: no card paid for its sun trace and got none. (2) A frame's calls, as
+//             the GPU counted them, are at most T + 16 x the texels judged on it (24 calls at the dearest against 8 charged). (3) Any 8
+//             frames' are at most 8 T + the worst of those excesses x THE LAG, the frames until a count reaches the schedule, which
+//             takes what was spent past the charge from the direct work that follows (CardSchedule.h kCountLag, kOpenExcess).
+//             CONTROL: cards waited for both traces on every frame of motion, the texels were dear (over 16 calls each), and every
+//             frame was counted.
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -340,7 +344,10 @@ void buried(World &w)
     check(rod && plate && w.sun(true) && w.light(false), "the rod, the plate and the sun are up, the cards at rest");
     const CardCacheStatus was = w.s->published().gi.cards;
     unsigned stillLeast = ~0u, moverLeast = ~0u;
-    for (int f = 0; f < 48; ++f) {   // (40 of motion; the last ones' counts land in the rest)
+    std::vector<std::pair<unsigned long long, unsigned long long>> frames;   // (a counted frame's calls, its dearest texels' excess)
+    unsigned long long seen = was.traceCalls.frames;
+    bool every = true;
+    for (int f = 0; f < 56; ++f) {   // (40 of motion; the last ones' counts land in the rest)
         if (f < 40) {
             const float x = f % 2 ? 0.0f : 0.01f;
             w.s->setNodeTransform(rod, Vec3(x, 0.85f, 0.0f), Quat(), rodSize);
@@ -348,6 +355,8 @@ void buried(World &w)
         }
         w.run(1);
         const CardCacheStatus c = w.s->published().gi.cards;
+        every = every && c.traceCalls.frames == ++seen;
+        frames.emplace_back(c.traceCalls.calls, cards::kOpenExcess * c.traceCalls.openTexelsLast);
         if (f < 4 || f >= 40) continue;
         stillLeast = std::min(stillLeast, c.stillPending);
         moverLeast = std::min(moverLeast, c.moverPending);
@@ -358,8 +367,21 @@ void buried(World &w)
     std::printf("   %llu still traces, %llu movers' traces, %u and %u cards waiting at the least; %llu texels judged at %.2f calls each; "
                 "%llu cards charged and not traced\n", now.stillTraces - was.stillTraces, now.moverTraces - was.moverTraces, stillLeast,
                 moverLeast, texels, dear, unpaid);
+    const long long T = now.traceBudget;
+    long long over = -(1ll << 62), eight = over;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        over = std::max(over, (long long)(frames[i].first) - T - (long long)(frames[i].second));
+        if (i + 8u > frames.size()) continue;
+        unsigned long long calls = 0ull, worst = 0ull;
+        for (size_t k = i; k < i + 8u; ++k) { calls += frames[k].first; worst = std::max(worst, frames[k].second); }
+        eight = std::max(eight, (long long)(calls) - 8 * T - (long long)(cards::kCountLag * worst));
+    }
+    std::printf("   T %lld; a frame's calls less its bound at most %lld, 8 frames' %lld\n", T, over, eight);
     check(stillLeast > 0u && moverLeast > 0u && dear > 16.0, "control: cards waited on every frame, the texels dear (over 16 calls each)");
+    check(every && T > 0, "control: every frame was counted");
     check(unpaid == 0u, "(1) every card the budget charged a sun trace was traced on that frame");
+    check(over <= 0, "(2) no frame's calls pass T and its dearest texels' excess");
+    check(eight <= 0, "(3) no 8 frames' calls pass 8 T and the excess of the frames before a count lands");
 }
 }   // namespace
 

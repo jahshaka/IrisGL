@@ -854,7 +854,8 @@ std::string Session::statusJson()
       << ",\"bounceFramesAtCap\":" << gi.cards.bounceFramesAtCap << ",\"bounceWaitMost\":" << gi.cards.bounceWaitMost;
     const auto &calls = gi.cards.traceCalls;   // (what the GPU counted of the cards' charge)
     o << ",\"callFrames\":" << calls.frames << ",\"callFramesOver\":" << calls.over << ",\"callsMost\":" << calls.callsMost
-      << ",\"lampCalls\":" << calls.lampCalls << ",\"openCalls\":" << calls.openCalls << ",\"openTexels\":" << calls.openTexels << "}";
+      << ",\"lampCalls\":" << calls.lampCalls << ",\"openCalls\":" << calls.openCalls << ",\"openTexels\":" << calls.openTexels
+      << ",\"callsLast\":" << calls.calls << ",\"openTexelsLast\":" << calls.openTexelsLast << "}";
     // ...and THE CASCADES' SCROLL WORK (PHOTON-7 stage 2, the work law's door; cumulative since the chain was built):
     // the commits, the voxels their delta injections lit in the slabs and outside them (read back a few frames late:
     // `counted` injections), the slabs' cells, the cells the commits computed the direct over, the voxels every delta

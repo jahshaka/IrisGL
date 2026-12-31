@@ -79,7 +79,7 @@ int main() {
     // charge
     CHECK(directCharge(1000, 3, 2, 8) == 131000u && directCharge(1000, 3, 2, 6) == 75000u && directCharge(1000, 3, 2, 4) == 35000u &&
               bounceCharge(1000) == 4000u, "charge: 1000 texels, 3 lamps, 2 area lights: 131000 / 75000 / 35000; a visit 4000");
-    CHECK(directCharge(1000, 3, 0, 8, true) == 27000u, "charge: the open fraction's 8 sub-points of 3 traces with it: 27000");
+    CHECK(directCharge(1000, 3, 0, 8, true) == 11000u && kOpenCalls + kOpenExcess == 24u, "charge: the open fraction's 8 calls with it: 11000; 24 at the dearest");
 
     // budget
     const uint64_t T = 1000u;
@@ -108,13 +108,13 @@ int main() {
         for (uint32_t i = 0; i < 40u; ++i) lamps.push_back(card(100u + i, Work::Direct, 1, 1.0f, 350u));
         const uint64_t spent = schedule(lamps, directBudget(wide, true), 8).charge;
         for (Card &c : starved) ++c.age;
-        const Frame f = schedule(starved, visitBudget(wide, spent), 8, spent);
+        const Frame f = schedule(starved, visitBudget(wide, spent, wide), 8, spent);
         bounded = bounded && spent == 8400u && spent + f.charge <= wide;
         for (const Card &c : f.served) starved[c.index].age = 0u;
     }
     CHECK(bounded && std::all_of(starved.begin(), starved.end(), [](const Card &c) { return c.age < 8u; }),
           "floor: beside endless direct work every card is visited within 8 frames, every frame in budget");
-    CHECK(directBudget(wide, false) == wide && visitBudget(wide, 5u * wide) == 5u * wide + wide / 8u,
+    CHECK(directBudget(wide, false) == wide && visitBudget(wide, 5u * wide, wide) == 5u * wide + wide / 8u,
           "floor: none kept with no visit owed; whole beside a direct card over the budget");
 
     // turn
@@ -124,7 +124,7 @@ int main() {
     uint32_t waited = 0u;
     for (unsigned frame = 0; frame < 2000u; ++frame) {
         for (Card &c : turns) ++c.age;
-        for (const Card &c : schedule(turns, visitBudget(wide, 8400u), 8, 8400u).served) turns[c.index].age = 0u;
+        for (const Card &c : schedule(turns, visitBudget(wide, 8400u, wide), 8, 8400u).served) turns[c.index].age = 0u;
         for (const Card &c : turns) waited = std::max(waited, c.age);
     }
     CHECK(round == 20u && waited < round, "turn: the longest wait for a visit %u frames, under the packed round's %u", waited, round);

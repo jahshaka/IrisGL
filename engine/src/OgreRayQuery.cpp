@@ -50,6 +50,7 @@
 // share VkDescriptorPools.h). The public headers stay Vulkan-free (RayQueryStatus is plain data). There is no
 // build without it: the configure refuses a platform where the ray tier cannot build (irisgl/engine/CMakeLists.txt,
 // NO-RAY-CUT-1 ruling b; the Mac until Mac prep: SPECS/research/MOLTENVK_RAY_QUERY_2026-09-14.md).
+#include "photon/cards/CardSchedule.h"
 #include "AtomPass.h"
 #include "CompileNote.h"
 #include <thread>
@@ -289,6 +290,7 @@ constexpr unsigned kMaxReflectCascades = kGatherMaxCascades;
 /// command buffer that has not retired may not be rewritten, and this set is
 /// rewritten every frame (every input can be recreated behind our back).
 constexpr unsigned kReflectRing = 3u;
+static_assert(kReflectRing == cards::kCountRing, "a card job's count lands at the schedule's lag");
 /// THE FRAMES THE PIN KEEPS IN FLIGHT: its dynamic-buffer multiplier (the depth it retires its own resources on); the
 /// tier's retire logic reads it (RayQueryTier::framesInFlight) and the one predicate asks that it fit the rings above
 /// (OgreEngine::deviceRayQuery, RayFact::FramesInFlight).

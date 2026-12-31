@@ -272,11 +272,11 @@ struct CardCacheStatus {
     /// largest one card's (a frame may exceed the budget by one card alone).
     unsigned long long traceBudget = 0ull, traceCharge = 0ull, traceChargeMax = 0ull, traceCardMax = 0ull;
     /// ...and WHAT THE GPU COUNTED of it, a few frames late: the frames whose every job's count was read, those of them that
-    /// started more trace calls than their charge; the newest one's calls and charge, the most calls of any; added up, the
-    /// lamps' calls, the open fraction's and the texels it was judged at.
+    /// started more than the budget and the open fraction's dearest texels allow; the newest one's calls, charge and texels judged
+    /// open (`openTexelsLast`), the most calls of any; added up, the lamps' calls, the open fraction's and its texels.
     struct CallCounts {
         unsigned long long frames = 0ull, over = 0ull, calls = 0ull, charge = 0ull, callsMost = 0ull,
-                           lampCalls = 0ull, openCalls = 0ull, openTexels = 0ull;
+                           lampCalls = 0ull, openCalls = 0ull, openTexels = 0ull, openTexelsLast = 0ull;
     } traceCalls;
     unsigned long long gatherWaits = 0ull;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an

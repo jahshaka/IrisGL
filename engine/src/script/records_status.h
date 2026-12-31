@@ -46,7 +46,7 @@ JAH_RECORD_COUNT(GatherRestRecord, 10);
 JAH_RECORD_COUNT(GatherRay, 11);
 JAH_RECORD_COUNT(CardCacheStatus, 116);
 JAH_RECORD_COUNT(CardCacheStatus::BounceCounts, 11);
-JAH_RECORD_COUNT(CardCacheStatus::CallCounts, 8);
+JAH_RECORD_COUNT(CardCacheStatus::CallCounts, 9);
 JAH_RECORD_COUNT(CardCacheStatus::GatherCounts, 13);
 JAH_RECORD_COUNT(CardCacheStatus::Refused, 4);
 JAH_RECORD_COUNT(CardCacheStatus::WorkRoot, 2);

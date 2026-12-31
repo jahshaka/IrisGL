@@ -2,6 +2,7 @@
 // command line (gi.card_follow_bound, gi.bounce_not_starved, gi.fast_update, the reference rows). No row holds a figure of its own.
 //   card_follow settled <reflectance>                                    the visits that leave at most 1 / 255 of the bounce stale
 //   card_follow round <cards> <largest card's texels> <budget>           the frames of a round of visits at the floor
+//   card_follow lag                                                      a count's lag in frames, the dearest texel's calls past the charge
 //   card_follow shares <reflectance> <direct work> <bounce work> <budget> <screen cap> <frames>   a step's share shown, a line a frame
 #include "photon/cards/CardSchedule.h"
 
@@ -22,6 +23,10 @@ int main(int argc, char **argv) {
         const unsigned n = packedRound(std::strtoull(argv[2], nullptr, 10), std::strtoull(argv[3], nullptr, 10), std::strtoull(argv[4], nullptr, 10));
         std::printf("%u\n", n);
         return n ? 0 : 1;
+    }
+    if (verb == "lag" && argc == 2) {
+        std::printf("%u %u\n", kCountLag, kOpenExcess);
+        return 0;
     }
     if (verb == "shares" && argc == 8) {
         const auto whole = [&](int k) { return std::strtoull(argv[k], nullptr, 10); };
