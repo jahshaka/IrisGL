@@ -89,6 +89,7 @@ ivec2 photonFarWrap( ivec2 q )
 const float kFarPlaneError = 0.002;
 /// THE READ at P, on a surface of plane normal G and shading normal N: the mean radiance arriving about N (E / pi), the sky's share in w.
 /// `from` is P lifted off its surface. A level gives its eight probes about P by the trilinear weight times the probe's fade-in;
+/// ONE BEHIND P's OWN PLANE NEVER ANSWERS: its way to P ends at P's back, on a pane too, which its rays crossed and stored no plane of.
 /// ONE ANSWERS ONLY IF `from` IS NOT BEHIND THE PLANE of the surface it met in that direction (a direction not yet sent, or one that
 /// met a surface's back, answers no point). A POINT BEFORE THAT PLANE is not on what the direction met, whose rays may all have passed
 /// beside what stands between: then the eight directions beside it are asked too, and one refusal is enough. What a level does not
@@ -142,7 +143,7 @@ vec4 photonFarReadOf( vec3 P, vec3 from, vec3 G, vec3 N, const bool radiance, ou
 				const vec3 x = to + G * ( kFarPlaneError * d );
 				const float before = dot( photonOctDir( plane.xy ), x ) + plane.z;
 				const bool stands = dot( photonOctDir( plane.xy ), to - ( from - P ) ) + plane.z > kFarPlaneError * d;
-				bool sees = plane.w > 0.5 && !( before < 0.0 );
+				bool sees = plane.w > 0.5 && !( before < 0.0 ) && !( dot( G, to - ( from - P ) ) > kFarPlaneError * d );
 				sees = sees && !( shut && stands );
 				for( int b = 0; b < 9 && sees && stands; ++b )
 				{

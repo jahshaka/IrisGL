@@ -46,6 +46,7 @@ take photon-room.floor.eyes photon-room 32 "indirect_d"
 take photon-court photon-court 32 "indirect_d"
 take photon-area photon-area 32 "indirect_d"
 take photon-area.under photon-area 32 "indirect_d"
+take photon-pane photon-pane 32 "indirect_d"
 take flat-mirror flat-mirror 1024 "indirect_s"
 echo "reference_takes: $([ $rc -eq 0 ] && echo PASSED || echo 'FAILED (1)')"
 exit $rc

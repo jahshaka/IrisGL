@@ -70,6 +70,11 @@ endforeach()
 #                              2.27 % against 2.35
 #   indirect_d_underside       the plate's underside alone, seen at 4 to 5 degrees: its light falls 4 to 1 across a probe's cell
 #   indirect_d_underside_near  that underside at the product's pixel density: BIAS, most of it the widened lobe
+# photon-pane.indirect_d.blend (LIGHT ON GLASS; the left eye): a Blend pane of coverage 0.5 before a black recess, on the pane alone
+# (region: 1.05 m either side of its middle). The term is laid over the black behind it by the coverage, as the referee's path
+# passes it by a chance. A PRINT until its bias is inside its bar (-3.4 % against 1.07; structure 1.01 % against 1): the far cache's
+# irradiance map is read between its 6 x 6 directions, and about +z the four beside it stand 27 degrees off it, 2.2 % of the bias in
+# this room (a CPU sum over the room); then it gates (red once: far.off, the pane's far light left out).
 # photon-court.indirect_d (the open court: the sky, a cut-out canopy): a print, its uncarded hits too (the canopies' leaves have no
 # card by nature), until a hit with no card is shaded.
 if(TARGET jahlab)
@@ -86,12 +91,15 @@ if(TARGET jahlab)
   set(_frames_photon-court 686)
   set(_frames_photon-area 898)
   set(_frames_photon-area.indirect_d_underside_near 1281)
-  foreach(_env photon-room flat-mirror photon-court photon-area)
+  set(_frames_photon-pane 2060)
+  foreach(_env photon-room flat-mirror photon-court photon-area photon-pane)
     set(_terms whole indirect_d indirect_s)
     if(_env MATCHES "photon-(court|area)")
       set(_terms indirect_d)
     endif()
-    if(_env STREQUAL photon-area)
+    if(_env STREQUAL photon-pane)
+      set(_terms indirect_d.blend)
+    elseif(_env STREQUAL photon-area)
       list(APPEND _terms indirect_d_underside indirect_d_underside_near)
     elseif(_env STREQUAL photon-room)
       list(APPEND _terms indirect_d_edges indirect_d_corner indirect_d_floor indirect_d_uncarded)
@@ -117,6 +125,8 @@ if(TARGET jahlab)
         set(_region region 8,80,248,136)
       elseif(_env STREQUAL photon-area)
         set(_region region 0,16,256,256)
+      elseif(_env STREQUAL photon-pane)
+        set(_region region 56,56,200,200)
       endif()
       string(REGEX REPLACE "indirect_d.*" indirect_d _picture ${_term})
       set(_row reference.photon.${_env}.${_term})
@@ -129,6 +139,8 @@ if(TARGET jahlab)
       if(_env STREQUAL photon-room AND _term MATCHES "^indirect_d(_edges)?$")
         set(_mode)
         set(_labels reference)
+      elseif(_env STREQUAL photon-pane)
+        set(_labels measure reference)
       elseif(_term STREQUAL indirect_d_uncarded)
         set(_mode refuse measure uncarded)
       elseif(_env STREQUAL photon-court)

@@ -38,6 +38,11 @@
 // passthrough shape renders into the window, and no term target or composite exists there) the term replaces the
 // picture's colour.
 //
+// A BLENDED FRAGMENT WRITES ITS TERM TOO (the pass after the opaque one): its alpha is the picture's own, so the surface's blend lays
+// it over the term behind as it lays its light over the light behind, coverage a: ( 1 - a ) x the term behind + a x its own. One that
+// multiplies what stands behind (Modulate) multiplies the term by the picture's colour. Its rays' records keep their
+// weight (the picture underneath takes their light; the term does not).
+//
 // SPELLED OUT, NO DIRECTIVE MARK IN ANY COMMENT: the Hlms parser reads them there.
 @property( jah_photon_view && jah_photon_term && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass && !hlms_render_depth_only && !atom_hit_mode )
 @piece( custom_ps_output_types )
@@ -46,6 +51,12 @@
 @end
 @property( jah_photon_view && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass && !hlms_render_depth_only && !atom_hit_mode )
 @piece( custom_ps_posExecution )
+	@property( jah_glass_escape )
+	{
+		const float3 jahEscEyeT = float3( 1.0, 1.0, 1.0 );
+		@insertpiece( JahGlassEscapeWeight )
+	}
+	@end
 	{
 		// A SCOPE OF ITS OWN: BRDF_EnvMap declares its locals, and the body above
 		// already declared them once in main's scope.
@@ -64,10 +75,19 @@
 		@end
 		// The template's own output rule (Ogre-Next 4.0 always writes linear).
 		@property( jah_photon_term )
-			@property( !hw_gamma_write )
-				outPhotonTerm = midf4( sqrt( finalColour ), 1.0 );
+			@property( hlms_alphablend && !jah_blend_no_escape )
+				const midf jahTermAlpha = outPs_colour0.w;
 			@else
-				outPhotonTerm = midf4( finalColour, 1.0 );
+				const midf jahTermAlpha = midf_c( 1.0 );
+			@end
+			@property( jah_blend_no_escape )
+				outPhotonTerm = midf4( outPs_colour0.xyz, jahTermAlpha );
+			@else
+				@property( !hw_gamma_write )
+					outPhotonTerm = midf4( sqrt( finalColour ), jahTermAlpha );
+				@else
+					outPhotonTerm = midf4( finalColour, jahTermAlpha );
+				@end
 			@end
 		@else
 			// THE PASSTHROUGH SHAPE ONLY (the final read's M4): a view with NO post chain has no term target and no

@@ -38,7 +38,7 @@ void refuseMaterial(ReferenceTables &t, const ReferenceMaterialIn &m, size_t i)
     switch (p.alphaMode) {
     case PbrAlphaMode::Opaque:     break;
     case PbrAlphaMode::Cutout:     break;   // read: the kernel's own candidate test (rq_reference.comp refSolid)
-    case PbrAlphaMode::Blend:      refuse(t, ReferenceRefusal::AlphaBlend, i); break;
+    case PbrAlphaMode::Blend:      break;   // read: a chance at the candidate, its coverage (refSolid)
     case PbrAlphaMode::Glass:      refuse(t, ReferenceRefusal::AlphaGlass, i); break;
     case PbrAlphaMode::Additive:   refuse(t, ReferenceRefusal::AlphaAdditive, i); break;
     case PbrAlphaMode::Modulate:   refuse(t, ReferenceRefusal::AlphaModulate, i); break;
@@ -80,7 +80,7 @@ ReferenceMaterialRow materialRow(ReferenceTables &t, const ReferenceMaterialIn &
     r.specular[0] = p.specularColour.r; r.specular[1] = p.specularColour.g; r.specular[2] = p.specularColour.b;
     r.normalMapWeight = p.normalMapWeight;
     r.emissive[0] = p.emissive.r; r.emissive[1] = p.emissive.g; r.emissive[2] = p.emissive.b;
-    r.alphaCutoff = p.alphaCutoff;
+    r.alphaCutoff = p.alphaMode == PbrAlphaMode::Blend ? p.alpha : p.alphaCutoff;
     // THE UV TRANSFORM exactly as applyPbr resolves it for the datablock's user values (double, then float).
     const double kPi = 3.14159265358979323846;
     const double th = double(p.uvRotation) * kPi / 180.0;
@@ -95,7 +95,8 @@ ReferenceMaterialRow materialRow(ReferenceTables &t, const ReferenceMaterialIn &
     r.textures = tex[0] | (tex[1] << 8) | (tex[2] << 16) | (tex[3] << 24);
     uint32_t address = 0;
     for (size_t k = 0; k < 5; ++k) address |= (uint32_t(p.address[size_t(kBaseSlots[k])]) & 3u) << (2 * k);
-    r.bits = tex[4] | (p.alphaMode == PbrAlphaMode::Cutout ? 1u << 8 : 0u) | (fresnel ? 1u << 9 : 0u) |
+    r.bits = tex[4] | (p.alphaMode == PbrAlphaMode::Cutout ? 1u << 8 : 0u) |
+             (p.alphaMode == PbrAlphaMode::Blend ? 1u << 11 : 0u) | (fresnel ? 1u << 9 : 0u) |
              (fresnel && p.separateFresnel ? 1u << 10 : 0u) | (address << 16);
     return r;
 }

@@ -128,7 +128,7 @@ struct ReferenceMaterialRow {
     float uvCos = 1.0f; float uvSin = 0.0f;       ///< R = (cos, -sin; sin, cos)
     /// albedo | emissive << 8 | roughness << 16 | metalness << 24: each a binding index, kReferenceNoTexture = none
     uint32_t textures = 0xFFFFFFFFu;
-    /// normal | alpha mode (0 opaque, 1 cutout) << 8 | SpecularAsFresnel << 9 | its separate F0 (a metalness map then
+    /// normal | cut-out << 8 | Blend << 11 (alphaCutoff then holds its alpha) | SpecularAsFresnel << 9 | its separate F0 (a metalness map then
     /// scales F0's three channels, else its red alone) << 10 | address modes << 16 (two bits each, PbrParams::AddressMode,
     /// in the order albedo, emissive, roughness, metalness, normal)
     uint32_t bits = kReferenceNoTexture;

@@ -18,7 +18,7 @@ namespace jahshaka { namespace engine {
 /// last five are the TRACE's EVENTS, counted by the kernel only where a path MEETS one (a sealed scene is exact under any
 /// sky drawn outside it); InsideLamp: a vertex inside a point or spot lamp's sphere (its source radius).
 enum class ReferenceRefusal : uint8_t {
-    AlphaBlend, AlphaGlass, AlphaAdditive, AlphaModulate, AlphaRefractive,
+    AlphaGlass, AlphaAdditive, AlphaModulate, AlphaRefractive,
     ClearCoat, DetailLayer, UvVelocity, SpecularWorkflow, Unlit, Distortion, CustomPiece,
     NormalMapWithoutTangents, ReflectionCubemap, EmissiveAsLightmap, ReceiveShadowsOff, ObjectCastsNoShadow,
     DrawnNotTraced, CutoutTracedOpaque, TooManyTextures,
@@ -31,7 +31,6 @@ enum class ReferenceRefusal : uint8_t {
 inline const char *referenceRefusalName(ReferenceRefusal r)
 {
     switch (r) {
-    case ReferenceRefusal::AlphaBlend:               return "alpha mode Blend";
     case ReferenceRefusal::AlphaGlass:               return "alpha mode Glass";
     case ReferenceRefusal::AlphaAdditive:            return "alpha mode Additive";
     case ReferenceRefusal::AlphaModulate:            return "alpha mode Modulate";

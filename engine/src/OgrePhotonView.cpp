@@ -171,7 +171,9 @@ public:
         const auto *def = static_cast<const Ogre::CompositorPassSceneDef *>(pass->getDefinition());
         const bool opaqueDecode = def->mIdentifier == kScreenDecodePassIdentifier &&
                                   def->mPrePassMode != Ogre::PrePassCreate;
-        if (def->mIdentifier != planar::kPlanarUpdatePassIdentifier && !opaqueDecode) return;
+        // ...and the blended pass, which writes its term over theirs (a view with a post chain: ChainDesc::photonTerm)
+        const bool blended = def->mIdentifier == kBlendedPassIdentifier && mView && mView->chainPhotonTerm();
+        if (def->mIdentifier != planar::kPlanarUpdatePassIdentifier && !opaqueDecode && !blended) return;
         OgreScene *scene = mView ? mView->ogreScene() : nullptr;
         if (!scene || !scene->sceneManager()) return;
         mArmed = scene->sceneManager();

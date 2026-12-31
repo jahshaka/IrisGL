@@ -245,7 +245,6 @@ int main()
 
         struct Mat { const char *what; ReferenceRefusal r; void (*set)(ReferenceMaterialIn &); };
         const Mat mats[] = {
-            {"Blend", ReferenceRefusal::AlphaBlend, [](ReferenceMaterialIn &m) { m.params.alphaMode = PbrAlphaMode::Blend; }},
             {"Glass", ReferenceRefusal::AlphaGlass, [](ReferenceMaterialIn &m) { m.params.alphaMode = PbrAlphaMode::Glass; }},
             {"Additive", ReferenceRefusal::AlphaAdditive,
              [](ReferenceMaterialIn &m) { m.params.alphaMode = PbrAlphaMode::Additive; }},

@@ -252,7 +252,6 @@ constexpr const char *kSceneRtv = "jahSceneRtv";
 /// term's (the blended pass: its fragments write jahRt0 only, so they never leave an undefined value in the term).
 constexpr const char *kPhotonTerm       = "jahPhotonTerm";
 constexpr const char *kPhotonShown      = "jahPhotonShown";
-constexpr const char *kSceneRtvNoTerm   = "jahSceneRtv/noTerm";
 /// THE VISIBILITY BUFFER (ATOM S3-DRAW, ChainDesc::atomDraw): the id image the id
 /// pass writes (R32G32_UINT, AtomId's two words), the RTV it renders through (the
 /// id image + the scene's named depth, which the prepass and the opaque pass then
@@ -2442,13 +2441,8 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         rtv->stencilAttachment.textureName = kDepth;
         rtv->preferDepthTexture = true;
         // THE PHOTON VIEW'S TERM (ChainDesc::photonTerm): the LAST colour attachment - the shaders' output after their
-        // own (the term piece's `rtv_target` counter, JahPhotonView_piece_ps.any) - and the same view without it.
+        // own (the term piece's `rtv_target` counter, JahPhotonView_piece_ps.any).
         if (desc.photonTerm) {
-            Ogre::RenderTargetViewDef *plain = n->addRenderTextureView(kSceneRtvNoTerm);
-            plain->colourAttachments = rtv->colourAttachments;
-            plain->depthAttachment = rtv->depthAttachment;
-            plain->stencilAttachment = rtv->stencilAttachment;
-            plain->preferDepthTexture = true;
             Ogre::RenderTargetViewEntry term;
             term.textureName = kPhotonTerm;
             rtv->colourAttachments.push_back(term);
@@ -2677,8 +2671,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             desc.atomDraw ? addAtomDecodePass(n, sceneTarget, !prepass, false, "Jahshaka atom decode") : nullptr;
         if (decode && screenGi) decode->mJahReadsGi = false;   // L4 (above; PhotonPassBinding::passReadsGi)
         Ogre::CompositorTargetDef *t = n->addTargetPass(sceneTarget);
-        // (the blended pass shares the target unless the term view parts them: ChainDesc::photonTerm, below)
-        t->setNumPasses(screenGi && !desc.photonTerm ? 2 : 1);
+        t->setNumPasses(screenGi ? 2 : 1);
         auto *p = static_cast<Ogre::CompositorPassSceneDef *>(t->addPass(Ogre::PASS_SCENE));
         if (screenGi) p->mJahReadsGi = false;   // L4 (above; PhotonPassBinding::passReadsGi)
         p->mShadowNode = desc.shadows ? Ogre::IdString(OgreView::kShadowNodeName) : Ogre::IdString();
@@ -2770,20 +2763,15 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             // none), the shadow node reused. It is not a PrePassUse pass, so the ray tier's pass-scoped screen
             // products are already withdrawn (ReflectPassListener::passPosExecute after the opaque pass) and none
             // of the prepass's properties reach its shaders.
-            // (ON THE SCENE RTV WITHOUT THE PHOTON VIEW'S TERM while a term view is on, ChainDesc::photonTerm: the
-            // term is the OPAQUE surfaces', and a blended fragment's shader writes no term output - on the term
-            // attachment its value would be undefined)
-            Ogre::CompositorTargetDef *bt = t;
-            if (desc.photonTerm) {
-                bt = n->addTargetPass(kSceneRtvNoTerm);
-                bt->setNumPasses(1);
-            }
-            auto *b = static_cast<Ogre::CompositorPassSceneDef *>(bt->addPass(Ogre::PASS_SCENE));
+            // (with a term view on it writes the term too, blended over the opaque surfaces' by the fragment's own blend:
+            // JahPhotonView_piece_ps.any; a draw that declares no term output leaves it as it was, as above)
+            auto *b = static_cast<Ogre::CompositorPassSceneDef *>(t->addPass(Ogre::PASS_SCENE));
             b->mShadowNode = p->mShadowNode;
             b->mShadowNodeRecalculation = Ogre::SHADOW_NODE_REUSE;
             b->setAllLoadActions(Ogre::LoadAction::Load);
             if (desc.letterbox) inset(handlesOut, b);
             b->mStoreActionColour[0] = Ogre::StoreAction::Store;
+            if (desc.photonTerm) b->mStoreActionColour[1] = Ogre::StoreAction::Store;   // (a gather chain has a prepass)
             b->mStoreActionDepth = p->mStoreActionDepth;
             b->mStoreActionStencil = Ogre::StoreAction::DontCare;
             b->mReadOnlyDepth = true;
@@ -3025,7 +3013,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     sceneResult = desc.composedTexture();   // (the last linear stage: the picture the composed stop reads, by the one rule)
 
     // THE PHOTON VIEW'S TERM SHOWN (ChainDesc::photonTerm): ONE quad (Jahshaka/PhotonTerm) reads the scene result and the
-    // opaque surfaces' term and writes the term where a term shader wrote it (straight alpha: 1 written, 0 the
+    // surfaces' term and writes the term where a term shader wrote it (its alpha over 0: 0 is the
     // transparent clear), the scene result elsewhere, into a picture of its own - jahRt0 and every texture the screen
     // trace and the composed stop read keep the scene's light. Everything after (the exposure, bloom, the tonemap, the
     // radiance readback) takes the shown picture. In front of the exposure, after the AO apply: the term is not darkened

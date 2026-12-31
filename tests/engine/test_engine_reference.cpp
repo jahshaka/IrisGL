@@ -83,6 +83,10 @@
 //                1.0 (albedo 0). C Back-culled: the camera passes C's back, and every bounce from S's top meets C's
 //                inside - L = 0 exactly. The control, C TwoSided: S's top sees C's emitting inside over its whole
 //                hemisphere, L = rho x 1.0 = 0.5.
+//   blend      - A BLEND PANE IS A WEIGHT: a pane of coverage a = 0.3 over the picture, black, emitting 0.25, before a floor that emits
+//                1: L = (1 - a) x 1 + a x 0.25 = 0.775. And with neither emitting, the floor (rho 0.5) under a vertical light of
+//                irradiance 2 on the pane: the camera's ray and the light's each pass 1 - a, L = (1 - a)^2 x rho x 2 = 0.49 (one draw
+//                for both would read 0.7).
 //   sky        - THE SKY (ruling (5); S0 a4 (4)): (i) the furnace SEALED under a drawn atmosphere sky is ACCEPTED, 0.5,
 //                no escape; (ii) a Lambert plane (rho 0.5) under a CONSTANT sky of radiance 0.8 (a uniform ambient,
 //                sh[0..2]) is read: L = rho x 0.8 = 0.4 (its top sees the sky's whole hemisphere); (iii) THE SAME PLANE
@@ -1103,6 +1107,29 @@ int main(int argc, char **argv)
         std::printf("normal_map: Nm . l %.6f (unmapped %.6f): L %.6f\n", dot(Nm, l), l.y, L);
         ReferenceAnswer a;
         if (answered(e, scene, question(kPlaneCam, 1u), a, "normal_map")) judgeConstant(a, L, "normal_map");
+    } else if (mode == "blend") {
+        const float a = 0.3f, rho = 0.5f, I = 2.0f, own = 0.25f;
+        PbrParams p = lambert(0.0f, own), f = lambert(0.0f, 1.0f);
+        p.alphaMode = PbrAlphaMode::Blend;
+        p.alpha = a;
+        const NodeId pane = slab(scene, p, Vec3{0.0f, 0.5f, 0.0f}, Vec3{6.0f, 0.1f, 6.0f});
+        const NodeId floor = slab(scene, f, Vec3{0.0f, -0.5f, 0.0f}, Vec3{20.0f, 1.0f, 20.0f});
+        const ReferenceCamera cam = pinhole(V3{0.0, 2.0, 0.0}, V3{0.0, -1.0, 0.0}, V3{0.0, 0.0, -1.0}, 60.0);
+        for (int lit = 0; lit < 2; ++lit) {
+            if (lit) {
+                p.emissive = f.emissive = Colour(0.0f, 0.0f, 0.0f);
+                f.albedo = lambert(rho, 0.0f).albedo;
+                const MeshId cube = scene->createMesh(enginetest::unitCubeMesh());
+                CHECK(scene->attachMesh(pane, cube, scene->createPbrMaterial(p)) &&
+                      scene->attachMesh(floor, cube, scene->createPbrMaterial(f)) && sunToward(scene, V3{0.0, 1.0, 0.0}, I) != 0,
+                      "blend: the lit arm (%s)", e->lastError().c_str());
+            }
+            enginetest::frames(e, 2);
+            ReferenceAnswer r;
+            const char *what = lit ? "blend_light" : "blend_over";
+            if (answered(e, scene, question(cam, 1u), r, what))
+                judgeConstant(r, lit ? (1.0 - a) * (1.0 - a) * rho * I : (1.0 - a) + a * own, what);
+        }
     } else if (mode == "cutout") {
         const float rho = 0.5f, I = 2.0f;
         planeScene(scene, rho);
@@ -1156,7 +1183,7 @@ int main(int argc, char **argv)
         }
     } else {
         std::printf("usage: test_engine_reference furnace|seeds|streams|lamp_plane|lamp_small|mirror|cull|back_face|sky|lamp_mis|"
-                    "rect_mis|rect_plane|texture|normal_map|cutout\n");
+                    "rect_mis|rect_plane|texture|normal_map|cutout|blend\n");
         return 2;
     }
     const std::string name = "engine.reference_" + mode;

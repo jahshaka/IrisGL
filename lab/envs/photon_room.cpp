@@ -133,6 +133,37 @@ Built buildSealed(unsigned seed, bool bake)
     return b.finish();
 }
 
+// ---- photon-pane (PHOTON P3: light on glass) -------------------------------------------------------------------------
+//
+// photon-room with ONE Blend pane (coverage 1/2, matte, the picked colour 0.5; 2.4 x 2.4 m) closing a black recess on the -Z wall: a black
+// panel 0.5 m behind it and four black sides, so nothing but black stands behind the pane and nothing reaches it through the pane. THE LAW,
+// at any pixel of the pane: (1 - a) x 0 + a x the pane's own light. The lit room is behind the camera.
+constexpr float kPaneAlpha = 0.5f;
+Built buildPane(unsigned seed, bool bake)
+{
+    Builder b("photon-pane", seed, bake);
+    const iris::MeshPtr unit = unitBox(b);
+    roomShell(b, unit, b.material(kRho, kRho, kRho, 1.0f));
+    using V = iris::Vec3;
+    const auto black = b.material(0.0f, 0.0f, 0.0f, 1.0f);
+    const float w = 1.2f, y0 = 1.2f, y1 = 3.6f, t = 0.1f, front = -3.5f;
+    fixedBox(b, unit, "recess-back", V(-w - t, y0 - t, -4.0f), V(w + t, y1 + t, -3.98f), black);
+    fixedBox(b, unit, "recess-left", V(-w - t, y0 - t, -3.98f), V(-w, y1 + t, front), black);
+    fixedBox(b, unit, "recess-right", V(w, y0 - t, -3.98f), V(w + t, y1 + t, front), black);
+    fixedBox(b, unit, "recess-below", V(-w, y0 - t, -3.98f), V(w, y0, front), black);
+    fixedBox(b, unit, "recess-above", V(-w, y1, -3.98f), V(w, y1 + t, front), black);
+    const auto pane = b.material(kRho, kRho, kRho, 1.0f);
+    pane->setAlphaMode(2);   // Translucent: Blend
+    pane->setAlpha(kPaneAlpha);
+    fixedBox(b, unit, "pane", V(-w, y0, front - 0.04f), V(w, y1, front), pane);
+    return b.finish();
+}
+void stopPane(double, iris::Vec3 &eye, iris::Vec3 &target)
+{
+    eye = iris::Vec3(0.0f, 2.4f, 1.0f);
+    target = iris::Vec3(0.0f, 2.4f, -3.5f);
+}
+
 // ---- photon-ramp (PHOTON-2 stage 1 fix round: F4's ramp, F2's highlights) -------------------------------------------
 //
 // photon-room's sealed shell with THE ROUGHNESS RAMP — sixteen metal floor strips, 0.25 m apart side by side across
@@ -419,6 +450,17 @@ std::string describeSealed()
            "only: every probe sees >= 2 faces, all kept.";
 }
 
+std::string describePane()
+{
+    return "photon-pane: photon-room with one matte Blend pane (coverage 0.5) closing a black recess on the far wall - light on "
+           "glass (PHOTON P3): a pixel of the pane holds the coverage times the pane's own light. Predicts THE LAW: half of an "
+           "opaque pane's.";
+}
+std::vector<Prediction> expectPane(const Built &, const Optics &)
+{
+    return { { "paneCoverage", double(kPaneAlpha), "nothing but black stands behind the pane: a pixel is this share of its own light" } };
+}
+
 std::string describeGlass()
 {
     return "photon-glass: photon-room's sealed shell with two metal floor panes (roughness 0.1 and 0.3), four matte "
@@ -457,6 +499,7 @@ std::string describeRoom()
 Env photonRoom() { return Env{ "photon-room", describeRoom, buildRoom, stopRoom, expectRoom, 500.0f, false }; }
 Env photonGlass() { return Env{ "photon-glass", describeGlass, buildGlass, stopGlass, expectGlass, 500.0f, false }; }
 Env photonSealed() { return Env{ "photon-sealed", describeSealed, buildSealed, stopGlass, expectGlass, 500.0f, false }; }
+Env photonPane() { return Env{ "photon-pane", describePane, buildPane, stopPane, expectPane, 500.0f, false }; }
 Env photonRamp() { return Env{ "photon-ramp", describeRamp, buildRamp, stopRamp, expectRamp, 500.0f, false }; }
 Env photonContact()
 {

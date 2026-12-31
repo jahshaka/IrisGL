@@ -197,7 +197,7 @@ const uint kDirectional = 0u, kSpot = 2u, kArea = 3u;   // LightType (1 = point)
 const uint kStrategyNee = 1u, kStrategyBrdf = 2u;       // reference.lampStrategy (0 = MIS)
 const uint kSkyAtmosphere = 4u;
 const uint kMaxTextures = 32u;       // ReferenceTables.h kReferenceMaxTextures; a byte past it = no map
-const uint kCutoutBit = 1u << 8u, kFresnelBit = 1u << 9u, kSeparateF0Bit = 1u << 10u;   // a material row's bits
+const uint kCutoutBit = 1u << 8u, kFresnelBit = 1u << 9u, kSeparateF0Bit = 1u << 10u, kBlendBit = 1u << 11u;   // a material row's bits
 
 // ---- THE RANDOM NUMBERS: one hash of the whole key a number (jah_ref_random.glsl: pcg4d, a bijection of the key) -----
 uint gPixel;   // the key: the pixel (camera-major), the path index, the seed
@@ -517,8 +517,15 @@ vec3 cosineDraw( vec3 N, float u1, float u2 )
 // (an alpha-tested instance's opaque submesh); a cut-out is where its alpha - its albedo map's at the candidate's uv
 // through the material's transform, level 0, or 1 with no map (applyPbr: HlmsPbs compares the background diffuse's) - is
 // not below its cutoff (CMPF_GREATER discards cutoff > alpha). A slot the tables do not hold is confirmed: the hit counts
-// it a stray.
-bool refSolid( uint slot, uint geometry, uint primitive, vec2 bary )
+// it a stray. A BLEND pane of coverage a (its alpha x its albedo map's) is solid with the chance a, one draw a ray and a
+// triangle: a camera ray reads ( 1 - a ) of what stands behind and a of the pane's own shading, a shadow ray passes 1 - a. The side its
+// cull leaves undrawn passes everything.
+// (the nearest Blend face a query met, passed or not: the pure mask reads it, seenFirst)
+float gPaneT = 1e30;
+uvec3 gPane = uvec3( 0u );
+vec2 gPaneBary = vec2( 0.0 );
+mat4x3 gPaneO2w = mat4x3( 0.0 );
+bool refSolid( uint slot, uint geometry, uint primitive, vec2 bary, bool front, float t, mat4x3 o2w )
 {
 	const uint word = slot < p.counts.y ? slotWords[slot] : kNoRow;
 	const uint row = word == kNoRow ? kNoRow : ( word & kSlotRowMask );
@@ -526,27 +533,47 @@ bool refSolid( uint slot, uint geometry, uint primitive, vec2 bary )
 		return true;
 	const vec4 r5 = materialRows[row * 6u + 5u];
 	const uint bits = floatBitsToUint( r5.w );
-	if( ( bits & kCutoutBit ) == 0u )
+	if( ( bits & ( kCutoutBit | kBlendBit ) ) == 0u )
 		return true;
-	const uint t = floatBitsToUint( r5.z ) & 0xFFu;
+	const bool blend = ( bits & kBlendBit ) != 0u;
+	const uint cull = word >> kSlotCullShift;
+	if( blend && ( ( cull == kCullBack && !front ) || ( cull == kCullFront && front ) ) )
+		return false;
+	const uint map = floatBitsToUint( r5.z ) & 0xFFu;
 	float alpha = 1.0;
-	if( t < kMaxTextures )
+	if( map < kMaxTextures )
 	{
 		GeometryRow g;
 		uvec3 idx;
 		if( !hitRow( slot, geometry, primitive, g, idx ) )
 			return true;   // no geometry row: the hit counts it a stray
-		alpha = refMap( t, ( bits >> 16u ) & 3u, refUv( uvAt( g, idx, bary ), materialRows[row * 6u + 4u], r5 ) ).a;
+		alpha = refMap( map, ( bits >> 16u ) & 3u, refUv( uvAt( g, idx, bary ), materialRows[row * 6u + 4u], r5 ) ).a;
 	}
-	return !( materialRows[row * 6u + 3u].w > alpha );
+	const float held = materialRows[row * 6u + 3u].w;   // a cut-out's cutoff, a Blend's alpha
+	if( !blend )
+		return !( held > alpha );
+	if( t < gPaneT )
+	{
+		gPaneT = t;
+		gPane = uvec3( slot, geometry, primitive );
+		gPaneBary = bary;
+		gPaneO2w = o2w;
+	}
+	// (keyed on the triangle, never on the order the traversal met it in; the top bit keeps the key off every rnd()'s)
+	const uint h = jahRefHash( gPixel ^ ( slot * 0x9E3779B1u ), gPath, gDim | 0x80000000u, gSeed ^ ( ( primitive + 1u ) * 0x85EBCA6Bu ) );
+	return float( h >> 8u ) * ( 1.0 / 16777216.0 ) < held * alpha;
 }
 // THE REFERENCE's LOOP: the engine's one bounded loop (its trips counted, its query terminated and `cut` raised at the
 // bound), each candidate confirmed by refSolid alone.
+// (a query takes a dimension: a pane two rays of one path cross is drawn twice)
 #define JAH_REF_PROCEED( q, cut )                                                                                       \
+	++gDim;                                                                                                             \
+	gPaneT = 1e30;                                                                                                      \
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                                        \
 		if( jahRqType( q, false ) == JAH_RQ_CANDIDATE_TRIANGLE &&                                                          \
 			refSolid( uint( jahRqCustomIndex( q, false ) ), uint( jahRqGeometry( q, false ) ),                          \
-					  uint( jahRqPrimitive( q, false ) ), jahRqBary( q, false ) ) )                                     \
+					  uint( jahRqPrimitive( q, false ) ), jahRqBary( q, false ), jahRqFrontFace( q, false ),            \
+					  jahRqT( q, false ), jahRqObjectToWorld( q, false ) ) )                                            \
 			jahRqConfirm( q );                                                                                          \
 	JAH_RQ_LOOP_END_
 // every near copy: the authored triangles, each object once (Mesh.h kRayMaskNear). A cut ray answers occluded AND is
@@ -656,6 +683,28 @@ vec3 refSunDisc( vec3 d )
 	return p.sunColour.rgb * smoothstep( cosOuter, cosInner, dot( d, p.sunDisc.xyz ) );
 }
 
+// THE SIDE SEEN: `ng` and `ns` turned to the viewer; a shading normal turned from him (a smooth mesh's silhouette) shades by the
+// triangle's
+vec3 seenNormal( inout vec3 ng, inout vec3 ns, vec3 V )
+{
+	if( dot( ng, V ) < 0.0 )
+		ng = -ng;
+	if( dot( ns, ng ) < 0.0 )
+		ns = -ns;
+	return dot( ns, V ) > 0.0 ? ns : ng;
+}
+// THE PURE MASK, one surface of a pixel: true where a sample is not on the one the first sample met
+bool otherSurface( uint slot, vec3 N, inout uint firstSlot, inout vec3 firstN )
+{
+	const bool first = firstSlot == kNoRow;
+	if( first )
+	{
+		firstSlot = slot;
+		firstN = N;
+	}
+	return !first && ( slot != firstSlot || dot( N, firstN ) < kPureCos );
+}
+
 void main()
 {
 	const uvec3 g = gl_GlobalInvocationID;
@@ -677,7 +726,8 @@ void main()
 
 	vec3 sEmit = vec3( 0.0 ), sDirD = vec3( 0.0 ), sDirS = vec3( 0.0 ), sIndD = vec3( 0.0 ), sIndS = vec3( 0.0 );
 	uint firstSlot = kNoRow;
-	vec3 firstN = vec3( 0.0 );
+	uint behindSlot = kNoRow;   // what the paths a pane passed met
+	vec3 firstN = vec3( 0.0 ), behindN = vec3( 0.0 );
 	bool impure = false;
 	uint cuts = 0u, nonFinite = 0u, strays = 0u, escapes = 0u, inside = 0u;
 	float hitChance = 0.0;   // THE LAMP HITS: the sum of p_B / p_L at the visible sized-lamp NEE samples (MIS only)
@@ -838,23 +888,20 @@ void main()
 			}
 			const vec3 x = o + d * jahRqT( q, true );
 			const vec3 V = -d;
-			if( dot( ng, V ) < 0.0 )
-				ng = -ng;
-			if( dot( ns, ng ) < 0.0 )
-				ns = -ns;
-			// a shading normal turned from the viewer (a smooth mesh's silhouette) shades by the triangle's; THE PURE MASK
-			// reads this, the surface's geometry (a normal map's detail is not an edge)
-			vec3 N = dot( ns, V ) > 0.0 ? ns : ng;
-			if( v == 0u )
+			// THE PURE MASK reads this, the surface's geometry (a normal map's detail is not an edge)
+			vec3 N = seenNormal( ng, ns, V );
+			if( v == 0u && gPaneT < jahRqT( q, true ) )
 			{
-				if( s == 0u )
-				{
-					firstSlot = slot;
-					firstN = N;
-				}
-				else if( slot != firstSlot || dot( N, firstN ) < kPureCos )
-					impure = true;
+				// a path a pane passed: the pane is the pixel's surface, and what stands behind it is one too
+				vec3 pg, ps;
+				vec2 puv;
+				vec4 ptg;
+				impure = !hitGeometry( gPane.x, gPane.y, gPane.z, gPaneBary, gPaneO2w, pg, ps, puv, ptg ) ||
+						 otherSurface( gPane.x, seenNormal( pg, ps, V ), firstSlot, firstN ) ||
+						 otherSurface( slot, N, behindSlot, behindN ) || impure;
 			}
+			else if( v == 0u )
+				impure = otherSurface( slot, N, firstSlot, firstN ) || impure;
 			const Surface sf = surfaceAt( row, uv );
 			// THE NORMAL MAP in the raster's frame (the header's MAPS): N the vertex normal on the side seen, T the
 			// tangent, B = cross( N, T ) x its handedness; the mapped normal turned from the viewer shades as above

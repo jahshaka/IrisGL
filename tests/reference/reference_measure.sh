@@ -21,12 +21,12 @@ case "$TERM_" in whole) TERMVIEW=off ;; indirect_d) TERMVIEW=diffuse ;; indirect
     *) echo "REFUSED: the engine has no picture of $TERM_ alone"; echo "$ROW: FAILED (1)"; exit 1 ;; esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
 # THE NEW PHOTON's TAKES (the arm photon.module, read when the scene's light is built again: gi off, on): photon-room in both eyes,
-# photon-court, photon-area.
+# photon-court, photon-pane, photon-area.
 # THE WAIT: it waits on the cards' visits since the last change - under 1 / 255 of the bounce is then stale (CardSchedule.h's
 # recursion by card_follow; 0.23: over photon-room's area-weighted reflectance 0.2153 and photon-area's 0.222; photon-court, a
 # `measure`, is open to the sky) - and on the gather's mean at its cap, never on `rest` (the old voxels').
 ARM=''; WAIT='rest 3000\n'
-case "$TAKE" in photon-room.*|photon-court|photon-area|photon-area.*)
+case "$TAKE" in photon-room.*|photon-court|photon-pane|photon-area|photon-area.*)
     N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
     VISITS=$("$FOLLOW" settled 0.23) && [ -n "$N" ] || { echo "REFUSED: no wait for the cards and the gather"; echo "$ROW: FAILED (1)"; exit 1; }
     ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
@@ -37,7 +37,9 @@ case "$TAKE" in photon-room.*|photon-court|photon-area|photon-area.*)
     BOUND=3000
     case "$TAKE" in photon-area*) CARDS=139; AFRAME=9 ;; photon-room.*) CARDS=116; AFRAME=19 ;; *) CARDS=0; AFRAME=1 ;; esac
     [ $CARDS -eq 0 ] || BOUND=$(( CARDS * VISITS * 5 / (AFRAME * 4) + 1 ))
-    WAIT="until gi.cards.bounceVisitsLeast >= $VISITS $BOUND\nuntil gi.gather.photonFramesAtCap >= $N 600\n" ;;
+    WAIT="until gi.cards.bounceVisitsLeast >= $VISITS $BOUND\nuntil gi.gather.photonFramesAtCap >= $N 600\n"
+    # (a blended pane's light is the far cache's own: its probes are waited for as the cards are)
+    [ "$TAKE" != photon-pane ] || WAIT="until gi.gather.farVisitsLeast >= $VISITS 9000\n$WAIT" ;;
 esac
 [ -z "$REFUSE" ] || { ARM="arm cards.refuse 1\n$ARM"; WAIT="until gi.gather.farVisitsLeast >= $VISITS 9000\n$WAIT"; }
 # (`hdr` before the rest: the radiance readback rebuilds the view's chain, so turned on by the comparison it would start the

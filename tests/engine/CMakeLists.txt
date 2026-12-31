@@ -1244,6 +1244,9 @@ set_tests_properties(engine.reference_mirror PROPERTIES TIMEOUT 60 LABELS "engin
 jah_gpu_row(engine.reference_cull CLASS engine FRAMES 7 COMMAND test_engine_reference cull
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.reference_cull PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_gpu_row(engine.reference_blend CLASS engine FRAMES 5 COMMAND test_engine_reference blend
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(engine.reference_blend PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_gpu_row(engine.reference_back_face CLASS engine FRAMES 5 COMMAND test_engine_reference back_face
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.reference_back_face PROPERTIES TIMEOUT 60 LABELS "engine")

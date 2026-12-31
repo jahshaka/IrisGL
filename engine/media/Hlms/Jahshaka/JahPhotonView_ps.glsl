@@ -43,11 +43,11 @@ void main()
 	ivec2 pix = clamp( ivec2( inPs.uv0 * vec2( size ) ), ivec2( 0 ), size - ivec2( 1 ) );
 	vec4 o = texelFetch( photonOverlay, jahScreenTexel( pix ), 0 );
 #if defined( PHOTON_TERM )
-	// THE OPAQUE SURFACES' TERM (ChainDesc::photonTerm): linear radiance at the scene's scale, straight alpha - 1 where a
-	// term shader wrote it, 0 the transparent clear - else the scene result at the same texel, before the tonemap: no
+	// THE SURFACES' TERM (ChainDesc::photonTerm): linear radiance at the scene's scale, its alpha over 0 where a
+	// term shader wrote it (1 an opaque surface's, a blended one's its coverage), 0 the transparent clear - else the scene result at the same texel, before the tonemap: no
 	// clamp, no blend (one pass writes the shown picture whole).
 	const vec4 scene = texelFetch( sceneResult, jahScreenTexel( pix ), 0 );
-	fragColour = o.a > 0.5 ? vec4( o.rgb, 1.0 ) : scene;
+	fragColour = o.a > 0.0 ? vec4( o.rgb, 1.0 ) : scene;
 #elif defined( PHOTON_COVERAGE )
 	// The photon scene pass' layer: covered wherever anything was drawn.
 	const bool covered = any( greaterThan( o, vec4( 0.0 ) ) );
