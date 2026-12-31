@@ -19,6 +19,11 @@
 //             light too, and no card but the block's own was captured again (the re-trace, not a re-capture, did it).
 //             CONTROL: the block covered texels of the grid in both places.
 //   open_sun  the same under a sun alone.
+//   buried    THE FRAME's BUDGET UNDER WORK THAT NEVER ENDS: fins stand deep in a closed block, a rod in it moves through them all on
+//             every frame, and a plate slides over them under the sun: each frame owes their large cards the still trace, the open
+//             fraction again (where no sub-point is open: the dearest texels) and the mover's trace, several frames' worth of T.
+//             (1) what a frame's budget charged is traced on it: no card paid for its sun trace and got none.
+//             CONTROL: cards waited for both traces on every frame of motion, and the texels were dear (over 16 calls each).
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -49,7 +54,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -72,7 +77,7 @@ struct World {
         floor = box(Vec3(0.0f, -0.2f, 0.0f), Vec3(8.0f, 0.4f, 8.0f), kGrey);
         return floor != 0;
     }
-    NodeId box(const Vec3 &at, const Vec3 &size, const Colour &albedo) { return enginetest::leakroom::addSlab(s, albedo, at, size, true); }
+    NodeId box(const Vec3 &at, const Vec3 &size, const Colour &albedo, bool carded = true) { return enginetest::leakroom::addSlab(s, albedo, at, size, carded); }
     /// The GI on, and the cards at rest: none waits, no card arrived or was relit for 30 frames, and,
     /// where the bounce is read, every mean at its cap.
     bool light(bool bounce)
@@ -319,6 +324,43 @@ void opened(World &w, bool sun)
     check(opens == 0u, "the floor's open fraction is a fresh scene's at every point");
     check(light == 0u, "...and its direct light");
 }
+
+void buried(World &w)
+{
+    if (!w.open(Vec3(0.0f, 2.6f, 3.4f), Vec3(0.0f, 1.0f, 0.0f))) return;
+    for (int k = 0; k < 9; ++k)
+        check(w.box(Vec3(0.0f, 1.0f, -1.6f + 0.4f * float(k)), Vec3(3.0f, 2.0f, 0.1f), kGrey) != 0, "a fin");
+    // (the block from under the floor's top to 0.3 m under the fins'; the fins alone have cards by the rod: the block's own would be
+    // judged beside theirs, in the open, at 8)
+    check(w.box(Vec3(0.0f, 0.85f, 0.0f), Vec3(3.6f, 1.7f, 4.2f), kGrey, false) != 0, "the block");
+    const Vec3 rodSize(0.02f, 0.02f, 3.6f), plateSize(3.6f, 0.05f, 4.2f);
+    const NodeId rod = w.box(Vec3(0.0f, 0.85f, 0.0f), rodSize, kGrey, false),
+                 plate = w.box(Vec3(0.0f, 3.2f, 0.0f), plateSize, kGrey, false);
+    w.s->setNodeMovable(plate, true);
+    check(rod && plate && w.sun(true) && w.light(false), "the rod, the plate and the sun are up, the cards at rest");
+    const CardCacheStatus was = w.s->published().gi.cards;
+    unsigned stillLeast = ~0u, moverLeast = ~0u;
+    for (int f = 0; f < 48; ++f) {   // (40 of motion; the last ones' counts land in the rest)
+        if (f < 40) {
+            const float x = f % 2 ? 0.0f : 0.01f;
+            w.s->setNodeTransform(rod, Vec3(x, 0.85f, 0.0f), Quat(), rodSize);
+            w.s->setNodeTransform(plate, Vec3(x, 3.2f, 0.0f), Quat(), plateSize);
+        }
+        w.run(1);
+        const CardCacheStatus c = w.s->published().gi.cards;
+        if (f < 4 || f >= 40) continue;
+        stillLeast = std::min(stillLeast, c.stillPending);
+        moverLeast = std::min(moverLeast, c.moverPending);
+    }
+    const CardCacheStatus now = w.s->published().gi.cards;
+    const unsigned long long texels = now.traceCalls.openTexels - was.traceCalls.openTexels, unpaid = now.paidUntraced - was.paidUntraced;
+    const double dear = double(now.traceCalls.openCalls - was.traceCalls.openCalls) / double(std::max(texels, 1ull));
+    std::printf("   %llu still traces, %llu movers' traces, %u and %u cards waiting at the least; %llu texels judged at %.2f calls each; "
+                "%llu cards charged and not traced\n", now.stillTraces - was.stillTraces, now.moverTraces - was.moverTraces, stillLeast,
+                moverLeast, texels, dear, unpaid);
+    check(stillLeast > 0u && moverLeast > 0u && dear > 16.0, "control: cards waited on every frame, the texels dear (over 16 calls each)");
+    check(unpaid == 0u, "(1) every card the budget charged a sun trace was traced on that frame");
+}
 }   // namespace
 
 int main(int argc, char **argv)
@@ -347,6 +389,7 @@ int main(int argc, char **argv)
         if (v == "object" || v == "light") casters(w, v == "object");
         else if (v == "order") order(w);
         else if (v == "ghost") ghost(w);
+        else if (v == "buried") buried(w);
         else opened(w, v == "open_sun");
         w.close();
         session.end(v, failures == before);

@@ -4057,6 +4057,12 @@ void SurfaceCache::traceSun() {
         c.stillPendingSince = mFrame;
     };
 
+    // WHAT THE FRAME's SCHEDULE CHARGED IS TRACED, before anything else asks for room (the new Photon: scheduleDirect chose by
+    // age / distance and its cards' relights are listed; steps 1b and 4 order what is left by their own waits).
+    const auto paidFor = [this](unsigned i, unsigned rays) {
+        return mDirectOnly && mCards[i].chargedAt == mFrame && (mCards[i].chargedRays & rays) != 0u;
+    };
+
     // 0. THE SUN CHANGED (turned, appeared, went, lost its shadows): every landed
     //    card's still term is stale. One count per gesture (the leading edge).
     {
@@ -4247,7 +4253,8 @@ void SurfaceCache::traceSun() {
                 std::find(still.begin(), still.end(), i) == still.end())
                 stale.push_back(i);
         const Ogre::Vector3 eye = mViewerPos;
-        std::sort(stale.begin(), stale.end(), [this, &eye](unsigned a, unsigned b) {
+        std::sort(stale.begin(), stale.end(), [&](unsigned a, unsigned b) {
+            if (paidFor(a, 1u) != paidFor(b, 1u)) return paidFor(a, 1u);
             if (mCards[a].stillPendingSince != mCards[b].stillPendingSince)
                 return mCards[a].stillPendingSince < mCards[b].stillPendingSince;
             const float da = (mCards[a].centre - eye).squaredLength();
@@ -4257,18 +4264,21 @@ void SurfaceCache::traceSun() {
         });
         unsigned spent = 0u;
         const size_t room = mRelight.size() < kMaxRelights ? kMaxRelights - mRelight.size() : 0u;
-        size_t taken = 0u;
+        size_t taken = 0u, paid = 0u;
         if (mDirectOnly)
             for (unsigned idx : mBatch) chargeDirect(idx, 5u, true);   // (charged with its capture: nothing is added)
         for (unsigned idx : stale) {
             const unsigned cost = mCards[idx].size * mCards[idx].size;
-            if (mDirectOnly ? !chargeDirect(idx, mCards[idx].tracesOpen() ? 5u : 1u) : taken && spent + cost > mLightBudget) break;
-            if (still.size() >= room) break;
+            const bool had = paidFor(idx, 1u);   // (its relight is listed; an open fraction gone stale since the charge may not fit: it waits)
+            if (mDirectOnly ? !chargeDirect(idx, mCards[idx].tracesOpen() ? 5u : 1u) && !had : taken && spent + cost > mLightBudget) break;
+            if (!had && still.size() - paid >= room) break;
+            paid += had ? 1u : 0u;
             still.push_back(idx);
             spent += cost;
             ++taken;
         }
         mStillPending = unsigned(stale.size() - taken);
+        for (size_t i = taken; i < stale.size(); ++i) mPaidUntraced += paidFor(stale[i], 1u) ? 1u : 0u;
         if (!still.empty()) {
             mStillCpu.assign(still.size() * kRelightFloats, 0.0f);
             for (size_t i = 0; i < still.size(); ++i) {
@@ -4278,7 +4288,7 @@ void SurfaceCache::traceSun() {
                 const Ogre::Vector3 cam = c.centre + c.d * (c.halfDepth + captureMargin(c.halfDepth));
                 r[0] = float(c.atlasX); r[1] = float(c.atlasY); r[2] = float(c.size); r[3] = c.sunLift;
                 r[4] = cam.x; r[5] = cam.y; r[6] = cam.z;
-                r[7] = !mDirectOnly || c.tracesOpen() ? 0.0f : 1.0f;   // (1: the open layer stands, no test ray)
+                r[7] = !mDirectOnly || paidFor(still[i], 4u) ? 0.0f : 1.0f;   // (1: the open layer stands, no test ray)
                 r[8] = c.u.x; r[9] = c.u.y; r[10] = c.u.z; r[11] = std::max(2.0f * c.halfU, 1e-4f);
                 r[12] = c.v.x; r[13] = c.v.y; r[14] = c.v.z; r[15] = std::max(2.0f * c.halfV, 1e-4f);
                 r[16] = c.d.x; r[17] = c.d.y; r[18] = c.d.z;
@@ -4301,9 +4311,11 @@ void SurfaceCache::traceSun() {
             if (mMoverHooks.trace && mMoverHooks.trace(job)) {
                 for (unsigned idx : still) {
                     CardRec &c = mCards[idx];
-                    c.stillPending = false;
-                    c.openStale = false;
-                    c.openValid = true;   // (the still trace wrote this capture's open layer)
+                    if (!mDirectOnly || paidFor(idx, 4u)) {
+                        c.openStale = false;
+                        c.openValid = true;   // (the still trace wrote this capture's open layer)
+                    }
+                    c.stillPending = c.tracesOpen();
                     ++mStillTraces;
                     ++mStillTracedLastFrame;
                     mStillTexelsLastFrame += c.size * c.size;
@@ -4476,7 +4488,8 @@ void SurfaceCache::traceSun() {
     //    within ceil(pending cards / cards the budget holds) frames (planRelights'
     //    `oldestFirst`, the same rule for the same reason).
     const Ogre::Vector3 eye = mViewerPos;
-    std::sort(trace.begin(), trace.end(), [this, &eye](unsigned a, unsigned b) {
+    std::sort(trace.begin(), trace.end(), [&](unsigned a, unsigned b) {
+        if (paidFor(a, 2u) != paidFor(b, 2u)) return paidFor(a, 2u);
         if (mCards[a].moverPendingSince != mCards[b].moverPendingSince)
             return mCards[a].moverPendingSince < mCards[b].moverPendingSince;
         const float da = (mCards[a].centre - eye).squaredLength();
@@ -4487,13 +4500,17 @@ void SurfaceCache::traceSun() {
     std::vector<unsigned> now;
     unsigned spent = 0u;
     const size_t room = mRelight.size() < kMaxRelights ? kMaxRelights - mRelight.size() : 0u;
+    size_t paid = 0u;
     for (unsigned idx : trace) {
         const unsigned cost = mCards[idx].size * mCards[idx].size;
+        const bool had = paidFor(idx, 2u);
         if (mDirectOnly ? !chargeDirect(idx, 2u) : !now.empty() && spent + cost > mLightBudget) break;
-        if (now.size() >= room) break;
+        if (!had && now.size() - paid >= room) break;
+        paid += had ? 1u : 0u;
         now.push_back(idx);
         spent += cost;
     }
+    for (size_t i = now.size(); i < trace.size(); ++i) mPaidUntraced += paidFor(trace[i], 2u) ? 1u : 0u;
     mMoverPending = unsigned(trace.size() - now.size());
     // The oldest card left waiting (the list is oldest first): its age in frames.
     const auto ageOf = [this](unsigned idx) {
@@ -5117,6 +5134,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.stillTracedLastFrame = mStillTracedLastFrame;
     out.stillTexelsLastFrame = mStillTexelsLastFrame;
     out.stillPending = mStillPending;
+    out.paidUntraced = mPaidUntraced;
     out.casterRetraces = mCasterRetraces;
     if (mMoverHooks.readTimes) mMoverHooks.readTimes(out.moverGpuMs, out.stillGpuMs);
     out.relightGpuMs = detail::monitor::lastGpuMs("cards.relight", this);

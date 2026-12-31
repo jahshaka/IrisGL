@@ -404,14 +404,14 @@ struct CardCacheStatus {
     /// past the budget; `stillGpuMs` = the job's GPU milliseconds on the last
     /// frame that ran it (the monitor's "cards.still" row: -1 outside a capture). `casterRetraces` = cards a still
     /// caster's change made stale (a transform write, a show/hide, its caster
-    /// bit, a change of class, its deletion).
+    /// bit, a change of class, its deletion). `paidUntraced` = cards the new Photon's budget charged a sun trace not made: 0.
     unsigned long long invalidSun = 0ull;
     unsigned long long stillTraces = 0ull;
     unsigned stillTracedLastFrame = 0u;
     unsigned stillTexelsLastFrame = 0u;
     unsigned stillPending = 0u;
     float stillGpuMs = -1.0f;
-    unsigned long long casterRetraces = 0ull;
+    unsigned long long casterRetraces = 0ull, paidUntraced = 0ull;
     /// THE MOVERS' SHADOW ON THE CARDS (PHOTON-CARDS-4). A card's sun visibility
     /// is the still term (above) TIMES a traced term for the movers: a transform write of a shadow-casting mover traces sun rays
     /// against the movers alone (`kRayMaskMoverCaster`) from every texel of the

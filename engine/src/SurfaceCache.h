@@ -1080,6 +1080,7 @@ public:
     void setBounceOff(bool on) { mBounceOff = on; }   ///< the arm "cards.bounceOff"
 private:
     unsigned mStillTracedLastFrame = 0u, mStillTexelsLastFrame = 0u, mStillPending = 0u;
+    unsigned long long mPaidUntraced = 0ull;
     unsigned long long mStillTraces = 0ull, mInvalidSun = 0ull, mCasterRetraces = 0ull;
     Ogre::UavBufferPacked *mGiBuffer = nullptr;
     std::vector<float> mGiCpu;

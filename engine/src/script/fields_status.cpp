@@ -520,6 +520,7 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, stillPending),
         JAH_FIELD(CardCacheStatus, stillGpuMs),
         JAH_FIELD(CardCacheStatus, casterRetraces),
+        JAH_FIELD(CardCacheStatus, paidUntraced),
         JAH_FIELD(CardCacheStatus, moverCasters),
         JAH_FIELD(CardCacheStatus, moverTracedLastFrame),
         JAH_FIELD(CardCacheStatus, moverTexelsLastFrame),

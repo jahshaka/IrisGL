@@ -212,7 +212,7 @@ jah_builds(test_gi_card_bounce_fixed_point ROWS gi.card_bounce_fixed_point)
 set_tests_properties(gi.card_bounce_fixed_point PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 # gi.card_scene - THE CARDS' LIGHT IS THE SCENE's OWN (photon.module): what casts, the lamps' order, a door opened in play, the
-# open fraction beside a moved still block - the cards' twins of gi.voxel_casters.*, gi.light_order and gi.soft_mover_ghost. A
+# open fraction beside a moved still block, a budget under work that never ends - the cards' twins of gi.voxel_casters.*, gi.light_order and gi.soft_mover_ghost. A
 # SESSION, a verdict a scene (test_gi_card_scene.cpp says the laws).
 add_executable(test_gi_card_scene test_gi_card_scene.cpp)
 set_target_properties(test_gi_card_scene PROPERTIES
@@ -227,8 +227,8 @@ target_compile_definitions(test_gi_card_scene PRIVATE
 target_link_libraries(test_gi_card_scene PRIVATE JahshakaEngine)
 target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 add_dependencies(test_gi_card_scene JahshakaEngineMedia)
-set(_verdicts object light order ghost open_lamp open_sun)
-jah_gpu_row(gi.card_scene CLASS engine FRAMES 780 VERDICTS ${_verdicts}
+set(_verdicts object light order ghost open_lamp open_sun buried)
+jah_gpu_row(gi.card_scene CLASS engine FRAMES 940 VERDICTS ${_verdicts}
          COMMAND ${JAH_SESSION_RUN} --row gi.card_scene --class engine
                  -- $<TARGET_FILE:test_gi_card_scene> gi.card_scene -- ${_verdicts}
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
