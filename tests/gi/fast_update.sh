@@ -32,8 +32,10 @@
 # pixels open (law 4 has something to follow).
 # R, THE ROOM's MEAN REFLECTANCE, by area: 384 m2 of matte 0.2159 (its opening: 0.2153), 31.3 m2 of it under metal of 0.787 and 3.2
 # under metal of 0.890: 0.2153 + (31.3 x 0.571 + 3.2 x 0.674) / 384 = 0.267.
-# RED, each once (the lead repo's spikes/photon-rewrite/red-once/): the cards' restart left out (law 4); the cap's count begun 10 frames late (law 2); the mean's
-# blend at 1/20 (law 4); the blend held at 1 (law 5); the world's changes left out of the published state (law 1).
+# RED, each once (the lead repo's spikes/photon-rewrite/red-once/): the cap's count begun 10 frames late (law 2); the wait for the
+# cards' cap left out (law 4); the blend held at 1 (law 5); the world's changes left out of the published state (law 1). NOT SHOWN
+# RED since the cards settle first: law 3. A blend at 1/20 no longer reds law 4 (0.079 of 0.152: on a settled light the slide opens
+# the mover's surroundings alone, 11 tiles); gi.card_follow_bound's law 1 reds on it.
 # gi.fast_update runs on the gather's own picture (`row aaDesktop 0`: no anti-aliasing); gi.fast_update.smoothed (MODE
 # `smoothed`) on THE PRODUCT's picture, the smoothed SMAA drawn, under the same laws: the AA must not show the motion late.
 # usage: fast_update.sh <jahlab> <card_follow> <work dir> [smoothed]

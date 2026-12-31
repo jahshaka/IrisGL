@@ -9,7 +9,8 @@
 #   (2) THE LAG: that k is at most 30 frames, half a second at 60 Hz: it holds no budget, so a slower one cannot pass by itself.
 # "Settled": every card's mean has made the visits that leave under 1 / 255 of the bounce stale (the same header), then the
 # gather's cap.
-# RED, each once (the lead repo's spikes/photon-rewrite/red-once/): a quarter of the budget spent (law 1), the restart left out (2).
+# RED, each once (the lead repo's spikes/photon-rewrite/red-once/): a quarter of the budget spent (law 1), the restart left out (2); the
+# gather's blend at 1/20 (both).
 # usage: card_follow_bound.sh <jahlab> <card_follow> <work dir>
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
