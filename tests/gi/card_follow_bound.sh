@@ -12,7 +12,8 @@
 # RED, each once (the lead repo's spikes/photon-rewrite/red-once/): a quarter of the budget spent (law 1), the restart left out (2); the
 # gather's blend at 1/20 (both).
 # THE PRINTS (`measure`: both laws are said and neither judged, the controls are): medium, low - the same step at that tier; area -
-# photon-area's area light doubled, at Epic: its direct work is 64 rays a texel, 16 times a bounce round's 4 calls, so it follows slowly.
+# photon-area's area light doubled, at Epic: its direct work is 64 rays a texel, 8 times a bounce round's 8 calls (a visit's
+# rays may each send a shadow ray to the light from both its hits), so it follows slowly.
 # usage: card_follow_bound.sh <jahlab> <card_follow> <work dir> [medium | low | area]
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
@@ -21,7 +22,7 @@ R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE="routes
 case "$CASE" in
   '') ;;
   medium|low) TIER="tier $CASE\n"; ROUTE="routes gather field store" ;;
-  area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=16 ;;
+  area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=8 ;;
   *) echo "FAIL: unknown case $CASE"; exit 64 ;;
 esac
 N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")

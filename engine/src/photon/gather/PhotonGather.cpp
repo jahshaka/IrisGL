@@ -326,6 +326,8 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.rays.noCard += v.last.noCard;
         s.rays.sky += v.last.sky;
         s.rays.back += v.last.back;
+        s.rays.far += v.last.far;
+        s.rays.calls += v.last.calls;
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);

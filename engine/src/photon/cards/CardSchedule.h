@@ -27,6 +27,11 @@ namespace cards {
 
 constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
 constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls at most: the near query, and the far one or a continued ray
+/// ...and the shadow rays of a hit, to the area lights its lobe sees (jah_photon_hit.glsl photonAreaLobe): the two strongest and one
+/// drawn among the others.
+constexpr unsigned kAreaRaysAHit = 3u;
+/// ...so all a ray's calls at most: each of its two may be a hit.
+inline unsigned callsARay(uint32_t areaLights) { return kCallsARay * (1u + std::min(areaLights, kAreaRaysAHit)); }
 /// THE OPEN FRACTION's trace calls a texel (rq_card_movers.comp), as charged: in free space 4 sub-points, each a buried test (one
 /// trace) and an inside test that ends on its first half-line (one).
 constexpr unsigned kOpenCalls = 4u * 2u;
@@ -44,7 +49,8 @@ inline unsigned nextDraw(unsigned draw) { return (draw + 1u) % kDrawPeriod; }
 /// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
 constexpr float kNearestEye = 1.0f;
 
-/// THE VISITS' FLOOR, one part in this many of the frame's calls (ruled). At the smallest tier's budget it holds a whole page's visit.
+/// THE VISITS' FLOOR, one part in this many of the frame's calls (ruled). At the smallest tier's budget it holds a whole page's visit
+/// in a scene with no area light; where a visit costs more, the floor is that visit (visitFloor).
 constexpr unsigned kVisitFloor = 8u;
 
 /// What a card waits for, in the order it is served.
@@ -54,7 +60,7 @@ struct Card {
     uint32_t index = 0u;       ///< the card's record: the tie's order
     uint32_t texels = 0u;
     uint32_t lamps = 0u;       ///< its lights of one ray a texel: point, spot, the traced sun
-    uint32_t areaLights = 0u;
+    uint32_t areaLights = 0u;  ///< direct work: those that reach the card; a visit: the scene's
     uint32_t age = 0u;         ///< frames since this work was last done, or since it fell due
     float distance = 0.0f;     ///< distanceToEyes
     Work work = Work::Bounce;
@@ -79,23 +85,31 @@ inline float distanceToEyes(const float boxMin[3], const float boxMax[3], const 
 inline uint64_t directCharge(uint64_t texels, uint32_t lamps, uint32_t areaLights, uint32_t areaStrata, bool open = false) {
     return texels * (uint64_t(lamps) + uint64_t(areaStrata) * areaStrata * areaLights + (open ? kOpenCalls : 0u));
 }
-/// A bounce visit's, at most.
-inline uint64_t bounceCharge(uint64_t texels) { return texels * kBounceRays * kCallsARay; }
+/// A bounce visit's, at most; `areaLights` the scene's.
+inline uint64_t bounceCharge(uint64_t texels, uint32_t areaLights) { return texels * kBounceRays * callsARay(areaLights); }
 
 inline uint64_t chargeOf(const Card &c, uint32_t areaStrata) {
-    return c.work == Work::Bounce ? bounceCharge(c.texels) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);
+    return c.work == Work::Bounce ? bounceCharge(c.texels, c.areaLights) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);
 }
 
-/// The direct work's share of a frame: all of it with no visit owed or coming.
-inline uint64_t directBudget(uint64_t budget, bool visitOwed) { return visitOwed ? budget - budget / kVisitFloor : budget; }
+/// What a frame keeps for its visits, `largestVisit` the charge of the largest card's (0: none owed or coming): never less than that
+/// one, or beside endless direct work the card would wait for ever.
+inline uint64_t visitFloor(uint64_t budget, uint64_t largestVisit) {
+    return largestVisit ? std::min(budget, std::max(budget / kVisitFloor, largestVisit)) : 0u;
+}
+/// The direct work's share of a frame.
+inline uint64_t directBudget(uint64_t budget, uint64_t largestVisit) { return budget - visitFloor(budget, largestVisit); }
 /// What the frame may reach with its visits, `spent` charged already: `left` of the budget (what no debt took), or one large direct
 /// card and the floor.
-inline uint64_t visitBudget(uint64_t left, uint64_t spent, uint64_t budget) { return std::max(left, spent + budget / kVisitFloor); }
+inline uint64_t visitBudget(uint64_t left, uint64_t spent, uint64_t budget, uint64_t largestVisit) {
+    return std::max(left, spent + visitFloor(budget, largestVisit));
+}
 
 /// THE PACKED ROUND: the frames in which the floor alone visits each of `cards` once. Every frame takes at least the whole visits
-/// of the largest card that fit the floor, the oldest first, so no card waits this long. 0: the floor holds none.
-inline unsigned packedRound(uint64_t cards, uint64_t largestTexels, uint64_t budget) {
-    const uint64_t each = budget / kVisitFloor / std::max<uint64_t>(bounceCharge(largestTexels), 1u);
+/// of the largest card that fit the floor, the oldest first, so no card waits this long. 0: the budget holds none.
+inline unsigned packedRound(uint64_t cards, uint64_t largestTexels, uint64_t budget, uint32_t areaLights) {
+    const uint64_t visit = std::max<uint64_t>(bounceCharge(largestTexels, areaLights), 1u);
+    const uint64_t each = visitFloor(budget, visit) / visit;
     return each ? unsigned((cards + each - 1u) / each) : 0u;
 }
 

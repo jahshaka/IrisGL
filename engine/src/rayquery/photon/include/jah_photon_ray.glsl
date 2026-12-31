@@ -29,13 +29,13 @@ layout( set = 0, binding = 4 ) uniform samplerCube skyCube;
 #include "jah_rq_card_bindings.glsl"
 #include "jah_rq_card_lights.glsl"
 #include "jah_rq_card.glsl"
-#include "photon/include/jah_photon_hit.glsl"
 layout( std430, set = 0, binding = 16 ) readonly buffer JahGeomRowOfSlot { uint jahGeomRowOfSlot[]; };
 layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahGeomRows[]; };
 #define JAH_GEOM_ROW_OF( slot ) jahGeomRowOfSlot[slot]
 #define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
 #include "jah_rq_geom.glsl"
 #include "jah_rq_alpha.glsl"
+#include "photon/include/jah_photon_hit.glsl"
 /// The job's rays (a continued one again): traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
 /// asked the far copies; its trace calls as the seam counts them (JAH_RQ_INIT); the cards' texels gathered and covered.
 layout( std430, set = 0, binding = 36 ) buffer Count
@@ -61,7 +61,8 @@ vec4 jahCardLobe( float v, float r )
 /// read at; `skySpread` the sky read's footprint; `u` the hit's two uniforms. HELD AT WHAT A HALF FLOAT HOLDS and no lower: the
 /// answer feeds a mean, and a bound on a bright ray would be a bias of it.
 /// CONTINUED ONCE at a hit whose lobe is narrower than the ray's own floor (jah_photon_hit.glsl PhotonNext), and then never past
-/// the near query's end: a ray is at most two trace calls (CardSchedule.h kCallsARay), so a mirror does not show the far copies.
+/// the near query's end: a ray is at most two trace calls and each hit's shadow rays (CardSchedule.h callsARay), so a mirror does
+/// not show the far copies.
 /// A flat mirror keeps the ray's cone: the second hit's lobe and the sky are read at the first's.
 vec3 photonRay( vec3 origin, vec3 dir, float share, float skySpread, vec2 u, out float at )
 {
@@ -93,8 +94,8 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, float skySpread, vec2 u, out
 			{
 				bool ok;
 				const vec3 P = origin + dir * reached, facing = dot( wound, dir ) > 0.0 ? -wound : wound;
-				got = photonCardRadiance( slot, P, facing, -dir, cone, u, leg == 1, next, ok );
 				from = jahRayOrigin( P, facing, reached, 0.0 );
+				got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, next, ok );
 				if( !ok )
 					atomicAdd( count.noCard, 1u );
 			}

@@ -114,7 +114,7 @@ int main()
     check(c.calls == c.traced + c.farRays, "(1) every trace call is a ray's near query or its far one");
     check(c.traced == cards::kBounceRays * c.texels, "(2) every texel gathered sends the schedule's rays");
     check(c.hits + c.sky == c.traced, "(3) every ray is answered once");
-    check(c.calls <= cards::bounceCharge(c.texels), "(4) the calls are within the schedule's charge");
+    check(c.calls <= cards::bounceCharge(c.texels, 0u), "(4) the calls are within the schedule's charge");
     std::printf("\n%s (%d failures, %d frames)\n", g_fail ? "FAIL" : "PASS", g_fail, frames);
     return g_fail ? 1 : 0;
 }

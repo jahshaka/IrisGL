@@ -45,6 +45,11 @@
 //             plane and the rectangle (reference/lobe.h's GGX, never the shader's text): the mean over the plane's cosine-weighted
 //             solid angle of L = the integral of I f( l, v ) cos cos' / d^2 over the rectangle. The mean over the receiver's middle is
 //             that within 3 SE, the store's rounding and 1 % (the roughness' 8-bit step and the quadrature).
+//   areas     ...AND BY WHAT IT SEES OF SEVERAL. The same rectangle cut into five lights of the same radiance, a sheet 0.1 m under them, its
+//             black face down, hiding those (and the part of one) at x < 0; the plane a strip (roughness 0.45, still over a card ray's floor)
+//             whose mirror directions end on the hidden half. THE CLOSED FORM is `area`'s over the pairs of points the sheet's edge leaves
+//             in sight. A card's stored visibility, one average over all its lights, would send on 1.37 times it (the same quadrature);
+//             the two exact and the one drawn at a hit sum to the five.
 //   pair      (the row gi.feedback_facing_pair) TWO CARDED PLANES FACE EACH OTHER AND FEED EACH OTHER: 1.2 m squares 0.4 m apart, albedo
 //             0.9, no specular layer, a black world; the lower emits E. Each reads the other's stored bounce, so what they hold is the
 //             fixed point of the pair, B1 = E + rho K B2, B2 = rho K B1, K the integral of cos cos' / (pi r^2) over the other square,
@@ -82,7 +87,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back", "area", "pair" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back", "area", "areas", "pair" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -466,6 +471,26 @@ void image(World &w)
     check(holds, "the receiver holds the light of the plate's image");
 }
 
+/// A square sheet with a back, its one card on its face: 2 x half a side, facing up or down.
+MeshData sheetMesh(float half, bool up)
+{
+    MeshData d;   // (two triangles, wound for the way they face: a surface with a back)
+    const float ny = up ? 1.0f : -1.0f;
+    for (int k = 0; k < 4; ++k) {
+        const float px = k & 1 ? half : -half, pz = k & 2 ? half : -half;
+        for (float v : { px, 0.0f, pz }) d.positions.push_back(v);
+        for (float v : { 0.0f, ny, 0.0f }) d.normals.push_back(v);
+        for (float v : { px / half * 0.5f + 0.5f, pz / half * 0.5f + 0.5f }) d.uvs.push_back(v);
+    }
+    d.indices = up ? std::vector<unsigned>{ 0, 2, 1, 1, 2, 3 } : std::vector<unsigned>{ 0, 1, 2, 1, 3, 2 };
+    MeshCardDesc c;
+    c.axis = up ? 2 : 3;
+    c.halfU = c.halfV = half;
+    c.halfDepth = 0.02f;
+    d.cards.push_back(c);
+    return d;
+}
+
 void back(World &w)
 {
     if (!w.open(Vec3(0.0f, 1.0f, 3.2f), Vec3(0.0f, 0.2f, 0.0f))) return;
@@ -475,26 +500,12 @@ void back(World &w)
     const Colour black(0.0f, 0.0f, 0.0f);
     const float kL = 4.0f, top = 0.02f, high = 0.6f, half = 0.4f;
     const auto sheet = [&](float x, bool up) -> NodeId {
-        MeshData d;   // (two triangles, wound for the way they face: a surface with a back)
-        const float ny = up ? 1.0f : -1.0f;
-        for (int k = 0; k < 4; ++k) {
-            const float px = k & 1 ? half : -half, pz = k & 2 ? half : -half;
-            for (float v : { px, 0.0f, pz }) d.positions.push_back(v);
-            for (float v : { 0.0f, ny, 0.0f }) d.normals.push_back(v);
-            for (float v : { px / half * 0.5f + 0.5f, pz / half * 0.5f + 0.5f }) d.uvs.push_back(v);
-        }
-        d.indices = up ? std::vector<unsigned>{ 0, 2, 1, 1, 2, 3 } : std::vector<unsigned>{ 0, 1, 2, 1, 3, 2 };
-        MeshCardDesc c;
-        c.axis = up ? 2 : 3;
-        c.halfU = c.halfV = half;
-        c.halfDepth = 0.02f;
-        d.cards.push_back(c);
         PbrParams p;
         p.albedo = black;
         p.roughness = 1.0f;
         p.emissive = Colour(kL, kL, kL);
         const NodeId n = w.s->createNode();
-        if (!n || !w.s->attachMesh(n, w.s->createMesh(d), w.s->createPbrMaterial(p))) return 0;
+        if (!n || !w.s->attachMesh(n, w.s->createMesh(sheetMesh(half, up)), w.s->createPbrMaterial(p))) return 0;
         w.s->setNodeTransform(n, Vec3(x, high, 0.0f), Quat(), Vec3(1.0f, 1.0f, 1.0f));
         return n;
     };
@@ -537,32 +548,45 @@ void back(World &w)
     check(most == 0.0, "under the back no light at any point");
 }
 
-void area(World &w)
+void area(World &w, bool parted)
 {
     if (!w.open(Vec3(-0.6f, 0.7f, 2.6f), Vec3(0.4f, 0.8f, 0.0f))) return;
     w.s->removeNode(w.floor);
     const float sh[27] = {};
     w.s->setAmbientSh(sh);
-    const float top = 0.02f, side = 2.0f, lampY = 1.2f, wide = 0.8f, deep = 0.5f, under = 1.6f, at = 0.6f, rough = 0.6f, kI = 6.0f;
+    const float top = 0.02f, side = 2.0f, lampY = 1.2f, wide = 0.8f, deep = 0.5f, under = 1.6f, at = 0.6f, rough = parted ? 0.45f : 0.6f, kI = 6.0f, plateY = 1.1f;
+    const float sideX = parted ? 0.3f : side, midX = parted ? 0.1f : 0.0f;
+    const int lamps = parted ? 5 : 1;
     PbrParams metal;
     metal.albedo = Colour(1.0f, 1.0f, 1.0f);
     metal.metalness = 1.0f;
     metal.roughness = rough;
-    const NodeId plane = w.s->createNode(), lamp = w.s->createNode();
+    const NodeId plane = w.s->createNode();
     MeshData d = enginetest::unitCubeMesh();
     d.cards = enginetest::boxCards(0.5f);
-    const bool up = plane && w.s->attachMesh(plane, w.s->createMesh(d), w.s->createPbrMaterial(metal));
-    w.s->setNodeTransform(plane, Vec3(0.0f, 0.5f * top, 0.0f), Quat(), Vec3(side, top, side));
+    bool up = plane && w.s->attachMesh(plane, w.s->createMesh(d), w.s->createPbrMaterial(metal));
+    w.s->setNodeTransform(plane, Vec3(midX, 0.5f * top, 0.0f), Quat(), Vec3(sideX, top, side));
+    if (parted) {   // (a sheet that turns its back to the lights: the receiver over them sees no light on it)
+        const NodeId plate = w.s->createNode();
+        PbrParams black;
+        black.albedo = Colour(0.0f, 0.0f, 0.0f);
+        up = plate && w.s->attachMesh(plate, w.s->createMesh(sheetMesh(0.5f, false)), w.s->createPbrMaterial(black)) && up;
+        w.s->setNodeTransform(plate, Vec3(-0.5f, plateY, 0.0f), Quat(), Vec3(1.0f, 1.0f, 1.0f));
+    }
     LightDesc l;
     l.type = LightType::Area;
     l.colour = Colour(1.0f, 1.0f, 1.0f);
     l.intensity = kI;
     l.range = 1000.0f;   // (its window is 1 to a millionth over this scene)
-    l.rectWidth = wide;
+    l.rectWidth = wide / lamps;
     l.rectHeight = deep;
-    enginetest::setNodePosition(w.s, lamp, Vec3(0.0f, lampY, 0.0f));
+    for (int i = 0; i < lamps; ++i) {
+        const NodeId lamp = w.s->createNode();
+        enginetest::setNodePosition(w.s, lamp, Vec3(wide * ((i + 0.5f) / lamps - 0.5f), lampY, 0.0f));
+        up = lamp && w.s->setLight(lamp, l) && up;
+    }
     const NodeId receiver = w.box(Vec3(at, under + 0.01f, 0.0f), Vec3(0.6f, 0.02f, 0.6f), Colour(0.0f, 0.0f, 0.0f));
-    check(up && receiver && w.s->setLight(lamp, l) && w.light(true), "the plane, the light and the receiver are up, every mean at its cap");
+    check(up && receiver && w.light(true), "the plane, the light and the receiver are up, every mean at its cap");
     const int n = 30;
     double sum = 0.0, squares = 0.0;
     bool all = true;
@@ -578,25 +602,26 @@ void area(World &w)
     m.r = rough;
     m.F0 = 1.0;
     m.diffuse = false;
-    const int nr = 6, np = 32, nl = 8;
+    const int nr = 6, np = 32, nl = parted ? 24 : 8;
     const double H = under - top, D = lampY - top;
     double truth = 0.0;
     for (int k = 0; k < nr * nr; ++k)
         for (int p = 0; p < np * np; ++p) {
-            const double x = side * ((p % np + 0.5) / np - 0.5), z = side * ((p / np + 0.5) / np - 0.5);
+            const double x = midX + sideX * ((p % np + 0.5) / np - 0.5), z = side * ((p / np + 0.5) / np - 0.5);
             const double vx = at - 0.25 + 0.5 * (k % nr + 0.5) / nr - x, vz = -0.25 + 0.5 * (k / nr + 0.5) / nr - z, v2 = vx * vx + H * H + vz * vz;
             double L = 0.0;
             for (int q = 0; q < nl * nl; ++q) {
                 const double lx = wide * ((q % nl + 0.5) / nl - 0.5) - x, lz = deep * ((q / nl + 0.5) / nl - 0.5) - z, l2 = lx * lx + D * D + lz * lz;
+                if (parted && x + lx * (plateY - top) / D < 0.0) continue;   // (the sheet hides it)
                 const double flat = std::sqrt((lx * lx + lz * lz) * (vx * vx + vz * vz));
                 L += lobe::eval(m, D / std::sqrt(l2), H / std::sqrt(v2), flat > 0.0 ? (lx * vx + lz * vz) / flat : 1.0) * D * D / (l2 * l2);
             }
-            truth += kI * L * (double(wide) * deep / (nl * nl)) * H * H / (3.14159265358979 * v2 * v2) * (double(side) * side / (np * np)) / (nr * nr);
+            truth += kI * L * (double(wide) * deep / (nl * nl)) * H * H / (3.14159265358979 * v2 * v2) * (double(sideX) * side / (np * np)) / (nr * nr);
         }
     const double r = sum / truth, bar = 3.0 * std::sqrt(squares) / truth + 0.01;
     std::printf("   the receiver's gathered light %.5f, the lobe's integral over the light %.5f: %.4f of it (allowed %.4f off 1)\n", sum, truth, r, bar);
-    check(all && bar < 0.1, "control: every point is read, the bar under a tenth");
-    check(std::fabs(r - 1.0) <= bar, "the receiver holds the plane's lobe of the area light");
+    check(all && bar < (parted ? 0.2 : 0.1), parted ? "control: every point is read, the bar under a fifth" : "control: every point is read, the bar under a tenth");
+    check(std::fabs(r - 1.0) <= bar, parted ? "the receiver holds the plane's lobe of what it sees of the five" : "the receiver holds the plane's lobe of the area light");
 }
 
 void pair(World &w)
@@ -711,7 +736,8 @@ int main(int argc, char **argv)
         else if (v == "buried") buried(w);
         else if (v == "image") image(w);
         else if (v == "back") back(w);
-        else if (v == "area") area(w);
+        else if (v == "area") area(w, false);
+        else if (v == "areas") area(w, true);
         else if (v == "pair") pair(w);
         else opened(w, v == "open_sun");
         w.close();

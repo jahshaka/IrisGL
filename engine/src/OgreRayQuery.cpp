@@ -10905,6 +10905,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonHits = s.rays.hits;
         out.photonHitsNoCard = s.rays.noCard;
         out.photonHitsBack = s.rays.back;
+        out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
         out.photonUnlit = s.unlit;

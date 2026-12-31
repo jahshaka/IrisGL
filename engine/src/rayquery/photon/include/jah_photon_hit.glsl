@@ -6,11 +6,13 @@
 // THE LOBE's FLOOR: a ray stands for a cone of half angle `cone`, and a lobe narrower than the cone is found by a rare ray
 // that then carries it all (a lamp's glint in a polished pane, thousands of times the mean pixel). Its GGX alpha is at least
 // the width the lamp's own size would give it at that angle, kJahSphereLobeK x cone; more rays make a smaller cone and a
-// lower floor, so the picture still converges to the true lobe. The view of the card's diffuse light keeps the true one.
+// lower floor, so the picture still converges to the true lobe. A NAMED LIMIT: an area light's lobe takes it too, and
+// the light of a smoother surface is spread wider than it is (at its true width the gather's noise breaks its step law). The view of the card's diffuse light keeps the true one.
 //
-// AN AREA LIGHT's LOBE is one point drawn uniformly on its rectangle (photonAreaLobe): unbiased, no ray. Its visibility is
-// the card's stored byte, ONE for all a card's area lights and weighted for diffuse light: exact where the light is wholly
-// seen or wholly hidden from the texel.
+// AN AREA LIGHT's LOBE is one point drawn uniformly on its rectangle, SEEN BY A SHADOW RAY from the hit (photonAreaLobe): unbiased.
+// (The card's stored byte is an average over the light, weighted for diffuse light: a lobe looks at one side of it.) The two
+// strongest lights there are traced each, the others by one drawn among them over its probability: at most kAreaRaysAHit rays
+// a hit (CardSchedule.h) whatever the lights.
 //
 // A LOBE NARROWER THAN THAT FLOOR SENDS ON ITS IMAGE (PhotonNext): the stored bounce is the light arriving from every side, and a
 // polished surface returns what stands in one direction. The hit asks for the ray to be CONTINUED ONCE: one draw of the true lobe
@@ -20,10 +22,11 @@
 // ITS OWN VALIDITY: a card answers when it was captured and its direct light relit under the module (kPhotonCardDirect),
 // never by the old bit, which asks for a marched bounce the new cards do not hold.
 //
-// Included after jah_rq_card.glsl, whose pick and lights' lobe it reads through the caller's bindings.
+// Included after jah_rq_card.glsl, whose pick and lights' lobe it reads through the caller's bindings, and jah_rq_alpha.glsl.
 #ifndef JAH_PHOTON_HIT_GLSL
 #define JAH_PHOTON_HIT_GLSL
 #include "jah_reflect_draw.glsl"
+#include "jah_area_strata.glsl"
 
 const uint kPhotonCardBounce = 8u;	///< ...kGpuCardBounce: the Indirect layer holds the card's bounce
 const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radiance is the direct half alone
@@ -35,13 +38,13 @@ float photonRayCone( float share ) { return acos( 1.0 - 2.0 * share ); }
 /// hit triangle's wound normal, `twoSided` its instance's (jahHitFlags).
 bool photonIsBack( vec3 wound, vec3 dir, bool twoSided ) { return !twoSided && dot( wound, dir ) > 0.0; }
 
-/// The area lights' lobe toward V: Le x lobe x cos x cos' x area / d^2 at the light's one drawn point, Le = v1 / pi the
-/// rectangle's radiance (v1 its irradiance scale, jah_rq_hit_direct.glsl), in its range window. `u` the hit's two
-/// uniforms, turned by a fixed step for each light.
-vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vis, vec2 u )
+/// The area lights' lobe toward V: Le x lobe x cos x cos' x area / d^2 at each light's one drawn point, Le = v1 / pi the
+/// rectangle's radiance (v1 its irradiance scale, jah_rq_hit_direct.glsl), in its range window, seen along a ray from `from`
+/// (P lifted off its surface). `u` the hit's two uniforms, turned by a fixed step for each light.
+vec3 photonAreaLobe( vec3 P, vec3 from, vec3 N, vec3 V, float r, vec3 F0, float w, vec2 u )
 {
 	const uvec2 a = JAH_HIT_TABLE;
-	if( ( a.x | a.y ) == 0u || !( vis > 0.0 ) )
+	if( ( a.x | a.y ) == 0u )
 		return vec3( 0.0 );
 	JahHitTableRef T = JahHitTableRef( a );
 	const uint base = T.u[2];
@@ -50,7 +53,11 @@ vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vi
 	const uint most = min( T.u[3] > base ? ( T.u[3] - base ) / kJahHitLightWords : 0u,
 						   finite1( held ) ? uint( clamp( held, 0.0, 16777216.0 ) ) : 0u );
 	const uint count = min( T.u[0], most );
-	vec3 sum = vec3( 0.0 );
+	// the two strongest and the one drawn among the rest: a point (w: its unshadowed luminance, 0 none) and its light
+	vec4 first = vec4( 0.0 ), second = vec4( 0.0 ), drawn = vec4( 0.0 );
+	vec3 firstL = vec3( 0.0 ), secondL = vec3( 0.0 ), drawnL = vec3( 0.0 );
+	float rest = 0.0;
+	uint seed = photonHash( floatBitsToUint( u.x ) ^ photonHash( floatBitsToUint( u.y ) ) );
 	for( uint i = 0u; i < count; ++i )
 	{
 		const uint o = base + i * kJahHitLightWords;
@@ -64,7 +71,8 @@ vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vi
 		const vec3 eu = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) ) - c0;
 		const vec3 ev = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) ) - c0;
 		const vec2 at = fract( u + float( i ) * vec2( 0.7548776662, 0.5698402910 ) );
-		const vec3 d = c0 + eu * at.x + ev * at.y - P;
+		vec4 q = vec4( c0 + eu * at.x + ev * at.y, 0.0 );
+		const vec3 d = q.xyz - P;
 		const float d2 = dot( d, d );
 		if( !( d2 > 1e-12 ) )
 			continue;
@@ -74,10 +82,63 @@ vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vi
 		if( !( mu > 0.0 ) || !( leaves > 0.0 ) )
 			continue;
 		const float window = v1.w > 0.0 ? jahLightWindow( length( centre - P ), v1.w ) : 1.0;
-		sum += v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 ) *
-			   jahSpecularLobe( N, L, V, r, F0, w );
+		vec3 l = v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 ) *
+				 jahSpecularLobe( N, L, V, r, F0, w );
+		q.w = dot( l, vec3( 0.2126, 0.7152, 0.0722 ) );
+		if( !( q.w > 0.0 ) )
+			continue;
+		if( q.w > first.w )
+		{
+			const vec4 p = first;
+			const vec3 pl = firstL;
+			first = q;
+			firstL = l;
+			q = p;
+			l = pl;
+		}
+		if( q.w > second.w )
+		{
+			const vec4 p = second;
+			const vec3 pl = secondL;
+			second = q;
+			secondL = l;
+			q = p;
+			l = pl;
+		}
+		if( q.w > 0.0 )
+		{
+			// (kept with the probability q.w / rest: over the whole list each stands with its share of the rest)
+			rest += q.w;
+			seed = photonHash( seed + 0x9e3779b9u );
+			if( float( seed ) * 2.3283064e-10 * rest < q.w || !( drawn.w > 0.0 ) )
+			{
+				drawn = q;
+				drawnL = l;
+			}
+		}
 	}
-	return sum * vis;
+	if( drawn.w > 0.0 )
+		drawnL *= rest / drawn.w;
+	vec3 sum = vec3( 0.0 );
+	for( int k = 0; k < 3; ++k )
+	{
+		const vec4 q = k == 0 ? first : k == 1 ? second : drawn;
+		if( !( q.w > 0.0 ) )
+			continue;
+		// (every shadow caster, short of the light by the strata's own end: its emitter is not its shadow)
+		const vec3 to = q.xyz - from;
+		const float far = length( to ), reach = far - kAreaLampEnd;
+		float seen = 1.0;
+		if( reach > 0.0 )
+		{
+			JahRq rq;
+			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), 0x01u, from, 0.0, to / far, reach );
+			JAH_RQ_PROCEED_TRANSMIT( rq, seen )
+			seen = jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE ? 0.0 : seen;
+		}
+		sum += ( k == 0 ? firstL : k == 1 ? secondL : drawnL ) * seen;
+	}
+	return sum;
 }
 
 /// The ray a narrow lobe is continued by: its direction, and what the light it brings is multiplied by (0: none).
@@ -104,8 +165,9 @@ PhotonNext photonLobeDraw( vec3 N, vec3 g, vec3 V, float alpha, vec3 es, float a
 	return next;
 }
 
-/// `last`: the ray was continued already. `next` the ray to continue it by.
-vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, vec2 u, bool last, out PhotonNext next,
+/// `from`: the hit lifted off its surface, where a ray that leaves it starts. `last`: the ray was continued already. `next` the ray
+/// to continue it by.
+vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 toViewer, float cone, vec2 u, bool last, out PhotonNext next,
 						 out bool ok )
 {
 	next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
@@ -134,7 +196,7 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, flo
 		const vec3 F0 = spec.www * 0.04 + spec.xyz * 0.96;
 		const uvec4 lampBits = JAH_CARD_LAMP_BITS( pick.texel );
 		lobe = jahCardLightsLobe( hitPos, N, V, floored, F0, spec.w, JAH_CARD_SUN_VIS( pick.texel ), lampBits, pick.card ) +
-			   photonAreaLobe( hitPos, N, V, floored, F0, spec.w, jahSunVisRest( lampBits ), u );
+			   photonAreaLobe( hitPos, from, N, V, floored, F0, spec.w, u );
 	}
 	const vec4 lobes = jahCardLobe( clamp( dot( N, V ), 0.0, 1.0 ), r );
 	vec3 cut;

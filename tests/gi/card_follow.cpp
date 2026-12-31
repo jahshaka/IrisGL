@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
         return n ? 0 : 1;
     }
     if (verb == "round" && argc == 5) {
-        const unsigned n = packedRound(std::strtoull(argv[2], nullptr, 10), std::strtoull(argv[3], nullptr, 10), std::strtoull(argv[4], nullptr, 10));
+        const unsigned n = packedRound(std::strtoull(argv[2], nullptr, 10), std::strtoull(argv[3], nullptr, 10), std::strtoull(argv[4], nullptr, 10), 0u);
         std::printf("%u\n", n);
         return n ? 0 : 1;
     }

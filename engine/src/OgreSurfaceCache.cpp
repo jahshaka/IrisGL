@@ -2310,6 +2310,12 @@ unsigned long long SurfaceCache::directCallsOf(const CardRec &c, unsigned sunRay
     return cards::directCharge((unsigned long long)c.size * c.size, lamps, areas, mAreaStrata, (sunRays & 4u) != 0u);
 }
 
+unsigned long long SurfaceCache::largestVisit() const {
+    unsigned side = 0u;
+    for (const CardRec &c : mCards) side = std::max(side, unsigned(c.size));
+    return cards::bounceCharge((unsigned long long)side * side, mAreaLights);
+}
+
 void SurfaceCache::noteCharge(unsigned long long calls) {
     mCharge += calls;
     mChargeMax = std::max(mChargeMax, mCharge);
@@ -2365,8 +2371,7 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
 // workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale; the visits' floor is
 // kept out of it while a card is owed one or will be by the frame's end, and so is the debt it pays.
 void SurfaceCache::scheduleDirect() {
-    mDirectBudget = cards::directBudget(mTraceBudget, std::any_of(mCards.begin(), mCards.end(),
-                                                          [](const CardRec &c) { return c.size != 0u; }));
+    mDirectBudget = cards::directBudget(mTraceBudget, largestVisit());
     mCallPay = std::min(mCallDebt, mDirectBudget);
     mDirectBudget -= mCallPay;
     mCallDebt -= mCallPay;
@@ -3082,12 +3087,14 @@ void SurfaceCache::bounceCards() {
         k.texels = c.size * c.size;
         k.age = unsigned(std::min<unsigned long long>(mFrame - c.lastBounce, 0xFFFFFFull));
         k.distance = eyeDistance(c);
+        k.areaLights = mAreaLights;
         due.push_back(k);
-        round += cards::bounceCharge(k.texels);
+        round += cards::chargeOf(k, mAreaStrata);
     }
     mBounceWork = round;
     mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
-    cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget - mCallPay, mCharge, mTraceBudget), mAreaStrata, mCharge);
+    cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget - mCallPay, mCharge, mTraceBudget, largestVisit()),
+                                      mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
     if (f.served.empty()) return;
     if (!mBounceMoments) {
@@ -3132,7 +3139,7 @@ void SurfaceCache::bounceCards() {
         c.bounceVisits += c.bounceVisits < ~0u ? 1u : 0u;
         c.bounceDraw = cards::nextDraw(c.bounceDraw);
         c.lastBounce = mFrame;
-        noteCharge(cards::bounceCharge(k.texels));
+        noteCharge(cards::chargeOf(k, mAreaStrata));
         ++mBounceVisits;
     }
 }
@@ -4775,6 +4782,9 @@ void SurfaceCache::update(const CardSceneView &view) {
     mEyeCount = std::min(std::max(view.eyeCount, 1u), 2u);
     for (unsigned e = 0; e < mEyeCount; ++e) mEyes[e] = view.eyes[e];
     mTraceBudget = view.traceCalls;
+    mAreaLights = 0u;
+    for (const Ogre::Light *l : sceneLightListOf(mSceneMgr).byRank(mSceneMgr))
+        mAreaLights += l->getType() == Ogre::Light::LT_AREA_LTC && l->getParentNode() ? 1u : 0u;
     readCallCounts();
     mCharge = 0ull;
     mBounceAtCap = leastBounceVisits() >= cards::kCapVisits ? mBounceAtCap + 1u : 0u;   // (as the last frame left them)

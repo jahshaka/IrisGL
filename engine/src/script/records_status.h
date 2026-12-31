@@ -41,7 +41,7 @@ JAH_RECORD_COUNT(PublishedFrame::Facts::Clip, 2);
 JAH_RECORD_COUNT(PublishedFrame::Completion, 5);
 JAH_RECORD_COUNT(GiStatus, 83);
 JAH_RECORD_COUNT(GiStatus::CascadeStatus, 87);
-JAH_RECORD_COUNT(GatherStatus, 68);
+JAH_RECORD_COUNT(GatherStatus, 69);
 JAH_RECORD_COUNT(GatherRestRecord, 10);
 JAH_RECORD_COUNT(GatherRay, 11);
 JAH_RECORD_COUNT(CardCacheStatus, 116);

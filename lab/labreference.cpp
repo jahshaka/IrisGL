@@ -389,8 +389,9 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
     // below, a `measure` too (`uncarded` alone prints it): its light is missing from the picture, whatever the laws read
     const GatherStatus g = ctx.scene->published().gi.gather;
     if (g.photonHits)
-        std::printf("LAB REFERENCE the gather's rays: %u hit, %u of them no valid card (%.4f %%), %u a one-sided back\n",
-                    g.photonHits, g.photonHitsNoCard, 100.0 * double(g.photonHitsNoCard) / double(g.photonHits), g.photonHitsBack);
+        std::printf("LAB REFERENCE the gather's rays: %u hit, %u of them no valid card (%.4f %%), %u a one-sided back; %u shadow rays\n",
+                    g.photonHits, g.photonHitsNoCard, 100.0 * double(g.photonHitsNoCard) / double(g.photonHits), g.photonHitsBack,
+                    g.photonShadowRays);
     if (g.photonHits)
         std::printf("LAB REFERENCE the gather's mean: %u frames at its cap, its published error %.3f %%\n",
                     g.photonFramesAtCap, 100.0 * double(g.photonSe));

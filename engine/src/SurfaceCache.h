@@ -948,6 +948,8 @@ private:
     /// first visit.
     Ogre::TextureGpu *mBounceMoments = nullptr;
     unsigned long long mBounceVisits = 0ull, mBounceRestarts = 0ull, mBounceWork = 0ull;
+    unsigned mAreaLights = 0u;   ///< the scene's, as a visit is charged for them (cards::callsARay)
+    unsigned long long largestVisit() const;   ///< the charge of the largest resident card's visit (0: no card)
     unsigned mBounceAtCap = 0u;   ///< frames every resident card's mean has stood at its cap
     unsigned leastBounceVisits() const;
     std::vector<float> mVisitCpu;

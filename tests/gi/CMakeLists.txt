@@ -230,7 +230,7 @@ target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/s
 add_dependencies(test_gi_card_scene JahshakaEngineMedia)
 set(_verdicts_gi.card_scene.casts object light order ghost)
 set(_verdicts_gi.card_scene.follows open_lamp open_sun buried)
-set(_verdicts_gi.card_scene.sends image back area)
+set(_verdicts_gi.card_scene.sends image back area areas)
 # (gi.feedback_facing_pair: two carded planes that light each other, at the pair's fixed point)
 set(_verdicts_gi.feedback_facing_pair pair)
 foreach(_row gi.card_scene.casts gi.card_scene.follows gi.card_scene.sends gi.feedback_facing_pair)
@@ -1422,7 +1422,7 @@ if(TARGET jahlab)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.relight_frame_budget.spread PROPERTIES TIMEOUT 60 LABELS "engine")
     # ...its prints (`measure`): .budget, THE WHOLE FRAME OF A LAMP's STEP on the desktop's view (the old Photon still runs in it);
-    # .stereo, what the cards cost a stereo frame
+    # .stereo, the headset's frame of that step and the cards' part of it
     foreach(_case budget stereo)
       jah_gpu_row(gi.relight_frame_budget.${_case} CLASS engine FRAMES 1600
           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_frame_spread.sh $<TARGET_FILE:jahlab>

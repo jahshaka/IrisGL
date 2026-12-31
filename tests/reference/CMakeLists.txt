@@ -64,7 +64,7 @@ endforeach()
 #   indirect_d                 the picture without the plate's underside (rows 16 and below). Over on STRUCTURE by two causes: the sky
 #                              read through a cone wider than the shell's opening (jah_photon_ray.glsl skySpread; the sun's patch), and
 #                              the strip's lobe widened to the ray's cone (THE LOBE's FLOOR; the far wall). With both out it reads
-#                              2.41 % against 2.35, and 2.27 with a shadow ray in place of the card's visibility byte too
+#                              2.27 % against 2.35
 #   indirect_d_underside       the plate's underside alone, seen at 4 to 5 degrees: its light falls 4 to 1 across a probe's cell
 #   indirect_d_underside_near  that underside at the product's pixel density: BIAS, most of it the widened lobe
 # photon-court.indirect_d (the open court: the sky, a cut-out canopy): a print, its uncarded hits too (the canopies' leaves have no
