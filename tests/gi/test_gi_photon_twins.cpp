@@ -288,19 +288,76 @@ void bus(Engine *e)
     }
     close(e, g);
 }
+
+// ---- gi.cardless_scene - A SCENE WHERE NOTHING HAS A CARD HAS ITS FAR LIGHT (LEAD-RULINGS-RUN.md 21) ----------------------------------
+// A spot lights the floor alone; a wall beside it is seen, whose light is the floor's and what goes to and fro between them. THE LAW: the
+// wall of the scene with no card is the wall of the carded scene with every card refused (the arm cards.refuse): one estimator twice, so equal
+// within 3 errors of the two means and one code of 255. THE CONTROL: with the far cache's light left out (far.off) the cardless wall is darker
+// by more than that: the light judged is the cache's. RED ONCE: the cache makes no visit.
+void cardless(Engine *e)
+{
+    double all[2] = {}, se[2] = {}, off = 0.0;
+    unsigned long long visits = 0ull;
+    e->setArm("cards.refuse", 1.0);
+    run(e, 1);
+    for (int k = 1; k >= 0; --k) {   // (the cardless scene first: no card was ever made)
+        const bool carded = k == 0;
+        Stage g;
+        if (!open(e, g)) { check(false, "the view, the scene, the rays"); return; }
+        box(g.s, Vec3(0.0f, -0.5f, 0.0f), Vec3(8.0f, 1.0f, 8.0f), 0.8f, carded);
+        box(g.s, Vec3(0.0f, 2.0f, -2.5f), Vec3(8.0f, 4.0f, 1.0f), 0.8f, carded);
+        box(g.s, Vec3(0.0f, 2.0f, 2.5f), Vec3(8.0f, 4.0f, 1.0f), 0.8f, carded);
+        const NodeId lamp = g.s->createNode();
+        g.s->setNodeTransform(lamp, Vec3(0.0f, 5.0f, 0.0f), Quat(), Vec3(1, 1, 1));   // (it shines down its node's -Y)
+        LightDesc l;
+        l.type = LightType::Spot;
+        l.intensity = 60.0f;
+        l.range = 20.0f;
+        l.spotAngleDegrees = 30.0f;
+        l.castShadows = true;
+        check(g.s->setLight(lamp, l), "the lamp");
+        enginetest::testCameraLookAt(g.view, Vec3(0.0f, 1.8f, 1.7f), Vec3(0.0f, 1.6f, -2.0f));
+        if (!light(e, g)) { check(false, "the GI"); return; }
+        enginetest::declareRoutes(g.view, g.s, carded ? kRoutes : enginetest::Routes().gather().store().photon(), carded ? "gi.cardless_scene, carded" : "gi.cardless_scene");
+        run(e, 700);   // (the cards' and the probes' means at their caps, the floor's light gone to and fro)
+        Picture p;
+        const auto judged = [](unsigned, unsigned y) { return y < 96u; };
+        if (!readPicture(e, g.view, p, judged)) { check(false, "the picture"); return; }
+        all[k] = p.all;
+        se[k] = p.allSe;
+        if (!carded) {
+            const GatherStatus s = g.s->published().gi.gather;
+            visits = s.farVisits;
+            check(s.photonHitsNoCard == s.photonHits && s.photonHits > 0u, "no hit of the cardless scene meets a card");
+            e->setArm("far.off", 1.0);
+            run(e, 300);
+            Picture dark;
+            if (!readPicture(e, g.view, dark, judged)) { check(false, "the picture"); return; }
+            off = dark.all;
+            e->setArm("far.off", 0.0);
+        }
+        close(e, g);
+    }
+    const double bar = 3.0 * std::hypot(se[0], se[1]) + all[0] / 255.0;
+    std::printf("LAW cardless_scene.wall %.6f <= %.6f (no card %.6f +- %.6f, every card refused %.6f +- %.6f; %llu visits; the cache's light out %.6f)\n",
+                std::fabs(all[1] - all[0]), bar, all[1], se[1], all[0], se[0], visits, off);
+    check(visits > 0ull, "a scene with no card visits its far cache");
+    check(all[0] > 0.001 && std::fabs(all[1] - all[0]) <= bar, "the wall of a cardless scene is lit as where every card is refused");
+    check(all[1] - off > bar, "THE CONTROL: the light judged is the far cache's");
+}
 }   // namespace
 
 int main(int argc, char **argv)
 {
     const std::string row = argc > 1 ? argv[1] : "";
-    if (row != "refused" && row != "bus" && row != "window") { std::printf("FAIL: test_gi_photon_twins refused | bus | window\n"); return 2; }
+    if (row != "refused" && row != "bus" && row != "window" && row != "cardless") { std::printf("FAIL: test_gi_photon_twins refused | bus | window | cardless\n"); return 2; }
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-photon-twins-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
     e->setArm("photon.module", 1.0);
     run(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
-    if (row == "refused") refused(e); else if (row == "bus") bus(e); else window(e);
-    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : row == "bus" ? "gi.mover_sky" : "gi.window_light", failures ? "FAILED" : "PASSED", failures, frames);
+    if (row == "refused") refused(e); else if (row == "bus") bus(e); else if (row == "cardless") cardless(e); else window(e);
+    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : row == "bus" ? "gi.mover_sky" : row == "cardless" ? "gi.cardless_scene" : "gi.window_light", failures ? "FAILED" : "PASSED", failures, frames);
     return failures ? 1 : 0;
 }

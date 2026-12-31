@@ -865,7 +865,7 @@ bool PhotonGather::recordGlass(const void *key, detail::OgreScene *scene, const 
     const detail::GpuScene &gs = scene->gpuScene();
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
     std::string err;
-    if (mFailed || !reach || !instances || !hits.cardsBound() || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon glass", hits)) return false;
+    if (mFailed || !reach || !instances || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon glass", hits)) return false;
     if (!mPipeline[3] && !(makeShared(err) && makePipeline(Job::Glass, err))) {
         notePipelineFailed(err);
         return false;

@@ -943,6 +943,10 @@ add_dependencies(test_gi_photon_twins JahshakaEngineMedia)
 jah_gpu_row(gi.mover_sky CLASS engine FRAMES 1811 COMMAND test_gi_photon_twins bus
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.mover_sky PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.cardless_scene - a scene where nothing has a card has its far light: a wall lit by the floor alone, as where every card is refused.
+jah_gpu_row(gi.cardless_scene CLASS engine FRAMES 3150 COMMAND test_gi_photon_twins cardless
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.cardless_scene PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 # gi.window_light - THE TWIN of gi.photon_window: a room lit through a pane holds what the pane passes of the open room's light.
 jah_gpu_row(gi.window_light CLASS engine FRAMES 2841 COMMAND test_gi_photon_twins window
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")

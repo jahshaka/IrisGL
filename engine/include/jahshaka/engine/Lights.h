@@ -51,7 +51,7 @@ struct ShadowDesc {
 };
 
 /// A light attached to a node. Direction comes from the node's orientation
-/// (lights shine down the node's -Z), position from the node's transform.
+/// (lights shine down the node's -Y), position from the node's transform.
 struct LightDesc {
     LightType type = LightType::Point;
     Colour    colour = Colour(1.0f, 1.0f, 1.0f);
