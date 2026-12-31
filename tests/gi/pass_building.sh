@@ -32,6 +32,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
   for _ in $(seq 1 $((6 * N))); do printf 'frames 1\nstatus s.json\n'; done
   printf 'shot held\nstatus s.json\n'
   printf 'until gi.gather.photonHits >= 1 20000\nstatus s.json\n'
+  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
   printf 'until gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\nquit\n' "$N"
 } > "$WD/p.lab"
 "$LAB" --no-stdin --size 480x270 --data-root "$WD/data" --env photon-room --script "$WD/p.lab" > "$WD/p.log" 2>&1
