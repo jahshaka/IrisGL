@@ -7,7 +7,10 @@
 // the record) and the PERMUTATION facts a reader needs to decode the record, which HlmsPbs keeps in the shader's
 // properties, not the record (the lead's ruling: a ray has no permutation, so the row must decode ALONE).
 //
-// THE ROW, 352 bytes (22 vec4), indexed by materialRowOf(the PBS word GpuInstance::raster.x, the pool's slots):
+// AN UNLIT MATERIAL HAS A ROW TOO (its word: kUnlitWordBit): the record of a surface that reflects nothing and emits its
+// colour (unlitMaterialRow), so a reader decodes it like any other and gets that colour as emitted light alone.
+//
+// THE ROW, 352 bytes (22 vec4), indexed by materialRowOf(the word GpuInstance::raster.x, the pool's slots):
 //   words  0-67  the PBS record's slot, 272 bytes: the 270 bytes PBS uploads (HlmsPbsDatablock::MaterialSizeInGpu:
 //                60 floats and the 15 maps' uint16 slices) as it uploaded them, then 2 bytes of zero (the shader's
 //                struct reads 16 slices; the 16th is the slot's alignment);
@@ -61,7 +64,7 @@ constexpr uint32_t kPermWorkflowMask = 3u;   ///< bits 0-1
 constexpr uint32_t kWorkflowSpecular = 0u, kWorkflowSpecularAsFresnel = 1u, kWorkflowMetallic = 2u;
 constexpr uint32_t kPermSeparateF0 = 1u << 2;
 constexpr uint32_t kPermAlphaCmpShift = 3u, kPermAlphaCmpMask = 15u;   ///< bits 3-6
-constexpr uint32_t kCmpAlwaysPass = 1u;
+constexpr uint32_t kCmpAlwaysPass = 1u, kCmpGreater = 7u;
 constexpr uint32_t kPermTransparencyShift = 7u, kPermTransparencyMask = 3u;   ///< bits 7-8
 constexpr uint32_t kTransparencyNone = 0u, kTransparencyTransparent = 1u, kTransparencyFade = 2u,
                    kTransparencyRefractive = 3u;
@@ -70,6 +73,12 @@ constexpr uint32_t kPermDiffuseGrayscale = 1u << 10;
 /// The emissive map is a LIGHTMAP: the raster reads it at its uv set UNTRANSFORMED (JahFog_piece_vs_piece_ps.any's
 /// UV_EMISSIVE: the uv transform applies only when it is off), so a ray reader does the same.
 constexpr uint32_t kPermEmissiveAsLightmap = 1u << 11;
+/// How the raster reads two maps by their FORMAT (HlmsPbs's properties normal_rg_snorm, normal_bc3_unorm, emissive_map_grayscale):
+/// the normal map's x and y signed in red and green, or BC3's in green and alpha (neither: red and green, each x 2 - 1);
+/// an emissive map of one component read as grey.
+constexpr uint32_t kPermNormalSigned = 1u << 12;
+constexpr uint32_t kPermNormalBc3 = 1u << 13;
+constexpr uint32_t kPermEmissiveGrey = 1u << 14;
 
 struct MaterialTableRow {
     uint32_t record[kMaterialRecordWords] = {};
@@ -81,10 +90,15 @@ struct MaterialTableRow {
 };
 static_assert(sizeof(MaterialTableRow) == 352u, "22 vec4: the record, the 16 ids, the permutation block");
 
-/// The row of a PBS material word {pool : 16 | slot : 16} (HlmsAtom::materialWordOf, GpuInstance::raster.x): the pools
-/// laid end to end, `slotsPerPool` rows each (ConstBufferPool's, one for every pool of the instance).
+/// The bit of a word that names an UNLIT material's row: {1 : 1 | block : 15 | slot : 16}, handed out by the table
+/// (OgreMaterialTable.h unlitWord). A PBS word's pool is far below it, so no reader of the PBS slots takes one for its own.
+constexpr uint32_t kUnlitWordBit = 1u << 31;
+
+/// The row of a material word: a PBS one {pool : 16 | slot : 16} (HlmsAtom::materialWordOf) or an Unlit one, each kind in
+/// blocks of `slotsPerPool` rows (ConstBufferPool's), the two kinds' blocks in turn - either grows and no row moves.
 inline uint32_t materialRowOf(uint32_t word, uint32_t slotsPerPool) {
-    return (word >> 16u) * slotsPerPool + (word & 0xFFFFu);
+    const uint32_t block = ((word & ~kUnlitWordBit) >> 16u) * 2u + (word >> 31u);
+    return block * slotsPerPool + (word & 0xFFFFu);
 }
 
 /// Map `map`'s uv set (map < kMaterialUvMaps).
@@ -96,6 +110,31 @@ inline uint32_t materialUvSourceOf(const MaterialTableRow &r, uint32_t map) {
 /// (PBSM_DIFFUSE, PBSM_EMISSIVE, PBSM_ROUGHNESS, PBSM_SPECULAR = PBSM_METALLIC, PBSM_NORMAL; OgreMaterialTable.cpp
 /// asserts them).
 constexpr uint32_t kMaterialBaseMaps[5] = {0u, 13u, 3u, 2u, 1u};
+
+/// AN UNLIT MATERIAL's ROW: nothing reflected (kD, kS and F0 0), its colour emitted, times the map of `arrayId` / `slice`
+/// at the mesh's own uv (HlmsUnlit reads it untransformed); no map under a black colour, whose emissive map would stand
+/// alone (the raster's emissive_constant rule). Its alpha test's compare and threshold are kept.
+inline MaterialTableRow unlitMaterialRow(const float colour[3], uint32_t arrayId, uint32_t slice, bool cutout,
+                                         float alphaCutoff) {
+    MaterialTableRow r;
+    const auto set = [&r](uint32_t w, float v) { std::memcpy(&r.record[w], &v, sizeof v); };
+    for (uint32_t c = 0; c < 3u; ++c) set(record::kEmissive + c, colour[c]);
+    set(record::kRoughness, 1.0f);
+    set(record::kTransparency, 1.0f);
+    set(record::kNormalWeight, 1.0f);
+    set(record::kAlphaThreshold, alphaCutoff);
+    set(record::kUvScaleBias + 0u, 1.0f);
+    set(record::kUvScaleBias + 1u, 1.0f);
+    set(record::kUvRotation + 0u, 1.0f);
+    set(record::kUvRotation + 3u, 1.0f);
+    const uint32_t map = kMaterialBaseMaps[1];
+    if (colour[0] != 0.0f || colour[1] != 0.0f || colour[2] != 0.0f) {
+        r.arrayIds[map] = arrayId;
+        if (arrayId != kMaterialNoArray) r.record[record::kSlices + map / 2u] = (slice & 0xFFFFu) << (16u * (map & 1u));
+    }
+    r.permutation[0] = kWorkflowSpecular | ((cutout ? kCmpGreater : kCmpAlwaysPass) << kPermAlphaCmpShift);
+    return r;
+}
 
 /// THE ROW DECODED to the authored surface (MaterialRowFields): what a ray reader computes from the row alone.
 /// baseMapsInSet is the caller's (the texture table's).

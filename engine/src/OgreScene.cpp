@@ -2199,6 +2199,7 @@ void OgreScene::destroy() {
                 hlms->destroyDatablock(Ogre::IdString(kv.second.datablockName));
             }
         }
+        for (auto &kv : mMaterials) noteUnlitRow(kv.second, true);
         mMaterials.clear();
         for (auto &kv : mTextures) releaseTextureRec(kv.second);
         mTextures.clear();

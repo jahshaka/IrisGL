@@ -629,6 +629,7 @@ MaterialId OgreScene::createPbrMaterial(const PbrParams &p, MaterialId id) {
                 Ogre::HlmsMacroblock(), Ogre::HlmsBlendblock(), Ogre::HlmsParamVec()));
             if (distortion) applyDistortion(db, p);
             else            applyUnlit(db, p);
+            noteUnlitRow(rec);
             rec.paramsPushed = true;   // the record now matches the live datablock
             if (!id) ++mChangeStats.engineAssignedIds;
             const MaterialId mid = id ? id : reserveMaterialId();   // reserved by the host or here (U3 stage 3)
@@ -761,6 +762,7 @@ bool OgreScene::setPbrMaterial(MaterialId id, const PbrParams &p) {
             auto *udb = static_cast<Ogre::HlmsUnlitDatablock *>(raw);
             if (it->second.distortion) applyDistortion(udb, p);
             else                       applyUnlit(udb, p);
+            noteUnlitRow(it->second);
             if (samplersMoved) bindTrackedTextures(it->second);
             syncCullTwins(it->second);
             return true;   // an unlit material is never refractive
@@ -972,6 +974,7 @@ bool OgreScene::setShadingModel(MaterialId id, ShadingModel model) {
         // textureless. The one place that must defeat the guard.
         rec.bound.everBound = false;
         bindTrackedTextures(rec);
+        noteUnlitRow(rec);
         // ...and the same for a generated piece: the new datablock is a blank
         // one, so a graph material that took a detour through Unlit would come
         // back rendering its plain PBR surface with no error anywhere.
@@ -1220,6 +1223,7 @@ bool OgreScene::destroyMaterial(MaterialId id) {
         mPhoton.noteGiDatablockDied(dying);   // evicted from the voxelisers' caches (fork ad452604a+0338ca7f2+c4c80b5f7 (was 0081))
         forgetDecodeTwinOf(dying);    // its decode twin dies first (HlmsAtom.h)
         if (dying) hlms->destroyDatablock(Ogre::IdString(it->second.datablockName));
+        noteUnlitRow(it->second, true);
         mMaterials.erase(it);
         markIblMipmapsDirty();   // its env cube may have been the scene's longest chain
         return true;
@@ -2068,6 +2072,7 @@ bool OgreScene::destroyTexture(TextureId id) {
             // unit: on Unlit the mapping from slot to unit is not one-to-one,
             // and one code path owning it is what keeps the two families honest.
             if (hit) bindTrackedTextures(m);
+            if (hit) noteUnlitRow(m);
             // An unbound albedo is a changed cutout silhouette (lamp-map cache).
             if (hit) noteShadowShapeChanged(kv.first);
         }
@@ -2442,7 +2447,11 @@ bool OgreScene::setPbrTexture(MaterialId mat, PbrTextureSlot slot, TextureId tex
             return false;
         // An Unlit material only has somewhere to put Albedo; binding the whole
         // tracked set keeps that decision in ONE place.
-        if (mit->second.shadingUnlit) { bindTrackedTextures(mit->second); return true; }
+        if (mit->second.shadingUnlit) {
+            bindTrackedTextures(mit->second);
+            noteUnlitRow(mit->second);
+            return true;
+        }
         auto *db = static_cast<Ogre::HlmsPbsDatablock *>(
             hlmsFor(mit->second)->getDatablock(Ogre::IdString(mit->second.datablockName)));
         if (slot == PbrTextureSlot::Reflection) {

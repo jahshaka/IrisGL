@@ -585,7 +585,7 @@ public:
     bool bindlessLawBlocking(const std::vector<float> &arrayCodes, unsigned lanes, std::vector<float> &laneCodes,
                              std::string &err);
     /// THE SCENE TEXTURE TABLE's BINDLESS SET (PHOTON-S1 b; TextureTable.h): the set jah_bindless.glsl's unsized binding
-    /// reads - ITS OWN SET, binding 0: entry i = the pool master holding logical id i, an id with no pool unwritten
+    /// reads - ITS OWN SET, binding 2 (below it the ids it wrote, a bit each, and the maps' sampler): entry i = the pool master holding logical id i, an id with no pool unwritten
     /// (partially bound). Called once a frame before the frame's ray jobs; when the table's generation moved, a NEW pool and
     /// set are made and written, and the old pair goes to the bin (destroyed after the frames in flight: a command buffer
     /// of an earlier frame may still bind it). The table is told the set's bound (its out-of-set count).
@@ -1298,6 +1298,18 @@ private:
     VkDescriptorSetLayout mTexTableLayout = VK_NULL_HANDLE;
     VkDescriptorPool mTexTablePool = VK_NULL_HANDLE;
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
+    RawBuffer mTexTableMask;   ///< the set's binding 0: the ids it wrote, a bit each (host-visible, written once)
+    /// The set's three bindings: the written ids, the maps' sampler, the arrays (`arrays` of them, the variable count).
+    static void texTableBindings(uint32_t arrays, VkDescriptorSetLayoutBinding (&b)[3]) {
+        const VkDescriptorType types[3] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_SAMPLER,
+                                            VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE };
+        for (uint32_t i = 0u; i < 3u; ++i) {
+            b[i].binding = i;
+            b[i].descriptorType = types[i];
+            b[i].descriptorCount = i == 2u ? arrays : 1u;
+            b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+    }
     uint64_t mTexTableGeneration = ~uint64_t(0);   // (the generation the set was built at; none yet)
     bool mTexTableOutSaid = false;                 // (the out-of-set line, said once)
     /// THE MATERIAL TABLE's RING (syncMaterialTable): its slots, the frame each was last bound in, the one published and
@@ -3096,20 +3108,18 @@ bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
     // THE TEXTURE TABLE's SET LAYOUT (PHOTON-S1 b): one partially bound, variable-count binding of sampled texture
     // arrays at its fixed bound (mTexTableBound says why); each set's pool is planned when the set is built.
     mTexTableBound = std::min<uint32_t>(65536u, props.limits.maxPerStageDescriptorSampledImages / 2u);
+    // Below it the ids written, a bit each, and the maps' filtering sampler (jah_photon_material.glsl declares the three).
     {
-        VkDescriptorSetLayoutBinding b{};
-        b.binding = 0u;
-        b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        b.descriptorCount = mTexTableBound;
-        b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        const VkDescriptorBindingFlags flags =
-            VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+        VkDescriptorSetLayoutBinding b[3] = {};
+        texTableBindings(mTexTableBound, b);
+        const VkDescriptorBindingFlags flags[3] = {
+            0u, 0u, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT };
         VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{};
         bfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-        bfi.bindingCount = 1u;
-        bfi.pBindingFlags = &flags;
+        bfi.bindingCount = 3u;
+        bfi.pBindingFlags = flags;
         DescriptorPoolPlan layoutOnly;   // (no set planned here: syncTextureTable plans each set's own pool)
-        if (!layoutOnly.makeLayout(mVk, &b, 1u, 0u, mTexTableLayout, err, "rayquery/texture-table", &bfi)) {
+        if (!layoutOnly.makeLayout(mVk, b, 3u, 0u, mTexTableLayout, err, "rayquery/texture-table", &bfi)) {
             close();
             return false;
         }
@@ -3566,6 +3576,7 @@ void RayQueryTier::close() {
     mRetireBin.clear();
     // THE TEXTURE TABLE's SET: its pool whole (the set with it), then its layout (PHOTON-S1 b).
     if (mTexTablePool) vkDestroyDescriptorPool(mVk, mTexTablePool, nullptr);
+    dropBuffer(mTexTableMask);
     if (mTexTableLayout) vkDestroyDescriptorSetLayout(mVk, mTexTableLayout, nullptr);
     mTexTablePool = VK_NULL_HANDLE; mTexTableSet = VK_NULL_HANDLE; mTexTableLayout = VK_NULL_HANDLE;
     mTexTableGeneration = ~uint64_t(0);
@@ -6850,16 +6861,21 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     }
     // The set's count: the ids handed out, within the bound; at least one entry (an empty table's set exists, unwritten)
     const uint32_t count = std::max(1u, std::min(ids.slotCount(), mTexTableBound));
-    VkDescriptorSetLayoutBinding b{};
-    b.binding = 0u;
-    b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    b.descriptorCount = count;
-    b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutBinding b[3] = {};
+    texTableBindings(count, b);
     DescriptorPoolPlan plan;
-    plan.add(mTexTableLayout, &b, 1u, 1u, count);
+    plan.add(mTexTableLayout, b, 3u, 1u, count);
     VkDescriptorPool pool = VK_NULL_HANDLE;
     std::string err;
+    RawBuffer mask;   // (a bit an id below the count, whole words)
+    const size_t maskWords = size_t((count + 31u) / 32u);
+    if (!ensureSamplers(err) ||
+        !makeBuffer(maskWords * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, mask, err)) {
+        Ogre::LogManager::getSingleton().logMessage("Jahshaka texture table: " + err + " - the set keeps its last build");
+        return;
+    }
     if (!plan.create(mVk, kName, 0u, pool, err)) {
+        dropBuffer(mask);
         Ogre::LogManager::getSingleton().logMessage("Jahshaka texture table: " + err + " - the set keeps its last build");
         return;
     }
@@ -6876,6 +6892,7 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     VkDescriptorSet set = VK_NULL_HANDLE;
     if (vkAllocateDescriptorSets(mVk, &dai, &set) != VK_SUCCESS) {
         vkDestroyDescriptorPool(mVk, pool, nullptr);
+        dropBuffer(mask);
         Ogre::LogManager::getSingleton().logMessage(
             "Jahshaka texture table: vkAllocateDescriptorSets failed - the set keeps its last build");
         return;
@@ -6901,13 +6918,33 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     for (size_t i = 0; i < images.size(); ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
-        writes[i].dstBinding = 0u;
+        writes[i].dstBinding = 2u;
         writes[i].dstArrayElement = at[i];
         writes[i].descriptorCount = 1u;
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         writes[i].pImageInfo = &images[i];
     }
-    if (!writes.empty()) vkUpdateDescriptorSets(mVk, uint32_t(writes.size()), writes.data(), 0u, nullptr);
+    // THE WRITTEN IDS ON THE CARD, the same list the host's inSet takes below
+    auto *bits = static_cast<uint32_t *>(mask.mapped);
+    std::fill(bits, bits + maskWords, 0u);
+    for (const uint32_t id : at) bits[id >> 5u] |= 1u << (id & 31u);
+    VkDescriptorBufferInfo maskInfo{};
+    maskInfo.buffer = mask.buffer;
+    maskInfo.range = VK_WHOLE_SIZE;
+    VkDescriptorImageInfo samplerInfo{};
+    samplerInfo.sampler = mWrapSampler;
+    VkWriteDescriptorSet own[2] = {};
+    for (uint32_t i = 0u; i < 2u; ++i) {
+        own[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        own[i].dstSet = set;
+        own[i].dstBinding = i;
+        own[i].descriptorCount = 1u;
+        own[i].descriptorType = b[i].descriptorType;
+    }
+    own[0].pBufferInfo = &maskInfo;
+    own[1].pImageInfo = &samplerInfo;
+    writes.insert(writes.end(), own, own + 2);
+    vkUpdateDescriptorSets(mVk, uint32_t(writes.size()), writes.data(), 0u, nullptr);
     // WHAT THIS SET WROTE is what a reader may name (TextureTableIds law 4': in the set = written in the set it binds)
     ids.setBuilt(at);
     // THE OLD PAIR TO THE BIN: a command buffer of a frame still in flight may bind the old set
@@ -6916,7 +6953,9 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
         r.deadPool = mTexTablePool;
         r.frame = frameNow();
         mRetireBin.push_back(r);
+        retire(mTexTableMask);
     }
+    mTexTableMask = mask;
     mTexTablePool = pool;
     mTexTableSet = set;
 }
@@ -15486,8 +15525,10 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     // the rows the ray jobs read are the records the raster shades with in this frame (a map a record names enters the
     // texture table here, before its set is built)
     if (mMaterialTable && mRoot->getHlmsManager())
-        if (auto *pbs = dynamic_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS)))
+        if (auto *pbs = dynamic_cast<ScenePbs *>(mRoot->getHlmsManager()->getHlms(Ogre::HLMS_PBS))) {
             pbs->uploadScheduledMaterials();
+            mMaterialTable->syncUnlit(pbs->slotsPerPool());
+        }
     // THE SCENE TEXTURE TABLE's BINDLESS SET, current before the frame's ray jobs (PHOTON-S1 b)
     if (mTextureTable) mRayTier->syncTextureTable(*mTextureTable);
     // ...AND THE MATERIAL TABLE's BUFFER: the rows its uploads wrote since the slot's own copy (PHOTON-S1 c, d)

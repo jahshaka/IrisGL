@@ -6044,6 +6044,8 @@ private:
         ///
         /// Invariant: shadingUnlit => unlit && !pbsBacked.
         bool shadingUnlit = false;
+        /// ...its row of the material table (noteUnlitRow): the word its instances carry, none for every other material.
+        uint32_t unlitWord = 0xFFFFFFFFu;
         bool onTop = false;
         /// THE OVERLAY'S BLEND STATE (GIZMO-2 item 4). An unlit overlay
         /// material's blendblock is chosen from its colour's ALPHA at creation,
@@ -6240,6 +6242,9 @@ private:
     /// two-sidedness. Everything else is dropped, deliberately and visibly
     /// (see ShadingModel in Materials.h; the panel disables the rows this cannot
     /// carry rather than letting a user discover them).
+    /// The material table told what `rec` shows as an Unlit material: its word taken at the first call, given back when it is
+    /// none any more or `leaving` (OgreMaterialTable.cpp).
+    void noteUnlitRow(MaterialRec &rec, bool leaving = false);
     static void applyUnlit(Ogre::HlmsUnlitDatablock *db, const PbrParams &p,
                            FaceCull cull = FaceCull::Material);
     /// The DISTORTION datablock (POST_LOOKS_SPEC.md §5.2): an HlmsUnlit block

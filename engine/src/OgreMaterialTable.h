@@ -31,6 +31,22 @@ public:
     /// upload): no live instance's word names a released slot (composeGpuInstance re-composes at a material change).
     void uploaded(const Ogre::HlmsPbsDatablock *db, const char *record, uint32_t slotsPerPool);
 
+    /// AN UNLIT MATERIAL as the table keeps it: its colour, its map (null: none; unbound before it dies), its alpha test.
+    struct Unlit {
+        float colour[3] = {};
+        Ogre::TextureGpu *map = nullptr;
+        bool cutout = false;
+        float alphaCutoff = 0.0f;
+        bool held = false;   ///< (the table's: a material holds the word)
+    };
+    /// A new Unlit material's word (GpuInstance::raster.x), the lowest free one, its material's until unlitReleased.
+    uint32_t unlitWord();
+    void unlitChanged(uint32_t word, const Unlit &u);
+    void unlitReleased(uint32_t word);
+    /// THE FRAME's UNLIT ROWS, before the ray tier's syncs: each written where it says something new (its map's place too:
+    /// a streamed map lands with no edit). `slotsPerPool` is PBS's.
+    void syncUnlit(uint32_t slotsPerPool);
+
     const std::vector<MaterialTableRow> &rows() const { return mRows; }
     /// Whether row `row` holds an uploaded material.
     bool live(uint32_t row) const { return row < mLive.size() && mLive[row] != 0u; }
@@ -42,7 +58,11 @@ public:
     uint64_t rowSerial(uint32_t row) const { return row < mRowSerial.size() ? mRowSerial[row] : 0u; }
 
 private:
+    /// Row `row` is `r` from now on.
+    void write(uint32_t row, const MaterialTableRow &r);
+
     TextureTable *mTextures;
+    std::vector<Unlit> mUnlit;   ///< every Unlit word handed out so far
     std::vector<MaterialTableRow> mRows;
     std::vector<uint64_t> mRowSerial;
     std::vector<uint8_t> mLive;

@@ -1134,6 +1134,8 @@ void OgreScene::composeGpuInstanceLane(const Node &n, const Ogre::Matrix4 &world
     if (item->getNumSubItems()) {
         const Ogre::SubItem *sub = item->getSubItem(0);
         out.raster[0] = detail::HlmsAtom::materialWordOf(sub->getDatablock());
+        if (out.raster[0] == detail::HlmsAtom::kNoMaterialWord)   // (an Unlit material's own row)
+            if (const auto m = mMaterials.find(n.materialRef); m != mMaterials.end()) out.raster[0] = m->second.unlitWord;
         // THE CASTER'S CONSTANT BIAS (ATOM-SHADOWS-1): the datablock's own, which the
         // stock caster reads per draw (HlmsPbs::fillBuffersFor) and the caster cut per
         // instance (atom_caster.vert).

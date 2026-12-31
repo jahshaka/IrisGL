@@ -18,7 +18,7 @@ namespace jahshaka::engine::detail {
 static_assert(kWorkflowSpecular == Ogre::HlmsPbsDatablock::SpecularWorkflow &&
               kWorkflowSpecularAsFresnel == Ogre::HlmsPbsDatablock::SpecularAsFresnelWorkflow &&
               kWorkflowMetallic == Ogre::HlmsPbsDatablock::MetallicWorkflow, "Workflows");
-static_assert(kCmpAlwaysPass == Ogre::CMPF_ALWAYS_PASS && Ogre::NUM_COMPARE_FUNCTIONS <= kPermAlphaCmpMask + 1u,
+static_assert(kCmpAlwaysPass == Ogre::CMPF_ALWAYS_PASS && kCmpGreater == Ogre::CMPF_GREATER && Ogre::NUM_COMPARE_FUNCTIONS <= kPermAlphaCmpMask + 1u,
               "CompareFunction");
 static_assert(kTransparencyNone == Ogre::HlmsPbsDatablock::None &&
               kTransparencyTransparent == Ogre::HlmsPbsDatablock::Transparent &&
@@ -38,19 +38,12 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
     if (word == HlmsAtom::kNoMaterialWord || recordBytes > sizeof(MaterialTableRow::record)) return;
     mSlotsPerPool = slotsPerPool;
     const uint32_t row = materialRowOf(word, slotsPerPool);
-    if (row >= mRows.size()) {
-        mRows.resize(size_t(row) + 1u);
-        mRowSerial.resize(size_t(row) + 1u, 0u);
-        mLive.resize(size_t(row) + 1u, 0u);
-    }
-    MaterialTableRow &r = mRows[row];
-    std::memset(r.record, 0, sizeof r.record);
+    MaterialTableRow r;
     std::memcpy(r.record, record, recordBytes);
     for (uint32_t i = 0; i < kMaterialMaps; ++i) {
         Ogre::TextureGpu *map = db->getTexture(Ogre::uint8(i));
         r.arrayIds[i] = map && mTextures ? mTextures->enter(map).arrayId : kMaterialNoArray;
     }
-    for (uint32_t i = kMaterialMaps; i < kMaterialIdWords; ++i) r.arrayIds[i] = kMaterialNoArray;
     r.permutation[0] = (uint32_t(db->getWorkflow()) & kPermWorkflowMask) |
                        (db->hasSeparateFresnel() ? kPermSeparateF0 : 0u) |
                        ((uint32_t(db->getAlphaTest()) & kPermAlphaCmpMask) << kPermAlphaCmpShift) |
@@ -58,12 +51,89 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
                        (db->getUseAlphaFromTextures() ? kPermAlphaFromTextures : 0u) |
                        (db->getUseDiffuseMapAsGrayscale() ? kPermDiffuseGrayscale : 0u) |
                        (db->getUseEmissiveAsLightmap() ? kPermEmissiveAsLightmap : 0u);
-    r.permutation[1] = r.permutation[2] = r.permutation[3] = 0u;
+    if (const Ogre::TextureGpu *map = db->getTexture(Ogre::PBSM_NORMAL)) {
+        const Ogre::PixelFormatGpu f = map->getPixelFormat();
+        r.permutation[0] |= Ogre::PixelFormatGpuUtils::isSigned(f) ? kPermNormalSigned
+                            : f == Ogre::PFG_BC3_UNORM             ? kPermNormalBc3 : 0u;
+    }
+    if (const Ogre::TextureGpu *map = db->getTexture(Ogre::PBSM_EMISSIVE))
+        if (Ogre::PixelFormatGpuUtils::getNumberOfComponents(map->getPixelFormat()) == 1u)
+            r.permutation[0] |= kPermEmissiveGrey;
     for (uint32_t i = 0; i < kMaterialUvMaps; ++i)
         r.permutation[1u + i / 8u] |=
             (uint32_t(db->getTextureUvSource(Ogre::PbsTextureTypes(i))) & 15u) << (4u * (i % 8u));
+    write(row, r);
+}
+
+void MaterialTable::write(uint32_t row, const MaterialTableRow &r) {
+    if (row >= mRows.size()) {
+        mRows.resize(size_t(row) + 1u);
+        mRowSerial.resize(size_t(row) + 1u, 0u);
+        mLive.resize(size_t(row) + 1u, 0u);
+    }
+    mRows[row] = r;
     mLive[row] = 1u;
     mRowSerial[row] = ++mSerial;
+}
+
+namespace {
+/// The Unlit words of a block: below any PBS pool's slots (240 of its 272-byte records in 64 KB), so a block's rows hold them.
+constexpr uint32_t kUnlitSlots = 128u;
+size_t unlitIndexOf(uint32_t word) { return size_t((word & ~kUnlitWordBit) >> 16u) * kUnlitSlots + (word & 0xFFFFu); }
+uint32_t unlitWordAt(size_t i) { return kUnlitWordBit | (uint32_t(i / kUnlitSlots) << 16u) | uint32_t(i % kUnlitSlots); }
+}   // namespace
+
+uint32_t MaterialTable::unlitWord() {
+    size_t i = 0u;
+    while (i < mUnlit.size() && mUnlit[i].held) ++i;
+    if (i == mUnlit.size()) mUnlit.emplace_back();
+    mUnlit[i].held = true;
+    return unlitWordAt(i);
+}
+
+void MaterialTable::unlitChanged(uint32_t word, const Unlit &u) {
+    const size_t i = unlitIndexOf(word);
+    if (i >= mUnlit.size()) return;
+    mUnlit[i] = u;
+    mUnlit[i].held = true;
+}
+
+void MaterialTable::unlitReleased(uint32_t word) {
+    const size_t i = unlitIndexOf(word);
+    if (i < mUnlit.size()) mUnlit[i] = Unlit();
+}
+
+void MaterialTable::syncUnlit(uint32_t slotsPerPool) {
+    if (mUnlit.empty() || slotsPerPool < kUnlitSlots) return;
+    mSlotsPerPool = slotsPerPool;
+    for (size_t i = 0; i < mUnlit.size(); ++i) {
+        const Unlit &u = mUnlit[i];
+        if (!u.held) continue;
+        const TextureRef ref = u.map && mTextures ? mTextures->enter(u.map) : TextureRef();
+        const MaterialTableRow r = unlitMaterialRow(u.colour, ref.arrayId, ref.slice, u.cutout, u.alphaCutoff);
+        const uint32_t row = materialRowOf(unlitWordAt(i), slotsPerPool);
+        if (!live(row) || std::memcmp(&mRows[row], &r, sizeof r) != 0) write(row, r);
+    }
+}
+
+void OgreScene::noteUnlitRow(MaterialRec &rec, bool leaving) {
+    MaterialTable *table = mEngine ? mEngine->mMaterialTable : nullptr;
+    if (!table) return;
+    if (leaving || !rec.shadingUnlit || rec.distortion) {
+        if (rec.unlitWord != HlmsAtom::kNoMaterialWord) table->unlitReleased(rec.unlitWord);
+        rec.unlitWord = HlmsAtom::kNoMaterialWord;
+        return;
+    }
+    if (rec.unlitWord == HlmsAtom::kNoMaterialWord) rec.unlitWord = table->unlitWord();
+    MaterialTable::Unlit u;   // (what applyUnlit and bindTrackedTexturesInto give the Unlit datablock)
+    u.colour[0] = rec.params.albedo.r;
+    u.colour[1] = rec.params.albedo.g;
+    u.colour[2] = rec.params.albedo.b;
+    u.cutout = rec.params.alphaMode == PbrAlphaMode::Cutout;
+    u.alphaCutoff = rec.params.alphaCutoff;
+    const auto t = mTextures.find(rec.boundTextures[size_t(PbrTextureSlot::Albedo)]);
+    if (t != mTextures.end()) u.map = t->second.texture;
+    table->unlitChanged(rec.unlitWord, u);
 }
 
 void TablePbsDatablock::uploadToConstBuffer(char *dstPtr, Ogre::uint8 dirtyFlags) {
@@ -93,8 +163,8 @@ bool OgreScene::materialTableParity(MaterialId material, MaterialRowFields &tabl
     const auto *db = mit->second.unlit ? nullptr
                                        : dynamic_cast<const Ogre::HlmsPbsDatablock *>(
                                              pbs->getDatablock(Ogre::IdString(mit->second.datablockName)));
-    const uint32_t word = db ? HlmsAtom::materialWordOf(db) : HlmsAtom::kNoMaterialWord;
-    if (word == HlmsAtom::kNoMaterialWord) { mError = "Scene::materialTableParity: not a PBS material"; return false; }
+    const uint32_t word = db ? HlmsAtom::materialWordOf(db) : mit->second.unlitWord;
+    if (word == HlmsAtom::kNoMaterialWord) { mError = "Scene::materialTableParity: a material with no row"; return false; }
     // ---- THE TABLE's DERIVATION: the row as the ray tier published it, decoded alone (MaterialTable.h) ----------------
     const MaterialTable &mt = *mEngine->mMaterialTable;
     const uint32_t row = materialRowOf(word, mt.slotsPerPool());
@@ -110,6 +180,18 @@ bool OgreScene::materialTableParity(MaterialId material, MaterialRowFields &tabl
             const uint32_t id = r.arrayIds[kMaterialBaseMaps[k]];
             if (id != kMaterialNoArray && tt->ids().inSet(id)) table.baseMapsInSet |= 1u << k;
         }
+    // ---- AN UNLIT MATERIAL's OWN (the reference refuses one): its colour is all it sends, whatever stands under it --------
+    if (!db) {
+        const PbrParams &p = mit->second.params;
+        const float colour[3] = {p.albedo.r, p.albedo.g, p.albedo.b};
+        for (int c = 0; c < 3; ++c) reference.emissive[c] = colour[c];
+        reference.roughness = reference.normalMapWeight = reference.uvScale[0] = reference.uvScale[1] = 1.0f;
+        reference.cutout = p.alphaMode == PbrAlphaMode::Cutout;
+        reference.alphaCutoff = p.alphaCutoff;
+        if (mit->second.boundTextures[size_t(PbrTextureSlot::Albedo)] && (colour[0] || colour[1] || colour[2]))
+            reference.baseMaps = 1u << 1;
+        return true;
+    }
     // ---- THE REFERENCE's OWN: ReferenceTables from the material's PbrParams, as Scene::reference walks it ---------------
     ReferenceSceneIn in;
     ReferenceMaterialIn m;

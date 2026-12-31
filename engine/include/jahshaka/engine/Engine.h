@@ -1191,8 +1191,8 @@ public:
     /// THE MATERIAL TABLE's PARITY (PHOTON-S1 c, engine.material_table_parity): material `material` as the ray tier's
     /// material table holds it - its row read back from the table's PUBLISHED buffer (the one the ray jobs read by device
     /// address), decoded (MaterialTable.h) - and as the reference derives it on its own (ReferenceTables, from the
-    /// material's PbrParams). A TEST path: two independent derivations of one material. False (lastError) for an unknown
-    /// or non-PBS material, a closed tier, or a row not uploaded yet (render a frame first).
+    /// material's PbrParams). A TEST path: two independent derivations of one material. An Unlit
+    /// material's reference is its colour as emission alone. False (lastError) for an unknown material or one with no row, a closed tier, or a row not uploaded yet (render a frame first).
     virtual bool materialTableParity(MaterialId material, MaterialRowFields &table, MaterialRowFields &reference) = 0;
     /// THE PERMUTATION SETTERS SCHEDULE AN UPLOAD (PHOTON-S1 d, the fork's commit; engine.material_table_frame): calls
     /// ONE of PBS's five permutation-only setters - `setter` 0 the workflow, 1 the alpha test's compare, 2 a map's uv

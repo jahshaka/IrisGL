@@ -27,6 +27,8 @@
 // uv-transform and textured rungs FAIL on the bias, every other rung passes. The created-map rung (PHOTON-S1 d,
 // spikes/photon-s1d/red-once/engine.material_table_parity.txt): the texture table's entry of a map outside the pools
 // removed - the rung FAILS (no array id: the base maps disagree with the reference's).
+// AN UNLIT MATERIAL (PHOTON-REBUILD P3): its row emits its colour and reflects nothing; its other parameters are not shown.
+// Red once (spikes/photon-rewrite/red-once/engine.material_table_parity.unlit.txt): the row given the lit parameters' uv scale.
 // The fewest frames: 3 (the tier opens in a frame; PBS uploads the records in a pass; the next frame's sync publishes).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Materials.h"
@@ -186,6 +188,19 @@ int main()
         r.p.useFresnelColour = true; r.p.separateFresnel = true; r.p.fresnelColour = Colour(0.05f, 0.07f, 0.09f);
         r.p.albedo = Colour(0.8f, 0.4f, 0.2f);
         r.transparent = true;
+        ladder.push_back(r);
+    }
+    {
+        Rung r{"unlit (its colour emitted, nothing reflected)"};
+        r.p.shadingModel = ShadingModel::Unlit;
+        r.p.albedo = Colour(0.7f, 0.2f, 0.4f); r.p.metalness = 1.0f; r.p.roughness = 0.1f;
+        r.p.emissive = Colour(3.0f, 3.0f, 3.0f); r.p.uvScale[0] = 5.0f;   // (none of the three is shown)
+        ladder.push_back(r);
+    }
+    {
+        Rung r{"unlit cutout"};
+        r.p.shadingModel = ShadingModel::Unlit;
+        r.p.alphaMode = PbrAlphaMode::Cutout; r.p.alphaCutoff = 0.3f;
         ladder.push_back(r);
     }
     {
