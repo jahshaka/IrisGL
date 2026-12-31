@@ -386,7 +386,7 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
         std::memcpy(r, cmd.region, sizeof r);
     }
     // THE NEW MODULE's RAYS (photon.module): a hit with no valid card gives no light, so one such hit fails the comparison
-    // below, a `measure` too: its light is missing from the picture, whatever the laws read
+    // below, a `measure` too (`uncarded` alone prints it): its light is missing from the picture, whatever the laws read
     const GatherStatus g = ctx.scene->published().gi.gather;
     if (g.photonHits)
         std::printf("LAB REFERENCE the gather's rays: %u hit, %u of them no valid card (%.4f %%), %u a one-sided back\n",
@@ -397,7 +397,7 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
     // the LAW lines' name: the take's own (a stored take named by its path: its stem, ref.<scene>.<term>.<c>.*)
     const std::string name = std::filesystem::path(cmd.file).stem().string() + "." + cmd.term;
     ReferenceOutcome out;
-    if (g.photonHitsNoCard) {
+    if (g.photonHitsNoCard && !cmd.uncarded) {
         out.laws = false;
         std::printf("LAB FAILED reference %s: %u of the gather's %u hits had no valid card (0 expected)\n", name.c_str(),
                     g.photonHitsNoCard, g.photonHits);

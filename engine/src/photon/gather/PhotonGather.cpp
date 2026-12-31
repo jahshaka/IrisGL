@@ -236,7 +236,7 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
     v.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
     v.probes = vao->createUavBuffer(v.gridW * v.gridH * layers, kProbeBytes, 0, nullptr, false);
     v.sh = vao->createUavBuffer(v.gridW * v.gridH * layers, kShBytes, 0, nullptr, false);
-    v.errors = vao->createUavBuffer(3u, sizeof(uint32_t), 0, nullptr, false);
+    v.errors = vao->createUavBuffer(4u, sizeof(uint32_t), 0, nullptr, false);
     return true;
 }
 
@@ -330,6 +330,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);
         s.restarts = std::max(s.restarts, v.restarts);
+        s.unlit = std::max(s.unlit, v.unlit);
         any = true;
     }
     return s;
@@ -548,12 +549,13 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         const uint32_t *e = static_cast<const uint32_t *>(v.errorTickets[ring]->map());
         v.se = e[1] ? float(e[0]) / 4096.0f / float(e[1]) : -1.0f;
         v.restarts += e[2];
+        v.unlit = e[3];
         v.errorTickets[ring]->unmap();
     }
     detail::photonFillBuffer(v.errors, 0u);
     runFilter(run);
     runIntegrate(run);
-    v.errorTickets[ring] = v.errors->readRequest(0u, 3u, /*accurateTracking=*/false);
+    v.errorTickets[ring] = v.errors->readRequest(0u, 4u, /*accurateTracking=*/false);
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;

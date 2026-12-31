@@ -2365,7 +2365,7 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
 // workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale; the visits' floor is
 // kept out of it while a card is owed one or will be by the frame's end, and so is the debt it pays.
 void SurfaceCache::scheduleDirect() {
-    mDirectBudget = cards::directBudget(mTraceBudget, !mBounceOff && std::any_of(mCards.begin(), mCards.end(),
+    mDirectBudget = cards::directBudget(mTraceBudget, std::any_of(mCards.begin(), mCards.end(),
                                                           [](const CardRec &c) { return c.size != 0u; }));
     mCallPay = std::min(mCallDebt, mDirectBudget);
     mDirectBudget -= mCallPay;
@@ -3069,11 +3069,6 @@ void SurfaceCache::relightCards() {
 // no region is listed for it. A card whose own direct light waits is visited too: a visit reads the light of others.
 void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
-    if (mBounceOff) {
-        for (CardRec &c : mCards)
-            if (c.bounceHeld) { c.bounceVisits = 0u; c.bounceHeld = false; mTableDirty = true; }
-        return;
-    }
     const uint64_t kBudget = GiQualityFacts().cardTraceCalls;   // the largest tier's: the samples' room
     constexpr unsigned kMaxVisits = 1024u;
     const unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
@@ -3116,7 +3111,7 @@ void SurfaceCache::bounceCards() {
                               c.u.x, c.u.y, c.u.z, std::max(2.0f * c.halfU, 1e-4f),
                               c.v.x, c.v.y, c.v.z, std::max(2.0f * c.halfV, 1e-4f),
                               c.d.x, c.d.y, c.d.z, 0.0f,
-                              float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : 1.0f, 0.0f };
+                              float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : 1.0f, mFixedDirections ? 1.0f : 0.0f };
         std::memcpy(&mVisitCpu[i * 24u], v, sizeof(v));
         at += c.size * c.size;
         job.side = std::max(job.side, unsigned(c.size));

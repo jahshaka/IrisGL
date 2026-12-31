@@ -10907,6 +10907,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonHitsBack = s.rays.back;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
+        out.photonUnlit = s.unlit;
         if (scene->photonModule().on()) out.ownSurfaceRestarts = s.restarts;
     }
 }

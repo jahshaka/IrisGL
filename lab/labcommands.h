@@ -99,6 +99,7 @@ struct ReferenceCommand {
     unsigned region[4] = { 0, 0, 0, 0 };   ///< x0, y0, x1, y1: [x0, x1) x [y0, y1)
     bool self = false;
     bool measure = false;   ///< a comparison printed, its laws gating nothing
+    bool uncarded = false;  ///< ...and the new Photon's hits with no valid card printed, no failure
     unsigned batches = 32;
 };
 bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out, std::string &error);

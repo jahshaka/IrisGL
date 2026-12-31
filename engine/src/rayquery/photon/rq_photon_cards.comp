@@ -70,10 +70,11 @@ void main()
 		const vec3 G = jahGeometricNormal( t, ivec2( size ), depth, pointAt( v, vec2( t ) + 0.5, depth ), shaded, v.axisD.xyz );
 		const vec3 origin = jahRayOrigin( pointAt( v, vec2( t ) + 0.5 + open.yz, depth ), G, depth, v.rect.w );
 		const mat3 basis = jahConeBasisWorld( N );
-		const uint done = uint( v.visit.y );
+		const bool fixedSet = v.visit.w > 0.5;
+		const uint done = fixedSet ? uint( v.visit.y ) % 8u : uint( v.visit.y );
 		uint key = photonCardKey( v ) ^ photonHash( uint( t.y * size + t.x ) + 0x3c6ef372u );
 		key = photonHash( key ^ photonHash( done / kPhotonCardCap + 0x1b873593u ) );
-		const uvec2 turn = uvec2( key, photonHash( key ^ 0x9e3779b9u ) );
+		const uvec2 turn = fixedSet ? uvec2( 0u ) : uvec2( key, photonHash( key ^ 0x9e3779b9u ) );
 		// one ray's share of the hemisphere's light, and of the sphere: the mean holds 64
 		const float share = 1.0 / float( 2u * kPhotonCardRays * kPhotonCardCap );
 		const float spread = sqrt( 4.0 * share );

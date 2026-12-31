@@ -34,6 +34,10 @@
 //             (pi r^2) over it. On the receiver's near half and its far half the mean is that within 3 SE, the store's rounding and
 //             1 % (read where the whole image is seen: past x = 1.16 the plate's dark underside hides its top; the plate's own 4 % lobe lit by its image, 0.04 x 0.17 of its light). A wall that sends its reflection alike in
 //             every direction reads 1.02 of it on the near half and 0.72 on the far one.
+//   back      THE BACK OF A ONE-SIDED SURFACE CARRIES NO LIGHT and is no uncarded hit. Two glowing sheets, one-sided, over two dark
+//             receivers, a dark wall between, no higher than they (the one that shines up lights nothing): the sheet that faces its receiver lights it, L x the integral of cos cos' / (pi r^2)
+//             (the mean over its middle within 3 SE, the store's rounding and 1 %); under the one that turns its back the receiver
+//             holds 0 at every point, exact, rays met that back, and no ray of the scene hit without a valid card.
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -64,7 +68,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -447,6 +451,77 @@ void image(World &w)
     check(all && bar[0] < 0.093 && bar[1] < 0.093, "control: every point is read, the bars under a third of what an even reflection is off by (0.28)");
     check(holds, "the receiver holds the light of the plate's image");
 }
+
+void back(World &w)
+{
+    if (!w.open(Vec3(0.0f, 1.0f, 3.2f), Vec3(0.0f, 0.2f, 0.0f))) return;
+    w.s->removeNode(w.floor);
+    const float sh[27] = {};
+    w.s->setAmbientSh(sh);
+    const Colour black(0.0f, 0.0f, 0.0f);
+    const float kL = 4.0f, top = 0.02f, high = 0.6f, half = 0.4f;
+    const auto sheet = [&](float x, bool up) -> NodeId {
+        MeshData d;   // (two triangles, wound for the way they face: a surface with a back)
+        const float ny = up ? 1.0f : -1.0f;
+        for (int k = 0; k < 4; ++k) {
+            const float px = k & 1 ? half : -half, pz = k & 2 ? half : -half;
+            for (float v : { px, 0.0f, pz }) d.positions.push_back(v);
+            for (float v : { 0.0f, ny, 0.0f }) d.normals.push_back(v);
+            for (float v : { px / half * 0.5f + 0.5f, pz / half * 0.5f + 0.5f }) d.uvs.push_back(v);
+        }
+        d.indices = up ? std::vector<unsigned>{ 0, 2, 1, 1, 2, 3 } : std::vector<unsigned>{ 0, 1, 2, 1, 3, 2 };
+        MeshCardDesc c;
+        c.axis = up ? 2 : 3;
+        c.halfU = c.halfV = half;
+        c.halfDepth = 0.02f;
+        d.cards.push_back(c);
+        PbrParams p;
+        p.albedo = black;
+        p.roughness = 1.0f;
+        p.emissive = Colour(kL, kL, kL);
+        const NodeId n = w.s->createNode();
+        if (!n || !w.s->attachMesh(n, w.s->createMesh(d), w.s->createPbrMaterial(p))) return 0;
+        w.s->setNodeTransform(n, Vec3(x, high, 0.0f), Quat(), Vec3(1.0f, 1.0f, 1.0f));
+        return n;
+    };
+    const Vec3 size(0.8f, top, 0.8f);
+    const NodeId under[2] = { w.box(Vec3(-1.0f, 0.5f * top, 0.0f), size, black), w.box(Vec3(1.0f, 0.5f * top, 0.0f), size, black) };
+    check(under[0] && under[1] && sheet(-1.0f, true) && sheet(1.0f, false) &&
+              w.box(Vec3(0.0f, 0.5f * high, 0.0f), Vec3(0.1f, high, 4.0f), black) && w.light(true),
+          "the two sheets, their receivers and the wall are up, every mean at its cap");
+    double sum[2] = {}, squares = 0.0, truth = 0.0, most = 0.0;
+    bool all = true;
+    const int n = 20, m = 32;
+    for (int side = 0; side < 2; ++side)
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                const double x = -0.2 + 0.4 * (i + 0.5) / n, z = -0.2 + 0.4 * (j + 0.5) / n;
+                CardSample c;
+                if (!w.s->readCardAt(Vec3(float(x) + (side ? 1.0f : -1.0f), top, float(z)), Vec3(0, 1, 0), c, under[side]) || !c.ok || !c.lit) { all = false; continue; }
+                sum[side] += mean3(c.bounce);
+                if (!side) { most = std::max(most, mean3(c.bounce)); continue; }
+                squares += double(c.bounceSe) * c.bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c.bounce), 6.1e-5), -10));
+                for (int a = 0; a < m; ++a)
+                    for (int b = 0; b < m; ++b) {
+                        const double X = half * (2.0 * (a + 0.5) / m - 1.0) - x, Z = half * (2.0 * (b + 0.5) / m - 1.0) - z, Y = high - top,
+                                     r2 = X * X + Y * Y + Z * Z;
+                        truth += kL * Y * Y / (3.14159265358979 * r2 * r2) * 4.0 * half * half / (m * m);
+                    }
+            }
+    // (the counts add up from the first visit, when cards were still to come: what is read is 30 frames of the scene at rest)
+    CardCacheStatus::BounceCounts rays = w.s->published().gi.cards.bounce;
+    w.run(30);
+    const CardCacheStatus::BounceCounts now = w.s->published().gi.cards.bounce;
+    rays.back = now.back - rays.back;
+    rays.hits = now.hits - rays.hits;
+    rays.noCard = now.noCard - rays.noCard;
+    const double r = sum[1] / truth, bar = 3.0 * std::sqrt(squares) / truth + 0.01;
+    std::printf("   under the sheet's front %.4f of its light (allowed %.4f off 1), under the other's back at most %g; %llu of %llu hits a back, "
+                "%llu no valid card\n", r, bar, most, rays.back, rays.hits, rays.noCard);
+    check(all && std::fabs(r - 1.0) <= bar && bar < 0.1, "control: the sheet that faces its receiver lights it by its size and place");
+    check(rays.back > 0ull && rays.noCard == 0ull, "the back was met and is no uncarded hit");
+    check(most == 0.0, "under the back no light at any point");
+}
 }   // namespace
 
 int main(int argc, char **argv)
@@ -477,6 +552,7 @@ int main(int argc, char **argv)
         else if (v == "ghost") ghost(w);
         else if (v == "buried") buried(w);
         else if (v == "image") image(w);
+        else if (v == "back") back(w);
         else opened(w, v == "open_sun");
         w.close();
         session.end(v, failures == before);

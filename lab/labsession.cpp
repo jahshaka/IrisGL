@@ -800,7 +800,7 @@ std::string Session::statusJson()
       // ...and its twins against their cap (PHOTON-7 stage 10: the cap is an L7 count; a real scene's demand reads it)
       << ",\"adaptive\":" << gi.gather.adaptive << ",\"adaptiveCap\":" << gi.gather.adaptiveCap
       << ",\"adaptiveRequested\":" << gi.gather.adaptiveRequested
-      << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe
+      << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe << ",\"photonUnlit\":" << gi.gather.photonUnlit
       << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
       << ",\"photonHitsBack\":" << gi.gather.photonHitsBack
       << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts;

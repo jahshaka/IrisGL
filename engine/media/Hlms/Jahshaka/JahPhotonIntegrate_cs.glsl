@@ -27,8 +27,9 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	vulkan_layout( ogre_t3 ) uniform texture2D lastSurface;
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
 @end
-/// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused.
-layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; };
+/// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused, those stored
+/// with no light: no history, and no probe on their surface.
+layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; uint unlit; };
 layout( ogre_u4, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
 layout( ogre_u5, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
 layout( ogre_u6, rgba16f ) uniform restrict writeonly jahPhotonImage meanOut;
@@ -155,6 +156,8 @@ void main()
 			n = min( n + 1.0, pv.history.x );
 			mean = mix( mean, sampled, 1.0 / n );
 		}
+		if( !( n > 0.0 ) )
+			atomicAdd( unlit, 1u );
 	}
 	// THE MEAN IS KEPT SIGNED: nine coefficients can read under zero beside a bright direction, and a clamp inside a mean is a
 	// bias. The two pictures alone are cut at zero. (The rounding is a positive value's: a negative one's by its size.)

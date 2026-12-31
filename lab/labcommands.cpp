@@ -221,7 +221,7 @@ const std::vector<VerbDoc> &verbs()
           "destroys it). A run's scenes and views END WITH ITS HOST - at the next run, `js clear` or the lab's end: Run "
           "pressed twice starts clean" },
         { "reference", "reference take <file> [batches <n>] [paths <n>] [bounces <n>] [eye left|right|both] | reference "
-          "compare <file> [term] [region x0,y0,x1,y1] [eye left|right|both] [self] [measure] | reference region x0,y0,x1,y1 [term] [batches]", 2, 12,
+          "compare <file> [term] [region x0,y0,x1,y1] [eye left|right|both] [self] [measure] [uncarded] | reference region x0,y0,x1,y1 [term] [batches]", 2, 12,
           "THE REFEREE (Scene::reference, a plain path tracer over the scene's own structure, "
           "materials and lights, through the view's camera): `take` traces the view's picture, `batches` (even, default 32) "
           "of `paths` paths a pixel (default 64, at most 4096), each path cut after `bounces` bounces past the first surface "
@@ -239,7 +239,8 @@ const std::vector<VerbDoc> &verbs()
           "(default the whole picture), per channel: the LAW lines ref.<file>.<term>.<r|g|b>.bias / .outside / .null / "
           ".structure / .se_ref / .pure, and .hits / .hits_floor where a sized lamp is met (irisgl/referee/referencelaw.h, the "
           "one law): BIAS and STRUCTURE judge, OUTSIDE is printed; takes whose noise lifts either bar past its 1 % floor are "
-          "REFUSED, `takes too noisy to judge`. `measure`: the laws are printed and gate nothing. `region` traces those "
+          "REFUSED, `takes too noisy to judge`. `measure`: the laws are printed and gate nothing. `uncarded`: the "
+          "new Photon's hits with no valid card are printed too, no failure. `region` traces those "
           "pixels live (`batches`, even, default 32) and judges them the same way. term: emit, direct_d, direct_s, indirect_d, indirect_s, whole (default). eye: a "
           "mono view's is left (default); `--stereo` has right and both, a comparison asks its take's and judges each" },
         { "help", "help", 0, 0, "print this table" },
@@ -673,6 +674,7 @@ bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out
             const std::string &w = words[i];
             if (w == "self") out.self = true;
             else if (w == "measure") out.measure = true;
+            else if (w == "uncarded") out.uncarded = true;
             else if (w == "region") {
                 if (i + 1 >= words.size() || !region(words[i + 1])) { if (error.empty()) error = "region without x0,y0,x1,y1"; return false; }
                 ++i;
@@ -680,7 +682,7 @@ bool parseReference(const std::vector<std::string> &words, ReferenceCommand &out
                 if (i + 1 >= words.size()) { error = "eye without left, right or both"; return false; }
                 if (!eye(words[++i])) return false;
             } else if (!term(w)) {
-                error = "'" + w + "' is not a term (emit, direct_d, direct_s, indirect_d, indirect_s, whole), region, eye, self or measure";
+                error = "'" + w + "' is not a term (emit, direct_d, direct_s, indirect_d, indirect_s, whole), region, eye, self, measure or uncarded";
                 return false;
             }
         }

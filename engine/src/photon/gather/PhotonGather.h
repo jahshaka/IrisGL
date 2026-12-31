@@ -52,10 +52,12 @@ public:
     void cardCalls(const detail::OgreScene *scene, std::vector<CardCallCount> &out);
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
     /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most
-    /// surface pixels a view found no history for on their plane (added up over its frames).
+    /// surface pixels a view found no history for on their plane (added up over its frames), the most its last finished frame
+    /// left with no light.
     struct Status {
         Rays rays;
         unsigned long long restarts = 0ull;
+        unsigned unlit = 0u;
         unsigned framesAtCap = 0u;
         float se = -1.0f;
     };
@@ -86,6 +88,7 @@ private:
         Ogre::AsyncTicketPtr errorTickets[kRing];
         float se = -1.0f;
         unsigned long long restarts = 0ull;
+        unsigned unlit = 0u;
         float eyes[2][5][4] = {};          ///< the last recorded frame's
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)

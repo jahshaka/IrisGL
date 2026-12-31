@@ -1837,12 +1837,13 @@ constexpr ArmDef kArms[] = {
     { ArmId::GatherInterpUnweighted, 0.0, 0.0, 1.0,
       "THE NEW GATHER's DEFECT ARM (JahPhotonIntegrate_cs.glsl): 1 = a pixel reads its four probes by the bilinear weight "
       "alone, the plane's and the normals' weights off, so light crosses every edge of depth and normal; the judge row "
-      "reference.photon.photon-room.indirect_d1 must read red under it. Read each frame. 0 = shipped. Heard with "
+      "reference.photon.photon-room.indirect_d_edges must read red under it. Read each frame. 0 = shipped. Heard with "
       "photon.module 1." },
-    { ArmId::CardBounceOff, 0.0, 0.0, 1.0,
-      "THE CARDS' BOUNCE OFF (SurfaceCache::bounceCards): 1 = no card is visited and a stored bounce is no longer read, so a "
-      "ray returns the hit's direct light and the picture holds ONE bounce: what the one-bounce takes of photon-room judge. "
-      "Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::CardFixedDirections, 0.0, 0.0, 1.0,
+      "THE CARDS' BOUNCE, ITS DEFECT ARM (rq_photon_cards.comp): 1 = a visit's rays are not turned: every texel of every card "
+      "sends the first sixteen points of the sequence, eight visits' worth, and those again for ever, so the store holds a "
+      "fixed pattern no visit averages out. Read at each visit; a mean begun before it keeps its light. 0 = shipped. Heard "
+      "with photon.module 1." },
     { ArmId::PhotonModule, 0.0, 0.0, 1.0,
       "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
       "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "

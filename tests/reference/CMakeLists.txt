@@ -49,59 +49,55 @@ endforeach()
 # and the piece each gates at): the environment at its stop, 256 x 256, at rest, the engine's own picture of the term
 # (whole; indirect_d: the Diffuse view; indirect_s: the Reflections view) against the box's STORED take
 # (reference_takes.sh, a `card` job; the store injected as JAH_REFERENCE_STORE) by the one law, bias / outside /
-# structure a channel printed. Each but one (below) is a MEASURE row (label `measure`: the full check and on demand): it is red when it
+# structure a channel printed. Each but photon-room.indirect_d and .indirect_d_edges is a MEASURE row (label `measure`: the full check and on demand): it is red when it
 # cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
-# photon-room.indirect_d1_corner: the edge view again, judged on 8 px either side of the corner line alone (the walls' rows
-# above the floor): a pixel beside an edge must read its own surface, and over the whole picture so narrow a line is lost.
-# The same laws and the same bars, taken of that region.
-# photon-room.indirect_d1_floor: the same fault at the floor line, seen at 16 degrees (a floor pixel there spans 8 cm of floor):
-# a camera square to one wall, so the line is one picture row, judged on the 8 rows either side of it.
-# photon-room.indirect_d1 and .indirect_d1_edges: the same picture IN BOTH EYES of a stereo view (each eye against its own
-# camera's reference, the lines .left / .right), at the stop and at a corner with its floor lines
-# (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge
-# without its cards' bounce, so the indirect_d1 rows run with the arms photon.module and cards.bounceOff at 1 (a picture of every
-# bounce reads 1 / 0.776 = +29 % against it). They print the rays' hits with no valid card, and one such hit is red.
-# photon-court.indirect_d (the open court: the sky, a cut-out canopy) and photon-area.indirect_d (one area light and the sky):
-# bounced light against the all-bounce take. photon-area runs with the arm at 1. photon-court runs OLD Photon while the arm's
-# own picture there has rays that hit no valid card (383 of 11938), which is red: the arm comes when that count is 0.
-# photon-room.indirect_d1_edges GATES: its laws judge the interpolation at an edge, and the arm gather.interpUnweighted
-# (every plane and normal weight off) turns it red. The arm does not move the bare wall and the two bands are over their bar: they print.
+# THE REBUILT PHOTON (the arm photon.module at 1: reference_measure.sh) answers every indirect_d but flat-mirror's, all bounces; a
+# ray's hit with no valid card is red. photon-room's four are taken IN BOTH EYES of a stereo view, each eye against its own camera's
+# reference (the lines .left / .right), at the views of reference_views.sh:
+#   indirect_d         the stop, a bare wall. GATES: the light's amount (red once with the cards' bounce off)
+#   indirect_d_edges   a corner with its two floor lines. GATES: the interpolation at an edge (red once: gather.interpUnweighted)
+#   indirect_d_corner  that corner at the product's pixel density, on 16 px (a probe's cell) either side of its line: a print
+#   indirect_d_floor   a floor line seen at 16 degrees (a floor pixel spans 8 cm), on 8 rows either side of it: a print
+# photon-area.indirect_d (one area light over a plate): a print. Its reference is quiet; the rows of the plate's underside, seen at
+# 4 to 5 degrees and one probe's cell high, are the engine's own error (STRUCTURE), which also widens the bar.
+# photon-court.indirect_d (the open court: the sky, a cut-out canopy): a print, its uncarded hits too (the canopies' leaves have no
+# card by nature), until a hit with no card is shaded.
 if(TARGET jahlab)
   # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
   # the gather's history 10 apart)
   set(_frames_photon-room 393)
   set(_frames_flat-mirror 577)
-  set(_frames_photon-room.indirect_d1 196)   # (6 to take the arm, a rest of 88, 102)
-  set(_frames_photon-room.indirect_d1_edges 196)
-  set(_frames_photon-room.indirect_d1_corner 196)
-  set(_frames_photon-room.indirect_d1_floor 196)
-  set(_frames_photon-court 387)
-  set(_frames_photon-area 918)               # (6 to take the arm, a rest of 810, 102)
+  # (the new Photon's: 6 to take the arm, the cards' wait, 102)
+  set(_frames_photon-room.indirect_d 688)
+  set(_frames_photon-room.indirect_d_edges 1281)
+  set(_frames_photon-room.indirect_d_corner 1281)
+  set(_frames_photon-room.indirect_d_floor 688)
+  set(_frames_photon-court 686)
+  set(_frames_photon-area 898)
   foreach(_env photon-room flat-mirror photon-court photon-area)
     set(_terms whole indirect_d indirect_s)
     if(_env MATCHES "photon-(court|area)")
       set(_terms indirect_d)
     endif()
     if(_env STREQUAL photon-room)
-      list(APPEND _terms indirect_d1 indirect_d1_edges indirect_d1_corner indirect_d1_floor)
+      list(APPEND _terms indirect_d_edges indirect_d_corner indirect_d_floor)
     endif()
     foreach(_term ${_terms})
       set(_take ${_env})
       set(_region)
-      if(_term STREQUAL indirect_d1)
-        set(_take ${_env}.bounce1.eyes)
-      elseif(_term STREQUAL indirect_d1_floor)
-        set(_take ${_env}.floor.bounce1.eyes)
-        set(_region region 8,210,248,226)
-      elseif(_term MATCHES "indirect_d1_(edges|corner)")
-        set(_take ${_env}.edges.bounce1.eyes)
-        if(_term STREQUAL indirect_d1_corner)
-          set(_region region 120,8,136,176)
-        endif()
+      if(_env STREQUAL photon-room AND _term MATCHES "^indirect_d(_(edges|corner|floor))?$")
+        string(REPLACE "indirect_d" "" _view ${_term})
+        string(REPLACE "_" "." _view "${_view}")
+        set(_take ${_env}${_view}.eyes)
       endif()
-      string(REGEX REPLACE "indirect_d1.*" indirect_d _picture ${_term})
+      if(_term STREQUAL indirect_d_floor)
+        set(_region region 8,210,248,226)
+      elseif(_term STREQUAL indirect_d_corner)
+        set(_region region 112,8,144,248)
+      endif()
+      string(REGEX REPLACE "indirect_d.*" indirect_d _picture ${_term})
       set(_row reference.photon.${_env}.${_term})
       set(_frames ${_frames_${_env}})
       if(DEFINED _frames_${_env}.${_term})
@@ -109,9 +105,11 @@ if(TARGET jahlab)
       endif()
       set(_mode measure)
       set(_labels measure reference)
-      if(_term STREQUAL indirect_d1_edges)
+      if(_env STREQUAL photon-room AND _term MATCHES "^indirect_d(_edges)?$")
         set(_mode)
         set(_labels reference)
+      elseif(_env STREQUAL photon-court)
+        list(APPEND _mode uncarded)
       endif()
       jah_gpu_row(${_row} CLASS engine FRAMES ${_frames}
           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>

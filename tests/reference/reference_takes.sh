@@ -23,12 +23,12 @@ WD=$(mktemp -d) || exit 1
 trap 'rm -rf "${WD:?}"' EXIT
 . "$(dirname "$0")/reference_views.sh"
 rc=0
-take() {   # <take> <env> <batches> <bounces> <gating terms>
+take() {   # <take> <env> <batches> <gating terms>
     local name=$1 env=$2 t0 t1 term
     view_of "$name"
     [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || return 0
-    printf 'fog off\nframes 12\nreference take %s/%s.jref batches %s paths 3072 bounces %s %s\n' "$STORE" "$name" "$3" "$4" "$EYE" > "$WD/$name.lab"
-    for term in $5; do printf 'reference compare %s/%s.jref %s %s self\n' "$STORE" "$name" "$term" "$EYE" >> "$WD/$name.lab"; done
+    printf 'fog off\nframes 12\nreference take %s/%s.jref batches %s paths 3072 %s\n' "$STORE" "$name" "$3" "$EYE" > "$WD/$name.lab"
+    for term in $4; do printf 'reference compare %s/%s.jref %s %s self\n' "$STORE" "$name" "$term" "$EYE" >> "$WD/$name.lab"; done
     echo quit >> "$WD/$name.lab"
     t0=$(date +%s%N)
     "$LAB" --headless --no-stdin "${VIEW[@]}" --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" > "$WD/$name.log" 2>&1
@@ -38,15 +38,13 @@ take() {   # <take> <env> <batches> <bounces> <gating terms>
     [ $x -eq 0 ] || rc=1
     echo "TAKE $name: $([ $x -eq 0 ] && echo stored and quiet || echo "REFUSED (jahlab exit $x)"), $(( (t1 - t0) / 1000000 )) ms wall"
 }
-take photon-room photon-room 32 0 "whole indirect_d indirect_s"
-take photon-room.bounce1.eyes photon-room 32 1 "indirect_d"
-take photon-room.edges.bounce1.eyes photon-room 32 1 "indirect_d"
-take photon-room.floor.bounce1.eyes photon-room 32 1 "indirect_d"
-take photon-room.eyes photon-room 32 0 "indirect_d"
-take photon-room.edges.eyes photon-room 32 0 "indirect_d"
-take photon-room.floor.eyes photon-room 32 0 "indirect_d"
-take photon-court photon-court 32 0 "indirect_d"
-take photon-area photon-area 32 0 "indirect_d"
-take flat-mirror flat-mirror 1024 0 "indirect_s"
+take photon-room photon-room 32 "whole indirect_s"
+take photon-room.eyes photon-room 32 "indirect_d"
+take photon-room.edges.eyes photon-room 32 "indirect_d"
+take photon-room.corner.eyes photon-room 32 "indirect_d"
+take photon-room.floor.eyes photon-room 32 "indirect_d"
+take photon-court photon-court 32 "indirect_d"
+take photon-area photon-area 32 "indirect_d"
+take flat-mirror flat-mirror 1024 "indirect_s"
 echo "reference_takes: $([ $rc -eq 0 ] && echo PASSED || echo 'FAILED (1)')"
 exit $rc

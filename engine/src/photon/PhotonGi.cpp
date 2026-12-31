@@ -7483,7 +7483,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     };
     listRelit();
     mSurfaceCache->setDirectOnly(mScene.photonModule().on());   // (the new module's cards hold direct light alone)
-    mSurfaceCache->setBounceOff(mEngine && mEngine->armRegistry().on(ArmId::CardBounceOff));
+    mSurfaceCache->setFixedDirections(mEngine && mEngine->armRegistry().on(ArmId::CardFixedDirections));
     mSurfaceCache->update(view);
     if (mScene.photonModule().on()) listRelit();   // (the plan's own, in the frame that relights them: no report is waited for)
     for (const Ogre::Aabb &b : mSurfaceCache->relitInstanceBoxes()) appendRegion(GiRegionKind::Card, b);

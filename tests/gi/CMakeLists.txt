@@ -212,8 +212,8 @@ jah_builds(test_gi_card_bounce_fixed_point ROWS gi.card_bounce_fixed_point)
 set_tests_properties(gi.card_bounce_fixed_point PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 # gi.card_scene - THE CARDS' LIGHT IS THE SCENE's OWN (photon.module): what casts, the lamps' order, a door opened in play, the
-# open fraction beside a moved still block, a budget under work that never ends, a polished wall's image - the cards' twins of gi.voxel_casters.*, gi.light_order and gi.soft_mover_ghost. TWO
-# SESSIONS under the row budget (what casts and in what order; what follows a change and what a wall sends on), a verdict a scene (test_gi_card_scene.cpp says the laws).
+# open fraction beside a moved still block, a budget under work that never ends, a polished wall's image, a one-sided surface's back - the cards' twins of gi.voxel_casters.*, gi.light_order and gi.soft_mover_ghost. THREE
+# SESSIONS under the row budget (what casts and in what order; what follows a change; what a surface sends on), a verdict a scene (test_gi_card_scene.cpp says the laws).
 add_executable(test_gi_card_scene test_gi_card_scene.cpp)
 set_target_properties(test_gi_card_scene PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -228,8 +228,9 @@ target_link_libraries(test_gi_card_scene PRIVATE JahshakaEngine)
 target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 add_dependencies(test_gi_card_scene JahshakaEngineMedia)
 set(_verdicts_gi.card_scene.casts object light order ghost)
-set(_verdicts_gi.card_scene.follows open_lamp open_sun buried image)
-foreach(_row gi.card_scene.casts gi.card_scene.follows)
+set(_verdicts_gi.card_scene.follows open_lamp open_sun buried)
+set(_verdicts_gi.card_scene.sends image back)
+foreach(_row gi.card_scene.casts gi.card_scene.follows gi.card_scene.sends)
   jah_gpu_row(${_row} CLASS engine FRAMES 700 VERDICTS ${_verdicts_${_row}}
            COMMAND ${JAH_SESSION_RUN} --row ${_row} --class engine
                    -- $<TARGET_FILE:test_gi_card_scene> ${_row} -- ${_verdicts_${_row}}
@@ -1442,6 +1443,14 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update_smoothed smoothed
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update.smoothed PROPERTIES TIMEOUT 60 LABELS "engine")
+    # gi.no_black_disocclusion - NO NEWLY SEEN PIXEL IS BLACK, over a mover's slide and a camera's turn (no_black_disocclusion.sh says
+    # the law). A MEASURE row, its counts printed, until a pixel no probe answers reads the far cache at its own point (P3's commit
+    # 4 drops `measure` here and it gates). One session.
+    jah_gpu_row(gi.no_black_disocclusion CLASS engine FRAMES 900
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/no_black_disocclusion.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/no_black_disocclusion measure
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "measure;engine")
     # gi.pass_building_writes_nothing - A PASS WHOSE PIPELINE IS STILL BUILDING WRITES NOTHING AND KEEPS ITS LAST VALUE, and
     # its frame is published incomplete, for the new Photon's six jobs (the gather's four, the cards' two): photon-room in the lab's asynchronous window, the background compiler held slow while
     # they are first asked for (pass_building.sh says the laws). One session; its frames before the light are the hold's.

@@ -1041,7 +1041,7 @@ private:
     } mTrace;
     /// The arms "cards.sunGridParity" and "cards.nullMove" as the frame latched them (the owner sets them before each
     /// trace).
-    bool mSunGridParity = false, mNullMove = false, mDirectOnly = false, mBounceOff = false;
+    bool mSunGridParity = false, mNullMove = false, mDirectOnly = false, mFixedDirections = false;
 public:
     void setSunGridParity(bool on) { mSunGridParity = on; }
     void setNullMove(bool on) { mNullMove = on; }
@@ -1080,7 +1080,7 @@ private:
     unsigned mBounceRound = 1u;
     unsigned bounceWindow() const { return mDemandWindow + 2u * mBounceRound; }
 public:
-    void setBounceOff(bool on) { mBounceOff = on; }   ///< the arm "cards.bounceOff"
+    void setFixedDirections(bool on) { mFixedDirections = on; }   ///< the arm "cards.fixedDirections"
 private:
     unsigned mStillTracedLastFrame = 0u, mStillTexelsLastFrame = 0u, mStillPending = 0u;
     unsigned long long mPaidUntraced = 0ull;

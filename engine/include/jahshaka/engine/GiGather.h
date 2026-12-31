@@ -64,9 +64,9 @@ struct GatherStatus {
     /// THE NEW MODULE's RAYS (the arm photon.module; 0 with it off): the last finished frame's rays that hit, and those of
     /// them that returned no light: that met no valid card; that met the back of a one-sided surface.
     unsigned photonHits = 0u, photonHitsNoCard = 0u, photonHitsBack = 0u;
-    /// ...its diffuse mean's frames at the cap (0 on every frame inside a cap after an input moved: the view, a mover,
-    /// a light, a card) and its published error, relative to the light (the mean over the probes; -1: none yet).
-    unsigned photonFramesAtCap = 0u;
+    /// ...its diffuse mean's frames at the cap (0 inside a cap after an input moved: the view, a mover, a light, a card), the pixels
+    /// its last finished frame left BLACK (newly seen, no probe on their surface), its error relative to the light (-1: none yet).
+    unsigned photonFramesAtCap = 0u, photonUnlit = 0u;
     float photonSe = -1.0f;
     /// The uniform grid, in probes.
     unsigned probesX = 0u, probesY = 0u, probes = 0u;
