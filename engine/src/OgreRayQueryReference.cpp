@@ -15,6 +15,7 @@
 #include <OgreItem.h>
 #include <OgreLight.h>
 #include <OgreMesh2.h>
+#include <OgrePixelFormatGpuUtils.h>
 #include <OgreRenderSystem.h>
 #include <OgreRoot.h>
 #include <OgreSceneNode.h>
@@ -211,11 +212,30 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
     // ---- THE KEY's PARTS (S0 a5; irisgl/referee/referencelaw.h THE KEY: every part its CONTENT, in the law's order) ---
     if (q.key || q.keyOnly) {
         const auto put = [](std::string &s, const void *p, size_t n) { s.append(static_cast<const char *>(p), n); };
+        // a texture's level 0, each row's texels (a block format: its rows of blocks) alone, never the ticket's row padding
+        const auto putLevel0 = [&](std::string &s, Ogre::TextureGpu *t) {
+            using Pf = Ogre::PixelFormatGpuUtils;
+            const Ogre::PixelFormatGpu format = t->getPixelFormat();
+            const uint32_t rowHeight = Pf::isCompressed(format) ? Pf::getCompressedBlockHeight(format, false) : 1u;
+            Ogre::TextureGpuManager *tm = mRoot->getRenderSystem()->getTextureGpuManager();
+            Ogre::AsyncTextureTicket *ticket =
+                tm->createAsyncTextureTicket(t->getWidth(), t->getHeight(), 1u, Ogre::TextureTypes::Type2D, format);
+            ticket->download(t, 0u, true);
+            const Ogre::TextureBox box = ticket->map(0);
+            const size_t rowBytes = Pf::getSizeBytes(box.width, 1u, 1u, 1u, format);
+            for (uint32_t y = 0; y < box.height; y += rowHeight) put(s, box.at(0, y, 0), rowBytes);
+            ticket->unmap();
+            tm->destroyAsyncTextureTicket(ticket);
+        };
         std::string materials, lights, sky, instances, cameras, size, seed;
         put(materials, tables.materials.data(), tables.materials.size() * sizeof(ReferenceMaterialRow));
-        // a texture's bytes are content the key must hold and does not yet: a scene that binds one is traced (S0 a4)
-        // but takes no key - no stored take may stand for it
-        if (!tables.textures.empty()) a.keyWhy = "the key does not hash texture bytes yet";
+        // ...and each bound texture's content, in binding order (the rows name a binding, never a texture): its size, its
+        // format and level 0, the one level the kernel reads. A scene that binds none adds nothing here.
+        for (Ogre::TextureGpu *t : rb.textures) {
+            const uint32_t head[3] = {t->getWidth(), t->getHeight(), uint32_t(t->getPixelFormat())};
+            put(materials, head, sizeof head);
+            putLevel0(materials, t);
+        }
         put(lights, tables.lights.data(), tables.lights.size() * sizeof(ReferenceLightRow));
         const uint32_t skyFlags =
             (tables.skyConstant ? 1u : 0u) | (tables.skyDrawn ? 2u : 0u) | (tables.skyAtmosphere ? 4u : 0u);
@@ -274,17 +294,8 @@ bool OgreScene::reference(const ReferenceQuestion &q, ReferenceAnswer &a) {
                 for (Ogre::VertexBufferPacked *vb : vao->getVertexBuffers()) download(vb);
                 if (Ogre::IndexBufferPacked *ib = vao->getIndexBuffer()) download(ib);
             }
-        // ...the atmosphere's sky-view table, level 0, each row's texels alone (never the ticket's row padding)
-        if (tables.skyAtmosphere && rb.skyLut) {
-            Ogre::TextureGpuManager *tm = mRoot->getRenderSystem()->getTextureGpuManager();
-            Ogre::AsyncTextureTicket *ticket = tm->createAsyncTextureTicket(
-                rb.skyLut->getWidth(), rb.skyLut->getHeight(), 1u, Ogre::TextureTypes::Type2D, rb.skyLut->getPixelFormat());
-            ticket->download(rb.skyLut, 0u, true);
-            const Ogre::TextureBox box = ticket->map(0);
-            for (uint32_t y = 0; y < box.height; ++y) put(sky, box.at(0, y, 0), size_t(box.bytesPerPixel) * box.width);
-            ticket->unmap();
-            tm->destroyAsyncTextureTicket(ticket);
-        }
+        // ...the atmosphere's sky-view table, level 0
+        if (tables.skyAtmosphere && rb.skyLut) putLevel0(sky, rb.skyLut);
         put(cameras, &q.cameras, sizeof q.cameras);
         for (unsigned c = 0; c < q.cameras; ++c) put(cameras, &q.camera[c], sizeof(ReferenceCamera));
         const uint32_t wh[2] = {q.width, q.height};

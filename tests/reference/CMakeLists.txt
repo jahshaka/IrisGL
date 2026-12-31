@@ -63,6 +63,9 @@ endforeach()
 # (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
 # cards hold no bounce, so the indirect_d1 rows alone run with the arm photon.module at 1 (old Photon, which holds every bounce, reads
 # 1 / 0.776 = +29 % against it). They print the rays' hits with no valid card, and one such hit is red.
+# photon-court.indirect_d (the open court: the sky, a cut-out canopy) and photon-area.indirect_d (one area light and the sky):
+# bounced light against the all-bounce take. photon-area runs with the arm at 1. photon-court runs OLD Photon while the arm's
+# own picture there has rays that hit no valid card (383 of 11938), which is red: the arm comes when that count is 0.
 # photon-room.indirect_d1_edges GATES: its laws judge the interpolation at an edge, and the arm gather.interpUnweighted
 # (every plane and normal weight off) turns it red. The arm does not move the bare wall and the two bands are over their bar: they print.
 if(TARGET jahlab)
@@ -74,8 +77,13 @@ if(TARGET jahlab)
   set(_frames_photon-room.indirect_d1_edges 196)
   set(_frames_photon-room.indirect_d1_corner 196)
   set(_frames_photon-room.indirect_d1_floor 196)
-  foreach(_env photon-room flat-mirror)
+  set(_frames_photon-court 387)
+  set(_frames_photon-area 918)               # (6 to take the arm, a rest of 810, 102)
+  foreach(_env photon-room flat-mirror photon-court photon-area)
     set(_terms whole indirect_d indirect_s)
+    if(_env MATCHES "photon-(court|area)")
+      set(_terms indirect_d)
+    endif()
     if(_env STREQUAL photon-room)
       list(APPEND _terms indirect_d1 indirect_d1_edges indirect_d1_corner indirect_d1_floor)
     endif()

@@ -32,6 +32,11 @@
 //                (the sky pass's radiance scale) and the same comparison REFUSED by name ("stale key"). Red once
 //                (spikes/photon-s0v/red-once/lab.reference_verb.sky.txt): the atmosphere's constants and table out of
 //                the key - the stale comparison judged.
+//   texture    - THE KEY HOLDS A BOUND TEXTURE's BYTES: the walls wear an 8 x 8 albedo map, `reference take mapped`, then
+//                `compare mapped whole self` judged (the control: the bytes read back the same); the walls wear ANOTHER map,
+//                one byte of its 256 one code apart, and the same comparison is REFUSED by name ("stale key"): the material
+//                row names a binding, so the bytes alone tell the two scenes apart. Red once
+//                (spikes/photon-rewrite/red-once/lab.reference_verb-texture.txt): the bytes out of the key - judged.
 //   eyes       - THE EYES (PHOTON P1): a mono view's right eye REFUSED by name; a stereo view of the furnace, `take pair ...
 //                eye both` one file of two cameras; `compare pair whole self eye both` judges each eye (0 % each) under its
 //                own name; the same take asked with `eye left` is another key: REFUSED "stale key".
@@ -234,6 +239,26 @@ int main(int argc, char **argv)
     const lab::ReferenceOutcome skyStale = run(ctx, "reference compare sky whole self");
     CHECK(skyStale.refused && skyStale.why == "stale key",
           "sky: the atmosphere's brightness moved, the comparison refused by name (%s)", skyStale.why.c_str());
+
+    // texture: one byte of a bound map
+    unsigned char texels[8 * 8 * 4];
+    std::fill(std::begin(texels), std::end(texels), static_cast<unsigned char>(200));
+    const TextureId map = scene->createTexture(8, 8, texels, true);
+    texels[4 * 27 + 1] = 201;
+    const TextureId other = scene->createTexture(8, 8, texels, true);
+    CHECK(map && other && scene->setPbrTexture(mat, PbrTextureSlot::Albedo, map), "texture: the walls wear a map (%s)",
+          e->lastError().c_str());
+    enginetest::frames(e, 4);
+    const lab::ReferenceOutcome mapped = run(ctx, "reference take mapped batches 128");
+    CHECK(!mapped.refused && std::filesystem::exists(dir + "/mapped.jref"), "texture: stored (%s)", mapped.why.c_str());
+    const lab::ReferenceOutcome mappedSelf = run(ctx, "reference compare mapped whole self");
+    CHECK(!mappedSelf.refused, "texture: the bytes read back the same - judged, not refused (%s)", mappedSelf.why.c_str());
+    CHECK(scene->setPbrTexture(mat, PbrTextureSlot::Albedo, other), "texture: another map, one byte apart (%s)",
+          e->lastError().c_str());
+    enginetest::frames(e, 4);
+    const lab::ReferenceOutcome mappedStale = run(ctx, "reference compare mapped whole self");
+    CHECK(mappedStale.refused && mappedStale.why == "stale key", "texture: one byte moved, the comparison refused by name (%s)",
+          mappedStale.why.c_str());
 
     // eyes
     const lab::ReferenceOutcome noEye = run(ctx, "reference take right eye right");
