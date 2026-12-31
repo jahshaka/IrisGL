@@ -1,0 +1,116 @@
+// engine.card_priority - THE CARDS' ONE SCHEDULE (engine/src/photon/cards/CardSchedule.h, compiled as it is). Exact laws:
+//   order   - the classes first (never lit, stale direct, bounce); in a class age / distance to the nearest eye; ties by index,
+//             whatever order the cards came in.
+//   eyes    - the nearest of BOTH eyes; 0 inside the box, and inside the floor age alone orders.
+//   unit    - every distance past the floor scaled by one factor, every age by another: the same order.
+//   charge  - texels x (lamps + strata^2 x area lights) (64 / 36 / 16 rays at 8 / 6 / 4 strata); a visit texels x 2 x 2.
+//   budget  - every frame's charge is at most T, or one card's; nothing is banked: the frame after an idle one gets no more.
+//   waits   - a bounce waits while direct work does.
+//   served  - no card starves. While card i waits past R x F frames (R the largest distance over the smallest, F the frames the
+//             whole set's work needs at T less its largest card), a card j served before it has age_j >= age_i d_j / d_i >= F, so
+//             each is served at most once in the next F frames, which hold the whole set: i is served within (R + 1) x F.
+//   follow  - K at photon-room's work (reflectance 0.2153, 1.70 M texels, one lamp): 24 / 26 / 30 frames at rounds of 6 / 12 /
+//             24 with the direct light in one frame, the spec's table.
+// Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority.txt): the age left out of priorityOf.
+#include "photon/cards/CardSchedule.h"
+
+#include <cstdio>
+
+using namespace jahshaka::engine::cards;
+
+static int gFailures = 0;
+#define CHECK(cond, ...) do { const bool ok_ = (cond); std::printf(ok_ ? "ok:   " : "FAIL: "); std::printf(__VA_ARGS__); \
+    std::printf("\n"); if (!ok_) ++gFailures; } while (0)
+
+static Card card(uint32_t index, Work work, uint32_t age, float distance, uint32_t texels = 100u) {
+    Card c;
+    c.index = index;
+    c.work = work;
+    c.age = age;
+    c.distance = distance;
+    c.texels = texels;
+    c.lamps = 1u;
+    return c;
+}
+
+static std::vector<uint32_t> order(std::vector<Card> cards) {
+    std::sort(cards.begin(), cards.end(), servedBefore);
+    std::vector<uint32_t> out;
+    for (const Card &c : cards) out.push_back(c.index);
+    return out;
+}
+
+int main() {
+    // order (priorities of the bounces: 7 -> 10 / 2 = 5, 3 and 5 -> 20 / 4 = 5, 9 -> 30 / 5 = 6, 1 -> 4 / 4 = 1)
+    std::vector<Card> set = { card(7, Work::Bounce, 10, 2), card(5, Work::Bounce, 20, 4), card(3, Work::Bounce, 20, 4),
+                              card(9, Work::Bounce, 30, 5), card(1, Work::Bounce, 4, 4), card(8, Work::Direct, 1, 50),
+                              card(6, Work::Direct, 2, 50), card(4, Work::NeverLit, 0, 90), card(2, Work::NeverLit, 1, 90) };
+    const std::vector<uint32_t> want = { 2, 4, 6, 8, 9, 3, 5, 7, 1 };
+    bool same = order(set) == want;
+    for (size_t k = 1; k < set.size(); ++k) {
+        std::rotate(set.begin(), set.begin() + 1, set.end());
+        same = same && order(set) == want;
+    }
+    CHECK(same, "order: classes, then age / distance, ties by index, from every rotation of the list");
+
+    // eyes
+    const float lo[3] = { 0, 0, 0 }, hi[3] = { 1, 1, 1 }, eyes[2][3] = { { -9, 0.5f, 0.5f }, { 4, 0.5f, 5 } };
+    const float inside[1][3] = { { 0.5f, 0.5f, 0.5f } };
+    CHECK(distanceToEyes(lo, hi, eyes, 1u) == 9.0f && distanceToEyes(lo, hi, eyes, 2u) == 5.0f &&
+              distanceToEyes(lo, hi, inside, 1u) == 0.0f, "eyes: 9 m from the first eye alone, 5 m from the nearer of two, 0 inside");
+    CHECK(order({ card(1, Work::Bounce, 3, 0.0f), card(2, Work::Bounce, 4, 0.9f) }) == std::vector<uint32_t>({ 2, 1 }),
+          "eyes: inside the floor the older card is first, not the nearer");
+
+    // unit
+    std::vector<Card> scaled = set;
+    for (Card &c : scaled) { c.distance *= 128.0f; c.age *= 3u; }
+    CHECK(order(scaled) == want, "unit: distances x 128 and ages x 3 give the same order");
+
+    // charge
+    CHECK(directCharge(1000, 3, 2, 8) == 131000u && directCharge(1000, 3, 2, 6) == 75000u && directCharge(1000, 3, 2, 4) == 35000u &&
+              bounceCharge(1000) == 4000u, "charge: 1000 texels, 3 lamps, 2 area lights: 131000 / 75000 / 35000; a visit 4000");
+
+    // budget
+    const uint64_t T = 1000u;
+    const Frame many = schedule({ card(1, Work::Bounce, 9, 2), card(2, Work::Bounce, 8, 2), card(3, Work::Bounce, 7, 2) }, T, 8);
+    CHECK(many.served.size() == 2u && many.charge == 800u, "budget: two visits of 400 fit 1000, the third does not");
+    const Frame big = schedule({ card(1, Work::Bounce, 9, 2, 5000), card(2, Work::Bounce, 8, 2) }, T, 8);
+    CHECK(big.served.size() == 1u && big.charge == 20000u, "budget: a card over the budget goes alone");
+    const Frame stop = schedule({ card(1, Work::Bounce, 9, 2), card(2, Work::Bounce, 8, 2, 5000), card(3, Work::Bounce, 7, 2) }, T, 8);
+    CHECK(stop.served.size() == 1u, "budget: the frame stops at the card that does not fit");
+    CHECK(schedule({}, T, 8).charge == 0u && schedule({ card(1, Work::Bounce, 900, 2), card(2, Work::Bounce, 900, 2),
+          card(3, Work::Bounce, 900, 2) }, T, 8).charge == 800u, "budget: an idle frame banks nothing");
+
+    // waits
+    const Frame lit = schedule({ card(1, Work::Bounce, 99, 1), card(2, Work::Direct, 1, 50) }, T, 8);
+    CHECK(lit.served.size() == 1u && lit.served[0].index == 2u, "waits: no bounce visit beside direct work");
+
+    // served
+    std::vector<Card> room;
+    uint64_t work = 0u, largest = 0u;
+    for (uint32_t i = 0; i < 60u; ++i) {
+        room.push_back(card(i, Work::Bounce, 0, 1.0f + float((i * 7u) % 60u) * 0.25f, 40u + (i * 13u) % 90u));
+        work += bounceCharge(room.back().texels);
+        largest = std::max(largest, bounceCharge(room.back().texels));
+    }
+    const uint64_t budget = 2000u, F = (work + budget - largest - 1u) / (budget - largest);
+    const double R = 15.75, bound = (R + 1.0) * double(F);
+    uint32_t longest = 0u;
+    bool within = true;
+    for (unsigned frame = 0; frame < 20000u; ++frame) {
+        for (Card &c : room) longest = std::max(longest, ++c.age);
+        const Frame f = schedule(room, budget, 8);
+        within = within && (f.charge <= budget || f.served.size() == 1u);
+        for (const Card &c : f.served) room[c.index].age = 0u;
+    }
+    CHECK(within && double(longest) <= bound, "served: the longest wait %u frames, at most %.0f; every frame in budget", longest, bound);
+
+    // follow
+    const uint64_t texels = 1700000u;
+    unsigned k[3];
+    for (unsigned i = 0; i < 3u; ++i) k[i] = followFrames(0.2153, 1u, bounceCharge(texels), bounceCharge(texels) / (6u << i) + 1u, 10u);
+    CHECK(k[0] == 24u && k[1] == 26u && k[2] == 30u, "follow: %u / %u / %u frames at rounds of 6 / 12 / 24 (24 / 26 / 30)", k[0], k[1], k[2]);
+
+    std::printf(gFailures ? "engine.card_priority: FAILED (%d)\n" : "engine.card_priority: PASSED\n", gFailures);
+    return gFailures ? 1 : 0;
+}

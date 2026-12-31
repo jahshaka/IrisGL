@@ -1451,6 +1451,16 @@ set_tests_properties(engine.ema_se_law PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.ema_se_law)
 jah_builds(test_ema_se_law ROWS engine.ema_se_law)
 
+# engine.card_priority - THE CARDS' ONE SCHEDULE (the laws in test_card_priority.cpp): engine/src/photon/cards/CardSchedule.h
+# COMPILED into the row: the order and its ties, the charges, the budget, no card starved, the follow K.
+add_executable(test_card_priority test_card_priority.cpp)
+set_target_properties(test_card_priority PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_card_priority PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_test(NAME engine.card_priority COMMAND test_card_priority)
+set_tests_properties(engine.card_priority PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.card_priority)
+jah_builds(test_card_priority ROWS engine.card_priority)
+
 # engine.probe_interp_law - THE NEW GATHER's INTERPOLATION (the laws in test_probe_interp_law.cpp): the shaders' header
 # jah_photon_interp.glsl COMPILED into the row: a plane's linear field read exactly, no depth or normal edge crossed.
 add_executable(test_probe_interp_law test_probe_interp_law.cpp)

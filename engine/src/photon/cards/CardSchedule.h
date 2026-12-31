@@ -1,0 +1,132 @@
+// CardSchedule.h - THE CARDS' ONE SCHEDULE, pure (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P2): which cards are
+// worked on in a frame, what each costs, and how many frames a lamp's step then takes to show. No engine type, no state: the
+// caller hands the cards and the eyes in and carries out the answer. Its row: engine.card_priority.
+//
+// THE ORDER: a card never lit; then a card whose direct light a scene change made stale; then a card due a bounce visit. In a
+// class, the greatest age / distance to the nearest eye; a tie goes to the lower card index. No bounce visit is made in a frame
+// that leaves direct work waiting: a visit's first sample after a change reads the new light.
+//
+// THE BUDGET is trace calls a frame, known before the dispatch. The frame stops at the first card that does not fit, so a large
+// card is never passed over for ever; the first card always passes (one card may cost more than the budget). Nothing is carried
+// from frame to frame.
+#ifndef JAH_PHOTON_CARD_SCHEDULE_H
+#define JAH_PHOTON_CARD_SCHEDULE_H
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace jahshaka {
+namespace engine {
+namespace cards {
+
+constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
+constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls at most: the near query, and the far one or a continued ray
+constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mean, in visits
+/// THE DISTANCE's FLOOR, metres. An eye inside a card's box is at distance 0, whose priority would be endless: that card would
+/// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
+constexpr float kNearestEye = 1.0f;
+
+/// What a card waits for, in the order it is served.
+enum class Work : uint8_t { NeverLit = 0, Direct = 1, Bounce = 2 };
+
+struct Card {
+    uint32_t index = 0u;       ///< the card's record: the tie's order
+    uint32_t texels = 0u;
+    uint32_t lamps = 0u;       ///< its lights of one ray a texel: point, spot, the traced sun
+    uint32_t areaLights = 0u;
+    uint32_t age = 0u;         ///< frames since this work was last done, or since it fell due
+    float distance = 0.0f;     ///< distanceToEyes
+    Work work = Work::Bounce;
+};
+
+/// The distance from a card's box to the nearest of the eyes (each three floats).
+inline float distanceToEyes(const float boxMin[3], const float boxMax[3], const float (*eyes)[3], unsigned eyeCount) {
+    float best = INFINITY;
+    for (unsigned e = 0; e < eyeCount; ++e) {
+        float d2 = 0.0f;
+        for (unsigned k = 0; k < 3u; ++k) {
+            const float d = std::max({ boxMin[k] - eyes[e][k], 0.0f, eyes[e][k] - boxMax[k] });
+            d2 += d * d;
+        }
+        best = std::min(best, std::sqrt(d2));
+    }
+    return best;
+}
+
+/// A direct relight's trace calls: a ray a texel to each lamp, the tier's strata squared to each area light.
+inline uint64_t directCharge(uint64_t texels, uint32_t lamps, uint32_t areaLights, uint32_t areaStrata) {
+    return texels * (uint64_t(lamps) + uint64_t(areaStrata) * areaStrata * areaLights);
+}
+/// A bounce visit's, at most.
+inline uint64_t bounceCharge(uint64_t texels) { return texels * kBounceRays * kCallsARay; }
+
+inline uint64_t chargeOf(const Card &c, uint32_t areaStrata) {
+    return c.work == Work::Bounce ? bounceCharge(c.texels) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);
+}
+
+inline double priorityOf(const Card &c) { return double(c.age) / double(std::max(c.distance, kNearestEye)); }
+
+/// `a` is served before `b`.
+inline bool servedBefore(const Card &a, const Card &b) {
+    if (a.work != b.work) return a.work < b.work;
+    const double pa = priorityOf(a), pb = priorityOf(b);
+    if (pa != pb) return pa > pb;
+    return a.index < b.index;
+}
+
+struct Frame {
+    std::vector<Card> served;   ///< in the order served
+    uint64_t charge = 0u;       ///< their trace calls: at most the budget, or one card's
+};
+
+inline Frame schedule(std::vector<Card> cards, uint64_t budget, uint32_t areaStrata) {
+    std::sort(cards.begin(), cards.end(), servedBefore);
+    Frame f;
+    const bool directWaits = !cards.empty() && cards.front().work != Work::Bounce;
+    for (const Card &c : cards) {
+        if (directWaits && c.work == Work::Bounce) break;
+        const uint64_t charge = chargeOf(c, areaStrata);
+        if (!f.served.empty() && f.charge + charge > budget) break;
+        f.charge += charge;
+        f.served.push_back(c);
+    }
+    return f;
+}
+
+/// THE FOLLOW K: the frames from a lamp's step until 90 % of the visible bounced light of a room of mean reflectance
+/// `reflectance` shows. The direct light rises over ceil(directWork / budget) frames; then a share 1 / ceil(bounceWork / budget)
+/// of the texels is visited each frame, a visit's sample reflectance x (direct + the mean bounce), its mean restarted at the
+/// step and capped at kCapVisits; the screen reads direct + bounce through its own mean at its cap of `screenCap` frames, not
+/// restarted. 0: not within `most` frames.
+inline unsigned followFrames(double reflectance, uint64_t directWork, uint64_t bounceWork, uint64_t budget,
+                             unsigned screenCap, unsigned most = 4096u) {
+    if (!budget || !screenCap || !(reflectance >= 0.0) || !(reflectance < 1.0)) return 0u;
+    const uint64_t rise = std::max<uint64_t>((directWork + budget - 1u) / budget, 1u);
+    const uint64_t round = std::max<uint64_t>((bounceWork + budget - 1u) / budget, 1u);
+    std::vector<double> mean(size_t(round), 0.0);
+    std::vector<unsigned> visits(size_t(round), 0u);
+    const double whole = 1.0 / (1.0 - reflectance);   // direct + every bounce of it
+    double sum = 0.0, shown = 0.0;
+    size_t turn = 0u;
+    for (unsigned k = 1u; k <= most; ++k) {
+        const double direct = std::min(1.0, double(k) / double(rise));
+        // (the direct queue is empty on the frame after its last; with one frame of it the visits begin at once)
+        if (k > rise || rise == 1u) {
+            const double sample = reflectance * (direct + sum / double(round));
+            visits[turn] = std::min(visits[turn] + 1u, kCapVisits);
+            const double was = mean[turn];
+            mean[turn] += (sample - was) / double(visits[turn]);
+            sum += mean[turn] - was;
+            turn = (turn + 1u) % size_t(round);
+        }
+        shown += (direct + sum / double(round) - shown) / double(screenCap);
+        if (shown >= 0.9 * whole) return k;
+    }
+    return 0u;
+}
+
+}}}   // namespace jahshaka::engine::cards
+
+#endif   // JAH_PHOTON_CARD_SCHEDULE_H
