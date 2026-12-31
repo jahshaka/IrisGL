@@ -271,6 +271,12 @@ jah_gpu_row(lab.no_self_drain CLASS engine FRAMES 120
             ${CMAKE_CURRENT_BINARY_DIR}/work/no_self_drain
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(lab.no_self_drain PROPERTIES TIMEOUT 60 LABELS "lab")
+# ...and ITS TWIN on the new Photon: the walk crosses a visit of the far cache.
+jah_gpu_row(lab.no_self_drain_photon CLASS engine FRAMES 127
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/no_self_drain.sh $<TARGET_FILE:jahlab>
+            ${CMAKE_CURRENT_BINARY_DIR}/work/no_self_drain_photon photon
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(lab.no_self_drain_photon PROPERTIES TIMEOUT 60 LABELS "lab")
 
 # lab.cold_first_frame (SHADER-SYSTEM-1 lab 0.3) — THE WATCHED WINDOW IS LIVE AT ONCE: a windowed jahlab drawing idle frames
 # on a cold app cache is asynchronous, its ray pipelines started at boot; with every ray build held 60 frames

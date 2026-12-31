@@ -65,8 +65,8 @@ struct GatherStatus {
     /// them that returned no light: that met no valid card; that met the back of a one-sided surface. ...and the hits' shadow rays.
     unsigned photonHits = 0u, photonHitsNoCard = 0u, photonHitsBack = 0u, photonShadowRays = 0u, photonHitsRefused = 0u;
     /// ...its diffuse mean's frames at the cap (0 inside a cap after an input moved: the view, a mover, a light, a card), the pixels
-    /// its last finished frame left BLACK (newly seen, no probe on their surface), its error relative to the light (-1: none yet).
-    unsigned photonFramesAtCap = 0u, photonUnlit = 0u;
+    /// its last finished frame left BLACK (newly seen, no probe on their surface), those lit by the far cache at their own point, its error relative to the light (-1: none yet).
+    unsigned photonFramesAtCap = 0u, photonUnlit = 0u, photonFarPixels = 0u;
     float photonSe = -1.0f; bool photonRan = false;   ///< (its job ran in a view of this scene)
     /// ...its FAR CACHE: the pool's probes held (of 8,192), those read lately, the cells asked for that found no place; the newest
     /// finished frame's rays and trace calls; the probes' visits made; the means' relative standard error (-1: none yet).

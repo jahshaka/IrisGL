@@ -19,7 +19,8 @@
 //   (3) THE CONTROL: the door can see a world cache - the refractives pass lists one (the voxel volumes or the field);
 //   (4) THE BLENDED SURFACES DRAW IN THEIR OWN PASS ("Jahshaka blended"), which reads the world caches the refractives
 //       pass reads (it lists one) - a blended fragment has no screen product (7-5).
-// Every record of every tier is printed. Red on the base (the opaque passes bind the 40 voxel volumes and the field's
+// ITS TWIN gi.opaque_bindings_photon (the argument `photon`, the arm photon.module): the same laws, and the world cache the blended
+// and refractive passes list is THE FAR CACHE ALONE (jahFarAtlas, jahFarIndex): no voxel volume, no field. Every record of every tier is printed. Red on the base (the opaque passes bind the 40 voxel volumes and the field's
 // two textures at Epic); green at 7-5.
 // A fixture (the engine alone, one offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -59,11 +60,13 @@ NodeId box(Scene *s, const Vec3 &at, const Vec3 &size, const PbrParams &p) {
     return node;
 }
 bool isOpaquePass(const std::string &pass) { return pass == "Jahshaka opaque" || pass == "Jahshaka atom decode"; }
-bool isWorldCache(const std::string &name) { return name.rfind("vctProbe", 0) == 0 || name.rfind("ifd", 0) == 0; }
+bool isFar(const std::string &name) { return name.rfind("jahFar", 0) == 0; }
+bool isWorldCache(const std::string &name) { return isFar(name) || name.rfind("vctProbe", 0) == 0 || name.rfind("ifd", 0) == 0; }
 }   // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    const bool photon = argc > 1 && std::string(argv[1]) == "photon";
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-gi-opaque-bindings-ogre.log");
     auto engine = Engine::create(cfg, err);
@@ -71,6 +74,10 @@ int main()
     Engine *e = engine.get();
     int frames = 1;
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
+    if (photon) {
+        e->setArm("photon.module", 1.0);
+        run(1);   // (an arm is taken at a frame's start)
+    }
     View *view = e->createOffscreenView("opaque_bindings", 256, 256, Colour(0, 0, 0), OffscreenContract::StillPicture);
     Scene *scene = e->createScene("opaque_bindings");
     if (!view || !scene) { std::printf("FAIL: view/scene\n"); return 1; }
@@ -124,13 +131,14 @@ int main()
         gi.bounces = true;
         if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
         if (&t == &tiers[0])   // THE ROUTE (URGENT #146): the gather and the store from the first tier's first frame
-            enginetest::declareRoutes(view, scene, enginetest::Routes().gather().store(), "the ray chain's view");
+            enginetest::declareRoutes(view, scene, photon ? enginetest::Routes().gather().store().photon() : enginetest::Routes().gather().store(), "the ray chain's view");
         e->waitForAsyncShaders();
         run(60);   // the chain rebuilt for the arm and the GI built
         resetPhotonPassBindings();
         run(2);
         const std::vector<PhotonPassBindingRecord> recs = photonPassBindings();
         std::printf("\n  [%s] %zu pass records:\n", t.name, recs.size());
+        bool oldCache = false;
         bool sawOpaque = false, opaqueScreenOnly = true, refractivesWorld = false, sawBlended = false,
              blendedWorld = false;
         std::string offenders;
@@ -139,6 +147,7 @@ int main()
             for (const std::string &b : r.bound) list += (list.empty() ? "" : ", ") + b;
             std::printf("    %-28s %-8s f%llu: %s\n", r.pass.c_str(), r.host.c_str(), r.frame,
                         list.empty() ? "(nothing)" : list.c_str());
+            for (const std::string &b : r.bound) oldCache = oldCache || (isWorldCache(b) && !isFar(b));
             if (r.pass == "Jahshaka opaque") sawOpaque = true;
             if (isOpaquePass(r.pass))
                 for (const std::string &b : r.bound)
@@ -164,8 +173,9 @@ int main()
         std::snprintf(msg, sizeof msg, "[%s] (4) the blended surfaces draw in their own pass, which lists a world cache",
                       t.name);
         CHECK(sawBlended && blendedWorld, msg);
+        if (photon) CHECK(!oldCache, "(5) the far cache is the one world cache a pass binds");
     }
 
-    std::printf("\ngi.opaque_bindings: %d frames, %d failure(s)\n", frames, failures);
+    std::printf("\n%s: %d frames, %d failure(s)\n", photon ? "gi.opaque_bindings_photon" : "gi.opaque_bindings", frames, failures);
     return failures ? 1 : 0;
 }

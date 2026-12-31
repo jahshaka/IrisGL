@@ -82,7 +82,7 @@ public:
     struct Status {
         Rays rays;
         unsigned long long restarts = 0ull;
-        unsigned unlit = 0u;
+        unsigned unlit = 0u, farPixels = 0u;
         unsigned framesAtCap = 0u;
         float se = -1.0f;
         bool ran = false;
@@ -114,7 +114,7 @@ private:
         Ogre::AsyncTicketPtr errorTickets[kRing];
         float se = -1.0f;
         unsigned long long restarts = 0ull;
-        unsigned unlit = 0u;
+        unsigned unlit = 0u, farPixels = 0u;
         float eyes[2][5][4] = {};          ///< the last recorded frame's
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)

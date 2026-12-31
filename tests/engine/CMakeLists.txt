@@ -395,6 +395,12 @@ jah_gpu_row(engine.compute_switch_cached CLASS engine FRAMES 771
          COMMAND test_engine_compute_cached switch
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.compute_switch_cached PROPERTIES TIMEOUT 60 LABELS "engine")
+# ...and ITS TWIN on the new Photon's shared job, the gather's integrate (`switch photon`).
+jah_gpu_row(engine.compute_switch_cached_photon CLASS engine FRAMES 771
+         COLD "its subject is a compute key recorded by one engine and met by the next: the fixture's own cache, emptied at its start"
+         COMMAND test_engine_compute_cached switch photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(engine.compute_switch_cached_photon PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_gpu_row(engine.compute_inframe_marked CLASS engine FRAMES 24
          COLD "its subject is a compute build in a frame: the fixture's own cache, emptied at its start"
          COMMAND test_engine_compute_cached mark
@@ -462,6 +468,12 @@ jah_gpu_row(engine.compute_key_lightings CLASS engine FRAMES 24
          COMMAND test_engine_compute_key_live lightings
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.compute_key_lightings PROPERTIES TIMEOUT 60 LABELS "engine")
+# ...and ITS TWIN on the new Photon's jobs, shared by every view (`lightings photon`).
+jah_gpu_row(engine.compute_key_lightings_photon CLASS engine FRAMES 25
+         COLD "the subject is the parse a cache's compute records would serve"
+         COMMAND test_engine_compute_key_live lightings photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(engine.compute_key_lightings_photon PROPERTIES TIMEOUT 60 LABELS "engine")
 # engine.compute_readset_order (SHADER-REDS-2, the lead's ruling 2026-12-03) - ONE PROGRAM's READ SET IS THE SAME WHATEVER
 # THE BUILD ORDER: a VCT scene on one cold engine, then the bounce job given a property its template never reads while the
 # keys are salted (its parse finds the program built); every VCT program's records carry one read set; CONTROL: that

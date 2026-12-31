@@ -12,6 +12,8 @@
 // this process; `warm` (gi.async_arm_warm) - the rig's shared warm cache, every compute record a hit: the arm's codes are
 // KNOWN, so before fix D each deferred dispatch of one built its pipeline in the frame (law 2's pipeline count), and with
 // it the pipeline is requested on the background compiler like any other permutation (law 1's deferrals then > 0).
+// A SECOND ARGUMENT `photon` (gi.async_arm_cold_photon: cold, the arm photon.module): the same laws over THE NEW MODULE's per-frame jobs,
+// and it lands too: the view's new gather ran.
 // THE SCRIPT: one engine on the arm's cache, an offscreen
 // Live view in asynchronous mode, every frame on the Streaming pace; one scene - a floor, a box, a shadowing sun - with
 // the voxel GI on (High, bounces on). The scene traces, so the view GATHERS (detail::chainGiRoutes, GiChainRules.h: every
@@ -62,7 +64,8 @@ static constexpr int kControlFrames = 10;
 int main(int argc, char **argv)
 {
     const bool warm = argc > 1 && std::string(argv[1]) == "warm";
-    const char *row = warm ? "gi.async_arm_warm" : "gi.async_arm_cold";
+    const bool photon = argc > 2 && std::string(argv[2]) == "photon";
+    const char *row = photon ? "gi.async_arm_cold_photon" : warm ? "gi.async_arm_warm" : "gi.async_arm_cold";
     std::printf("== %s: the lighting arm of an asynchronous scene never compiles in a frame\n", row);
     EngineConfig cfg = warm ? enginetest::testEngineConfig("test-gi-async-arm-warm-ogre.log")
                             : enginetest::testEngineConfig("test-gi-async-arm-cold-ogre.log",
@@ -72,6 +75,8 @@ int main(int argc, char **argv)
     CHECK(engine != nullptr, "engine created (%s)", err.c_str());
     if (!engine) return 1;
     Engine *e = engine.get();
+    if (photon) e->setArm("photon.module", 1.0);
+    if (photon) enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
     View *view = e->createOffscreenView("arm", 64, 64, Colour(0, 0, 0), OffscreenContract::Live);
     Scene *scene = e->createScene("arm");
     if (!view || !scene) { std::printf("FAIL: view/scene (%s)\n", e->lastError().c_str()); return 1; }
@@ -95,8 +100,9 @@ int main(int argc, char **argv)
     CHECK(ok, "the scene built: a floor, a box, a sun, the voxel GI (%s)", e->lastError().c_str());
     if (!ok) return 1;
     // THE DECLARED ROUTE (CODING_RULES § 6): a ray scene's every view gathers (ROUTE-ROWS-1 stage 0); the cards and store
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store(),
-                              (std::string(row) + "'s view").c_str());
+    // (the new module's gather runs once its own jobs are built: law 3 asks for it, frames after the declaration)
+    if (!photon)
+        enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store(), (std::string(row) + "'s view").c_str());
 
     const auto frame = [&]() {
         // this frame on the Streaming pace, Complete given back after it (the engine holds a pace until set again): law
@@ -113,7 +119,7 @@ int main(int argc, char **argv)
         const PublishedFrame &pub = scene->published();
         const bool term = (pub.completeness.terms & 64u) != 0u;
         termFrames += term ? 1 : 0;
-        if (outstanding == 0u && pub.gi.vctBound && !term) { settled = true; break; }
+        if (outstanding == 0u && pub.gi.vctBound && !term && (!photon || (pub.gi.gather.photonRan && pub.gi.gather.farVisits))) { settled = true; break; }
         emptyFrames = outstanding == 0u ? emptyFrames + 1 : 0;
         if (emptyFrames > kSettleFrames) break;   // law 3 has failed: nothing on the compiler, the arm still owed
     }
@@ -128,7 +134,8 @@ int main(int argc, char **argv)
           "a frame (bar 0 each)", as.computeParsedInFrame, as.computePsoInFrame);
     CHECK(settled, "(3) the arm landed: bound and no deferred dispatch owed within %d frames of the compiler's queue "
                    "emptying (%d frames empty, %d frames in all)", kSettleFrames, emptyFrames, f + 1);
-    if (!warm) {
+    if (photon) enginetest::requireRoutes(view, scene, enginetest::Routes().gather().cards().store().photon(), row);
+    if (!warm && !photon) {
         View *sv = e->createOffscreenView("arm-sync", 64, 64, Colour(0, 0, 0), OffscreenContract::Live);
         Scene *ss = e->createScene("arm-sync");
         bool built = sv && ss;

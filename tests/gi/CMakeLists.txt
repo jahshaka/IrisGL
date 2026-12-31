@@ -739,6 +739,10 @@ add_dependencies(test_gi_opaque_bindings JahshakaEngineMedia)
 jah_gpu_row(gi.opaque_bindings CLASS engine FRAMES 249 COMMAND test_gi_opaque_bindings
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.opaque_bindings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# ...and ITS TWIN on the new Photon: the one world cache a pass binds is the far cache.
+jah_gpu_row(gi.opaque_bindings_photon CLASS engine FRAMES 250 COMMAND test_gi_opaque_bindings photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.opaque_bindings_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.emitter_energy (energy is conserved) - AN EMITTER KEEPS ITS LIGHT AT ANY E, in the new Photon (photon.module): a sealed
 # room with every slab emitting E = 100 and 1000; the cards' emissive capture holds E and the light the probes bring the
@@ -1579,9 +1583,13 @@ if(TARGET jahlab)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "measure;engine")
     # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
-    # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off.
-    foreach(_part leak dark)
+    # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off;
+    # gi.sealed_two_skies: equal under two skies on the build's first eight frames, its lamp and its cards standing.
+    foreach(_part leak dark first)
         set(_row gi.far_no_leak)
+        if(_part STREQUAL first)
+            set(_row gi.sealed_two_skies)
+        endif()
         if(_part STREQUAL dark)
             set(_row gi.sealed_prebuild_dark.diffuse)
         endif()
@@ -1706,6 +1714,11 @@ jah_gpu_row(gi.async_arm_cold CLASS engine FRAMES 900 COMMAND test_gi_async_arm_
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "its subject is the arm's permutations compiling: they must be cold in the process (the fixture's shaderCacheOff)")
 set_tests_properties(gi.async_arm_cold PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# ...and ITS TWIN on the new Photon: its per-frame jobs never compile in a frame, and its gather lands.
+jah_gpu_row(gi.async_arm_cold_photon CLASS engine FRAMES 900 COMMAND test_gi_async_arm_cold cold photon
+         COLD "its subject is the compile a cache would serve"
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.async_arm_cold_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 # gi.async_arm_warm (SHADER-SYSTEM-1 7a, fix D) - the same law on the rig's shared warm cache: every compute record a hit,
 # so the arm's codes are KNOWN and their pipelines must be requested on the background compiler, never built in a frame.
 jah_gpu_row(gi.async_arm_warm CLASS engine FRAMES 900 COMMAND test_gi_async_arm_cold warm

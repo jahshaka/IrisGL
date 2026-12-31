@@ -11200,6 +11200,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
         out.photonUnlit = s.unlit;
+        out.photonFarPixels = s.farPixels;
         out.photonRan = s.ran;
         const PhotonGather::FarStatus f = mPhotonGather->farStatus(scene);
         out.farProbes = f.probes;

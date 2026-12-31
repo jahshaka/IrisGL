@@ -48,7 +48,8 @@ def check(ok, what, gates=True):
 check(all(g["photonUnlit"] == 0 for g in rest), "control: at rest no pixel is black (%s)" % [g["photonUnlit"] for g in rest])
 check(all(len(r) == 64 and all(g["photonHits"] for g in r) for r in runs.values()), "control: rays hit on each of the 64 frames of both")
 for name, r in runs.items():
-    n = [g["photonUnlit"] for g in r]
+    n, far = [g["photonUnlit"] for g in r], [100.0 * g["photonFarPixels"] / (960 * 540) for g in r]
+    print("  %s: %.3f %% of the pixels lit by the far cache at their own point at most, %.3f %% a frame" % (name, max(far), sum(far) / len(far)))
     check(max(n) == 0, "over %s at most %d pixels of a frame are black, on %d of its frames any (0 allowed)" % (name, max(n), sum(1 for x in n if x)), not measure)
 print("gi.no_black_disocclusion: %s" % ("FAILED (%d)" % fails if fails else "PASSED"))
 sys.exit(1 if fails else 0)

@@ -1,4 +1,4 @@
-// JAH_NOT_ESTIMATE( not an estimator of light: a hit's material, read )
+// JAH_ESTIMATE( hit.material, photon_table ) the table's row and its maps at the ray's footprint
 // jah_photon_material.glsl - THE TABLE AT A HIT: the material table's row (MaterialTable.h, 352 bytes, one a material) decoded
 // as the host decodes it (decodeMaterialRow, field for field: gi.hit_reads_table), its five base maps read through the
 // bindless set at the ray's own footprint, and the hit's shading normal with the normal map in the raster's frame.

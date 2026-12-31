@@ -14,7 +14,6 @@
 #include "photon/PhotonDispatch.h"
 #include "photon/far/FarPool.h"
 
-#include <Compute/OgreComputeTools.h>
 #include <OgreHlmsCompute.h>
 #include <OgreHlmsComputeJob.h>
 #include <OgreHlmsManager.h>
@@ -23,6 +22,7 @@
 #include <OgreResourceTransition.h>
 #include <OgreRoot.h>
 #include <OgreTextureGpuManager.h>
+#include <OgreVulkanTextureGpu.h>
 #include <Vao/OgreUavBufferPacked.h>
 #include <Vao/OgreVaoManager.h>
 
@@ -314,7 +314,7 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
     v.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
     v.probes = vao->createUavBuffer(v.gridW * v.gridH * layers, kProbeBytes, 0, nullptr, false);
     v.sh = vao->createUavBuffer(v.gridW * v.gridH * layers, kShBytes, 0, nullptr, false);
-    v.errors = vao->createUavBuffer(4u, sizeof(uint32_t), 0, nullptr, false);
+    v.errors = vao->createUavBuffer(5u, sizeof(uint32_t), 0, nullptr, false);
     return true;
 }
 
@@ -439,6 +439,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.se = std::max(s.se, v.se);
         s.restarts = std::max(s.restarts, v.restarts);
         s.unlit = std::max(s.unlit, v.unlit);
+        s.farPixels += v.farPixels;
         s.ran = s.ran || v.frame;
         any = true;
     }
@@ -655,12 +656,13 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         v.se = e[1] ? float(e[0]) / 4096.0f / float(e[1]) : -1.0f;
         v.restarts += e[2];
         v.unlit = e[3];
+        v.farPixels = e[4];
         v.errorTickets[ring]->unmap();
     }
     detail::photonFillBuffer(v.errors, 0u);
     runFilter(run);
     runIntegrate(run);
-    v.errorTickets[ring] = v.errors->readRequest(0u, 4u, /*accurateTracking=*/false);
+    v.errorTickets[ring] = v.errors->readRequest(0u, 5u, /*accurateTracking=*/false);
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
@@ -863,7 +865,7 @@ bool PhotonGather::recordGlass(const void *key, detail::OgreScene *scene, const 
     const detail::GpuScene &gs = scene->gpuScene();
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
     std::string err;
-    if (mFailed || !reach || !instances || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon glass", hits)) return false;
+    if (mFailed || !reach || !instances || !hits.cardsBound() || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon glass", hits)) return false;
     if (!mPipeline[3] && !(makeShared(err) && makePipeline(Job::Glass, err))) {
         notePipelineFailed(err);
         return false;
@@ -934,7 +936,6 @@ PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
     const int levels = scene->photon().giParams().quality == GiQuality::Low ? far::kLevelsLow : far::kLevels;
     Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
     Ogre::VaoManager *vao = rs->getVaoManager();
-    Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
     Far &f = mFar[scene->historyId()];
     if (f.pool && f.pool->levels() != levels) drop(f);
     if (!f.pool) {
@@ -958,10 +959,28 @@ PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
         f.errors = vao->createUavBuffer(2u, sizeof(uint32_t), 0, nullptr, false);
         f.marks = vao->createUavBuffer(far::kIndexCells / 32u * unsigned(far::kLevels), sizeof(uint32_t), 0, nullptr, false);
         f.pool.reset(new far::Pool(levels));
-        const unsigned zero[4] = { 0u, 0u, 0u, 0u };
-        Ogre::ComputeTools tools(hc);
-        detail::photonClearUavUint(&tools, f.index, zero);
         detail::photonFillBuffer(f.marks, 0u);
+        // THE INDEX STARTS AT 0 BY A TRANSFER, never by a clearing job: a job still building is put off, and this clear is asked for once
+        Ogre::ResourceTransitionArray trans;
+        rs->getBarrierSolver().resolveTransition(trans, f.index, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        rs->executeResourceTransition(trans);
+        VkCommandBuffer cmd = mHost.gatherFrameCmd();
+        if (!cmd) {
+            drop(f);
+            return nullptr;
+        }
+        const VkPipelineStageFlags job = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, copy = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, job, copy, 0, 1u, &b, 0, nullptr, 0, nullptr);
+        const VkClearColorValue none{};
+        const VkImageSubresourceRange all = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        vkCmdClearColorImage(cmd, static_cast<Ogre::VulkanTextureGpu *>(f.index)->getFinalTextureName(), VK_IMAGE_LAYOUT_GENERAL, &none, 1u, &all);
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, copy, job, 0, 1u, &b, 0, nullptr, 0, nullptr);
     }
     return &f;
 }

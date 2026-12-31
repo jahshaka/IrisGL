@@ -16,6 +16,8 @@
 // no parse). THE CONTROL: (2) engine 1 built the injection (its report names it: the cache was empty) - else (1) proves
 // nothing; (3) engine 2 met the injection in every cascade (its report entries naming it, at least 8: two
 // permutations, four cascades, measured).
+// `switch photon` (engine.compute_switch_cached_photon, the arm photon.module): the same two engines and laws on the new module's shared
+// job, the gather's integrate, which every view binds its own textures into; (3) asks for one entry.
 // `mark` (6): one engine, BLOCKING, on the empty cache: every compute build is the dispatch's (HlmsCompute::compileShader,
 // on the frame's thread). THE LAW: (1) every compute pipeline built on the frame's thread is marked in-frame in the
 // compile report (the fork's compileShader opens the scope Hlms::createShaderCacheEntry opens). THE CONTROL: (2) at
@@ -45,6 +47,7 @@ static constexpr int kFrames = 24;
 static constexpr int kRunCap = 20000;
 /// The injection's pooled job (PhotonVoxelLighting: "VCT/LightInjection").
 static const char *kInjection = "LightInjection";
+static bool gPhoton = false;   ///< (the third form: the new module)
 /// A blocking engine's report entries naming the injection: its two permutations, each in the four cascades (measured).
 static constexpr unsigned kInjectionEntries = 8u;
 
@@ -66,6 +69,10 @@ static Run runEngine(const char *name, const std::string &cacheDir, bool backgro
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: %s: engine (%s)\n", name, err.c_str()); return r; }
     Engine *e = engine.get();
+    if (gPhoton) {
+        e->setArm("photon.module", 1.0);
+        enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
+    }
     // THE REPORT IS THE PROCESS's (the fork's RenderSystem keeps one since the library's load, never reset:
     // OgreRenderSystem.cpp sJahReport): this engine's entries are those after its create
     const size_t reportBase = e->compileReport().entries.size();
@@ -99,11 +106,12 @@ static Run runEngine(const char *name, const std::string &cacheDir, bool backgro
     // A background engine draws on until its builds landed: its published pending count at 0 (the hang guard kRunCap:
     // never a bar). NOT "unmoved for N frames": a background compile is wall-clock work - measured, two service
     // threads inside one spirv-opt pass each while 120 frames went by (spikes/shader-reds/arm6/trap.txt), and the
-    // engine torn down then saved a cache without them
+    // engine torn down then saved a cache without them. (The new module asks for a fold once its rays' job is built.)
     int frames = 0;
-    for (; frames < kFrames || (background && frames < kRunCap && e->published().shaders.pending != 0u); ++frames)
+    for (; frames < kFrames || (frames < kRunCap && ((background && e->published().shaders.pending != 0u) ||
+                                                       (gPhoton && (!s->published().gi.gather.photonRan || !s->published().gi.gather.farVisits)))); ++frames)
         enginetest::frames(e, 1);
-    if (background && frames >= kRunCap) {
+    if (frames >= kRunCap) {
         std::printf("FAIL: %s: still building at %d frames (pending %u)\n", name, kRunCap, e->published().shaders.pending);
         return r;
     }
@@ -129,7 +137,7 @@ static Run runEngine(const char *name, const std::string &cacheDir, bool backgro
     std::printf("    %s: %d frames; compute templates parsed in its frames %llu; the injection's entries %u; compute "
                 "pipelines built on the frame's thread %u, marked in-frame %u; pending %u\n", name, frames,
                 r.parsedInFrame, r.injection, r.computeOnFrame, r.computeOnFrameMarked, e->published().shaders.pending);
-    r.ok = true;
+    r.ok = !gPhoton || s->published().gi.gather.photonRan;
     enginetest::poseRegistry().erase(s);
     engine.reset();   // the real destroy: the cache saved and joined before the next engine loads it
     return r;
@@ -138,10 +146,12 @@ static Run runEngine(const char *name, const std::string &cacheDir, bool backgro
 int main(int argc, char **argv)
 {
     const bool markRow = argc > 1 && std::strcmp(argv[1], "mark") == 0;
-    const char *row = markRow ? "engine.compute_inframe_marked" : "engine.compute_switch_cached";
+    gPhoton = argc > 2 && std::strcmp(argv[2], "photon") == 0;
+    if (gPhoton) kInjection = "PhotonIntegrate";
+    const char *row = markRow ? "engine.compute_inframe_marked" : gPhoton ? "engine.compute_switch_cached_photon" : "engine.compute_switch_cached";
     std::printf("== %s: %s\n", row, markRow ? "a compute build a frame waited on is marked in-frame"
                                             : "a compute job's key never depends on its switches' history");
-    const std::string root = std::filesystem::current_path().string() + (markRow ? "/compute-mark" : "/compute-switch");
+    const std::string root = std::filesystem::current_path().string() + (markRow ? "/compute-mark" : gPhoton ? "/compute-switch-photon" : "/compute-switch");
     const std::string cacheDir = root + "/shadercache";
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
@@ -159,8 +169,8 @@ int main(int argc, char **argv)
         const Run b = runEngine("engine 2 (engine 1's cache, blocking)", cacheDir, false);
         CHECK(a.ok && b.ok, "both engines drew their frames");
         CHECK(a.injection > 0u, "(2) THE CONTROL: engine 1 built the injection (%u entries, an empty cache)", a.injection);
-        CHECK(b.injection >= kInjectionEntries, "(3) engine 2 met the injection in every cascade (%u entries, bar %u)",
-              b.injection, kInjectionEntries);
+        CHECK(b.injection >= (gPhoton ? 1u : kInjectionEntries), "(3) engine 2 met the injection in every cascade (%u entries, bar %u)",
+              b.injection, gPhoton ? 1u : kInjectionEntries);
         CHECK(b.parsedInFrame == 0u, "(1) engine 2's frames parsed %llu compute template(s) (bar 0: every key it met "
                                      "engine 1 recorded, whatever order its switches took)", b.parsedInFrame);
     }

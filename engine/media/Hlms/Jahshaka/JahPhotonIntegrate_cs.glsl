@@ -43,8 +43,8 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
 @end
 /// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused, those stored
-/// with no light: no history, no probe on their surface and no answer of the far cache's.
-layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; uint unlit; };
+/// with no light: no history, no probe on their surface and no answer of the far cache's; those the far cache answered.
+layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; uint unlit; uint far; };
 layout( ogre_u4, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
 layout( ogre_u5, r8 ) uniform restrict writeonly jahPhotonImage skyVisOut;
 layout( ogre_u6, rgba16f ) uniform restrict writeonly jahPhotonImage meanOut;
@@ -127,7 +127,11 @@ void main()
 			sampled /= W;
 		}
 		else
+		{
 			sampled = photonFarRead( P, P + G * ( 0.001 * dist ), G, N, answered );
+			if( answered )
+				atomicAdd( far, 1u );
+		}
 
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
 		vec4 was = vec4( 0.0 );

@@ -1,5 +1,5 @@
 #!/bin/bash
-# far_sealed.sh <jahlab> <work dir> leak|dark - A SEALED ROOM NEVER SHOWS THE SKY, the new Photon's (the arm photon.module; the lead repo's
+# far_sealed.sh <jahlab> <work dir> leak|dark|first - A SEALED ROOM NEVER SHOWS THE SKY, the new Photon's (the arm photon.module; the lead repo's
 # SPECS/PHOTON_REWRITE_SPEC.md section 4, P3, THE LAWS OWED). photon-sealed (photon-glass's fixture in the closed shell), its diffuse
 # light alone (`photon diffuse`), in 8-bit codes, every pixel.
 # THE LAW IS EXACT: every ray from an inside point ends on the shell, so no inside probe of the far cache holds sky; every outside
@@ -9,16 +9,18 @@
 #        leaves the sun: a hit draws its lamp by every lamp's unshadowed light, so another sun is another draw), equal at frames 60 and 200. THE CONTROL: the picture is lit.
 #   dark (gi.sealed_prebuild_dark.diffuse): the lamp off, the bright sky, a cold session: every pixel is 0 on every frame from the
 #        first, the build's included, under cards.refuse as with the cards.
-# BOTH, THE CONTROL: with the arm far.distanceOff (a read asks no plane) the same two pictures differ / the dark room is lit.
+#   first (gi.sealed_two_skies, rtreflect.sky_invariant.first's law on the new Photon's diffuse light): the lamp on, its cards standing, two
+#        skies: equal on each of the build's first eight frames. THE CONTROL: photon-glass, whose opening lets the sky in, differs at the eighth.
+# leak AND dark, THE CONTROL: with the arm far.distanceOff (a read asks no plane) the same two pictures differ / the dark room is lit.
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?leak or dark}
-case "$PART" in leak|dark) ;; *) echo "FAIL: the part is leak or dark, not '$PART'"; exit 2 ;; esac
+LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?leak, dark or first}
+case "$PART" in leak|dark|first) ;; *) echo "FAIL: the part is leak, dark or first, not '$PART'"; exit 2 ;; esac
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
 SKY2=$'sky brightness 4\nsky rayleigh 3'
-session() {   # <name> <body>
+session() {   # <name> <body> [<env>]
     printf 'row aaDesktop 0\n%s\nquit\n' "$2" > "$WD/$1.lab"
-    "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/$1" --env photon-sealed --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
+    "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/$1" --env "${3:-photon-sealed}" --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
     local rc=$?
     grep -E '^LAB (ROUTES|FAILED|REFUSED)' "$WD/$1.log" | sed "s/^/  $1: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; tail -5 "$WD/$1.log"; exit 1; }
@@ -28,6 +30,12 @@ if [ "$PART" = leak ]; then
     BODY=$'frames 60\nshot a\nframes 140\nshot b\nstatus s.json\narm far.distanceOff 1\nframes 60\nshot off'
     session one $'sky brightness 1.001\nsky brightness 1.002\n'"$ON"$'\n'"$BODY"
     session two $'sky brightness 3.999\nsky brightness 4'$'\n'"$ON"$'\n'"$BODY"
+elif [ "$PART" = first ]; then
+    K=''; for k in $(seq 1 8); do K="$K"$'frames 1\n'"shot k$k"$'\n'; done
+    for s in one:1.001:1.002:photon-sealed two:3.999:4:photon-sealed open1:1.001:1.002:photon-glass open2:3.999:4:photon-glass; do
+        IFS=: read -r name a b env <<< "$s"
+        session "$name" "sky brightness $a"$'\n'"sky brightness $b"$'\n'"${ON/arm cards.refuse 1/arm cards.refuse 0}"$'\n'"$K"'status s.json' "$env"
+    done
 else
     K=''; for k in $(seq 1 24); do K="$K"$'frames 1\n'"shot k$k"$'\n'; done
     OFF=$'lamp lamp intensity 0\n'"$SKY2"
@@ -54,6 +62,13 @@ if part == "leak":
     check(top(img("one", "b")) > 0 and g["farVisits"] > 0, "THE CONTROL: the room is lit (%d codes at most), %d visits of %d probes" % (top(img("one", "b")), g["farVisits"], g["farInUse"]))
     d = top(ImageChops.difference(img("one", "off"), img("two", "off")))
     check(d > 0, "THE CONTROL: with no plane asked the two skies are %d codes apart" % d)
+elif part == "first":
+    for k in range(1, 9):
+        d = top(ImageChops.difference(img("one", "k%d" % k), img("two", "k%d" % k)))
+        check(d == 0, "two skies, frame %d: at most %d codes apart (0 allowed)" % (k, d))
+    check(top(img("one", "k8")) > 0, "THE CONTROL: the room is lit (%d codes at most)" % top(img("one", "k8")))
+    d = top(ImageChops.difference(img("open1", "k8"), img("open2", "k8")))
+    check(d > 0, "THE CONTROL: through an opening the two skies are %d codes apart" % d)
 else:
     for s in ("cards", "refuse"):
         shots = sorted(glob.glob(os.path.join(wd, s, "shots", "*.png")))
@@ -63,9 +78,9 @@ else:
     check(far("refuse")["farVisits"] > 0, "THE CONTROL: %d visits were made" % far("refuse")["farVisits"])
     d = top(img("refuse", "off"))
     check(d > 0, "THE CONTROL: with no plane asked the dark room shows %d codes" % d)
-print("%s: %s" % ("gi.far_no_leak" if part == "leak" else "gi.sealed_prebuild_dark.diffuse", "FAILED" if fails else "PASSED"))
+print("%s: %s" % ({"leak": "gi.far_no_leak", "dark": "gi.sealed_prebuild_dark.diffuse"}.get(part, "gi.sealed_two_skies"), "FAILED" if fails else "PASSED"))
 sys.exit(1 if fails else 0)
 PY
 rc=$?
-rm -rf "${WD:?}/one" "${WD:?}/two" "${WD:?}/cards" "${WD:?}/refuse"
+rm -rf "${WD:?}/one" "${WD:?}/two" "${WD:?}/cards" "${WD:?}/refuse" "${WD:?}/open1" "${WD:?}/open2"
 exit $rc

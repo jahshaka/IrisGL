@@ -393,8 +393,9 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
                     g.photonHits, g.photonHitsNoCard, 100.0 * double(g.photonHitsNoCard) / double(g.photonHits), g.photonHitsBack,
                     g.photonShadowRays);
     if (g.photonHits)
-        std::printf("LAB REFERENCE the gather's mean: %u frames at its cap, its published error %.3f %%\n",
-                    g.photonFramesAtCap, 100.0 * double(g.photonSe));
+        std::printf("LAB REFERENCE the gather's mean: %u frames at its cap, its published error %.3f %%; %u pixels (%.3f %%) lit by the far "
+                    "cache at their own point\n", g.photonFramesAtCap, 100.0 * double(g.photonSe), g.photonFarPixels,
+                    100.0 * double(g.photonFarPixels) / std::max(double(g.targetW) * double(g.targetH), 1.0));
     // the LAW lines' name: the take's own (a stored take named by its path: its stem, ref.<scene>.<term>.<c>.*)
     const std::string name = std::filesystem::path(cmd.file).stem().string() + "." + cmd.term;
     ReferenceOutcome out;

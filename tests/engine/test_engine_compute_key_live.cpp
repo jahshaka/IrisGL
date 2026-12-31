@@ -29,6 +29,9 @@
 //      HlmsComputeJob::clearAutoProperties cleared a texture's _data_type piece only for uavs), and the pieces are in the
 //      key: 21 records for 12 programs. A red prints each split program with the reads and the key's other inputs.
 //
+// engine.compute_key_lightings_photon (`lightings photon`, the arm photon.module): the same law on THE NEW MODULE's jobs (Jahshaka/Photon...),
+// which every view shares: two views of the scene, each with its own targets. CONTROL: the integrate ran into at least two pictures.
+//
 // engine.compute_readset_order (`readset`; SHADER-REDS-2, the lead's ruling) - ONE PROGRAM's READ SET IS THE SAME WHATEVER
 // THE BUILD ORDER. 7.7's read window ran through C++ reads made only when the program was not built yet (hlms_skeleton,
 // hlms_pose), so a parse that found its program built filed it under fewer names. THE SCRIPT: the VCT scene above, then the
@@ -71,7 +74,8 @@ static const std::string kIbl = "IblSpecular/Integrate/";
 static Ogre::HlmsCompute *gHc = nullptr;
 static void (*gChained)(const Ogre::HlmsComputeJob *) = nullptr;
 /// (lightings) The bounce job's dispatches: each by the lighting's own output (its bound uav 0).
-static const std::string kBounce = "VCT/LightVctBounceInject";
+static std::string kBounce = "VCT/LightVctBounceInject";
+static unsigned gBounceOut = 0u;   ///< the place of its output among its uavs
 static std::set<const void *> gBounceOutputs;
 static unsigned gBounceDispatches = 0;
 static void dispatchHook(const Ogre::HlmsComputeJob *job)
@@ -79,7 +83,7 @@ static void dispatchHook(const Ogre::HlmsComputeJob *job)
     if (gChained) gChained(job);
     if (job->getNameStr() == kBounce) {
         ++gBounceDispatches;
-        gBounceOutputs.insert(job->getNumUavUnits() ? static_cast<const void *>(job->getUavTexture(0)) : nullptr);
+        gBounceOutputs.insert(job->getNumUavUnits() > gBounceOut ? static_cast<const void *>(job->getUavTexture(gBounceOut)) : nullptr);
     }
 }
 
@@ -133,7 +137,7 @@ static Run runScene(Engine *e, Scene *s)
 /// (lightings) A blocking engine's frames per scene: every cascade injects in the first 8 (engine.compute_switch_cached's
 /// measure), the bounce after; the count is a bound of the script, the controls say the bounce ran.
 static constexpr int kVctFrames = 24;
-static const std::string kVct = "VCT/";
+static std::string kVct = "VCT/";
 
 /// (lightings) A floor, a block and a sun under the VCT cascades with a bounce, in a synchronous offscreen view.
 static Scene *vctScene(Engine *e, const char *name)
@@ -245,8 +249,9 @@ static VctRun runVct(Engine *e)
     return r;
 }
 
-static int lightingsMain()
+static int lightingsMain(bool photon)
 {
+    const char *row = photon ? "engine.compute_key_lightings_photon" : "engine.compute_key_lightings";
     std::printf("== engine.compute_key_lightings: N lightings of one size on a shared job are one parse\n");
     EngineConfig cfg = enginetest::testEngineConfig("test-compute-key-lightings-ogre.log",
                                                     enginetest::EngineOverrides().shaderCacheOff());
@@ -255,9 +260,24 @@ static int lightingsMain()
     CHECK(engine != nullptr, "engine created (%s)", err.c_str());
     if (!engine) return 1;
     Engine *e = engine.get();
+    if (photon) {
+        kBounce = "Jahshaka/PhotonIntegrate";
+        kVct = "Jahshaka/Photon";
+        gBounceOut = 4u;   // (JahPhotonIntegrate_cs.glsl irradianceOut)
+        e->setArm("photon.module", 1.0);
+        enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
+    }
     Scene *a = vctScene(e, "compute-lightings-a");
     CHECK(a != nullptr, "scene A: the VCT cascades with a bounce (%s)", e->lastError().c_str());
     if (!a) return 1;
+    if (photon) {
+        View *second = e->createOffscreenView("compute-lightings-second", 96, 96, Colour(0, 0, 0), OffscreenContract::Live);
+        CHECK(second != nullptr, "the second view");
+        if (!second) return 1;
+        second->setAsyncShaders(false);
+        second->setScene(a);
+        enginetest::testCameraLookAt(second, Vec3(4.0f, 4.0f, 6.0f), Vec3(0.0f, 0.0f, 0.0f));
+    }
     gHc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
     CHECK(gHc != nullptr, "the compute Hlms");
     if (!gHc) return 1;
@@ -279,7 +299,8 @@ static int lightingsMain()
     Ogre::HlmsCompute::msJahDispatchHook = gChained;
     Ogre::HlmsCompute::msJahComputeKeyHook = gChainedKey;
     enginetest::poseRegistry().erase(a);
-    std::printf("engine.compute_key_lightings: %s\n", failures ? "FAIL" : "PASS");
+    CHECK(!photon || a->published().gi.gather.photonRan, "the module the row names ran");
+    std::printf("%s: %s\n", row, failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
 
@@ -358,7 +379,7 @@ static int readsetMain()
 
 int main(int argc, char **argv)
 {
-    if (argc > 1 && std::strcmp(argv[1], "lightings") == 0) return lightingsMain();
+    if (argc > 1 && std::strcmp(argv[1], "lightings") == 0) return lightingsMain(argc > 2 && std::strcmp(argv[2], "photon") == 0);
     if (argc > 1 && std::strcmp(argv[1], "readset") == 0) return readsetMain();
     std::printf("== engine.compute_key_live: one driver pipeline per program\n");
     EngineConfig cfg = enginetest::testEngineConfig("test-compute-key-live-ogre.log", enginetest::EngineOverrides().shaderCacheOff());
