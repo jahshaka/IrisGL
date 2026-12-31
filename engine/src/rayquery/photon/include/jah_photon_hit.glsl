@@ -199,8 +199,8 @@ PhotonNext photonLobeDraw( vec3 N, vec3 g, vec3 V, float alpha, vec3 es, float a
 }
 
 /// `from`: the hit lifted off its surface, where a ray that leaves it starts. `last`: the ray was continued already. `next` the ray
-/// to continue it by.
-vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 toViewer, float cone, vec2 u, bool last, out PhotonNext next,
+/// to continue it by. `plain`: without the lights' lobe, so with no ray (a pane the ray crosses).
+vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 toViewer, float cone, vec2 u, bool last, const bool plain, out PhotonNext next,
 						 out bool ok )
 {
 	next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
@@ -223,7 +223,7 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 	const vec4 spec = JAH_CARD_SPECULAR( pick.texel );
 	const vec3 V = normalize( toViewer );
 	vec3 lobe = vec3( 0.0 );
-	if( spec.w > 0.0 )
+	if( !plain && spec.w > 0.0 )
 	{
 		const float floored = max( r, sqrt( kJahSphereLobeK * cone ) );
 		const vec3 F0 = spec.www * 0.04 + spec.xyz * 0.96;
@@ -246,6 +246,35 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + ( narrow ? vec3( 0.0 ) : es ) );
 	}
 	return light;
+}
+
+/// THE PANES A RAY CROSSED before its end (`p` reduced to them, in crossing order: jah_rq_alpha.glsl jahPanesBetween): their own
+/// light, each one's share of its card's behind the panes before it, and in `through` the product of what they pass (T, 1 less the
+/// coverage). By weight, not by a draw: no noise and no ray. LIMITS: a pane with no card passes its T and adds nothing of its own; past
+/// the eight nearest a pane gives its T alone.
+vec3 photonPanes( JahPanes p, vec3 origin, vec3 dir, float cone, out float through )
+{
+	vec3 own = vec3( 0.0 );
+	through = 1.0;
+	[[dont_unroll]] for( int i = 0; i < p.n; ++i )
+	{
+		const JahPane s = jahPaneGet( p, i );
+		const uint slot = s.slotFar & 0xFFFFFFu;
+		vec3 wound;
+		if( jahPaneOwn( s.word ) > 0.0 && ( s.slotFar >> 31u ) == 0u &&
+			jahHitWoundNormal( slot, ( s.slotFar >> 24u ) & 127u, s.prim, jahPaneToWorld( slot ), wound ) )
+		{
+			const vec3 P = origin + dir * s.t, facing = dot( wound, dir ) > 0.0 ? -wound : wound;
+			PhotonNext none;
+			bool ok;
+			const vec3 light = photonCardRadiance( slot, P, P, facing, -dir, cone, vec2( 0.5 ), true, true, none, ok );
+			if( ok && finite3( light ) )
+				own += light * ( through * jahPaneOwn( s.word ) );
+		}
+		through *= jahPaneT( s.word );
+	}
+	through *= p.overApplied;
+	return own;
 }
 
 /// THE LIGHT AT A HIT NO CARD ANSWERS, toward the ray (`dir` its direction, `t` its length, `from` the hit lifted off its surface):

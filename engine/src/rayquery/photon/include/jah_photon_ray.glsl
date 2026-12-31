@@ -63,6 +63,7 @@ layout( set = 0, binding = 41 ) uniform sampler2D farAtlasTex;
 #define JAH_PHOTON_FAR_MARKS
 #define JAH_PHOTON_FAR_READ
 #include "photon/include/jah_photon_far.glsl"
+#include "jah_rq_panes.glsl"
 #include "photon/include/jah_photon_hit.glsl"
 
 vec4 jahCardLobe( float v, float r )
@@ -102,6 +103,7 @@ vec4 photonMet = vec4( 0.0 );
 /// FLOAT HOLDS and no lower: the answer feeds a mean, and a bound on a bright ray would be a bias of it.
 /// CONTINUED ONCE at a card's hit whose lobe is narrower than the ray's own floor (jah_photon_hit.glsl PhotonNext); past the near
 /// query's end either leg asks the far copies. So a ray's trace calls are at most FarLattice.h's callsARay.
+/// A PANE IS CROSSED, never hit (photonPanes): what stands behind it comes weighted by what it passes, its own light beside.
 /// A flat mirror keeps the ray's cone: the second hit's lobe is read at the first's.
 vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 {
@@ -118,33 +120,39 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 		float reached = photonSkyDistance();
 		PhotonNext next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
 		vec3 got = vec3( 0.0 ), from = origin;
-		JahRq rq;
-		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, dir, pv.reach.x );
-		JAH_RQ_PROCEED( rq, cut )
 		atomicAdd( count.traced, 1u );
-#define JAH_PHOTON_TAKE( q )                                                                                                       \
-	hit = !cut && jahRqType( q, true ) == JAH_RQ_HIT_TRIANGLE;                                                                       \
-	if( hit )                                                                                                                       \
-	{                                                                                                                               \
-		reached = min( jahRqT( q, true ), 0.999 * photonSkyDistance() );                                                             \
-		slot = uint( jahRqCustomIndex( q, true ) );                                                                                  \
-		geometry = uint( jahRqGeometry( q, true ) );                                                                                 \
-		primitive = uint( jahRqPrimitive( q, true ) );                                                                               \
-		bary = jahRqBary( q, true );                                                                                                 \
-		o2w = jahRqObjectToWorld( q, true );                                                                                         \
-	}
-		JAH_PHOTON_TAKE( rq )
-		if( !hit && !cut && pv.reach.z > pv.reach.x )
+		// the near copies; then, past their query's end, the far ones that stand in for them: geometry with no card of its own
+		for( int part = 0; part < 2 && !hit && !cut; ++part )
 		{
-			// past the near query's end the far copies stand in: geometry with no card of its own
-			JahRq rf;
-			JAH_RQ_INIT( rf, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, pv.reach.y, dir, pv.reach.z );
-			JAH_RQ_PROCEED( rf, cut )
-			atomicAdd( count.far, 1u );
-			JAH_PHOTON_TAKE( rf )
-			far = hit;
+			if( part == 1 && !( pv.reach.z > pv.reach.x ) )
+				break;
+			const float end = part == 0 ? pv.reach.x : pv.reach.z;
+			JahRq rq;
+			JahPanes panes = jahPanesNone();
+			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), part == 0 ? 0x0Fu : 0x10u, origin, part == 0 ? 0.0 : pv.reach.y, dir, end );
+			JAH_RQ_PROCEED_PANES( rq, panes, cut )
+			if( part == 1 )
+				atomicAdd( count.far, 1u );
+			hit = !cut && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE;
+			if( hit )
+			{
+				far = part == 1;
+				reached = min( jahRqT( rq, true ), 0.999 * photonSkyDistance() );
+				slot = uint( jahRqCustomIndex( rq, true ) );
+				geometry = uint( jahRqGeometry( rq, true ) );
+				primitive = uint( jahRqPrimitive( rq, true ) );
+				bary = jahRqBary( rq, true );
+				o2w = jahRqObjectToWorld( rq, true );
+			}
+			// (a pane the near query crossed is not crossed again: the far copies' past its end)
+			if( !cut && panes.n > 0 )
+			{
+				float through;
+				jahPanesBetween( panes, part == 0 ? 0.0 : pv.reach.x, hit ? reached : end );
+				light += carried * photonPanes( panes, origin, dir, cone, through );
+				carried *= through;
+			}
 		}
-#undef JAH_PHOTON_TAKE
 		bool sampled = !cut;
 		if( hit && leg == 0 && refusedByArm( dir, u ) )
 		{
@@ -172,7 +180,7 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 				photonFarMark( P );
 				from = jahRayOrigin( P, facing, reached, far ? JAH_HIT_FAR_LIFT : 0.0 );
 				if( !far )
-					got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, next, ok );
+					got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, false, next, ok );
 				if( !ok )
 				{
 					atomicAdd( count.noCard, 1u );
@@ -195,7 +203,7 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 		at = leg == 0 ? reached : at;
 		if( !any( greaterThan( next.weight, vec3( 0.0 ) ) ) )
 			break;
-		carried = next.weight;
+		carried *= next.weight;
 		photonPixel.y += reached;
 		origin = from;
 		dir = next.dir;

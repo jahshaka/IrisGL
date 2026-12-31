@@ -939,6 +939,10 @@ add_dependencies(test_gi_photon_twins JahshakaEngineMedia)
 jah_gpu_row(gi.mover_sky CLASS engine FRAMES 1811 COMMAND test_gi_photon_twins bus
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.mover_sky PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.window_light - THE TWIN of gi.photon_window: a room lit through a pane holds what the pane passes of the open room's light.
+jah_gpu_row(gi.window_light CLASS engine FRAMES 2841 COMMAND test_gi_photon_twins window
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.window_light PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 jah_gpu_row(gi.refused_hits CLASS engine FRAMES 2958 COMMAND test_gi_photon_twins refused
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.refused_hits PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")

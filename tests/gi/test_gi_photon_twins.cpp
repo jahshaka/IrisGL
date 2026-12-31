@@ -22,6 +22,13 @@
 // box's long face, inside its ends. (1) the measured share, within 3 errors of the readings; (2) with the box gone the picture is
 // the empty court's: the mean of the difference within 3 errors and a half float's step, and no pixel off by more than 1 %.
 //   RED ONCE: the box out of the rays' mask (the hit taken for a miss).
+//
+// `window` (gi.window_light; gi.photon_window's): A PANE PASSES WHAT ITS MATERIAL PASSES, ON EVERY RAY. A shut carded room whose one light is a
+// uniform sky through a 1.4 m hole in its roof, twice: the hole open, and a black Blend pane of coverage 1/2 lying over it. Every path
+// into the room crosses the pane once (the back of its one-sided box is culled, and nothing outside sends light back), and transport is
+// linear, so the picture is T times the open one's, T = 1024 / 2047 (the pane word's 1 less the coverage): in the mean, and pixel by pixel (the 99th percentile
+// of the misfit over its error at most 3), by `refused`'s errors. THE CONTROL: the open room is lit.
+//   RED ONCE: the pane taken for a wall (the ray's loop without its pane branch).
 // Counted in frames.
 #include "photon_stage.h"
 
@@ -130,6 +137,65 @@ void refused(Engine *e)
     check(percentile99(z) <= 3.0 && std::fabs(off) <= allowed, "(3) the pixels' indirect light is the unrefused room's, pixel by pixel and in the mean");
 }
 
+// ---- window --------------------------------------------------------------------------------------------------------
+bool windowSession(Engine *e, bool pane, Picture &out, double &left)
+{
+    Stage g;
+    if (!open(e, g)) return false;
+    SkyDesc sky;
+    sky.mode = SkyMode::Cubemap;
+    std::vector<unsigned char> face(8 * 8 * 4, 255);
+    for (int f = 0; f < 6; ++f) sky.faces[f] = g.s->createTexture(8, 8, face.data(), true, false);
+    if (!g.s->setSky(sky)) return false;
+    const float w = 2.0f * (kHalf + kThick), h = kHigh + 2.0f * kThick, far = kHalf + 0.5f * kThick, mid = 0.5f * kHigh, hole = 0.7f;
+    const float rim = 0.5f * w - hole, off = hole + 0.5f * rim, roof = kHigh + 0.5f * kThick;
+    box(g.s, Vec3(0, -0.5f * kThick, 0), Vec3(w, kThick, w), kAlbedo, true);
+    for (float side : { -1.0f, 1.0f }) {
+        box(g.s, Vec3(side * far, mid, 0), Vec3(kThick, h, w), kAlbedo, true);
+        box(g.s, Vec3(0, mid, side * far), Vec3(w, h, kThick), kAlbedo, true);
+        box(g.s, Vec3(side * off, roof, 0), Vec3(rim, kThick, w), kAlbedo, true);
+        box(g.s, Vec3(0, roof, side * off), Vec3(2.0f * hole, kThick, rim), kAlbedo, true);
+    }
+    if (pane) {
+        const NodeId node = box(g.s, Vec3(0, kHigh + kThick + 0.03f, 0), Vec3(1.8f, 0.04f, 1.8f), 0.5f, false);
+        PbrParams p;
+        p.albedo = Colour(0.0f, 0.0f, 0.0f);
+        p.specularColour = Colour(0.0f, 0.0f, 0.0f);
+        p.alphaMode = PbrAlphaMode::Blend;
+        p.alpha = 0.5f;
+        g.s->attachMesh(node, g.s->createMesh(enginetest::unitCubeMesh()), g.s->createPbrMaterial(p));
+    }
+    enginetest::testCameraLookAt(g.view, Vec3(1.6f, 1.7f, 1.6f), Vec3(-1.0f, 0.4f, -1.0f));
+    if (!light(e, g)) return false;
+    enginetest::declareRoutes(g.view, g.s, kRoutes, pane ? "gi.window_light, the pane" : "gi.window_light, the hole");
+    const unsigned rounds = unsigned(std::ceil(cardrounds::roundsFor(kAlbedo, 3e-3, left)));
+    int waited = 0;
+    for (; waited < 3000 && g.s->published().gi.cards.bounceVisitsLeast < rounds; ++waited) run(e, 1);
+    const bool ok = waited < 3000 && readPicture(e, g.view, out, [](unsigned, unsigned) { return true; });
+    std::printf("   %s: %d frames to %u visits, the picture's mean %.6f +- %.6f\n", pane ? "the pane" : "the hole", waited, rounds, out.all, out.allSe);
+    close(e, g);
+    return ok;
+}
+void window(Engine *e)
+{
+    Picture hole, pane;
+    double left = 1.0;
+    const bool ok = windowSession(e, false, hole, left) && windowSession(e, true, pane, left);
+    check(ok && hole.all > 0.01, "THE CONTROL: both rooms come to rest, and the open one is lit");
+    if (!ok) return;
+    const double T = 1024.0 / 2047.0, off = pane.all - T * hole.all, bar = 3.0 * std::hypot(pane.allSe, T * hole.allSe) + left * T * hole.all;
+    std::vector<double> z;
+    for (size_t i = 0; i < hole.mean.size(); ++i) {
+        const double level = T * hole.mean[i], step = std::ldexp(level, -10);
+        const double var = pane.se[i] * pane.se[i] + T * T * hole.se[i] * hole.se[i] + step * step / 6.0;
+        z.push_back(std::max(std::fabs(pane.mean[i] - level) - left * level, 0.0) / std::sqrt(std::max(var, 1e-20)));
+    }
+    std::printf("LAW window_light.mean %+.6f, allowed %.6f, of %.6f (the ratio %.5f, T %.5f); window_light.p99 %.3f <= 3\n", off, bar, T * hole.all,
+                pane.all / hole.all, T, percentile99(z));
+    check(std::fabs(off) <= bar, "(1) the room behind the pane holds T of the open room's light");
+    check(percentile99(z) <= 3.0, "(2) and so does each pixel");
+}
+
 // ---- bus -----------------------------------------------------------------------------------------------------------
 constexpr float kBusAlbedo = 0.35f, kBusLong = 10.0f, kBusHigh = 2.5f, kBusDeep = 2.5f;
 /// The share of a floor point's cosine hemisphere behind an upright rectangle standing on the floor at distance `d`, `high` tall,
@@ -227,14 +293,14 @@ void bus(Engine *e)
 int main(int argc, char **argv)
 {
     const std::string row = argc > 1 ? argv[1] : "";
-    if (row != "refused" && row != "bus") { std::printf("FAIL: test_gi_photon_twins refused | bus\n"); return 2; }
+    if (row != "refused" && row != "bus" && row != "window") { std::printf("FAIL: test_gi_photon_twins refused | bus | window\n"); return 2; }
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-photon-twins-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
     e->setArm("photon.module", 1.0);
     run(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
-    if (row == "refused") refused(e); else bus(e);
-    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : "gi.mover_sky", failures ? "FAILED" : "PASSED", failures, frames);
+    if (row == "refused") refused(e); else if (row == "bus") bus(e); else window(e);
+    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : row == "bus" ? "gi.mover_sky" : "gi.window_light", failures ? "FAILED" : "PASSED", failures, frames);
     return failures ? 1 : 0;
 }
