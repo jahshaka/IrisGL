@@ -1839,6 +1839,10 @@ constexpr ArmDef kArms[] = {
       "alone, the plane's and the normals' weights off, so light crosses every edge of depth and normal; the judge row "
       "reference.photon.photon-room.indirect_d1 must read red under it. Read each frame. 0 = shipped. Heard with "
       "photon.module 1." },
+    { ArmId::CardBounceOff, 0.0, 0.0, 1.0,
+      "THE CARDS' BOUNCE OFF (SurfaceCache::bounceCards): 1 = no card is visited and a stored bounce is no longer read, so a "
+      "ray returns the hit's direct light and the picture holds ONE bounce: what the one-bounce takes of photon-room judge. "
+      "Read each frame. 0 = shipped. Heard with photon.module 1." },
     { ArmId::PhotonModule, 0.0, 0.0, 1.0,
       "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
       "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "

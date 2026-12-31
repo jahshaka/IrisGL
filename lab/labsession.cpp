@@ -842,7 +842,11 @@ std::string Session::statusJson()
       // ...and THE GATHER's COST (RELIGHT-A): its dispatches, texels gathered, rays and TRACE CALLS (the relight budget's
       // unit) - the calls a texel, and with the monitor's cards.gather spans the GPU time a call
       << ",\"gatherDispatches\":" << gi.cards.gather.dispatches << ",\"gatherTexels\":" << gi.cards.gather.texels
-      << ",\"gatherRays\":" << gi.cards.gather.rays << ",\"gatherTraces\":" << gi.cards.gather.traces << "}";
+      << ",\"gatherRays\":" << gi.cards.gather.rays << ",\"gatherTraces\":" << gi.cards.gather.traces
+      // ...and THE NEW PHOTON's BOUNCE (photon.module): its visits, and over the dispatches read back its rays and trace calls
+      << ",\"bounceVisits\":" << gi.cards.bounceVisits << ",\"bounceDispatches\":" << gi.cards.bounce.dispatches
+      << ",\"bounceRays\":" << gi.cards.bounce.traced << ",\"bounceCalls\":" << gi.cards.bounce.calls
+      << ",\"bounceHits\":" << gi.cards.bounce.hits << ",\"bounceNoCard\":" << gi.cards.bounce.noCard << "}";
     // ...and THE CASCADES' SCROLL WORK (PHOTON-7 stage 2, the work law's door; cumulative since the chain was built):
     // the commits, the voxels their delta injections lit in the slabs and outside them (read back a few frames late:
     // `counted` injections), the slabs' cells, the cells the commits computed the direct over, the voxels every delta

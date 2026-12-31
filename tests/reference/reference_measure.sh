@@ -18,9 +18,11 @@ view_of "$TAKE"
 case "$TERM_" in whole) TERMVIEW=off ;; indirect_d) TERMVIEW=diffuse ;; indirect_s) TERMVIEW=reflections ;;
     *) echo "REFUSED: the engine has no picture of $TERM_ alone"; echo "$ROW: FAILED (1)"; exit 1 ;; esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
-# THE ONE-BOUNCE TAKES AND photon-area's JUDGE THE NEW PHOTON (the arm photon.module, read when the scene's light is built again: gi off, on)
+# THE ONE-BOUNCE TAKES AND photon-area's JUDGE THE NEW PHOTON (the arm photon.module, read when the scene's light is built again: gi off, on);
+# a one-bounce take judges one bounce: the cards' own is off (the arm cards.bounceOff)
 ARM=''
-case "$TAKE" in *.bounce1*|photon-area) ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n' ;; esac
+case "$TAKE" in *.bounce1*) ARM='arm cards.bounceOff 1\n' ;; esac
+case "$TAKE" in *.bounce1*|photon-area) ARM="$ARM"'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n' ;; esac
 # (`hdr` before the rest: the radiance readback rebuilds the view's chain, so turned on by the comparison it would start the
 # gather's mean again two frames before the first take)
 printf 'fog off\nhdr\n'"$ARM"'photon %s\nrest 3000\nreference compare %s/%s.jref %s %s %s\nquit\n' "$TERMVIEW" "$STORE" "$TAKE" "$TERM_" "$EYE" "$MODE" > "$WD/row.lab"

@@ -1012,13 +1012,14 @@ private:
     } mTrace;
     /// The arms "cards.sunGridParity" and "cards.nullMove" as the frame latched them (the owner sets them before each
     /// trace).
-    bool mSunGridParity = false, mNullMove = false, mDirectOnly = false;
+    bool mSunGridParity = false, mNullMove = false, mDirectOnly = false, mBounceOff = false;
 public:
     void setSunGridParity(bool on) { mSunGridParity = on; }
     void setNullMove(bool on) { mNullMove = on; }
     /// THE NEW PHOTON's CARDS (photon/PhotonModule.h on; set before update): every relight stores the DIRECT half alone, no
     /// indirect is gathered, and a card so relit since its capture carries kGpuCardDirect, the new read's validity.
     void setDirectOnly(bool on) { mDirectOnly = on; }
+    void setBounceOff(bool on) { mBounceOff = on; }   ///< the arm "cards.bounceOff"
 private:
     unsigned mStillTracedLastFrame = 0u, mStillTexelsLastFrame = 0u, mStillPending = 0u;
     unsigned long long mStillTraces = 0ull, mInvalidSun = 0ull, mCasterRetraces = 0ull;

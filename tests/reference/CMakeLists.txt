@@ -60,9 +60,9 @@ endforeach()
 # a camera square to one wall, so the line is one picture row, judged on the 8 rows either side of it.
 # photon-room.indirect_d1 and .indirect_d1_edges: the same picture IN BOTH EYES of a stereo view (each eye against its own
 # camera's reference, the lines .left / .right), at the stop and at a corner with its floor lines
-# (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
-# cards hold no bounce, so the indirect_d1 rows alone run with the arm photon.module at 1 (old Photon, which holds every bounce, reads
-# 1 / 0.776 = +29 % against it). They print the rays' hits with no valid card, and one such hit is red.
+# (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge
+# without its cards' bounce, so the indirect_d1 rows run with the arms photon.module and cards.bounceOff at 1 (a picture of every
+# bounce reads 1 / 0.776 = +29 % against it). They print the rays' hits with no valid card, and one such hit is red.
 # photon-court.indirect_d (the open court: the sky, a cut-out canopy) and photon-area.indirect_d (one area light and the sky):
 # bounced light against the all-bounce take. photon-area runs with the arm at 1. photon-court runs OLD Photon while the arm's
 # own picture there has rays that hit no valid card (383 of 11938), which is red: the arm comes when that count is 0.

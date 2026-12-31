@@ -2834,6 +2834,11 @@ void SurfaceCache::relightCards() {
 // no region is listed for it.
 void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
+    if (mBounceOff) {
+        for (CardRec &c : mCards)
+            if (c.bounceVisits) { c.bounceVisits = 0u; mTableDirty = true; }
+        return;
+    }
     // A PLACEHOLDER until the one scheduler: the design's 1.0 ms at its stand-in of 0.88 ns a trace call
     constexpr uint64_t kBudget = 1140000ull;
     constexpr unsigned kMaxVisits = 1024u;
