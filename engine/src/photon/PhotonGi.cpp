@@ -7332,6 +7332,10 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
                                                  : facts.cardBudgetTexels;
     mScene.cardSceneFacts(view);   // the footprint rule, the cloud shadow field, the ambient SH
     view.lightBudgetTexels = facts.cardLightTexels;
+    view.traceCalls = facts.cardTraceCalls;
+    for (unsigned k = 0; k < mGiEyeCount; ++k) view.eyes[k] = mGiEyes[k].position;
+    view.eyeCount = mGiEyeCount;
+    if (!view.eyeCount) { view.eyes[0] = mGiCamPos; view.eyeCount = 1u; }
     view.areaStrata = facts.cardAreaStrata;
     // THE INDIRECT HALF: the chain the pixel's cones march (the cascade-0 PhotonVoxelLighting the pass buffer is filled
     // from) and its budget.

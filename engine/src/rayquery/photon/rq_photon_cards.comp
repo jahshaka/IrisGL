@@ -14,6 +14,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "jah_rq.glsl"
+#define JAH_CARD_DEMAND 2	// a hit asks for the card of its face (jah_rq_card.glsl)
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 #include "photon/include/jah_photon_gather.glsl"
 #include "photon/include/jah_photon_cards.glsl"

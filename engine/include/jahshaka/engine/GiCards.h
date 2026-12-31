@@ -262,6 +262,9 @@ struct CardCacheStatus {
                            farRays = 0ull, calls = 0ull, texels = 0ull, covered = 0ull;
     } bounce;
     unsigned long long bounceVisits = 0ull;
+    /// THE NEW PHOTON's SCHEDULE: the budget in trace calls a frame, the last frame's charge, the largest of any frame's, and the
+    /// largest one card's (a frame may exceed the budget by one card alone).
+    unsigned long long traceBudget = 0ull, traceCharge = 0ull, traceChargeMax = 0ull, traceCardMax = 0ull;
     unsigned long long gatherWaits = 0ull;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an
     /// overflowed read list's geometric bound took part in (both inside indirectReported).

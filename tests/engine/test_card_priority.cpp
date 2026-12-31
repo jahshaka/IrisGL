@@ -5,7 +5,8 @@
 //   unit    - every distance past the floor scaled by one factor, every age by another: the same order.
 //   charge  - texels x (lamps + strata^2 x area lights) (64 / 36 / 16 rays at 8 / 6 / 4 strata); a visit texels x 2 x 2.
 //   budget  - every frame's charge is at most T, or one card's; nothing is banked: the frame after an idle one gets no more.
-//   waits   - a bounce waits while direct work does.
+//   waits   - no bounce in a frame that leaves direct work waiting; one that serves it all gives the visits what is left.
+//   spent   - what the frame has charged already counts against T, and then no card passes over it.
 //   served  - no card starves. While card i waits past R x F frames (R the largest distance over the smallest, F the frames the
 //             whole set's work needs at T less its largest card), a card j served before it has age_j >= age_i d_j / d_i >= F, so
 //             each is served at most once in the next F frames, which hold the whole set: i is served within (R + 1) x F.
@@ -82,8 +83,14 @@ int main() {
           card(3, Work::Bounce, 900, 2) }, T, 8).charge == 800u, "budget: an idle frame banks nothing");
 
     // waits
+    const Frame left = schedule({ card(1, Work::Bounce, 99, 1), card(2, Work::Direct, 2, 50, 600), card(3, Work::Direct, 1, 50, 600) }, T, 8);
+    CHECK(left.served.size() == 1u && left.served[0].index == 2u, "waits: no bounce visit in a frame that leaves direct work");
     const Frame lit = schedule({ card(1, Work::Bounce, 99, 1), card(2, Work::Direct, 1, 50) }, T, 8);
-    CHECK(lit.served.size() == 1u && lit.served[0].index == 2u, "waits: no bounce visit beside direct work");
+    CHECK(lit.served.size() == 2u && lit.served[0].index == 2u && lit.charge == 500u, "waits: the direct work served whole, a visit follows");
+
+    // spent
+    CHECK(schedule({ card(1, Work::Bounce, 9, 2) }, T, 8, 600u).served.size() == 1u &&
+              schedule({ card(1, Work::Bounce, 9, 2) }, T, 8, 601u).served.empty(), "spent: a visit of 400 fits beside 600, not beside 601");
 
     // served
     std::vector<Card> room;

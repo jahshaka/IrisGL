@@ -411,6 +411,10 @@ struct GiQualityFacts {
     /// land, inside this budget, and a light write relights the resident set
     /// over as many frames as it takes.
     unsigned cardLightTexels = 131072u;
+    /// THE NEW PHOTON's ONE CARD BUDGET (photon/cards/CardSchedule.h), trace calls a frame for all the cards' work: T = S / c,
+    /// S the tier's share of the frame (1.0 ms at High and Epic, 0.5 ms at Medium and Low), c = 0.756 ns the measured call.
+    /// The cards are lit once for both eyes: the VR column does not halve it.
+    unsigned cardTraceCalls = 1322751u;
     /// THE INDIRECT HALF'S BUDGET, texels a frame (L7: a COUNT PER TIER): the cards' indirect gather (the TLAS rays at the
     /// ray tier, the voxel rays elsewhere) spent on a card's capture, its listing by a move and a region. THE RULE
     /// (PHOTON-7 stage 10, R3): the smallest count whose card-to-card rounds converge a lamp step inside 120 frames, priced
@@ -505,6 +509,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascadeCount = 2;
         f.cardBudgetTexels = 98304u;    // 6 cards a frame ~ 0.37 ms (sized 0.4)
         f.cardLightTexels = 65536u;     // 4 pages a frame
+        f.cardTraceCalls = 661375u;     // 0.5 ms
         f.cardIndirectTexels = 32768u;  // 2 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
         f.cardAreaStrata = 4u;          // 16 rays a texel an area light: 1 / 4 at a parallel edge
         // 64 rays a probe, a probe per 32x32 (7-4: Lumen High's density); the twins capped at THE GRID (GiGatherFacts)
@@ -542,6 +547,7 @@ inline GiQualityFacts giQualityFacts(GiQuality quality,
         f.cascadeCount = 4;
         f.cardBudgetTexels = 131072u;   // the batch's 8 cards a frame ~ 0.50 ms (sized 0.6)
         f.cardLightTexels = 131072u;    // 8 pages a frame
+        f.cardTraceCalls = 661375u;     // 0.5 ms
         f.cardIndirectTexels = 65536u;  // 4 pages a frame (DOUBLED with every tier, PHOTON-7 stage 10-3: derived, see High's)
         f.cardAreaStrata = 6u;          // 36 rays a texel an area light: 1 / 6 at a parallel edge
         f.gather = { 16u, 6u, 2u };   // 36 rays a probe (T-A); the twins capped at half the grid

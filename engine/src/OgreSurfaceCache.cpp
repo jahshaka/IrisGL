@@ -856,7 +856,9 @@ size_t demandEntries(unsigned slots) {
     // the head, the cells' stamps, the slots' face marks, the slots' face hits (the measuring arm's, the marks' layout),
     // and the readers' rest span index masks
     return size_t(kDemandHeadEntries) + kDemandCellEntries +
-           size_t(kDemandFaceEntries + kDemandHitEntries + kDemandReaders * kDemandRestEntries) * slots;
+           size_t(kDemandFaceEntries + kDemandHitEntries + kDemandReaders * kDemandRestEntries) * slots +
+           // ...and the new Photon's bounce, the third reader: a word a cell, two entries of face marks a slot
+           kDemandCells / 4u + 2u * size_t(slots);
 }
 unsigned demandCellOf(const CardRec &c) {
     return (c.atlasY / kCardMinSize) * (kCardAtlasSize / kCardMinSize) + c.atlasX / kCardMinSize;
@@ -1167,6 +1169,28 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
             mRestMasks.assign(rest, rest + size_t(kDemandReaders) * t.slots * kRestMaskWords);
             mRestMaskSlots = t.slots;
         }
+        // THE BOUNCE's (jah_rq_card.glsl, reader 2): its cells' stamps, then its face marks
+        {
+            const Ogre::uint32 *b = face + size_t(t.slots) * (kFaceMarkStride + kFaceHitStride + kDemandReaders * kRestMaskWords);
+            for (unsigned c = 0; c < kDemandCells; ++c) {
+                if (!b[c]) continue;
+                mBounceNewest = std::max(mBounceNewest, (unsigned long long)b[c]);
+                if (c >= mSlotCard.size() || mSlotCard[c] < 0 || size_t(mSlotCard[c]) >= mCards.size()) continue;
+                CardRec &card = mCards[size_t(mSlotCard[c])];
+                if (b[c] >= card.since) card.readByBounce = std::max(card.readByBounce, (unsigned long long)b[c]);
+            }
+            const Ogre::uint32 *m = b + kDemandCells;
+            if (mBounceMarks.size() < size_t(t.slots) * 8u) {
+                mBounceMarks.resize(size_t(t.slots) * 8u, 0ull);
+                mBouncePrev.resize(size_t(t.slots) * 8u, 0ull);
+            }
+            for (size_t k = 0; k < size_t(t.slots) * 8u; ++k)
+                if (m[k] > mBounceMarks[k]) {
+                    mBouncePrev[k] = mBounceMarks[k];
+                    mBounceMarks[k] = m[k];
+                    mBounceNewest = std::max(mBounceNewest, (unsigned long long)m[k]);
+                }
+        }
         // THE FACES' HITS (the measuring arm cards.demandCount): every read of a face, resident or not - the GPU's
         // counts are cumulative per buffer, so the host adds each word's move (a grown table's new buffer starts at 0)
         if (mDemandCount) {
@@ -1201,6 +1225,9 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
             }
         if (wanted) slots.push_back(uint32_t(s));
     }
+    if (mDirectOnly)
+        for (size_t k = 0; k < mBounceMarks.size(); ++k)
+            if (mBounceMarks[k] && mBounceMarks[k] + bounceWindow() >= mBounceNewest) slots.push_back(uint32_t(k / 8u));
     std::sort(slots.begin(), slots.end());
     slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
 }
@@ -1329,7 +1356,10 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
     Ogre::VaoManager *vaow = rsw ? rsw->getVaoManager() : nullptr;
     const unsigned long long readLag = (vaow ? vaow->getDynamicBufferMultiplier() + 1u : 1u) + 1u;
     mDemandOpenLag = unsigned(readLag);
-    const bool demandOpen = demandWindowOpen(mFrame, mDemandChangeFrame, mDemandFirst, mDemandNewest, settleS,
+    // (THE NEW PHOTON HAS NO REST: its demand never closes, no drain, no decision - resident is what the views' and the
+    // bounce's rays read, evicted oldest read first when an arrival needs the room)
+    if (mDirectOnly) mRestDecided = true;
+    const bool demandOpen = mDirectOnly || demandWindowOpen(mFrame, mDemandChangeFrame, mDemandFirst, mDemandNewest, settleS,
                                              kDemandReadEvery, readLag);
     // (THE FORMULA: demandWindowOpen, below - its liveness clause: a reader that grazes the cards once and never again
     // froze its clock below first + S and held the window OPEN for ever, scripting.e2e.change_then_shot)
@@ -1391,6 +1421,7 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         unsigned long long mark = 0ull;
         float size = 0.0f;
         bool persistent = false;   // marked in two read-backs within its reader's window (or a moved card's own)
+        bool byBounce = false;     // wanted by the bounce's rays alone: after every view's
     };
     // 4. THE EVICTABLE: resident cards no reader read for a window, least recently read first, then the smallest on
     //    screen, the node, the index.
@@ -1400,6 +1431,7 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         float size = 0.0f;
         NodeId node = 0;
         unsigned index = 0u;
+        bool bounce = false;   // the bounce still reads it: it leaves for a view's arrival alone, after the rest
     };
     std::vector<Evictable> evictable;
     for (size_t i = 0; i < per.size(); ++i)
@@ -1412,10 +1444,13 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
             for (unsigned r = 0; r < kDemandReaders && !fresh; ++r)
                 fresh = c.readBy[r] && c.readBy[r] + mDemandWindow >= mDemandNewest[r];
             if (fresh) continue;
-            evictable.push_back(Evictable{ i, k, c.lastRead, projectedSize(c, view.viewerPos), mInstances[i].node,
-                                           c.index });
+            const bool bounce = mDirectOnly && c.readByBounce && c.readByBounce + bounceWindow() >= mBounceNewest;
+            evictable.push_back(Evictable{ i, k, mDirectOnly ? std::max(c.lastRead, c.readByBounce) : c.lastRead,
+                                           mDirectOnly ? -eyeDistance(c) : projectedSize(c, view.viewerPos),
+                                           mInstances[i].node, c.index, bounce });
         }
     std::sort(evictable.begin(), evictable.end(), [](const Evictable &a, const Evictable &b) {
+        if (a.bounce != b.bounce) return b.bounce;
         if (a.read != b.read) return a.read < b.read;
         if (a.size != b.size) return a.size < b.size;
         if (a.node != b.node) return a.node < b.node;
@@ -1452,6 +1487,16 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
                         twice[b] = twice[b] || (mFacePrev[k] && mFacePrev[k] + mDemandWindow >= mDemandNewest[r]);
                     }
                 }
+        unsigned long long bounceMark[6] = {};
+        bool bounceTwice[6] = {};
+        if (mDirectOnly && cand.itemSlot != size_t(-1) && (cand.itemSlot + 1u) * 8u <= mBounceMarks.size())
+            for (unsigned b = 0; b < 6u; ++b) {
+                const size_t k = cand.itemSlot * 8u + b;
+                if (!mBounceMarks[k] || mBounceMarks[k] + bounceWindow() < mBounceNewest) continue;
+                bounceMark[b] = mBounceMarks[k];
+                bounceTwice[b] = mBouncePrev[k] && mBouncePrev[k] + bounceWindow() >= mBounceNewest;
+                any = true;
+            }
         // (THE TEST DOOR cards.force: a card held resident arrives whatever its demand; its instance's other cards keep the
         // rules)
         const bool forcedNode = view.forcedCardMode > 0 && cand.node == view.forcedCardNode;
@@ -1492,7 +1537,8 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
                             if (k.readBy[r]) by[r] = std::max({ by[r], k.readBy[r], mDemandNewest[r] });
                     }
             // (a moved card no reader had read yet - admitted, waiting - comes back all the same)
-            const unsigned long long mark = std::max({ by[0], by[1], kept ? 1ull : 0ull });
+            const bool byBounce = !by[0] && !by[1] && !kept && bounceMark[c.bucket];
+            const unsigned long long mark = byBounce ? bounceMark[c.bucket] : std::max({ by[0], by[1], kept ? 1ull : 0ull });
             if (!mark) continue;
             if (!demandOpen && !kept && !inRest(0u, by[0]) && !inRest(1u, by[1])) continue;   // (closed: the rest's marks alone)
             Arrival a;
@@ -1502,12 +1548,16 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
             a.card.readBy[1] = by[1];
             a.card.lastRead = mark;
             a.mark = mark;
-            a.persistent = kept || (demandOpen && twice[c.bucket]);
+            a.card.readByBounce = bounceMark[c.bucket];
+            if (byBounce) a.card.lastRead = 0ull;   // (no view reads it)
+            a.byBounce = byBounce;
+            a.persistent = kept || (demandOpen && (byBounce ? bounceTwice[c.bucket] : twice[c.bucket]));
             a.size = projectedSize(c, view.viewerPos);
             arriving.push_back(a);
         }
     }
     std::sort(arriving.begin(), arriving.end(), [](const Arrival &a, const Arrival &b) {
+        if (a.byBounce != b.byBounce) return b.byBounce;
         if (a.mark != b.mark) return a.mark > b.mark;
         if (a.size != b.size) return a.size > b.size;
         if (a.cand->node != b.cand->node) return a.cand->node < b.cand->node;
@@ -1745,6 +1795,7 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
             }
             if (decide) break;   // (the decision's set fits by its count: it compacts, it never evicts)
             if (nextEvict >= evictable.size()) break;
+            if (a.byBounce && evictable[nextEvict].bounce) break;
             const Evictable &e = evictable[nextEvict++];
             CardRec &gone = per[e.inst][e.pos];
             // (the list was built before this loop's compaction: a card it MOVED waits for its re-capture - never
@@ -2153,6 +2204,126 @@ constexpr unsigned kGiParamFloats = 11u * 4u;
 constexpr unsigned kLightFloats = 36u;
 }   // namespace
 
+void SurfaceCache::staleSet(const CardSceneView &view) {
+    const auto boxOf = [](const CardRec &c) {
+        const float hd = c.halfDepth + captureMargin(c.halfDepth);
+        const Ogre::Vector3 ext(std::fabs(c.u.x) * c.halfU + std::fabs(c.v.x) * c.halfV + std::fabs(c.d.x) * hd,
+                                std::fabs(c.u.y) * c.halfU + std::fabs(c.v.y) * c.halfV + std::fabs(c.d.y) * hd,
+                                std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
+        return Ogre::Aabb(c.centre, ext);
+    };
+    bool direct = view.allDirect, indirect = view.allIndirect;
+    unsigned long long regionRoot = 0ull;   // (R3 (c): a region's or an overflow's work is its own root's)
+    for (CardRec &c : mCards) {
+        bool d = view.allDirect, n = view.allIndirect;
+        if (!d || !n) {
+            const Ogre::Aabb box = boxOf(c);
+            for (size_t k = 0; !d && k < view.directBoxes.size(); ++k) d = box.intersects(view.directBoxes[k]);
+            for (size_t k = 0; !n && k < view.indirectBoxes.size(); ++k) n = box.intersects(view.indirectBoxes[k]);
+        }
+        if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
+        if (d) { c.relight = true; direct = true; c.roots |= regionRoot; c.sceneCause = true; }
+        if (n) { c.relightIndirect = true; indirect = true; ++mIndirectByRegion; c.roots |= regionRoot; }
+    }
+    if (direct && !mRadianceMovingLastFrame) ++mInvalidRadiance;   // one per gesture
+    mRadianceMovingLastFrame = direct;
+    harvestIndirectReports(view.frame);   // the GPU's listed cards (a fixed lag behind their frame)
+    for (const CardRec &c : mCards) indirect = indirect || c.relightIndirect;
+    if (indirect && !mIndirectMovingLastFrame) ++mInvalidIndirect;
+    mIndirectMovingLastFrame = indirect;
+}
+
+// ---------------------------------------------------------------------------
+// THE NEW PHOTON's SCHEDULE (photon/cards/CardSchedule.h; CardSceneView::traceCalls)
+// ---------------------------------------------------------------------------
+float SurfaceCache::eyeDistance(const CardRec &c) const {
+    const Ogre::Vector3 half = Ogre::Vector3(std::abs(c.u.x), std::abs(c.u.y), std::abs(c.u.z)) * c.halfU +
+                               Ogre::Vector3(std::abs(c.v.x), std::abs(c.v.y), std::abs(c.v.z)) * c.halfV +
+                               Ogre::Vector3(std::abs(c.d.x), std::abs(c.d.y), std::abs(c.d.z)) * c.halfDepth;
+    const Ogre::Vector3 lo = c.centre - half, hi = c.centre + half;
+    const float boxMin[3] = { lo.x, lo.y, lo.z }, boxMax[3] = { hi.x, hi.y, hi.z };
+    float eyes[2][3];
+    for (unsigned e = 0; e < mEyeCount; ++e)
+        for (int k = 0; k < 3; ++k) eyes[e][k] = mEyes[e][k];
+    return cards::distanceToEyes(boxMin, boxMax, eyes, mEyeCount);
+}
+
+// A card's direct relight in trace calls: a ray a texel to each lamp that reaches its box and to the sun (the still world's
+// and the movers', where they are due), the strata squared to each area light.
+unsigned long long SurfaceCache::directCallsOf(const CardRec &c, unsigned sunRays) const {
+    SceneLightList::Consumer box;
+    const float hd = c.halfDepth + captureMargin(c.halfDepth);
+    const Ogre::Vector3 ext(std::fabs(c.u.x) * c.halfU + std::fabs(c.v.x) * c.halfV + std::fabs(c.d.x) * hd,
+                            std::fabs(c.u.y) * c.halfU + std::fabs(c.v.y) * c.halfV + std::fabs(c.d.y) * hd,
+                            std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
+    box.boxMin = c.centre - ext;
+    box.boxMax = c.centre + ext;
+    unsigned lamps = (sunRays & 1u) + (sunRays >> 1u & 1u), areas = 0u;
+    for (Ogre::Light *l : sceneLightListOf(mSceneMgr).byRank(mSceneMgr)) {
+        if (l->getType() == Ogre::Light::LT_DIRECTIONAL || !l->getParentNode() || !SceneLightList::reaches(l, box)) continue;
+        if (l->getType() == Ogre::Light::LT_AREA_LTC) ++areas;
+        else ++lamps;
+    }
+    return cards::directCharge((unsigned long long)c.size * c.size, lamps, areas, mAreaStrata);
+}
+
+void SurfaceCache::noteCharge(unsigned long long calls) {
+    mCharge += calls;
+    mChargeMax = std::max(mChargeMax, mCharge);
+    mChargeCardMax = std::max(mChargeCardMax, calls);
+}
+
+bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
+    CardRec &c = mCards[idx];
+    const bool charged = c.chargedAt == mFrame;
+    const unsigned owed = charged ? sunRays & ~unsigned(c.chargedRays) : sunRays;
+    if (charged && !owed) return true;
+    const unsigned long long texels = (unsigned long long)c.size * c.size;
+    const unsigned long long calls = charged ? texels * ((owed & 1u) + (owed >> 1u & 1u)) : directCallsOf(c, sunRays);
+    if (!force && mCharge && mCharge + calls > mTraceBudget) return false;
+    c.chargedRays = (unsigned char)(charged ? c.chargedRays | sunRays : sunRays);
+    c.chargedAt = mFrame;
+    noteCharge(calls);
+    return true;
+}
+
+// THE FRAME's DIRECT WORK: the captures owed (a capture carries its first relight: it is admitted when that fits; one
+// workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale.
+void SurfaceCache::scheduleDirect() {
+    const auto ask = [this](unsigned i) {
+        const CardRec &c = mCards[i];
+        cards::Card k;
+        k.index = i;
+        k.texels = c.size * c.size;
+        k.work = c.directValid ? cards::Work::Direct : cards::Work::NeverLit;
+        k.age = unsigned(std::min<unsigned long long>(mFrame - std::max(c.lastRelit, c.since), 0xFFFFFFull));
+        k.distance = eyeDistance(c);
+        return k;
+    };
+    std::vector<cards::Card> due, captures;
+    for (unsigned i = 0; i < mCards.size(); ++i) {
+        const CardRec &c = mCards[i];
+        if (!c.size) continue;
+        if (c.queued) captures.push_back(ask(i));
+        else if (c.lastUpdated && (c.relight || c.stillPending || c.moverPending)) due.push_back(ask(i));
+    }
+    std::sort(captures.begin(), captures.end(), cards::servedBefore);
+    if (captures.size() > kCaptureBatch) captures.resize(kCaptureBatch);
+    due.insert(due.end(), captures.begin(), captures.end());
+    std::sort(due.begin(), due.end(), cards::servedBefore);
+    for (const cards::Card &k : due) {
+        const CardRec &c = mCards[k.index];
+        const unsigned sunRays = (c.queued || c.stillPending ? 1u : 0u) |
+                                 (c.moverPending || (c.queued && !mMovers.empty()) ? 2u : 0u);
+        if (mPlanned.size() >= kMaxRelights || !chargeDirect(k.index, sunRays)) break;
+        if (c.queued) {
+            aimCamera(c, unsigned(mBatch.size()));
+            mBatch.push_back(k.index);
+        }
+        mPlanned.push_back(k.index);
+    }
+}
+
 void SurfaceCache::planRelights(const CardSceneView &view) {
     mRelight.clear();
     mRelightMode.clear();
@@ -2177,41 +2348,14 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     mCloudField = view.cloudField;
     for (int k = 0; k < 4; ++k) { mCloudMap[k] = view.cloudMap[k]; mCloudSun[k] = view.cloudSun[k]; }
     for (int k = 0; k < 27; ++k) mAmbientSh[k] = view.ambientSh ? view.ambientSh[k] : 0.0f;
-    // THE STALE SET (PHOTON-7 stage 5, 5-1; L2): a card is relit when what it holds CHANGED - never on a serial of
+    if (!mDirectOnly) staleSet(view);   // (the new Photon's schedule took it before the batch)
+    // THE STALE SET (PHOTON-7 stage 5, 5-1; L2; staleSet): a card is relit when what it holds CHANGED - never on a serial of
     // every light write (C4: every card on any light) or of every re-injection (C5: every card's indirect at every rest
     // and commit), both deleted. THE DIRECT HALF: a card whose box meets a LAMP region (the lamp's old and new spheres,
     // exact by its range) or every card on the sun's overflow. THE INDIRECT HALF: a card the GPU's accumulation listed
     // (the light it gathers moved a code since its march: harvestIndirectReports), one inside a SLAB region (a commit's
     // entering and leaving slabs - it reads another cascade now), or every card on the sky's overflow, a change with no
     // box or a cascade injected whole. A card not stale is never relit.
-    {
-        const auto boxOf = [](const CardRec &c) {
-            const float hd = c.halfDepth + captureMargin(c.halfDepth);
-            const Ogre::Vector3 ext(std::fabs(c.u.x) * c.halfU + std::fabs(c.v.x) * c.halfV + std::fabs(c.d.x) * hd,
-                                    std::fabs(c.u.y) * c.halfU + std::fabs(c.v.y) * c.halfV + std::fabs(c.d.y) * hd,
-                                    std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
-            return Ogre::Aabb(c.centre, ext);
-        };
-        bool direct = view.allDirect, indirect = view.allIndirect;
-        unsigned long long regionRoot = 0ull;   // (R3 (c): a region's or an overflow's work is its own root's)
-        for (CardRec &c : mCards) {
-            bool d = view.allDirect, n = view.allIndirect;
-            if (!d || !n) {
-                const Ogre::Aabb box = boxOf(c);
-                for (size_t k = 0; !d && k < view.directBoxes.size(); ++k) d = box.intersects(view.directBoxes[k]);
-                for (size_t k = 0; !n && k < view.indirectBoxes.size(); ++k) n = box.intersects(view.indirectBoxes[k]);
-            }
-            if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
-            if (d) { c.relight = true; direct = true; c.roots |= regionRoot; c.sceneCause = true; }
-            if (n) { c.relightIndirect = true; indirect = true; ++mIndirectByRegion; c.roots |= regionRoot; }
-        }
-        if (direct && !mRadianceMovingLastFrame) ++mInvalidRadiance;   // one per gesture
-        mRadianceMovingLastFrame = direct;
-        harvestIndirectReports(view.frame);   // the GPU's listed cards (a fixed lag behind their frame)
-        for (const CardRec &c : mCards) indirect = indirect || c.relightIndirect;
-        if (indirect && !mIndirectMovingLastFrame) ++mInvalidIndirect;
-        mIndirectMovingLastFrame = indirect;
-    }
     if (!mRadiance) return;
     // The cards captured THIS frame: both halves are stale. Every capture
     // changes the SURFACE — a new rect or a material (the kD, the normal, the
@@ -2257,11 +2401,15 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         });
     };
     std::vector<char> taken(mCards.size(), 0);
+    for (unsigned idx : mPlanned) {   // (the new Photon's schedule: the two texel budgets below are the old store's)
+        mRelight.push_back(idx);
+        mRelightMode.push_back(2u);
+    }
 
     // 1. THE INDIRECT LIST (the march; it recomputes the direct half too):
     //    this frame's captures first, then the stalest, under the INDIRECT
     //    budget.
-    {
+    if (!mDirectOnly) {
         std::vector<unsigned> want;
         for (unsigned idx : mBatch)
             if (mCards[idx].relightIndirect) want.push_back(idx);
@@ -2286,7 +2434,7 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     // 2. THE DIRECT LIST: every other card whose direct half is stale, under
     //    the DIRECT budget — its indirect read back from the cached layer, or
     //    zero while it has none (a fresh capture the march has not reached).
-    {
+    if (!mDirectOnly) {
         std::vector<unsigned> want;
         for (unsigned idx : mBatch)
             if (!taken[idx]) want.push_back(idx);
@@ -2839,30 +2987,26 @@ void SurfaceCache::bounceCards() {
             if (c.bounceVisits) { c.bounceVisits = 0u; mTableDirty = true; }
         return;
     }
-    // A PLACEHOLDER until the one scheduler: the design's 1.0 ms at its stand-in of 0.88 ns a trace call
-    constexpr uint64_t kBudget = 1140000ull;
+    const uint64_t kBudget = GiQualityFacts().cardTraceCalls;   // the largest tier's: the samples' room
     constexpr unsigned kMaxVisits = 1024u;
-    constexpr unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
-    const float eye[1][3] = { { mViewerPos.x, mViewerPos.y, mViewerPos.z } };
+    const unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
     std::vector<cards::Card> due;
+    unsigned long long round = 0ull;
     for (unsigned i = 0; i < mCards.size(); ++i) {
         const CardRec &c = mCards[i];
-        if (!c.size || !c.lastUpdated || c.queued) continue;
-        if (c.relight) return;   // (direct work waits: a visit's first sample after a change reads the new light)
+        if (!c.size) continue;
+        if (c.queued || c.relight || !c.lastUpdated) return;   // direct work was left: no visit before it is served
         if (!c.directValid) continue;
         cards::Card k;
         k.index = i;
         k.texels = c.size * c.size;
         k.age = unsigned(std::min<unsigned long long>(mFrame - c.lastBounce, 0xFFFFFFull));
-        const Ogre::Vector3 half = Ogre::Vector3(std::abs(c.u.x), std::abs(c.u.y), std::abs(c.u.z)) * c.halfU +
-                                   Ogre::Vector3(std::abs(c.v.x), std::abs(c.v.y), std::abs(c.v.z)) * c.halfV +
-                                   Ogre::Vector3(std::abs(c.d.x), std::abs(c.d.y), std::abs(c.d.z)) * c.halfDepth;
-        const Ogre::Vector3 lo = c.centre - half, hi = c.centre + half;
-        const float boxMin[3] = { lo.x, lo.y, lo.z }, boxMax[3] = { hi.x, hi.y, hi.z };
-        k.distance = cards::distanceToEyes(boxMin, boxMax, eye, 1u);
+        k.distance = eyeDistance(c);
         due.push_back(k);
+        round += cards::bounceCharge(k.texels);
     }
-    cards::Frame f = cards::schedule(std::move(due), kBudget, mAreaStrata);
+    mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
+    cards::Frame f = cards::schedule(std::move(due), mTraceBudget, mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
     if (f.served.empty()) return;
     if (!mBounceMoments) {
@@ -2903,6 +3047,7 @@ void SurfaceCache::bounceCards() {
         if (!c.bounceVisits) mTableDirty = true;   // the ray read takes the bounce from here
         c.bounceVisits = std::min(c.bounceVisits + 1u, 1u << 20u);
         c.lastBounce = mFrame;
+        noteCharge(cards::bounceCharge(k.texels));
         ++mBounceVisits;
     }
 }
@@ -3996,9 +4141,11 @@ void SurfaceCache::traceSun() {
         unsigned spent = 0u;
         const size_t room = mRelight.size() < kMaxRelights ? kMaxRelights - mRelight.size() : 0u;
         size_t taken = 0u;
+        if (mDirectOnly)
+            for (unsigned idx : mBatch) chargeDirect(idx, 1u, true);   // (charged with its capture: nothing is added)
         for (unsigned idx : stale) {
             const unsigned cost = mCards[idx].size * mCards[idx].size;
-            if (taken && spent + cost > mLightBudget) break;
+            if (mDirectOnly ? !chargeDirect(idx, 1u) : taken && spent + cost > mLightBudget) break;
             if (still.size() >= room) break;
             still.push_back(idx);
             spent += cost;
@@ -4221,7 +4368,7 @@ void SurfaceCache::traceSun() {
     const size_t room = mRelight.size() < kMaxRelights ? kMaxRelights - mRelight.size() : 0u;
     for (unsigned idx : trace) {
         const unsigned cost = mCards[idx].size * mCards[idx].size;
-        if (!now.empty() && spent + cost > mLightBudget) break;
+        if (mDirectOnly ? !chargeDirect(idx, 2u) : !now.empty() && spent + cost > mLightBudget) break;
         if (now.size() >= room) break;
         now.push_back(idx);
         spent += cost;
@@ -4478,6 +4625,11 @@ void SurfaceCache::update(const CardSceneView &view) {
     mLightBudget = view.lightBudgetTexels;
     mAreaStrata = std::max(1u, view.areaStrata);
     mIndirectBudget = view.indirectBudgetTexels;
+    mEyeCount = std::min(std::max(view.eyeCount, 1u), 2u);
+    for (unsigned e = 0; e < mEyeCount; ++e) mEyes[e] = view.eyes[e];
+    mTraceBudget = view.traceCalls;
+    mCharge = 0ull;
+    mPlanned.clear();
     mItemSlots = view.itemSlots;
     mDemandCount = view.demandCount;
     // THE READERS' REST INDICES this frame (the head's .z / .w): a reader's rest frames as of its last record count the
@@ -4538,6 +4690,12 @@ void SurfaceCache::update(const CardSceneView &view) {
     // the manager's list — makeWorkspace), and `workspacePosUpdate` marks the
     // cards captured once their copies are recorded.
     mBatch.clear();
+    if (mDirectOnly) {
+        mPlanFrame = view.frame;
+        staleSet(view);
+        scheduleDirect();
+        mQueue.clear();
+    }
     unsigned spent = 0u;
     for (unsigned idx : mQueue) {
         const unsigned cost = mCards[idx].size * mCards[idx].size;
@@ -4773,6 +4931,10 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     if (mMoverHooks.gatherCounts) mMoverHooks.gatherCounts(out.gather);
     if (mMoverHooks.bounceCounts) mMoverHooks.bounceCounts(out.bounce);
     out.bounceVisits = mBounceVisits;
+    out.traceBudget = mDirectOnly ? mTraceBudget : 0u;
+    out.traceCharge = mCharge;
+    out.traceChargeMax = mChargeMax;
+    out.traceCardMax = mChargeCardMax;
     out.gatherWaits = mGatherWaits;
     out.indirectByCards = mIndirectByCards;
     out.indirectAnswered = mIndirectAnswered;

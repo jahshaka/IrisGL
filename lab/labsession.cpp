@@ -844,6 +844,8 @@ std::string Session::statusJson()
       << ",\"gatherDispatches\":" << gi.cards.gather.dispatches << ",\"gatherTexels\":" << gi.cards.gather.texels
       << ",\"gatherRays\":" << gi.cards.gather.rays << ",\"gatherTraces\":" << gi.cards.gather.traces
       // ...and THE NEW PHOTON's BOUNCE (photon.module): its visits, and over the dispatches read back its rays and trace calls
+      << ",\"traceBudget\":" << gi.cards.traceBudget << ",\"traceCharge\":" << gi.cards.traceCharge
+      << ",\"traceChargeMax\":" << gi.cards.traceChargeMax << ",\"traceCardMax\":" << gi.cards.traceCardMax
       << ",\"bounceVisits\":" << gi.cards.bounceVisits << ",\"bounceDispatches\":" << gi.cards.bounce.dispatches
       << ",\"bounceRays\":" << gi.cards.bounce.traced << ",\"bounceCalls\":" << gi.cards.bounce.calls
       << ",\"bounceHits\":" << gi.cards.bounce.hits << ",\"bounceNoCard\":" << gi.cards.bounce.noCard << "}";

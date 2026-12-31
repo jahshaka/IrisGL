@@ -244,6 +244,11 @@ struct CardRec {
     /// THE BOUNCE's VISITS since the capture (0: the Indirect layer holds nothing of this card's) and the frame of the last.
     unsigned bounceVisits = 0u;
     unsigned long long lastBounce = 0ull;
+    /// The newest frame a ray of the cards' bounce read it (the new Photon's third reader, ranked after the views').
+    unsigned long long readByBounce = 0ull;
+    /// The frame its direct work was last charged to the budget, and the sun rays charged with it (1 the still, 2 the movers').
+    unsigned long long chargedAt = 0ull;
+    unsigned char chargedRays = 0u;
     /// THE RELIGHT's CAUSE (PHOTON-7 stage 8B, (A), the lead's ruling): its next relight is a SCENE change's first round -
     /// a lamp's or the sun's write reached its direct half (the stale set's LAMP / LampShadow region or the sun's
     /// overflow; an Edit that a lamp reaches), or a material edit queued its recapture. That relight lists its instance as
@@ -292,6 +297,10 @@ struct CardSceneView {
     /// The authoritative view's tracked position — the same number the cascade
     /// chain centres on, for the same reason.
     Ogre::Vector3 viewerPos;
+    /// THE EYES (the new Photon's order: the nearest one's distance) and its one budget, trace calls a frame.
+    Ogre::Vector3 eyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
+    unsigned eyeCount = 1u;
+    unsigned traceCalls = 0u;
     unsigned budgetTexels = 0u;
     /// THE SCENE'S ITEM SLOTS (the TLAS's custom indices): the instance table covers every one, so a hit on an item
     /// that holds no card can mark the face it wanted (PHOTON-7 stage 5, 5-2).
@@ -1019,6 +1028,26 @@ public:
     /// THE NEW PHOTON's CARDS (photon/PhotonModule.h on; set before update): every relight stores the DIRECT half alone, no
     /// indirect is gathered, and a card so relit since its capture carries kGpuCardDirect, the new read's validity.
     void setDirectOnly(bool on) { mDirectOnly = on; }
+private:
+    /// THE NEW PHOTON's SCHEDULE (photon/cards/CardSchedule.h): the direct work of the frame - captures, relights, sun traces -
+    /// chosen before it (scheduleDirect: mBatch and mPlanned); what the frame's own regions add after it (chargeDirect, false:
+    /// no room); the visits in what is left (bounceCards).
+    void staleSet(const CardSceneView &view);
+    void scheduleDirect();
+    bool chargeDirect(unsigned idx, unsigned sunRays, bool force = false);
+    unsigned long long directCallsOf(const CardRec &c, unsigned sunRays) const;
+    float eyeDistance(const CardRec &c) const;
+    void noteCharge(unsigned long long calls);
+    std::vector<unsigned> mPlanned;
+    Ogre::Vector3 mEyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
+    unsigned mEyeCount = 1u, mTraceBudget = 0u;
+    unsigned long long mCharge = 0ull, mChargeMax = 0ull, mChargeCardMax = 0ull;
+    /// The bounce's marks of each slot's six faces, the newest and the one before, its clock, and a round of visits in frames.
+    std::vector<unsigned long long> mBounceMarks, mBouncePrev;
+    unsigned long long mBounceNewest = 0ull;
+    unsigned mBounceRound = 1u;
+    unsigned bounceWindow() const { return mDemandWindow + 2u * mBounceRound; }
+public:
     void setBounceOff(bool on) { mBounceOff = on; }   ///< the arm "cards.bounceOff"
 private:
     unsigned mStillTracedLastFrame = 0u, mStillTexelsLastFrame = 0u, mStillPending = 0u;

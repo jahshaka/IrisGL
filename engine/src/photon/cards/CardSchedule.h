@@ -4,7 +4,8 @@
 //
 // THE ORDER: a card never lit; then a card whose direct light a scene change made stale; then a card due a bounce visit. In a
 // class, the greatest age / distance to the nearest eye; a tie goes to the lower card index. No bounce visit is made in a frame
-// that leaves direct work waiting: a visit's first sample after a change reads the new light.
+// that leaves direct work waiting: a visit's first sample after a change reads the new light. In a frame that serves it all the
+// visits take what is left (they run after the relight), so a light that never holds still does not stop the bounce.
 //
 // THE BUDGET is trace calls a frame, known before the dispatch. The frame stops at the first card that does not fit, so a large
 // card is never passed over for ever; the first card always passes (one card may cost more than the budget). Nothing is carried
@@ -81,14 +82,13 @@ struct Frame {
     uint64_t charge = 0u;       ///< their trace calls: at most the budget, or one card's
 };
 
-inline Frame schedule(std::vector<Card> cards, uint64_t budget, uint32_t areaStrata) {
+/// `spent`: the calls the frame has charged already (its direct work, when the visits are chosen after it).
+inline Frame schedule(std::vector<Card> cards, uint64_t budget, uint32_t areaStrata, uint64_t spent = 0u) {
     std::sort(cards.begin(), cards.end(), servedBefore);
     Frame f;
-    const bool directWaits = !cards.empty() && cards.front().work != Work::Bounce;
     for (const Card &c : cards) {
-        if (directWaits && c.work == Work::Bounce) break;
         const uint64_t charge = chargeOf(c, areaStrata);
-        if (!f.served.empty() && f.charge + charge > budget) break;
+        if ((spent || !f.served.empty()) && spent + f.charge + charge > budget) break;
         f.charge += charge;
         f.served.push_back(c);
     }

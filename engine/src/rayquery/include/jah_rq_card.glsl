@@ -247,6 +247,20 @@ void jahCardDemand( uint slot, JahCardPick pick, vec3 facing )
 		return;
 	const uvec4 head = jahCardInstances[S];
 	const uint reader = uint( JAH_CARD_DEMAND );
+#if JAH_CARD_DEMAND == 2
+	// THE CARDS' BOUNCE (the new Photon): its own block after the readers' - a word a cell, then two entries of face marks a
+	// slot. It has no rest and no span: every hit stamps (SurfaceCache::takeDemand).
+	const uint block = S + 8194u + 14u * S;
+	if( pick.ok )
+	{
+		const uvec4 at = jahCards[pick.card].atlas;
+		const uint cell = ( at.y >> 4u ) * 128u + ( at.x >> 4u );
+		jahCardDemandStamp( block + ( cell >> 2u ), cell & 3u, head.x );
+	}
+	const uint face = jahCardBucket( facing );
+	jahCardDemandStamp( block + 4096u + 2u * slot + ( face >> 2u ), face & 3u, head.x );
+	return;
+#endif
 	// THE DEMAND SPAN (PHOTON-7 stage 10, the per-reader snapshot): a reader past its rest indices [1, N + the due]
 	// stamps nothing - its demand is that span in every run (the face hits below are counted all the same)
 	// (...and a reader whose rest clock lives on the device gates them on it there: JAH_CARD_STAMP_GATE, the gather's)
