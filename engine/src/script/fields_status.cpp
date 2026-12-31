@@ -314,6 +314,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, photonHitsNoCard),
         JAH_FIELD(GatherStatus, photonHitsBack),
         JAH_FIELD(GatherStatus, photonShadowRays),
+        JAH_FIELD(GatherStatus, photonHitsRefused),
         JAH_FIELD(GatherStatus, photonFramesAtCap),
         JAH_FIELD(GatherStatus, photonUnlit),
         JAH_FIELD(GatherStatus, photonSe),
@@ -564,6 +565,7 @@ const Table<CardCacheStatus::BounceCounts> &Record<CardCacheStatus::BounceCounts
         JAH_FIELD(CardCacheStatus::BounceCounts, calls),
         JAH_FIELD(CardCacheStatus::BounceCounts, texels),
         JAH_FIELD(CardCacheStatus::BounceCounts, covered),
+        JAH_FIELD(CardCacheStatus::BounceCounts, refused),
         JAH_FIELD(CardCacheStatus::BounceCounts, se),
     });
     return t;

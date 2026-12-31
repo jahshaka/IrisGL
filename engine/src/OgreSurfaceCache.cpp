@@ -2327,13 +2327,13 @@ void SurfaceCache::readCallCounts() {
     FrameCalls &slot = mFrameCalls[last % kCallFrames];
     if (slot.frame) {   // (kCallFrames ago: every job's count has landed)
         ++mCallCounts.frames;
-        mCallCounts.over += slot.calls > std::max(slot.budget, slot.charge) + cards::kOpenExcess * slot.openTexels ? 1u : 0u;
+        mCallCounts.over += slot.calls > std::max(slot.budget, slot.charge) + cards::kOpenExcess * slot.openTexels + slot.visitExcess ? 1u : 0u;
         mCallCounts.calls = slot.calls;
         mCallCounts.charge = slot.charge;
         mCallCounts.openTexelsLast = slot.openTexels;
         mCallCounts.callsMost = std::max(mCallCounts.callsMost, slot.calls);
     }
-    slot = FrameCalls{ mDirectOnly && last ? last : 0ull, mCharge, 0ull, mTraceBudget, 0ull, 0ull };
+    slot = FrameCalls{ mDirectOnly && last ? last : 0ull, mCharge, 0ull, mTraceBudget, 0ull, 0ull, mVisitExcess };
     if (!mDirectOnly) mCallDebt = 0ull;
     if (!mMoverHooks.callCounts) return;
     mCallsLanded.clear();
@@ -3118,7 +3118,7 @@ void SurfaceCache::bounceCards() {
                               c.u.x, c.u.y, c.u.z, std::max(2.0f * c.halfU, 1e-4f),
                               c.v.x, c.v.y, c.v.z, std::max(2.0f * c.halfV, 1e-4f),
                               c.d.x, c.d.y, c.d.z, 0.0f,
-                              float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : 1.0f, mFixedDirections ? 1.0f : 0.0f };
+                              float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : c.bounceHeld ? 1.0f : 2.0f, mFixedDirections ? 1.0f : 0.0f };
         std::memcpy(&mVisitCpu[i * 24u], v, sizeof(v));
         at += c.size * c.size;
         job.side = std::max(job.side, unsigned(c.size));
@@ -3140,6 +3140,7 @@ void SurfaceCache::bounceCards() {
         c.bounceDraw = cards::nextDraw(c.bounceDraw);
         c.lastBounce = mFrame;
         noteCharge(cards::chargeOf(k, mAreaStrata));
+        mVisitExcess += cards::bounceExcess(k.texels, mAreaLights);
         ++mBounceVisits;
     }
 }
@@ -4787,6 +4788,7 @@ void SurfaceCache::update(const CardSceneView &view) {
         mAreaLights += l->getType() == Ogre::Light::LT_AREA_LTC && l->getParentNode() ? 1u : 0u;
     readCallCounts();
     mCharge = 0ull;
+    mVisitExcess = 0ull;
     mBounceAtCap = leastBounceVisits() >= cards::kCapVisits ? mBounceAtCap + 1u : 0u;   // (as the last frame left them)
     mPlanned.clear();
     mItemSlots = view.itemSlots;

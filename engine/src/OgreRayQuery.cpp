@@ -1327,6 +1327,7 @@ private:
     uint64_t mMatSlotSerial[kTableRingSlots] = {};
     uint32_t mMatRows = 0u;
     uint64_t mMatSerial = 0u;
+    uint32_t mMatPoolSlots = 0u;   ///< a pool's slots in it
     uint32_t mMatRowsCopied = 0u;
     void retire(RawBuffer &b);
     void retire(VkAccelerationStructureKHR &as, RawBuffer &storage);
@@ -1802,6 +1803,12 @@ public:
     bool gatherTemporalArm() const override { return arm(ArmId::GatherTemporal, true); }
     bool gatherDecodeHitsArm() const override { return arm(ArmId::GatherDecodeHits, false); }
     VkCommandBuffer gatherFrameCmd() override { return frameCmd(); }
+    bool gatherMaterials(MaterialTableAt &out) override {
+        if (!mTexTableSet || mMatSlots.published() < 0) return false;
+        out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots };
+        return true;
+    }
+    VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
     bool gatherMakeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible,
                           VkBuffer &buffer, VkDeviceMemory &memory, void **mapped,
                           std::string &err) override {
@@ -7242,6 +7249,7 @@ void RayQueryTier::syncMaterialTable(const MaterialTable &table) {
     mMatSlots.publish(pick, now, uint64_t(addressOf(buf.buffer)));
     mMatRows = uint32_t(rows.size());
     mMatSerial = table.serial();
+    mMatPoolSlots = table.slotsPerPool();
 }
 
 bool RayQueryTier::publishedMaterialRow(uint32_t row, MaterialTableRow &out) const {
@@ -11182,6 +11190,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonHits = s.rays.hits;
         out.photonHitsNoCard = s.rays.noCard;
         out.photonHitsBack = s.rays.back;
+        out.photonHitsRefused = s.rays.refused;
         out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;

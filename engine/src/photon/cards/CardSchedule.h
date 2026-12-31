@@ -16,6 +16,8 @@
 #ifndef JAH_PHOTON_CARD_SCHEDULE_H
 #define JAH_PHOTON_CARD_SCHEDULE_H
 
+#include "photon/far/FarLattice.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -26,7 +28,7 @@ namespace engine {
 namespace cards {
 
 constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
-constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls at most: the near query, and the far one or a continued ray
+constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls as charged: the near query, and the far one or a continued ray
 /// ...and the shadow rays of a hit, to the area lights its lobe sees (jah_photon_hit.glsl photonAreaLobe): the two strongest and one
 /// drawn among the others.
 constexpr unsigned kAreaRaysAHit = 3u;
@@ -85,8 +87,14 @@ inline float distanceToEyes(const float boxMin[3], const float boxMax[3], const 
 inline uint64_t directCharge(uint64_t texels, uint32_t lamps, uint32_t areaLights, uint32_t areaStrata, bool open = false) {
     return texels * (uint64_t(lamps) + uint64_t(areaStrata) * areaStrata * areaLights + (open ? kOpenCalls : 0u));
 }
-/// A bounce visit's, at most; `areaLights` the scene's.
+/// A bounce visit's; `areaLights` the scene's.
 inline uint64_t bounceCharge(uint64_t texels, uint32_t areaLights) { return texels * kBounceRays * callsARay(areaLights); }
+
+/// ...and past the charge at most: a continued ray that asks the far copies, and an uncarded hit's shadow ray (FarLattice.h
+/// callsARay). What the GPU counts of it is owed as the open fraction's is.
+inline uint64_t bounceExcess(uint64_t texels, uint32_t areaLights) {
+    return texels * kBounceRays * (far::callsARay(areaLights) - callsARay(areaLights));
+}
 
 inline uint64_t chargeOf(const Card &c, uint32_t areaStrata) {
     return c.work == Work::Bounce ? bounceCharge(c.texels, c.areaLights) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);

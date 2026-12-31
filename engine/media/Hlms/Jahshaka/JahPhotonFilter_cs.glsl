@@ -64,6 +64,8 @@ void main()
 				if( a <= 0.0 )
 					continue;
 				const vec4 s = texelFetch( probeAtlas, photonAtlasCorner( at, eye ) + texel, 0 );
+				if( s.w < -1.5 )	// (NO SAMPLE: in no sum. -1 is no ray, a real zero below the surface)
+					continue;
 				const vec3 dir = photonRayDir( nb, texel );
 				if( k != 4 && s.w >= 0.0 )
 				{

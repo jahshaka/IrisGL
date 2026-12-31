@@ -100,7 +100,7 @@ set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
 file(GLOB JAHSHAKA_ENGINE_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/*.h
-     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/cards/*.h)
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/cards/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/far/*.h)
 list(SORT JAHSHAKA_ENGINE_PRIVATE_HEADERS)
 # THE ENGINE'S SCRIPT HOST (SCRIPT-IN-ENGINE-1; include/jahshaka/engine/Script.h): the value and the registry, the host,
 # and the ONE file that names the JavaScript engine (js_quickjs.cpp: source.script_neutral). ITS OWN ARCHIVE,

@@ -857,6 +857,25 @@ jah_gpu_row(gi.card_trace_calls CLASS engine FRAMES 76 COMMAND test_gi_card_trac
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_trace_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.uncarded_calls - A HIT NO CARD ANSWERS SENDS ONE SHADOW RAY AT MOST (photon.module): a carded room, a block with no cards, four
+# lamps; exact, for the cards' rays and the screen's (test_gi_uncarded_calls.cpp).
+add_executable(test_gi_uncarded_calls test_gi_uncarded_calls.cpp)
+set_target_properties(test_gi_uncarded_calls PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_uncarded_calls PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_uncarded_calls PRIVATE JahshakaEngine)
+target_include_directories(test_gi_uncarded_calls PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_uncarded_calls JahshakaEngineMedia)
+jah_gpu_row(gi.uncarded_calls CLASS engine FRAMES 76 COMMAND test_gi_uncarded_calls
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.uncarded_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.glass_pass (PHOTON-7 10-4, R6; L9) — A PANE IS SHADED BY THE LIGHT THAT REACHES IT, NEVER BY THE SURFACE BEHIND IT: a
 # pane before a lamp-lit niche in a black world, its four blending modes against the hole (test_gi_glass_pass.cpp says the
 # laws; red on the base: Glass, Additive and Modulate drew in the opaque pass and read the screen products of the wall

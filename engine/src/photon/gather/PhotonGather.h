@@ -42,9 +42,10 @@ public:
     void forgetScene(const detail::OgreScene *scene);
     void close();
 
-    /// One view's rays of its last frame the card has finished: `noCard` of `hits` met no valid card and gave no light.
+    /// One view's rays of its last frame the card has finished: `noCard` of `hits` met no valid card and were shaded from
+    /// their material; `refused` are no sample.
     struct Rays {
-        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u, back = 0u, far = 0u, calls = 0u, texels = 0u, covered = 0u;
+        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u, back = 0u, far = 0u, calls = 0u, texels = 0u, covered = 0u, refused = 0u;
     };
     /// The cards' rays of the scene, added up over every dispatch the card has finished, and those dispatches.
     void cardCounts(const detail::OgreScene *scene, CardCacheStatus::BounceCounts &out) const;

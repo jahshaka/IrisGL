@@ -13,7 +13,7 @@ struct PhotonCardVisit
 	vec4 axisU;		// the capture's frame, the window's width and height in w
 	vec4 axisV;
 	vec4 axisD;
-	vec4 visit;		// the card's first sample in the samples, the visit's draw (CardSchedule.h nextDraw), 1 = its mean starts again,
+	vec4 visit;		// the card's first sample in the samples, the visit's draw (CardSchedule.h nextDraw), 1 = its mean starts again, 2 = and it holds none,
 					// 1 = its rays are not turned (the arm cards.fixedDirections)
 };
 

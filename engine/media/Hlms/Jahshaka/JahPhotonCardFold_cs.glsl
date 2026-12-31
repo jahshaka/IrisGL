@@ -3,7 +3,8 @@
 // irradiance / pi, no albedo); the moments layer the visits held (x) and the samples' standard deviation (y, the mean of the
 // three channels). THE TEXEL's STANDARD ERROR is y / sqrt( x - 1 ): exact for the plain mean, and over the true one past the
 // cap, where the running mean holds more than its last 32.
-// A sample of w 0 is a texel with no ray: it holds no light and no visit. One thread a texel, a card a slice.
+// A sample of w 0 is a texel with no ray: it holds no light and no visit. One of w -1 is NO SAMPLE (every ray of the visit was
+// refused): the texel keeps its mean and its count, a mean that was to start again keeps its light and starts at the next sample. One thread a texel, a card a slice.
 // No Hlms directive mark appears in any comment here.
 @insertpiece( SetCrossPlatformSettings )
 #define JAH_PHOTON_JOB 1
@@ -31,6 +32,12 @@ void main()
 		return;
 	const ivec2 at = ivec2( v.rect.xy ) + t;
 	const vec4 s = samples[uint( v.visit.x ) + uint( t.y * size + t.x )];
+	if( s.w < -0.5 && v.visit.z < 1.5 )
+	{
+		if( v.visit.z > 0.5 )
+			imageStore( cardMoments, at, vec4( 0.0 ) );
+		return;
+	}
 	vec3 mean = vec3( 0.0 );
 	float n = 0.0, spread = 0.0;
 	if( s.w > 0.5 && finite3( s.xyz ) )

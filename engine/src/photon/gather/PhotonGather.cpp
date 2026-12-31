@@ -10,6 +10,7 @@
 #include "GpuCheckpoints.h"
 #include "VkDescriptorPools.h"
 #include "photon/PhotonDispatch.h"
+#include "photon/far/FarLattice.h"
 
 #include <OgreHlmsCompute.h>
 #include <OgreHlmsComputeJob.h>
@@ -50,16 +51,21 @@ constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 struct ViewParams {
     float eye[2][5][4] = {};
     float viewAxis[3][4] = {};
-    float proj[4] = {}, size[4] = {}, grid[4] = {}, reach[4] = {};
+    float proj[4] = {}, size[4] = {}, grid[4] = {}, reach[4] = {}, material[4] = {};
     float last[2][5][4] = {};
     float history[4] = {};
 };
-static_assert(sizeof(ViewParams) == (10u + 3u + 4u + 10u + 1u) * 16u, "PhotonView is twenty-eight vec4s");
+static_assert(sizeof(ViewParams) == (10u + 3u + 5u + 10u + 1u) * 16u, "PhotonView is twenty-nine vec4s");
 /// ...and its PhotonParams, the ray pass's uniform block.
 struct Params {
     HitSetParams hit;
     ViewParams view;
 };
+
+void materialsInto(const GatherHost::MaterialTableAt &at, ViewParams &p) {
+    std::memcpy(p.material, &at.rows, sizeof(at.rows));
+    p.material[2] = float(at.slots);
+}
 
 Ogre::DescriptorSetUav::BufferSlot slotOf(Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess access) {
     Ogre::DescriptorSetUav::BufferSlot s = Ogre::DescriptorSetUav::BufferSlot::makeEmpty();
@@ -136,8 +142,9 @@ bool PhotonGather::makeShared(std::string &err) {
         return false;
     VkPipelineLayoutCreateInfo pli{};
     pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1u;
-    pli.pSetLayouts = &mLayout;
+    const VkDescriptorSetLayout sets[2] = { mLayout, mHost.gatherMaterialsLayout() };   // (the second: a hit's maps)
+    pli.setLayoutCount = 2u;
+    pli.pSetLayouts = sets;
     if (vkCreatePipelineLayout(dev, &pli, nullptr, &mPipeLayout) != VK_SUCCESS) {
         err = "photon gather: vkCreatePipelineLayout failed";
         return false;
@@ -328,6 +335,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.rays.back += v.last.back;
         s.rays.far += v.last.far;
         s.rays.calls += v.last.calls;
+        s.rays.refused += v.last.refused;
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);
@@ -378,7 +386,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     if (!hitSetInputsMade(mHost, "photon gather", in.hits)) return true;
     const detail::GpuScene &gs = in.scene->gpuScene();
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
-    if (!in.normals || !in.depth || !instances) return true;
+    GatherHost::MaterialTableAt materials;
+    if (!in.normals || !in.depth || !instances || !mHost.gatherMaterials(materials)) return true;
     if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return true;
     View &v = mViews[key];
     const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
@@ -462,17 +471,13 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     p.history[1] = follows ? 1.0f : 0.0f;
     p.history[2] = unweighted ? 1.0f : 0.0f;
     p.history[3] = in.tuning.filterOff ? 0.0f : 1.0f;
-    {   // the ray's end is the one reach rule (photonRayReach); past it the far copies, to the far plane
-        float diagonal = 0.0f;
-        if (in.hits.cascadeCount) {
-            const float *s = in.hits.voxelSize[in.hits.cascadeCount - 1u];
-            diagonal = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
-        }
+    {   // the near ray ends where the far cache does (FarLattice.h nearRay); past it the far copies, to the far plane
         const float farPlane = in.farClip > 0.0f ? in.farClip : 1000.0f;
-        p.reach[0] = detail::photonRayReach(diagonal, in.farClip);
+        p.reach[0] = float(far::nearRay(in.scene->photon().giParams().quality == GiQuality::Low ? far::kLevelsLow : far::kLevels, farPlane));
         p.reach[1] = std::max(0.001f, p.reach[0] - std::max(0.0f, in.farOverlap));
         p.reach[2] = farPlane > p.reach[0] ? farPlane : 0.0f;
     }
+    materialsInto(materials, p);
     std::memcpy(v.params[ring].mapped, &all, sizeof(all));
 
     // THE RAYS' BINDINGS
@@ -534,8 +539,9 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.trace", rs, key);
         work.setUnits(probes);
+        const VkDescriptorSet sets[2] = { v.sets[ring], materials.set };
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[0]);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 1, &v.sets[ring], 0, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, v.gridW, v.gridH, v.layers);
     }
@@ -592,6 +598,7 @@ void PhotonGather::land(Cards &c, unsigned ring) {
     c.sum.calls += r.calls;
     c.sum.texels += r.texels;
     c.sum.covered += r.covered;
+    c.sum.refused += r.refused;
     ++c.sum.dispatches;
     const uint32_t *e = static_cast<const uint32_t *>(c.errorTickets[ring]->map());
     c.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
@@ -617,7 +624,8 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         if (kv.second.sceneId == scene->historyId() && kv.second.frame &&
             (!reach || std::max(kv.second.reach[0], kv.second.reach[2]) > std::max(reach[0], reach[2])))
             reach = kv.second.reach;
-    if (mFailed || !reach || !job.count || !hits.cardsBound()) return false;
+    GatherHost::MaterialTableAt materials;
+    if (mFailed || !reach || !job.count || !hits.cardsBound() || !mHost.gatherMaterials(materials)) return false;
     std::string err;
     if (!mPipeline[1] && !(makeShared(err) && makePipeline(Job::Cards, err))) {
         notePipelineFailed(err);
@@ -679,6 +687,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     hitSetParams(hits, geomSlots, all.hit, HitReader::Cache);
     all.hit.hitList[2] = float(gs.slotCount());
     std::memcpy(all.view.reach, reach, sizeof(all.view.reach));
+    materialsInto(materials, all.view);
     std::memcpy(c.params[ring].mapped, &all, sizeof(all));
     VkWriteDescriptorSet w[kBindings] = {};
     HitSetWrite hitWrite;
@@ -733,8 +742,9 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Light, 0, "photon.cards.trace", rs, scene);
         work.setUnits(job.count);
+        const VkDescriptorSet sets[2] = { c.sets[ring], materials.set };
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[1]);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 1, &c.sets[ring], 0, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, (job.side + 7u) / 8u, (job.side + 7u) / 8u, job.count);
     }

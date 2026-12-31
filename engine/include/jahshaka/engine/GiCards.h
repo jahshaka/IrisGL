@@ -259,7 +259,7 @@ struct CardCacheStatus {
     /// texels gathered and those wholly covered. `bounceVisits` the cards' visits made.
     struct BounceCounts {
         unsigned long long dispatches = 0ull, traced = 0ull, hits = 0ull, noCard = 0ull, sky = 0ull, back = 0ull,
-                           farRays = 0ull, calls = 0ull, texels = 0ull, covered = 0ull;
+                           farRays = 0ull, calls = 0ull, texels = 0ull, covered = 0ull, refused = 0ull;
         /// the newest dispatch's texels of two visits or more: their mean's relative standard error, averaged (-1: none)
         float se = -1.0f;
     } bounce;

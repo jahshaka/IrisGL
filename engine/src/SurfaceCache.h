@@ -1065,8 +1065,8 @@ private:
     /// THE CHARGE AGAINST THE GPU's COUNT: each of the last frames' charge and what its jobs counted, judged once all have landed.
     void readCallCounts();
     /// ...and `debited` what it added to mCallDebt, the calls past their charges the direct work still owes; mCallPay this frame's part.
-    struct FrameCalls { unsigned long long frame = 0ull, charge = 0ull, calls = 0ull, budget = 0ull, openTexels = 0ull, debited = 0ull; };
-    unsigned long long mCallDebt = 0ull, mCallPay = 0ull;
+    struct FrameCalls { unsigned long long frame = 0ull, charge = 0ull, calls = 0ull, budget = 0ull, openTexels = 0ull, debited = 0ull, visitExcess = 0ull; };
+    unsigned long long mCallDebt = 0ull, mCallPay = 0ull, mVisitExcess = 0ull;   ///< ...the last: what the frame's visits may cost past their charge
     static constexpr unsigned kCallFrames = 8u;
     FrameCalls mFrameCalls[kCallFrames];
     std::vector<CardCallCount> mCallsLanded;

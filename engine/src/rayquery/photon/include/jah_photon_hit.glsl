@@ -19,10 +19,16 @@
 // (the centre ray on a mirror), whose light comes back by the lobe's directional albedo; the bounce then keeps the diffuse share
 // alone. The second hit reads its bounce by the directional albedo whatever its lobe, as every rougher one does: no recursion.
 //
+// A HIT NO CARD ANSWERS (photonUncardedRadiance: a mover, a skinned mesh, a far copy, a sheet's back, a card not yet lit) is
+// shaded from its material: what it emits and ONE LAMP's DIRECT LIGHT. Every light's unshadowed light toward the ray is worked
+// out with no ray, one light is drawn with the probability its luminance is of their sum, one shadow ray asks for it, and its
+// light is divided by that probability: unbiased, and never above the unshadowed sum. Its noise is the reader's mean's to carry.
+//
 // ITS OWN VALIDITY: a card answers when it was captured and its direct light relit under the module (kPhotonCardDirect),
 // never by the old bit, which asks for a marched bounce the new cards do not hold.
 //
-// Included after jah_rq_card.glsl, whose pick and lights' lobe it reads through the caller's bindings, and jah_rq_alpha.glsl.
+// Included after jah_rq_card.glsl, whose pick and lights' lobe it reads through the caller's bindings, jah_rq_alpha.glsl and
+// jah_photon_material.glsl.
 #ifndef JAH_PHOTON_HIT_GLSL
 #define JAH_PHOTON_HIT_GLSL
 #include "jah_reflect_draw.glsl"
@@ -38,6 +44,57 @@ float photonRayCone( float share ) { return acos( 1.0 - 2.0 * share ); }
 /// hit triangle's wound normal, `twoSided` its instance's (jahHitFlags).
 bool photonIsBack( vec3 wound, vec3 dir, bool twoSided ) { return !twoSided && dot( wound, dir ) > 0.0; }
 
+/// What is left of a light `reach` metres along `dir` from `from`, every shadow caster in the way (the near copies').
+float photonSeen( vec3 from, vec3 dir, float reach )
+{
+	float seen = 1.0;
+	if( reach > 0.0 )
+	{
+		JahRq rq;
+		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), 0x01u, from, 0.0, dir, reach );
+		JAH_RQ_PROCEED_TRANSMIT( rq, seen )
+		seen = jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE ? 0.0 : seen;
+	}
+	return seen;
+}
+
+/// The lights the hit table holds, by its own section and its buffer's capacity (as jahHitLightCount's).
+uint photonLightCount( JahHitTableRef T )
+{
+	const float held = JAH_HIT_PARAMS.worldMax.w;
+	const uint most = T.u[3] > T.u[2] ? ( T.u[3] - T.u[2] ) / kJahHitLightWords : 0u;
+	return min( T.u[0], min( most, finite1( held ) ? uint( clamp( held, 0.0, 16777216.0 ) ) : 0u ) );
+}
+
+/// THE ONE POINT DRAWN on area light `i` (its record at `o`), and the light it sends to P: the irradiance on a surface of normal N,
+/// L toward it. False: none reaches the front of N.
+bool photonAreaPoint( JahHitTableRef T, uint o, uint i, vec3 P, vec3 N, vec2 u, out vec3 q, out vec3 L, out vec3 E )
+{
+	const vec3 centre = uintBitsToFloat( uvec3( T.u[o], T.u[o + 1u], T.u[o + 2u] ) );
+	const vec4 v1 = uintBitsToFloat( uvec4( T.u[o + 4u], T.u[o + 5u], T.u[o + 6u], T.u[o + 7u] ) );
+	const vec3 faces = uintBitsToFloat( uvec3( T.u[o + 8u], T.u[o + 9u], T.u[o + 10u] ) );
+	const bool twoSided = uintBitsToFloat( T.u[o + 15u] ) > 0.5;
+	const vec3 c0 = uintBitsToFloat( uvec3( T.u[o + 16u], T.u[o + 17u], T.u[o + 18u] ) );
+	const vec3 eu = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) ) - c0;
+	const vec3 ev = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) ) - c0;
+	const vec2 at = fract( u + float( i ) * vec2( 0.7548776662, 0.5698402910 ) );
+	q = c0 + eu * at.x + ev * at.y;
+	const vec3 d = q - P;
+	const float d2 = dot( d, d );
+	L = N;
+	E = vec3( 0.0 );
+	if( !( d2 > 1e-12 ) )
+		return false;
+	L = d / sqrt( d2 );
+	const float mu = dot( N, L );
+	const float leaves = twoSided ? abs( dot( L, faces ) ) : -dot( L, faces );
+	if( !( mu > 0.0 ) || !( leaves > 0.0 ) )
+		return false;
+	const float window = v1.w > 0.0 ? jahLightWindow( length( centre - P ), v1.w ) : 1.0;
+	E = v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 );
+	return true;
+}
+
 /// The area lights' lobe toward V: Le x lobe x cos x cos' x area / d^2 at each light's one drawn point, Le = v1 / pi the
 /// rectangle's radiance (v1 its irradiance scale, jah_rq_hit_direct.glsl), in its range window, seen along a ray from `from`
 /// (P lifted off its surface). `u` the hit's two uniforms, turned by a fixed step for each light.
@@ -48,11 +105,7 @@ vec3 photonAreaLobe( vec3 P, vec3 from, vec3 N, vec3 V, float r, vec3 F0, float 
 		return vec3( 0.0 );
 	JahHitTableRef T = JahHitTableRef( a );
 	const uint base = T.u[2];
-	// (the count by the table's own section and its buffer's capacity, as jahHitLightCount's)
-	const float held = JAH_HIT_PARAMS.worldMax.w;
-	const uint most = min( T.u[3] > base ? ( T.u[3] - base ) / kJahHitLightWords : 0u,
-						   finite1( held ) ? uint( clamp( held, 0.0, 16777216.0 ) ) : 0u );
-	const uint count = min( T.u[0], most );
+	const uint count = photonLightCount( T );
 	// the two strongest and the one drawn among the rest: a point (w: its unshadowed luminance, 0 none) and its light
 	vec4 first = vec4( 0.0 ), second = vec4( 0.0 ), drawn = vec4( 0.0 );
 	vec3 firstL = vec3( 0.0 ), secondL = vec3( 0.0 ), drawnL = vec3( 0.0 );
@@ -63,27 +116,12 @@ vec3 photonAreaLobe( vec3 P, vec3 from, vec3 N, vec3 V, float r, vec3 F0, float 
 		const uint o = base + i * kJahHitLightWords;
 		if( int( uintBitsToFloat( T.u[o + 3u] ) + 0.5 ) != 5 )
 			continue;
-		const vec3 centre = uintBitsToFloat( uvec3( T.u[o], T.u[o + 1u], T.u[o + 2u] ) );
-		const vec4 v1 = uintBitsToFloat( uvec4( T.u[o + 4u], T.u[o + 5u], T.u[o + 6u], T.u[o + 7u] ) );
-		const vec3 faces = uintBitsToFloat( uvec3( T.u[o + 8u], T.u[o + 9u], T.u[o + 10u] ) );
-		const bool twoSided = uintBitsToFloat( T.u[o + 15u] ) > 0.5;
-		const vec3 c0 = uintBitsToFloat( uvec3( T.u[o + 16u], T.u[o + 17u], T.u[o + 18u] ) );
-		const vec3 eu = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) ) - c0;
-		const vec3 ev = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) ) - c0;
-		const vec2 at = fract( u + float( i ) * vec2( 0.7548776662, 0.5698402910 ) );
-		vec4 q = vec4( c0 + eu * at.x + ev * at.y, 0.0 );
-		const vec3 d = q.xyz - P;
-		const float d2 = dot( d, d );
-		if( !( d2 > 1e-12 ) )
+		vec4 q = vec4( 0.0 );
+		vec3 at, L, E;
+		if( !photonAreaPoint( T, o, i, P, N, u, at, L, E ) )
 			continue;
-		const vec3 L = d / sqrt( d2 );
-		const float mu = dot( N, L );
-		const float leaves = twoSided ? abs( dot( L, faces ) ) : -dot( L, faces );
-		if( !( mu > 0.0 ) || !( leaves > 0.0 ) )
-			continue;
-		const float window = v1.w > 0.0 ? jahLightWindow( length( centre - P ), v1.w ) : 1.0;
-		vec3 l = v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 ) *
-				 jahSpecularLobe( N, L, V, r, F0, w );
+		q.xyz = at;
+		vec3 l = E * jahSpecularLobe( N, L, V, r, F0, w );
 		q.w = dot( l, vec3( 0.2126, 0.7152, 0.0722 ) );
 		if( !( q.w > 0.0 ) )
 			continue;
@@ -128,15 +166,7 @@ vec3 photonAreaLobe( vec3 P, vec3 from, vec3 N, vec3 V, float r, vec3 F0, float 
 		// (every shadow caster, short of the light by the strata's own end: its emitter is not its shadow)
 		const vec3 to = q.xyz - from;
 		const float far = length( to ), reach = far - kAreaLampEnd;
-		float seen = 1.0;
-		if( reach > 0.0 )
-		{
-			JahRq rq;
-			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), 0x01u, from, 0.0, to / far, reach );
-			JAH_RQ_PROCEED_TRANSMIT( rq, seen )
-			seen = jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE ? 0.0 : seen;
-		}
-		sum += ( k == 0 ? firstL : k == 1 ? secondL : drawnL ) * seen;
+		sum += ( k == 0 ? firstL : k == 1 ? secondL : drawnL ) * photonSeen( from, to / max( far, 1e-6 ), reach );
 	}
 	return sum;
 }
@@ -213,6 +243,114 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + ( narrow ? vec3( 0.0 ) : es ) );
 	}
 	return light;
+}
+
+/// THE LIGHT AT A HIT NO CARD ANSWERS, toward the ray (`dir` its direction, `t` its length, `from` the hit lifted off its surface):
+/// its emission and one drawn lamp's direct light. False: NO SAMPLE.
+bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, vec3 dir, float t, vec3 P, vec3 from,
+							 vec3 facing, float cone, vec2 u, out vec3 light )
+{
+	light = vec3( 0.0 );
+	PhotonSurface s;
+	if( !photonSurface( slot, geometry, primitive, bary, o2w, dir, t, cone, facing, s ) )
+		return false;
+	light = s.m.emissive;
+	const uvec2 a = JAH_HIT_TABLE;
+	// (MaterialTable.h kUnlitWordBit: an Unlit material is its colour, emitted, and nothing else)
+	if( ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u || ( a.x | a.y ) == 0u )
+		return true;
+	const vec3 V = -dir, N = s.N;
+	const float r = max( s.m.roughness, 0.0316228 );   // (alpha 0.001, the raster's floor)
+	const vec3 kD = s.m.albedo * ( 1.0 - s.m.metalness );
+	const vec3 F0 = mix( s.m.f0, s.m.albedo, s.m.metalness ) * s.m.specular, w = s.m.specular;
+	float vA, vB, hA, hB;
+	jahSpecularAlbedo( clamp( dot( N, V ), 0.0, 1.0 ), r, vA, vB );
+	jahSpecularAlbedoHemi( r, hA, hB );
+	const vec3 sentV = vec3( 1.0 ) - ( F0 * vA + w * vB ), sentBar = vec3( 1.0 ) - ( F0 * hA + w * hB );
+	const float floored = max( r, sqrt( kJahSphereLobeK * cone ) );
+	JahHitTableRef T = JahHitTableRef( a );
+	const uint base = T.u[2], count = photonLightCount( T );
+	// the one kept: its light, its luminance (0: none), the way to it and how far
+	vec3 kept = vec3( 0.0 );
+	float keptY = 0.0, sum = 0.0;
+	vec4 way = vec4( 0.0 );
+	uint seed = photonHash( floatBitsToUint( u.x ) ^ photonHash( floatBitsToUint( u.y ) ^ 0x3c6ef372u ) );
+	for( uint i = 0u; i < count; ++i )
+	{
+		const uint o = base + i * kJahHitLightWords;
+		const vec4 v0 = uintBitsToFloat( uvec4( T.u[o], T.u[o + 1u], T.u[o + 2u], T.u[o + 3u] ) );
+		const vec4 v1 = uintBitsToFloat( uvec4( T.u[o + 4u], T.u[o + 5u], T.u[o + 6u], T.u[o + 7u] ) );
+		const vec4 v2 = uintBitsToFloat( uvec4( T.u[o + 8u], T.u[o + 9u], T.u[o + 10u], T.u[o + 11u] ) );
+		const vec4 v3 = uintBitsToFloat( uvec4( T.u[o + 12u], T.u[o + 13u], T.u[o + 14u], T.u[o + 15u] ) );
+		const int type = int( v0.w + 0.5 );
+		vec3 L, E;   // the way to the light, its irradiance on the surface
+		vec4 to;
+		if( type == 5 )
+		{
+			vec3 q;
+			if( !photonAreaPoint( T, o, i, P, N, u, q, L, E ) )
+				continue;
+			// (short of the light by the strata's own end: its emitter is not its shadow)
+			const vec3 d = q - from;
+			const float far = length( d );
+			to = vec4( d / max( far, 1e-6 ), far - kAreaLampEnd );
+		}
+		else
+		{
+			float atten = 1.0, dist = 0.0;
+			if( type == 0 )
+			{
+				L = normalize( v0.xyz );
+				atten = JAH_CARD_CLOUD( P );
+				to = vec4( L, max( pv.reach.x, pv.reach.z ) );
+			}
+			else
+			{
+				const vec3 d = v0.xyz - P, e = v0.xyz - from;
+				dist = length( d );
+				L = d / max( dist, 1e-6 );
+				atten = jahLightAttenuation( dist, v1.w, v2.w );
+				if( type == 2 )
+					atten *= jahSpotAttenuation( dot( -L, v2.xyz ), v3.xyz );
+				to = vec4( e / max( length( e ), 1e-6 ), length( e ) );
+			}
+			E = v1.xyz * ( atten * max( dot( N, L ), 0.0 ) );
+		}
+		const float mu = clamp( dot( N, L ), 0.0, 1.0 );
+		if( !( mu > 0.0 ) || !( max( E.x, max( E.y, E.z ) ) > 0.0 ) || dot( L, facing ) <= 0.0 )
+			continue;
+		float lA, lB;
+		jahSpecularAlbedo( mu, r, lA, lB );
+		vec3 back = kD * 0.318309886 * jahCoupledDiffuse( vec3( 1.0 ) - ( F0 * lA + w * lB ), sentV, sentBar );
+		if( max( w.x, max( w.y, w.z ) ) > 0.0 && dot( N, V ) > 0.0 )
+		{
+			// (a point or spot light's glint widened by its sphere's angular size, as the raster's)
+			float rS = floored;
+			vec3 flux = vec3( 1.0 );
+			if( type == 1 || type == 2 )
+			{
+				float aW;
+				flux = jahSphereLightWiden( max( floored * floored, 0.001 ), v2.w, length( v0.xyz - P ), mu, F0, 1.0, aW );
+				rS = sqrt( aW );
+			}
+			back += flux * ( w * jahSpecularLobe( N, L, V, rS, mix( s.m.f0, s.m.albedo, s.m.metalness ), 1.0 ) );
+		}
+		const vec3 c = E * back;
+		const float y = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+		if( !( y > 0.0 ) )
+			continue;
+		sum += y;
+		seed = photonHash( seed + 0x9e3779b9u );
+		if( float( seed ) * 2.3283064e-10 * sum < y || !( keptY > 0.0 ) )
+		{
+			kept = c;
+			keptY = y;
+			way = to;
+		}
+	}
+	if( keptY > 0.0 )
+		light += kept * ( sum / keptY * photonSeen( from, way.xyz, way.w ) );
+	return true;
 }
 
 #endif   // JAH_PHOTON_HIT_GLSL

@@ -77,8 +77,8 @@ void main()
 		const uvec2 turn = fixedSet ? uvec2( 0u ) : uvec2( key, photonHash( key ^ 0x9e3779b9u ) );
 		// one ray's share of the hemisphere's light, and of the sphere: the mean holds 64
 		const float share = 1.0 / float( 2u * kPhotonCardRays * kPhotonCardCap );
-		const float spread = sqrt( 4.0 * share );
 		vec3 sum = vec3( 0.0 );
+		uint taken = kPhotonCardRays;
 		for( uint j = 0u; j < kPhotonCardRays; ++j )
 		{
 			const uint i = ( done % kPhotonCardCap ) * kPhotonCardRays + j;
@@ -89,10 +89,12 @@ void main()
 			if( dot( dir, G ) > 0.0 )
 			{
 				float away;
-				sum += photonRay( origin, dir, share, spread, photonSample( key + j, done ), away );
+				sum += photonRay( origin, dir, share, photonSample( key + j, done ), away );
+				taken -= away == kPhotonNoSample ? 1u : 0u;
 			}
 		}
-		answer = vec4( sum / float( kPhotonCardRays ), 1.0 );
+		// (NO SAMPLE is left out; a visit with nothing else is w -1: the fold keeps what the texel holds)
+		answer = taken > 0u ? vec4( sum / float( taken ), 1.0 ) : vec4( 0.0, 0.0, 0.0, -1.0 );
 		atomicAdd( count.texels, 1u );
 		atomicAdd( count.calls, jahRqTraces );
 	}
