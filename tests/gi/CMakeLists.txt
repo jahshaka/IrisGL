@@ -1364,16 +1364,17 @@ if(TARGET jahlab)
 endif()
 
 # gi.fast_update - THE NEW GATHER's DIFFUSE LIGHT AFTER A MOTION (photon.module): photon-glass's mover slid 1.5 m in 60
-# frames, then still: the published state sees the motion, the picture settles inside the mean's cap, and on 40 frames no
-# pixel steps past the published error (fast_update.sh says the laws). One jahlab session.
+# frames, then still: the published state sees the motion, the picture goes to the settled one at the mean's own rate and is
+# there twice the cap after the last card moved, and on the 60 frames after the stop no pixel steps past the published error
+# (fast_update.sh says the laws). One jahlab session.
 if(TARGET jahlab)
-    jah_gpu_row(gi.fast_update CLASS engine FRAMES 720
+    jah_gpu_row(gi.fast_update CLASS engine FRAMES 247
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.fast_update.smoothed: the same session on the PRODUCT's picture (the smoothed SMAA, no pin) under the same laws.
-    jah_gpu_row(gi.fast_update.smoothed CLASS engine FRAMES 720
+    jah_gpu_row(gi.fast_update.smoothed CLASS engine FRAMES 247
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update_smoothed smoothed
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
