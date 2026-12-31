@@ -17,10 +17,10 @@
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
 CASE=${4:-}
-R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE='gather reflection store'; FRAMES=60; DIRECT=0.25
+R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE="routes gather reflection store"; FRAMES=60; DIRECT=0.25
 case "$CASE" in
   '') ;;
-  medium|low) TIER="tier $CASE\n"; ROUTE='gather field store' ;;
+  medium|low) TIER="tier $CASE\n"; ROUTE="routes gather field store" ;;
   area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=16 ;;
   *) echo "FAIL: unknown case $CASE"; exit 64 ;;
 esac
@@ -32,7 +32,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 settled() { printf 'until gi.cards.bounceVisitsLeast >= %d 3000\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot %s\nstatus s.json\n' "$VISITS" "$N" "$1"; }
 {
   printf 'hdr\narm photon.module 1\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
-  echo "routes $ROUTE"   # the route it measures, asserted on the next frame (R16)
+  echo "$ROUTE"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'
   settled before
   echo "$STEP"
