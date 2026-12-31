@@ -88,7 +88,8 @@ private:
         uint32_t frame = 0u;
         Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
         VkDescriptorSet sets[kRing] = {};
-        Ogre::UavBufferPacked *view = nullptr, *visits = nullptr, *samples = nullptr;
+        Ogre::UavBufferPacked *view = nullptr, *visits = nullptr, *samples = nullptr, *errors = nullptr;
+        Ogre::AsyncTicketPtr errorTickets[kRing];
         bool pending[kRing] = {};
         CardCacheStatus::BounceCounts sum;
     };

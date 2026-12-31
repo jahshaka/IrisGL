@@ -273,7 +273,7 @@ void PhotonGather::drop(Cards &c) {
             if (b->buffer) mHost.gatherRetireBuffer(b->buffer, b->memory);
         if (c.sets[i]) mHost.gatherRetireSet(c.sets[i], mPool);
     }
-    for (Ogre::UavBufferPacked *b : { c.view, c.visits, c.samples })
+    for (Ogre::UavBufferPacked *b : { c.view, c.visits, c.samples, c.errors })
         if (b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(b);
     c = Cards();
 }
@@ -581,6 +581,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     if (!c.visits) {
         c.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
         c.samples = vao->createUavBuffer(job.maxSamples, 16u, 0, nullptr, false);
+        c.errors = vao->createUavBuffer(2u, sizeof(uint32_t), 0, nullptr, false);
         c.visits = vao->createUavBuffer(job.maxCount * 6u, 16u, 0, nullptr, false);
     }
     if (!fit(c.params[ring], sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
@@ -597,7 +598,8 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     using Access = Ogre::ResourceAccess::ResourceAccess;
     const auto runFold = [&](const JobRun &run) {
         run(fold, "photon.cards.fold", {},
-            { slotOf(c.view, Access::Read), slotOf(c.visits, Access::Read), slotOf(c.samples, Access::Read) },
+            { slotOf(c.view, Access::Read), slotOf(c.visits, Access::Read), slotOf(c.samples, Access::Read),
+              slotOf(c.errors, Access::ReadWrite) },
             { job.indirect, job.moments }, job.side, job.side, job.count);
     };
     if (hc->getDeferredDispatch() || Ogre::HlmsCompute::_getInAsyncWorkspace()) {
@@ -678,6 +680,9 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         c.sum.texels += r.texels;
         c.sum.covered += r.covered;
         ++c.sum.dispatches;
+        const uint32_t *e = static_cast<const uint32_t *>(c.errorTickets[ring]->map());
+        c.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
+        c.errorTickets[ring]->unmap();
     }
     std::memset(c.counts[ring].mapped, 0, sizeof(Rays));
     {
@@ -696,7 +701,9 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
                          nullptr);
     c.pending[ring] = true;
     ++c.frame;
+    detail::photonFillBuffer(c.errors, 0u);
     runFold(JobRun{ hc, rs, scene, job.count, nullptr, Access::ReadWrite });
+    c.errorTickets[ring] = c.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
     return true;
 }
 

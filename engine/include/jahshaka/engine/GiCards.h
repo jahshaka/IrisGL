@@ -260,8 +260,14 @@ struct CardCacheStatus {
     struct BounceCounts {
         unsigned long long dispatches = 0ull, traced = 0ull, hits = 0ull, noCard = 0ull, sky = 0ull, back = 0ull,
                            farRays = 0ull, calls = 0ull, texels = 0ull, covered = 0ull;
+        /// the newest dispatch's texels of two visits or more: their mean's relative standard error, averaged (-1: none)
+        float se = -1.0f;
     } bounce;
     unsigned long long bounceVisits = 0ull;
+    /// ...the means started again (a scene change met the card), the fewest visits of any resident card's since, the frames every
+    /// one has stood at its cap (0: inside it), and a whole round's trace calls (over traceBudget: its frames).
+    unsigned long long bounceRestarts = 0ull, bounceWork = 0ull;
+    unsigned bounceVisitsLeast = 0u, bounceFramesAtCap = 0u;
     /// THE NEW PHOTON's SCHEDULE: the budget in trace calls a frame, the last frame's charge, the largest of any frame's, and the
     /// largest one card's (a frame may exceed the budget by one card alone).
     unsigned long long traceBudget = 0ull, traceCharge = 0ull, traceChargeMax = 0ull, traceCardMax = 0ull;

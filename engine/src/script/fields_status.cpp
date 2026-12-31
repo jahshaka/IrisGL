@@ -449,6 +449,10 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, gather),
         JAH_FIELD(CardCacheStatus, bounce),
         JAH_FIELD(CardCacheStatus, bounceVisits),
+        JAH_FIELD(CardCacheStatus, bounceRestarts),
+        JAH_FIELD(CardCacheStatus, bounceWork),
+        JAH_FIELD(CardCacheStatus, bounceVisitsLeast),
+        JAH_FIELD(CardCacheStatus, bounceFramesAtCap),
         JAH_FIELD(CardCacheStatus, traceBudget),
         JAH_FIELD(CardCacheStatus, traceCharge),
         JAH_FIELD(CardCacheStatus, traceChargeMax),
@@ -540,6 +544,7 @@ const Table<CardCacheStatus::BounceCounts> &Record<CardCacheStatus::BounceCounts
         JAH_FIELD(CardCacheStatus::BounceCounts, calls),
         JAH_FIELD(CardCacheStatus::BounceCounts, texels),
         JAH_FIELD(CardCacheStatus::BounceCounts, covered),
+        JAH_FIELD(CardCacheStatus::BounceCounts, se),
     });
     return t;
 }

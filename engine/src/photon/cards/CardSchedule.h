@@ -99,14 +99,28 @@ inline Frame schedule(std::vector<Card> cards, uint64_t budget, uint32_t areaStr
     return f;
 }
 
-/// THE FOLLOW K: the frames from a lamp's step until 90 % of the visible bounced light of a room of mean reflectance
-/// `reflectance` shows. The direct light rises over ceil(directWork / budget) frames; then a share 1 / ceil(bounceWork / budget)
+/// THE STALE SHARE: a visit replaces 1 / min( k, cap ) of a mean by a sample of which the share `reflectance` (the light a
+/// bounce returns) is itself stale, so after n visits from a restart product( 1 - ( 1 - reflectance ) / min( k, cap ) ) of the
+/// bounce is old light. The least n that leaves at most `share` (1 / 255: under one code whatever the bounce's size on the
+/// display); 0: not within `most` visits.
+inline unsigned settledVisits(double reflectance, double share = 1.0 / 255.0, unsigned most = 65536u) {
+    double stale = 1.0;
+    for (unsigned n = 1u; n <= most; ++n) {
+        stale *= 1.0 - (1.0 - reflectance) / double(std::min(n, kCapVisits));
+        if (stale <= share) return n;
+    }
+    return 0u;
+}
+
+/// THE FOLLOW: the share of a lamp's step shown on each of the `frames` frames after it (the first is k = 1), in a room of mean
+/// reflectance `reflectance`. The direct light rises over ceil(directWork / budget) frames; then a share 1 / ceil(bounceWork / budget)
 /// of the texels is visited each frame, a visit's sample reflectance x (direct + the mean bounce), its mean restarted at the
 /// step and capped at kCapVisits; the screen reads direct + bounce through its own mean at its cap of `screenCap` frames, not
-/// restarted. 0: not within `most` frames.
-inline unsigned followFrames(double reflectance, uint64_t directWork, uint64_t bounceWork, uint64_t budget,
-                             unsigned screenCap, unsigned most = 4096u) {
-    if (!budget || !screenCap || !(reflectance >= 0.0) || !(reflectance < 1.0)) return 0u;
+/// restarted. Empty: no such room.
+inline std::vector<double> followShares(double reflectance, uint64_t directWork, uint64_t bounceWork, uint64_t budget,
+                                        unsigned screenCap, unsigned frames) {
+    std::vector<double> shares;
+    if (!budget || !screenCap || !(reflectance >= 0.0) || !(reflectance < 1.0)) return shares;
     const uint64_t rise = std::max<uint64_t>((directWork + budget - 1u) / budget, 1u);
     const uint64_t round = std::max<uint64_t>((bounceWork + budget - 1u) / budget, 1u);
     std::vector<double> mean(size_t(round), 0.0);
@@ -114,7 +128,7 @@ inline unsigned followFrames(double reflectance, uint64_t directWork, uint64_t b
     const double whole = 1.0 / (1.0 - reflectance);   // direct + every bounce of it
     double sum = 0.0, shown = 0.0;
     size_t turn = 0u;
-    for (unsigned k = 1u; k <= most; ++k) {
+    for (unsigned k = 1u; k <= frames; ++k) {
         const double direct = std::min(1.0, double(k) / double(rise));
         // (the direct queue is empty on the frame after its last; with one frame of it the visits begin at once)
         if (k > rise || rise == 1u) {
@@ -126,9 +140,16 @@ inline unsigned followFrames(double reflectance, uint64_t directWork, uint64_t b
             turn = (turn + 1u) % size_t(round);
         }
         shown += (direct + sum / double(round) - shown) / double(screenCap);
-        if (shown >= 0.9 * whole) return k;
+        shares.push_back(shown / whole);
     }
-    return 0u;
+    return shares;
+}
+/// THE FOLLOW K: the frames until 90 % of it shows (0: not within `most`).
+inline unsigned followFrames(double reflectance, uint64_t directWork, uint64_t bounceWork, uint64_t budget,
+                             unsigned screenCap, unsigned most = 4096u) {
+    const std::vector<double> shares = followShares(reflectance, directWork, bounceWork, budget, screenCap, most);
+    const auto at = std::find_if(shares.begin(), shares.end(), [](double s) { return s >= 0.9; });
+    return at == shares.end() ? 0u : unsigned(at - shares.begin()) + 1u;
 }
 
 }}}   // namespace jahshaka::engine::cards

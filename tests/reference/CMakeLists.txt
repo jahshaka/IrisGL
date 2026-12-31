@@ -114,10 +114,10 @@ if(TARGET jahlab)
         set(_labels reference)
       endif()
       jah_gpu_row(${_row} CLASS engine FRAMES ${_frames}
-          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab>
+          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/reference_measure.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                   ${CMAKE_CURRENT_BINARY_DIR}/work/${_env}.${_term} ${_env} ${_picture} ${_take} ${_region} ${_mode})
       set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "${_labels}")
-      jah_builds(none ROWS ${_row})   # (jahlab, its command's binary, alone)
+      jah_builds(none ROWS ${_row})   # (jahlab and card_follow, its command's binaries, alone)
     endforeach()
   endforeach()
 endif()

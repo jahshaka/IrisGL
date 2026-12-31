@@ -241,8 +241,10 @@ struct CardRec {
     bool indirectValid = false;
     /// Its radiance is its direct light alone, relit since its capture with every lamp traced (setDirectOnly).
     bool directValid = false;
-    /// THE BOUNCE's VISITS since the capture (0: the Indirect layer holds nothing of this card's) and the frame of the last.
+    /// THE BOUNCE: its mean's visits since it last started (0: the next sample replaces what it holds: a scene change met the
+    /// card, SurfaceCache::staleSet), whether the Indirect layer holds a value of this capture's, and the last visit's frame.
     unsigned bounceVisits = 0u;
+    bool bounceHeld = false;
     unsigned long long lastBounce = 0ull;
     /// The newest frame a ray of the cards' bounce read it (the new Photon's third reader, ranked after the views').
     unsigned long long readByBounce = 0ull;
@@ -365,6 +367,10 @@ struct CardSceneView {
     /// the GPU's accumulation (accumulateIndirect). `frame` is the engine's (the report's lag is counted in it).
     std::vector<Ogre::Aabb> directBoxes, indirectBoxes;
     bool allDirect = false, allIndirect = false;
+    /// ...and where the NEW PHOTON's bounce starts its mean again beside those of the direct half: an edit's, a material's and a
+    /// mover's swept box; `allRestart` the sky, or a change with no box.
+    std::vector<Ogre::Aabb> restartBoxes;
+    bool allRestart = false;
     unsigned long long frame = 0ull;
     /// The relight budget, texels a frame (GiQualityFacts::cardLightTexels).
     unsigned lightBudgetTexels = 0u;
@@ -931,7 +937,9 @@ private:
     /// THE BOUNCE's MOMENTS (RG16F, 16 MB, once for both eyes): a texel's visits and its samples' deviation; made with the
     /// first visit.
     Ogre::TextureGpu *mBounceMoments = nullptr;
-    unsigned long long mBounceVisits = 0ull;
+    unsigned long long mBounceVisits = 0ull, mBounceRestarts = 0ull, mBounceWork = 0ull;
+    unsigned mBounceAtCap = 0u;   ///< frames every resident card's mean has stood at its cap
+    unsigned leastBounceVisits() const;
     std::vector<float> mVisitCpu;
     void bounceCards();
     bool ensureGatherLayer();

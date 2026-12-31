@@ -1365,17 +1365,28 @@ endif()
 
 # gi.fast_update - THE NEW GATHER's DIFFUSE LIGHT AFTER A MOTION (photon.module): photon-glass's mover slid 1.5 m in 60
 # frames, then still: the published state sees the motion, the picture goes to the settled one at the mean's own rate and is
-# there twice the cap after the last card moved, and on the 60 frames after the stop no pixel steps past the published error
+# there twice the cap after the last card moved, but for what the cards' own mean still owes, and on the 60 frames after the stop no pixel steps past the published error
 # (fast_update.sh says the laws). One jahlab session.
+# card_follow: the cards' recursions (CardSchedule.h) for the shell rows - this one's, gi.card_follow_bound's, the reference rows'.
+add_executable(card_follow card_follow.cpp)
+set_target_properties(card_follow PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(card_follow PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 if(TARGET jahlab)
-    jah_gpu_row(gi.fast_update CLASS engine FRAMES 247
-        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
+    # gi.card_follow_bound - THE BOUNCE FOLLOWS A LAMP's STEP: nine tenths of it within the header's own frames, and within half a
+    # second (card_follow_bound.sh says the laws). One session.
+    jah_gpu_row(gi.card_follow_bound CLASS engine FRAMES 1600
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_follow_bound.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/card_follow_bound
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.card_follow_bound PROPERTIES TIMEOUT 60 LABELS "engine")
+    jah_gpu_row(gi.fast_update CLASS engine FRAMES 560
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.fast_update.smoothed: the same session on the PRODUCT's picture (the smoothed SMAA, no pin) under the same laws.
-    jah_gpu_row(gi.fast_update.smoothed CLASS engine FRAMES 247
-        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab>
+    jah_gpu_row(gi.fast_update.smoothed CLASS engine FRAMES 560
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update_smoothed smoothed
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update.smoothed PROPERTIES TIMEOUT 60 LABELS "engine")

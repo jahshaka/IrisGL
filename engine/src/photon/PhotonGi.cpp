@@ -7363,6 +7363,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // twice is relit once.
     const SceneLightList *lampList = mSceneMgr ? &sceneLightListOf(mSceneMgr) : nullptr;
     const auto take = [&](GiRegionKind kind, const Ogre::Aabb &box) {
+        if (kind == GiRegionKind::Edit || kind == GiRegionKind::Material || kind == GiRegionKind::Mover) view.restartBoxes.push_back(box);
         if (kind == GiRegionKind::Lamp || kind == GiRegionKind::LampShadow) view.directBoxes.push_back(box);
         else if (kind == GiRegionKind::Slab) view.indirectBoxes.push_back(box);
         else if (kind == GiRegionKind::Edit && lampList) {
@@ -7389,7 +7390,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     }
     for (const RegionEntry &e : mRegionsOpen) take(e.kind, e.box);
     view.allDirect = (overflow & (kGiRegionOverflowSun | kGiRegionOverflowSomewhere)) != 0u;
-    view.allIndirect = (overflow & (kGiRegionOverflowSky | kGiRegionOverflowSomewhere)) != 0u;
+    view.allIndirect = view.allRestart = (overflow & (kGiRegionOverflowSky | kGiRegionOverflowSomewhere)) != 0u;
     for (const VctCascade &c : mVctCascades)
         view.allIndirect = view.allIndirect || c.wholeInjectedFrame == view.frame || c.wholeInjectedFrame + 1u == view.frame;
 

@@ -228,7 +228,7 @@ struct CardGpuRec {
 static_assert(sizeof(CardGpuRec) == 272u, "the card record's layout is a contract with the ray job");
 constexpr unsigned kGpuCardCaptured = 1u;
 constexpr unsigned kGpuCardLit = 2u;
-constexpr unsigned kGpuCardBounce = 8u;   ///< CardRec::bounceVisits: the Indirect layer holds the card's bounce
+constexpr unsigned kGpuCardBounce = 8u;   ///< CardRec::bounceHeld: the Indirect layer holds the card's bounce
 constexpr unsigned kGpuCardDirect = 4u;   ///< CardRec::directValid: the new Photon's read takes it
 
 }   // namespace
@@ -2215,12 +2215,17 @@ void SurfaceCache::staleSet(const CardSceneView &view) {
     bool direct = view.allDirect, indirect = view.allIndirect;
     unsigned long long regionRoot = 0ull;   // (R3 (c): a region's or an overflow's work is its own root's)
     for (CardRec &c : mCards) {
-        bool d = view.allDirect, n = view.allIndirect;
-        if (!d || !n) {
+        bool d = view.allDirect, n = view.allIndirect, again = view.allRestart;
+        if (!d || !n || !again) {
             const Ogre::Aabb box = boxOf(c);
             for (size_t k = 0; !d && k < view.directBoxes.size(); ++k) d = box.intersects(view.directBoxes[k]);
             for (size_t k = 0; !n && k < view.indirectBoxes.size(); ++k) n = box.intersects(view.indirectBoxes[k]);
+            for (size_t k = 0; !again && k < view.restartBoxes.size(); ++k) again = box.intersects(view.restartBoxes[k]);
         }
+        // THE RESTART (the new Photon): a scene change met the card, so its bounce's mean starts again at the next visit, which
+        // waits for the direct light; until then the readers keep the old value. The samples start again with it: a card
+        // restarted on every frame of a motion draws the same rays each time, and what it holds moves with the scene alone.
+        if ((d || again) && c.bounceVisits) { c.bounceVisits = 0u; mBounceAtCap = 0u; ++mBounceRestarts; }
         if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
         if (d) { c.relight = true; direct = true; c.roots |= regionRoot; c.sceneCause = true; }
         if (n) { c.relightIndirect = true; indirect = true; ++mIndirectByRegion; c.roots |= regionRoot; }
@@ -2367,13 +2372,13 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         c.relight = true;
         c.relightIndirect = true;
         if (c.indirectValid || c.directValid) mTableDirty = true;   // the ray read falls back to the voxels
-        c.indirectValid = c.directValid = false;
+        c.indirectValid = c.directValid = c.bounceHeld = false;
         c.bounceVisits = 0u;
     }
     // The direct half alone: a card that holds an indirect half is relit without it, and none is ever owed one. Back to
     // the old store, a direct-only card owes its gather.
     for (CardRec &c : mCards) {
-        if (!mDirectOnly) c.bounceVisits = 0u;
+        if (!mDirectOnly) { c.bounceVisits = 0u; c.bounceHeld = false; }
         if (mDirectOnly) {
             if (c.indirectValid) { c.indirectValid = false; c.relight = true; mTableDirty = true; }
             c.relightIndirect = false;
@@ -2990,7 +2995,7 @@ void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
     if (mBounceOff) {
         for (CardRec &c : mCards)
-            if (c.bounceVisits) { c.bounceVisits = 0u; mTableDirty = true; }
+            if (c.bounceHeld) { c.bounceVisits = 0u; c.bounceHeld = false; mTableDirty = true; }
         return;
     }
     const uint64_t kBudget = GiQualityFacts().cardTraceCalls;   // the largest tier's: the samples' room
@@ -3011,6 +3016,7 @@ void SurfaceCache::bounceCards() {
         due.push_back(k);
         round += cards::bounceCharge(k.texels);
     }
+    mBounceWork = round;
     mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
     cards::Frame f = cards::schedule(std::move(due), mTraceBudget, mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
@@ -3050,12 +3056,21 @@ void SurfaceCache::bounceCards() {
     if (!mMoverHooks.bounce(job)) return;
     for (const cards::Card &k : f.served) {
         CardRec &c = mCards[k.index];
-        if (!c.bounceVisits) mTableDirty = true;   // the ray read takes the bounce from here
+        if (!c.bounceHeld) mTableDirty = true;   // the ray read takes the bounce from here
+        c.bounceHeld = true;
         c.bounceVisits = std::min(c.bounceVisits + 1u, 1u << 20u);
         c.lastBounce = mFrame;
         noteCharge(cards::bounceCharge(k.texels));
         ++mBounceVisits;
     }
+}
+
+// The fewest visits a resident card's mean has taken since it last started (0 with no card).
+unsigned SurfaceCache::leastBounceVisits() const {
+    unsigned least = ~0u;
+    for (const CardRec &c : mCards)
+        if (c.size) least = std::min(least, c.bounceVisits);
+    return least == ~0u ? 0u : least;
 }
 
 void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool &sensBound) {
@@ -4510,7 +4525,7 @@ bool SurfaceCache::syncBuffers() {
         rec.atlas[1] = c.atlasY;
         rec.atlas[2] = c.size;
         rec.atlas[3] = (c.lastUpdated ? kGpuCardCaptured : 0u) | (c.indirectValid ? kGpuCardLit : 0u) |
-                       (c.directValid ? kGpuCardDirect : 0u) | (c.bounceVisits ? kGpuCardBounce : 0u);
+                       (c.directValid ? kGpuCardDirect : 0u) | (c.bounceHeld ? kGpuCardBounce : 0u);
         for (unsigned k = 0; k < kCardLampTable; ++k) rec.lamps[k] = k < c.lampCount ? c.lampIds[k] : 0u;
         std::memcpy(&mCardBufferCpu[size_t(i) * kCardGpuFloats], &rec, sizeof(rec));
     }
@@ -4657,6 +4672,7 @@ void SurfaceCache::update(const CardSceneView &view) {
     for (unsigned e = 0; e < mEyeCount; ++e) mEyes[e] = view.eyes[e];
     mTraceBudget = view.traceCalls;
     mCharge = 0ull;
+    mBounceAtCap = leastBounceVisits() >= cards::kCapVisits ? mBounceAtCap + 1u : 0u;   // (as the last frame left them)
     mPlanned.clear();
     mItemSlots = view.itemSlots;
     mDemandCount = view.demandCount;
@@ -4959,6 +4975,10 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     if (mMoverHooks.gatherCounts) mMoverHooks.gatherCounts(out.gather);
     if (mMoverHooks.bounceCounts) mMoverHooks.bounceCounts(out.bounce);
     out.bounceVisits = mBounceVisits;
+    out.bounceRestarts = mBounceRestarts;
+    out.bounceVisitsLeast = leastBounceVisits();
+    out.bounceFramesAtCap = mBounceAtCap;
+    out.bounceWork = mBounceWork;
     out.traceBudget = mDirectOnly ? mTraceBudget : 0u;
     out.traceCharge = mCharge;
     out.traceChargeMax = mChargeMax;
@@ -5216,7 +5236,7 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
     out.gatherSky = rec.gatherSky;
     out.gatherTraces = rec.gatherTraces;
     // ...and THE NEW PHOTON's BOUNCE with its moments
-    if (rec.bounceVisits && mIndirect && mBounceMoments) {
+    if (rec.bounceHeld && mIndirect && mBounceMoments) {
         float m[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         for (Ogre::TextureGpu *t : { mIndirect, mBounceMoments }) {
             Ogre::AsyncTextureTicket *tk =

@@ -12,9 +12,11 @@
 
 layout( std430, ogre_U1 ) readonly restrict buffer Visits { PhotonCardVisit visits[]; };
 layout( std430, ogre_U2 ) readonly restrict buffer Samples { vec4 samples[]; };
-layout( vulkan( ogre_u3 ) vk_comma @insertpiece( uav3_pf_type ) )
-uniform restrict image2D cardIndirect;
+/// The visit's texels of two visits or more: their relative standard errors added up (1/1024ths), and how many.
+layout( std430, ogre_U3 ) restrict buffer Errors { uint errorSum; uint errorCount; };
 layout( vulkan( ogre_u4 ) vk_comma @insertpiece( uav4_pf_type ) )
+uniform restrict image2D cardIndirect;
+layout( vulkan( ogre_u5 ) vk_comma @insertpiece( uav5_pf_type ) )
 uniform restrict image2D cardMoments;
 layout( local_size_x = @value( threads_per_group_x ),
 		local_size_y = @value( threads_per_group_y ),
@@ -49,6 +51,12 @@ void main()
 		const float off = dot( s.xyz - mean, vec3( 1.0 / 3.0 ) );
 		spread = n > 1.5 ? sqrt( ( 1.0 - w ) * ( spread * spread + w * off * off ) ) : 0.0;
 		mean += ( s.xyz - mean ) * w;
+		const float light = dot( mean, vec3( 1.0 / 3.0 ) );
+		if( n > 1.5 && light > 0.0 )
+		{
+			atomicAdd( errorSum, uint( min( spread / ( sqrt( n - 1.0 ) * light ), 4.0 ) * 1024.0 ) );
+			atomicAdd( errorCount, 1u );
+		}
 	}
 	// (keyed to the card's own texel and its visit: never to the atlas place)
 	const float draw = v.visit.y;

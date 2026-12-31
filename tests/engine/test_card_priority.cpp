@@ -12,6 +12,8 @@
 //             each is served at most once in the next F frames, which hold the whole set: i is served within (R + 1) x F.
 //   follow  - K at photon-room's work (reflectance 0.2153, 1.70 M texels, one lamp): 24 / 26 / 30 frames at rounds of 6 / 12 /
 //             24 with the direct light in one frame, the spec's table.
+//   settled - the stale share under the cap is Gamma(n + r) / (Gamma(n + 1) Gamma(r)), the product's closed form; past it every visit
+//             leaves 1 - (1 - r) / 32 of it: the least n that leaves 1 / 255 is that form's, 88 at r 0.2153 and 238 at 0.5.
 // Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority.txt): the age left out of priorityOf.
 #include "photon/cards/CardSchedule.h"
 
@@ -118,6 +120,18 @@ int main() {
     unsigned k[3];
     for (unsigned i = 0; i < 3u; ++i) k[i] = followFrames(0.2153, 1u, bounceCharge(texels), bounceCharge(texels) / (6u << i) + 1u, 10u);
     CHECK(k[0] == 24u && k[1] == 26u && k[2] == 30u, "follow: %u / %u / %u frames at rounds of 6 / 12 / 24 (24 / 26 / 30)", k[0], k[1], k[2]);
+
+    // settled
+    bool closed = true;
+    unsigned n[2] = {};
+    const double rs[2] = { 0.2153, 0.5 };
+    for (unsigned i = 0; i < 2u; ++i) {
+        const double r = rs[i], cap = double(kCapVisits);
+        const double atCap = std::exp(std::lgamma(cap + r) - std::lgamma(cap + 1.0) - std::lgamma(r));
+        n[i] = settledVisits(r);
+        closed = closed && n[i] == kCapVisits + unsigned(std::ceil(std::log(1.0 / 255.0 / atCap) / std::log1p(-(1.0 - r) / cap)));
+    }
+    CHECK(closed && n[0] == 88u && n[1] == 238u, "settled: %u and %u visits at reflectance 0.2153 and 0.5 (88 and 238), the closed form's", n[0], n[1]);
 
     std::printf(gFailures ? "engine.card_priority: FAILED (%d)\n" : "engine.card_priority: PASSED\n", gFailures);
     return gFailures ? 1 : 0;
