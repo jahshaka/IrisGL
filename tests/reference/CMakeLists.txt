@@ -60,8 +60,12 @@ endforeach()
 #   indirect_d_edges   a corner with its two floor lines. GATES: the interpolation at an edge (red once: gather.interpUnweighted)
 #   indirect_d_corner  that corner at the product's pixel density, on 16 px (a probe's cell) either side of its line: a print
 #   indirect_d_floor   a floor line seen at 16 degrees (a floor pixel spans 8 cm), on 8 rows either side of it: a print
-# photon-area.indirect_d (one area light over a plate): a print. Its reference is quiet; the rows of the plate's underside, seen at
-# 4 to 5 degrees and one probe's cell high, are the engine's own error (STRUCTURE), which also widens the bar.
+# photon-area.indirect_d (one area light over a plate) is split by cause, each a print:
+#   indirect_d                 the picture without the plate's underside (rows 16 and below). Over on STRUCTURE by two causes: the sky
+#                              read through a cone wider than the shell's opening (jah_photon_ray.glsl skySpread; the sun's patch), and
+#                              the strip's lobe widened to the ray's cone (THE LOBE's FLOOR; the far wall). Inside with both out
+#   indirect_d_underside       the plate's underside alone, seen at 4 to 5 degrees: its light falls 4 to 1 across a probe's cell
+#   indirect_d_underside_near  that underside at the product's pixel density: BIAS, most of it the widened lobe
 # photon-court.indirect_d (the open court: the sky, a cut-out canopy): a print, its uncarded hits too (the canopies' leaves have no
 # card by nature), until a hit with no card is shaded.
 if(TARGET jahlab)
@@ -76,12 +80,15 @@ if(TARGET jahlab)
   set(_frames_photon-room.indirect_d_floor 688)
   set(_frames_photon-court 686)
   set(_frames_photon-area 898)
+  set(_frames_photon-area.indirect_d_underside_near 1281)
   foreach(_env photon-room flat-mirror photon-court photon-area)
     set(_terms whole indirect_d indirect_s)
     if(_env MATCHES "photon-(court|area)")
       set(_terms indirect_d)
     endif()
-    if(_env STREQUAL photon-room)
+    if(_env STREQUAL photon-area)
+      list(APPEND _terms indirect_d_underside indirect_d_underside_near)
+    elseif(_env STREQUAL photon-room)
       list(APPEND _terms indirect_d_edges indirect_d_corner indirect_d_floor)
     endif()
     foreach(_term ${_terms})
@@ -96,6 +103,13 @@ if(TARGET jahlab)
         set(_region region 8,210,248,226)
       elseif(_term STREQUAL indirect_d_corner)
         set(_region region 112,8,144,248)
+      elseif(_term STREQUAL indirect_d_underside)
+        set(_region region 0,0,172,12)
+      elseif(_term STREQUAL indirect_d_underside_near)
+        set(_take photon-area.under)
+        set(_region region 8,80,248,136)
+      elseif(_env STREQUAL photon-area)
+        set(_region region 0,16,256,256)
       endif()
       string(REGEX REPLACE "indirect_d.*" indirect_d _picture ${_term})
       set(_row reference.photon.${_env}.${_term})

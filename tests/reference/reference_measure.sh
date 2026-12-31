@@ -24,7 +24,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 # recursion by card_follow; 0.23: over photon-room's area-weighted reflectance 0.2153 and photon-area's 0.222; photon-court, a
 # `measure`, is open to the sky) - and on the gather's mean at its cap, never on `rest` (the old voxels').
 ARM=''; WAIT='rest 3000\n'
-case "$TAKE" in photon-room.*|photon-court|photon-area)
+case "$TAKE" in photon-room.*|photon-court|photon-area|photon-area.*)
     N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
     VISITS=$("$FOLLOW" settled 0.23) && [ -n "$N" ] || { echo "REFUSED: no wait for the cards and the gather"; echo "$ROW: FAILED (1)"; exit 1; }
     ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
