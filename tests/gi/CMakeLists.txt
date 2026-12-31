@@ -225,12 +225,15 @@ target_compile_definitions(test_gi_card_scene PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_card_scene PRIVATE JahshakaEngine)
-target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+# (reference/lobe.h's own spelling of ggx_albedo.h: test_gi_reference, below, writes the header that forwards it)
+target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/src ${CMAKE_CURRENT_BINARY_DIR}/lobe_spelling)
 add_dependencies(test_gi_card_scene JahshakaEngineMedia)
 set(_verdicts_gi.card_scene.casts object light order ghost)
 set(_verdicts_gi.card_scene.follows open_lamp open_sun buried)
-set(_verdicts_gi.card_scene.sends image back)
-foreach(_row gi.card_scene.casts gi.card_scene.follows gi.card_scene.sends)
+set(_verdicts_gi.card_scene.sends image back area)
+# (gi.feedback_facing_pair: two carded planes that light each other, at the pair's fixed point)
+set(_verdicts_gi.feedback_facing_pair pair)
+foreach(_row gi.card_scene.casts gi.card_scene.follows gi.card_scene.sends gi.feedback_facing_pair)
   jah_gpu_row(${_row} CLASS engine FRAMES 700 VERDICTS ${_verdicts_${_row}}
            COMMAND ${JAH_SESSION_RUN} --row ${_row} --class engine
                    -- $<TARGET_FILE:test_gi_card_scene> ${_row} -- ${_verdicts_${_row}}
@@ -527,7 +530,7 @@ set_tests_properties(gi.soft_mover_ghost gi.mover_bus_sky PROPERTIES
 set_tests_properties(gi.soft_mover_ghost PROPERTIES JAHSHAKA_TEST_FRAMES 249)
 set_tests_properties(gi.mover_bus_sky PROPERTIES JAHSHAKA_TEST_FRAMES 234)
 
-# gi.feedback_closed_box.* and gi.feedback_facing_pair.* (BISTRO-REST-1, the owner's order 2026-11-02: "create a real test
+# gi.feedback_closed_box.* (BISTRO-REST-1, the owner's order 2026-11-02: "create a real test
 # and test it with that first") - PHOTON'S FEEDBACK AGAINST CLOSED FORMS AT THE RAY TIER, the voxel store read directly;
 # test_gi_feedback_closed_box.cpp derives each law. One step a row (the fixture's 10 s budget). Fixtures.
 #   (i)   THE FIXED POINT IS THE OPERATOR's (rows .fixed of the box and the pair; GATHER-TRUTH-1 stage 0): at the first
@@ -577,19 +580,6 @@ target_compile_definitions(test_gi_feedback_closed_box PRIVATE
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_feedback_closed_box PRIVATE JahshakaEngine)
 add_dependencies(test_gi_feedback_closed_box JahshakaEngineMedia)
-# gi.feedback_facing_pair ONE SESSION ON ONE BOOT, A VERDICT PER PART (TEST-COST-1 B2, the lead's ruling 2026-12-08; the
-# fixture's --session mode through irisgl/tests/support/session_run.py): fixed ((i) at the first rest: 797 frames, the engine's own
-# rest predicate - no fewer - read 10.07 s as its own row, over the 10-s class; the boot is the session's now; its
-# verdict 10.03-10.14 s until the pair's parts stopped reading the box's mark (i'), a whole-volume download of ~2 s), small
-# (OPEN_REDS: declared, its verdict judged by its name), up, down - each its own view and scene, each verdict held to the
-# fixture's 10 s by its own ARM ms. FRAMES: 797 + 196 + 252 + 371.
-jah_gpu_row(gi.feedback_facing_pair CLASS engine FRAMES 1616 VERDICTS fixed small up down
-         COMMAND ${JAH_SESSION_RUN} --row gi.feedback_facing_pair --class engine
-                 -- $<TARGET_FILE:test_gi_feedback_closed_box> --session gi.feedback_facing_pair pair -- fixed small up down
-         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-jah_builds(test_gi_feedback_closed_box ROWS gi.feedback_facing_pair)
-set_tests_properties(gi.feedback_facing_pair PROPERTIES TIMEOUT 60 LABELS "engine")
-set_property(TEST gi.feedback_facing_pair APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # gi.reference_lambert_limit / gi.reference_separable / gi.reference_lookup (GATHER-TRUTH-1 stage 0) - THE LOBE-TRUE
 # REFERENCE's OWN LAWS on the CPU (test_gi_reference.cpp states them): the generator's Lambertian mode is the closed forms
@@ -1406,6 +1396,17 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/card_follow_bound
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.card_follow_bound PROPERTIES TIMEOUT 60 LABELS "engine")
+    # ...its prints: the same step at Medium and at Low, and photon-area's area light at Epic (`measure`: the controls judged alone)
+    set(_frames_medium 2000)
+    set(_frames_low 2600)
+    set(_frames_area 2600)
+    foreach(_case medium low area)
+      jah_gpu_row(gi.card_follow_bound.${_case} CLASS engine FRAMES ${_frames_${_case}}
+          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_follow_bound.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/card_follow_bound.${_case} ${_case}
+          WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(gi.card_follow_bound.${_case} PROPERTIES TIMEOUT 60 LABELS "measure;engine")
+    endforeach()
     # gi.relight_frame_budget.count - THE CARDS' WORK IS BOUNDED ON EVERY FRAME (relight_frame_budget.sh says the laws): the GPU's
     # count of its trace calls against the charge, the charge against the budget. One session.
     jah_gpu_row(gi.relight_frame_budget.count CLASS engine FRAMES 900
@@ -1420,6 +1421,15 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/card_frame_spread
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.relight_frame_budget.spread PROPERTIES TIMEOUT 60 LABELS "engine")
+    # ...its prints (`measure`): .budget, THE WHOLE FRAME OF A LAMP's STEP on the desktop's view (the old Photon still runs in it);
+    # .stereo, what the cards cost a stereo frame
+    foreach(_case budget stereo)
+      jah_gpu_row(gi.relight_frame_budget.${_case} CLASS engine FRAMES 1600
+          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_frame_spread.sh $<TARGET_FILE:jahlab>
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/card_frame_${_case} ${_case}
+          WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(gi.relight_frame_budget.${_case} PROPERTIES TIMEOUT 60 LABELS "measure;engine")
+    endforeach()
     # gi.cards_every_tier - THE NEW PHOTON HAS ITS CARDS AT EVERY TIER (cards_every_tier.sh says the law). One session.
     jah_gpu_row(gi.cards_every_tier CLASS engine FRAMES 750
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cards_every_tier.sh $<TARGET_FILE:jahlab>

@@ -38,6 +38,19 @@
 //             receivers, a dark wall between, no higher than they (the one that shines up lights nothing): the sheet that faces its receiver lights it, L x the integral of cos cos' / (pi r^2)
 //             (the mean over its middle within 3 SE, the store's rounding and 1 %); under the one that turns its back the receiver
 //             holds 0 at every point, exact, rays met that back, and no ray of the scene hit without a valid card.
+//   area      A GLOSSY SURFACE SENDS ON AN AREA LIGHT BY ITS LOBE. A rectangle of radiance I lights a metal plane (F0 1, roughness 0.6:
+//             wider than a ray's floor, so the lobe is read as it is) from above, no occluder between; over the light, behind its dark
+//             side, a black receiver looks down at the plane. Nothing else gives light and a metal has no diffuse part, so what the
+//             receiver gathers is the plane's lobe of the light alone. THE CLOSED FORM, by midpoint quadrature over the receiver, the
+//             plane and the rectangle (reference/lobe.h's GGX, never the shader's text): the mean over the plane's cosine-weighted
+//             solid angle of L = the integral of I f( l, v ) cos cos' / d^2 over the rectangle. The mean over the receiver's middle is
+//             that within 3 SE, the store's rounding and 1 % (the roughness' 8-bit step and the quadrature).
+//   pair      (the row gi.feedback_facing_pair) TWO CARDED PLANES FACE EACH OTHER AND FEED EACH OTHER: 1.2 m squares 0.4 m apart, albedo
+//             0.9, no specular layer, a black world; the lower emits E. Each reads the other's stored bounce, so what they hold is the
+//             fixed point of the pair, B1 = E + rho K B2, B2 = rho K B1, K the integral of cos cos' / (pi r^2) over the other square,
+//             solved here by Gauss quadrature (its own error under 0.01 %). (1) Over each plane's middle and over the ring about it
+//             the light gathered is K B of the other within 3 SE, the store's rounding, the visits' rest (card_rounds.h) and that error.
+//             (2) The emission doubled in play, it is twice that, by the same bars: the end does not depend on the way.
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -50,6 +63,7 @@
 #include "../support/enginetesthelpers.h"
 #include "../support/session.h"
 #include "card_rounds.h"
+#include "reference/lobe.h"
 
 #include <algorithm>
 #include <cmath>
@@ -68,7 +82,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back", "area", "pair" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -522,6 +536,150 @@ void back(World &w)
     check(rays.back > 0ull && rays.noCard == 0ull, "the back was met and is no uncarded hit");
     check(most == 0.0, "under the back no light at any point");
 }
+
+void area(World &w)
+{
+    if (!w.open(Vec3(-0.6f, 0.7f, 2.6f), Vec3(0.4f, 0.8f, 0.0f))) return;
+    w.s->removeNode(w.floor);
+    const float sh[27] = {};
+    w.s->setAmbientSh(sh);
+    const float top = 0.02f, side = 2.0f, lampY = 1.2f, wide = 0.8f, deep = 0.5f, under = 1.6f, at = 0.6f, rough = 0.6f, kI = 6.0f;
+    PbrParams metal;
+    metal.albedo = Colour(1.0f, 1.0f, 1.0f);
+    metal.metalness = 1.0f;
+    metal.roughness = rough;
+    const NodeId plane = w.s->createNode(), lamp = w.s->createNode();
+    MeshData d = enginetest::unitCubeMesh();
+    d.cards = enginetest::boxCards(0.5f);
+    const bool up = plane && w.s->attachMesh(plane, w.s->createMesh(d), w.s->createPbrMaterial(metal));
+    w.s->setNodeTransform(plane, Vec3(0.0f, 0.5f * top, 0.0f), Quat(), Vec3(side, top, side));
+    LightDesc l;
+    l.type = LightType::Area;
+    l.colour = Colour(1.0f, 1.0f, 1.0f);
+    l.intensity = kI;
+    l.range = 1000.0f;   // (its window is 1 to a millionth over this scene)
+    l.rectWidth = wide;
+    l.rectHeight = deep;
+    enginetest::setNodePosition(w.s, lamp, Vec3(0.0f, lampY, 0.0f));
+    const NodeId receiver = w.box(Vec3(at, under + 0.01f, 0.0f), Vec3(0.6f, 0.02f, 0.6f), Colour(0.0f, 0.0f, 0.0f));
+    check(up && receiver && w.s->setLight(lamp, l) && w.light(true), "the plane, the light and the receiver are up, every mean at its cap");
+    const int n = 30;
+    double sum = 0.0, squares = 0.0;
+    bool all = true;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) {
+            CardSample c;
+            if (!w.s->readCardAt(Vec3(at - 0.25f + 0.5f * (float(i) + 0.5f) / n, under, -0.25f + 0.5f * (float(j) + 0.5f) / n), Vec3(0, -1, 0), c, receiver) ||
+                !c.ok || !c.lit) { all = false; continue; }
+            sum += mean3(c.bounce) / (n * n);
+            squares += (double(c.bounceSe) * c.bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c.bounce), 6.1e-5), -10))) / (double(n * n) * (n * n));
+        }
+    lobe::Material m;
+    m.r = rough;
+    m.F0 = 1.0;
+    m.diffuse = false;
+    const int nr = 6, np = 32, nl = 8;
+    const double H = under - top, D = lampY - top;
+    double truth = 0.0;
+    for (int k = 0; k < nr * nr; ++k)
+        for (int p = 0; p < np * np; ++p) {
+            const double x = side * ((p % np + 0.5) / np - 0.5), z = side * ((p / np + 0.5) / np - 0.5);
+            const double vx = at - 0.25 + 0.5 * (k % nr + 0.5) / nr - x, vz = -0.25 + 0.5 * (k / nr + 0.5) / nr - z, v2 = vx * vx + H * H + vz * vz;
+            double L = 0.0;
+            for (int q = 0; q < nl * nl; ++q) {
+                const double lx = wide * ((q % nl + 0.5) / nl - 0.5) - x, lz = deep * ((q / nl + 0.5) / nl - 0.5) - z, l2 = lx * lx + D * D + lz * lz;
+                const double flat = std::sqrt((lx * lx + lz * lz) * (vx * vx + vz * vz));
+                L += lobe::eval(m, D / std::sqrt(l2), H / std::sqrt(v2), flat > 0.0 ? (lx * vx + lz * vz) / flat : 1.0) * D * D / (l2 * l2);
+            }
+            truth += kI * L * (double(wide) * deep / (nl * nl)) * H * H / (3.14159265358979 * v2 * v2) * (double(side) * side / (np * np)) / (nr * nr);
+        }
+    const double r = sum / truth, bar = 3.0 * std::sqrt(squares) / truth + 0.01;
+    std::printf("   the receiver's gathered light %.5f, the lobe's integral over the light %.5f: %.4f of it (allowed %.4f off 1)\n", sum, truth, r, bar);
+    check(all && bar < 0.1, "control: every point is read, the bar under a tenth");
+    check(std::fabs(r - 1.0) <= bar, "the receiver holds the plane's lobe of the area light");
+}
+
+void pair(World &w)
+{
+    if (!w.open(Vec3(0.9f, 0.45f, 1.7f), Vec3(0.0f, 0.2f, 0.0f))) return;
+    w.s->removeNode(w.floor);
+    const float sh[27] = {};
+    w.s->setAmbientSh(sh);
+    const float half = 0.6f, gap = 0.4f, thick = 0.1f;
+    const double rho = 0.9, E = 1.0;
+    const auto material = [&](float e) {
+        PbrParams p;
+        p.albedo = Colour(float(rho), float(rho), float(rho));
+        p.roughness = 1.0f;
+        p.specularColour = Colour(0.0f, 0.0f, 0.0f);
+        p.emissive = Colour(e, e, e);
+        return w.s->createPbrMaterial(p);
+    };
+    NodeId plane[2];
+    MeshData d = enginetest::unitCubeMesh();
+    d.cards = enginetest::boxCards(0.5f);
+    bool up = true;
+    for (int k = 0; k < 2; ++k) {
+        plane[k] = w.s->createNode();
+        up = up && plane[k] && w.s->attachMesh(plane[k], w.s->createMesh(d), material(k ? 0.0f : float(E)));
+        w.s->setNodeTransform(plane[k], Vec3(0.0f, k ? gap + 0.5f * thick : -0.5f * thick, 0.0f), Quat(), Vec3(2.0f * half, thick, 2.0f * half));
+    }
+    check(up && w.light(true), "the two planes are up, every mean at its cap");
+    // THE FIXED POINT: B on n x n points of each plane (three Gauss points in each of n / 3 strips a side), by iteration
+    const int n = 24;
+    const auto at = [&](int i) { return half * ((2.0 * (i / 3) + 1.0 + (i % 3 - 1) * std::sqrt(0.6)) / (n / 3) - 1.0); };
+    const auto weight = [&](int i) { return half * (i % 3 == 1 ? 8.0 : 5.0) / 9.0 / (n / 3); };
+    const auto gathered = [&](const std::vector<double> &B, double x, double z) {
+        double sum = 0.0;
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b < n; ++b) {
+                const double X = at(a) - x, Z = at(b) - z, r2 = X * X + double(gap) * gap + Z * Z;
+                sum += B[size_t(a * n + b)] * weight(a) * weight(b) / (r2 * r2);
+            }
+        return sum * double(gap) * gap / 3.14159265358979;
+    };
+    std::vector<double> B[2] = { std::vector<double>(size_t(n * n), E), std::vector<double>(size_t(n * n), 0.0) };
+    // (the pair's slowest bounce ratio: no more than rho times what a plane's centre sees of the other)
+    const double ratio = rho * gathered(std::vector<double>(size_t(n * n), 1.0), 0.0, 0.0);
+    for (int step = 0; step < 20; ++step)
+        for (int k = 1; k >= 0; --k)
+            for (int a = 0; a < n; ++a)
+                for (int b = 0; b < n; ++b) B[k][size_t(a * n + b)] = (k ? 0.0 : E) + rho * gathered(B[1 - k], at(a), at(b));
+    double left = 1.0;
+    const unsigned visits = cardrounds::roundsFor(ratio, 3e-3, left);
+    for (int doubled = 0; doubled < 2; ++doubled) {
+        if (doubled) w.s->setNodeMaterial(plane[0], material(2.0f * float(E)));
+        w.run(4);
+        const cardrounds::Rounds r = cardrounds::run(w.s, visits, 1500, [&] { w.run(1); });
+        bool all = r.made >= visits, holds = true;
+        double worst = 0.0;
+        for (int k = 0; k < 2; ++k) {
+            double sum[2] = {}, squares[2] = {}, truth[2] = {};
+            const int m = 40;
+            for (int i = 0; i < m; ++i)
+                for (int j = 0; j < m; ++j) {
+                    const double x = -0.5 + (i + 0.5) / m, z = -0.5 + (j + 0.5) / m;
+                    const int ring = std::max(std::fabs(x), std::fabs(z)) > 0.25 ? 1 : 0;
+                    CardSample c;
+                    if (!w.s->readCardAt(Vec3(float(x), k ? gap : 0.0f, float(z)), Vec3(0.0f, k ? -1.0f : 1.0f, 0.0f), c, plane[k]) || !c.ok || !c.lit) { all = false; continue; }
+                    sum[ring] += mean3(c.bounce);
+                    squares[ring] += double(c.bounceSe) * c.bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c.bounce), 6.1e-5), -10));
+                    truth[ring] += (doubled ? 2.0 : 1.0) * gathered(B[1 - k], x, z);
+                }
+            for (int ring = 0; ring < 2; ++ring) {
+                const double off = sum[ring] / truth[ring] - 1.0, bar = 3.0 * std::sqrt(squares[ring]) / truth[ring] + left + 1e-4;
+                std::printf("   E %d, the %s plane's %s: %+.3f %% off the fixed point (allowed %.3f %%)\n", doubled ? 2 : 1, k ? "upper" : "lower",
+                            ring ? "ring" : "middle", 100.0 * off, 100.0 * bar);
+                holds = holds && std::fabs(off) <= bar;
+                worst = std::max(worst, bar);
+            }
+        }
+        std::printf("   %u whole rounds of %u asked, %u cards, %d frames\n", r.made, visits, r.resident, r.frames);
+        // (the light that went round the pair is over a quarter of what either plane gathers: E K alone is under 0.74 of the upper's)
+        check(all && worst < 0.02, "control: every card was visited on every frame for the visits asked, every point is read, the bars under 2 %");
+        check(holds, doubled ? "(2) the emission doubled in play, the pair rests at twice its fixed point" : "(1) each plane gathers the pair's fixed point");
+    }
+}
 }   // namespace
 
 int main(int argc, char **argv)
@@ -553,6 +711,8 @@ int main(int argc, char **argv)
         else if (v == "buried") buried(w);
         else if (v == "image") image(w);
         else if (v == "back") back(w);
+        else if (v == "area") area(w);
+        else if (v == "pair") pair(w);
         else opened(w, v == "open_sun");
         w.close();
         session.end(v, failures == before);

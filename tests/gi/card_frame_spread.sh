@@ -9,29 +9,35 @@
 #       says so, never a pass.
 #   CONTROLS: each step owed at least three budgets of lamps' calls (the GPU's count); the monitor named the lamps' work in a step.
 # RED ONCE (the lead repo's spikes/photon-rewrite/red-once/gi.relight_frame_budget.spread.txt): the direct work's cap removed.
-# usage: card_frame_spread.sh <jahlab> <work dir>
+# THE PRINTS (`measure`: the controls judged, law (1) not). gi.relight_frame_budget.budget: the same steps, one after another, on the
+# desktop's view, 1920 x 1080: the largest frame of a step, the GPU's whole frame, against 1000 / 60 ms + e, e its still runs' range
+# (it gates when the old Photon has left the frame). gi.relight_frame_budget.stereo: the row's own steps in a stereo view: what the
+# cards cost a frame, at rest and in a step, for both eyes together (their work is one for the scene, not one an eye).
+# usage: card_frame_spread.sh <jahlab> <work dir> [budget | stereo]
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}
+LAB=${1:?jahlab}; WD=${2:?work dir}; CASE=${3:-spread}
+case "$CASE" in spread) VIEW=(--size 480x270) ;; budget) VIEW=(--size 1920x1080) ;; stereo) VIEW=(--size 480x270 --stereo) ;;
+    *) echo "FAIL: unknown case $CASE"; exit 64 ;; esac
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
-REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'
+REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'; AGAIN=$REST; [ "$CASE" = budget ] && AGAIN=''
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'"$REST"
   for k in 1 2 3; do printf 'monitor 60 still%d.txt\n' "$k"; done
   for k in 1 2 3; do
-    printf 'status s.json\nlamp area intensity %d\nmonitor 60 step%d.txt\nstatus s.json\n'"$REST" $((6 + 6 * (k % 2))) "$k"
+    printf 'status s.json\nlamp area intensity %d\nmonitor 60 step%d.txt\nstatus s.json\n'"$AGAIN" $((6 + 6 * (k % 2))) "$k"
   done
   echo quit
 } > "$WD/f.lab"
-"$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-area --script "$WD/f.lab" > "$WD/f.log" 2>&1
+"$LAB" --headless --no-stdin "${VIEW[@]}" --data-root "$WD/data" --env photon-area --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
 grep -E '^LAB UNTIL' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
-python3 -I - "$WD/data" <<'PY'
+python3 -I - "$WD/data" "$CASE" <<'PY'
 import json, re, sys
-d, S = sys.argv[1], 1.0
+d, case, S = sys.argv[1], sys.argv[2], 1.0
 fails = 0
 def check(ok, what):
     global fails
@@ -54,6 +60,14 @@ print("  the largest frame of card work, ms: still %s, step %s; the lamps' part 
 check(all(len(r) == 60 for r in still + step) and min(largest[0]) > 0.0 and all(max(f[1] for f in r) > 0.0 for r in step),
       "control: every frame was timed, the bounce at rest and the lamps' work in each step")
 check(min(owed) >= 3 * c[0]["traceBudget"] > 0, "control: a step owes three frames' budgets or more")
+if case != "spread":
+    whole = [[max(float(re.search(r" busy ([\d.]+)", l)[1]) for l in open("%s/%s%d.txt" % (d, n, k)) if l.startswith("F ")) for k in (1, 2, 3)]
+             for n in ("still", "step")]
+    mean = [sum(f[0] for run in runs for f in run) / 180.0 for runs in (still, step)]
+    if case == "budget": print("LAW budget.ms %.3f <= %.3f (printed)" % (max(whole[1]), 1000.0 / 60 + max(whole[0]) - min(whole[0])))
+    print("  the cards' work a frame, mean: %.3f ms at rest, %.3f in a step" % tuple(mean))
+    print("gi.relight_frame_budget.%s: %s" % (case, "FAILED (%d)" % fails if fails else "PASSED"))
+    sys.exit(1 if fails else 0)
 check(e <= S / 2, "the still runs agree within S / 2 (%.3f ms): else too noisy to judge" % e)
 print("LAW spread.ms %.3f <= %.3f" % (spread, S + e))
 check(spread <= S + e, "(1) no frame of a step costs more than the cards' milliseconds over a still one")

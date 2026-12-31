@@ -11,10 +11,19 @@
 # gather's cap.
 # RED, each once (the lead repo's spikes/photon-rewrite/red-once/): a quarter of the budget spent (law 1), the restart left out (2); the
 # gather's blend at 1/20 (both).
-# usage: card_follow_bound.sh <jahlab> <card_follow> <work dir>
+# THE PRINTS (`measure`: both laws are said and neither judged, the controls are): medium, low - the same step at that tier; area -
+# photon-area's area light doubled, at Epic: its direct work is 64 rays a texel, 16 times a bounce round's 4 calls, so it follows slowly.
+# usage: card_follow_bound.sh <jahlab> <card_follow> <work dir> [medium | low | area]
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
-R=0.2153
+CASE=${4:-}
+R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE='gather reflection store'; FRAMES=60; DIRECT=0.25
+case "$CASE" in
+  '') ;;
+  medium|low) TIER="tier $CASE\n"; ROUTE='gather field store' ;;
+  area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=16 ;;
+  *) echo "FAIL: unknown case $CASE"; exit 64 ;;
+esac
 N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
 [ -n "$N" ] || { echo "FAIL: no kCapFrames"; exit 1; }
 VISITS=$("$FOLLOW" settled $R) || { echo "FAIL: card_follow"; exit 1; }
@@ -22,23 +31,24 @@ VISITS=$("$FOLLOW" settled $R) || { echo "FAIL: card_follow"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
 settled() { printf 'until gi.cards.bounceVisitsLeast >= %d 3000\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot %s\nstatus s.json\n' "$VISITS" "$N" "$1"; }
 {
-  printf 'hdr\narm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
-  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  printf 'hdr\narm photon.module 1\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
+  echo "routes $ROUTE"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'
   settled before
-  printf 'lamp lamp intensity 16\n'
-  for k in $(seq 1 60); do printf 'frames 1\nshot s%d\n' "$k"; done
+  echo "$STEP"
+  for k in $(seq 1 "$FRAMES"); do printf 'frames 1\nshot s%d\n' "$k"; done
   settled held
   echo quit
 } > "$WD/f.lab"
-"$LAB" --headless --no-stdin --size 256x256 --data-root "$WD/data" --env photon-room --script "$WD/f.lab" > "$WD/f.log" 2>&1
+"$LAB" --headless --no-stdin --size 256x256 --data-root "$WD/data" --env "$ENV" --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
 grep -E '^LAB UNTIL' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
-python3 -I - "$WD/data" "$FOLLOW" "$N" "$R" <<'PY'
+python3 -I - "$WD/data" "$FOLLOW" "$N" "$R" "$FRAMES" "$DIRECT" "$CASE" <<'PY'
 import json, os, subprocess, sys
 import numpy as np
-d, follow, N, R = sys.argv[1:]
+d, follow, N, R, frames, direct, case = sys.argv[1:]
+frames = int(frames)
 def linear(name):
     with open(os.path.join(d, "shots", name + ".pfm"), "rb") as f:
         f.readline()
@@ -47,12 +57,12 @@ def linear(name):
         return np.frombuffer(f.read(), "<f4").astype(float)
 first, last = [json.loads(l)["gi"]["cards"] for l in open(os.path.join(d, "s.json"))]
 work, budget = last["bounceWork"], last["traceBudget"]
-shares = [float(v) for v in subprocess.run([follow, "shares", R, str(work // 4), str(work), str(budget), N, "4096"],
+shares = [float(v) for v in subprocess.run([follow, "shares", R, str(int(work * float(direct))), str(work), str(budget), N, "4096"],
                                            check=True, capture_output=True, text=True).stdout.split()]
 K = next(k for k, v in enumerate(shares, 1) if v >= 0.9)
 before = linear("before")
 step = linear("held") - before
-f = [(linear("s%d" % k) - before) @ step / (step @ step) for k in range(1, 61)]
+f = [(linear("s%d" % k) - before) @ step / (step @ step) for k in range(1, frames + 1)]
 at = next((k for k, v in enumerate(f, 1) if v >= 0.9), 0)
 fails = 0
 def check(ok, what):
@@ -60,13 +70,13 @@ def check(ok, what):
     print(("  ok: " if ok else "  FAIL: ") + what)
     fails += not ok
 print("  %d cards, %d calls a round of %d a frame; f on frames 1, 6, 11 ...: %s; the recursion's: %s" % (last["cardsResident"], work,
-      budget, " ".join("%.3f" % v for v in f[::5]), " ".join("%.3f" % v for v in shares[:60:5])))
+      budget, " ".join("%.3f" % v for v in f[::5]), " ".join("%.3f" % v for v in shares[:frames:5])))
 check(first["bounceRestarts"] < last["bounceRestarts"] and 1.8 < 1.0 + step.sum() / before.sum() < 2.2,
       "control: the lamp's step started the means again and doubled the light (%.3f)" % (1.0 + step.sum() / before.sum()))
 print("LAW follow.frames %d <= %d (K %d + 2); %.2f s at 60 Hz, %.2f s at 90 Hz" % (at, K + 2, K, at / 60.0, at / 90.0))
-check(0 < at <= K + 2, "(1) nine tenths of the step within the recursion's frames")
+if not case: check(0 < at <= K + 2, "(1) nine tenths of the step within the recursion's frames")
 print("LAW follow.lag %d <= 30" % at)
-check(0 < at <= 30, "(2) and within half a second at 60 Hz")
-print("gi.card_follow_bound: %s" % ("FAILED (%d)" % fails if fails else "PASSED"))
+if not case: check(0 < at <= 30, "(2) and within half a second at 60 Hz")
+print("gi.card_follow_bound%s: %s" % (case and "." + case, "FAILED (%d)" % fails if fails else "PASSED"))
 sys.exit(1 if fails else 0)
 PY

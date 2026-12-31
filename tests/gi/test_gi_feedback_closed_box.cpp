@@ -1,4 +1,4 @@
-// gi.feedback_closed_box.<part> and gi.feedback_facing_pair (BISTRO-REST-1, the owner's order 2026-11-02: "create a real
+// gi.feedback_closed_box.<part> (BISTRO-REST-1, the owner's order 2026-11-02: "create a real
 // test and test it with that first") - PHOTON'S FEEDBACK AGAINST CLOSED FORMS: THE FIXED POINT IS THE PHYSICS, A CHANGE
 // NEVER RISES, AND A REST IS A REST. The voxel store read directly (Scene::giVoxelLight: the half store), at the RAY TIER
 // (the voxel sides gathered by TLAS rays through the one hit read, jah_rq_hit.glsl), Epic. One part a row (the argument,
@@ -11,7 +11,7 @@
 // -0.055 .. +0.011 % of the Lambertian E / (1 - a'), whose limit gi.reference_lambert_limit holds). a' the material's
 // WHOLE lobe integral, Form B's rho ( 1 - Es-bar ) + Es-bar (irisgl/lab/ggx_albedo.h's CoupledLobe): 0.90190 - the operator's
 // spectral radius (a sealed room of one a': L* is its eigenvector).
-// THE PAIR (parts pair.*, gi.feedback_facing_pair.*): TWO CONCENTRIC SPHERES - the inner (radius 1 m, its faces outward)
+// THE PAIR (parts pair.*, run by hand: the row gi.feedback_facing_pair is two carded planes, test_gi_card_scene.cpp): TWO CONCENTRIC SPHERES - the inner (radius 1 m, its faces outward)
 // emitting E1 = 0.1 with albedo 0.9 (a1 = 0.90190), the outer (radius 3 m, its faces inward) not emitting, albedo 0.98
 // (a2 = 0.98038), nothing else; its lobe-true fixed point pair_feedback.ref (each sphere's M, uniform by the symmetry).
 // The pair's two-surface Jacobi matrix [[0, a1], [a2 F21, a2 (1 - F21)]] (F21 = (r1 / r2)^2) has eigenvalues
