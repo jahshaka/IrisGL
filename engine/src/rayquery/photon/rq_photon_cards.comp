@@ -90,7 +90,7 @@ void main()
 			{
 				float away;
 				sum += photonRay( origin, dir, share, photonSample( key + j, done ), away );
-				taken -= away == kPhotonNoSample ? 1u : 0u;
+				taken -= away <= kPhotonNoSample ? 1u : 0u;
 			}
 		}
 		// (NO SAMPLE is left out; a visit with nothing else is w -1: the fold keeps what the texel holds)

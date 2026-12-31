@@ -5,6 +5,10 @@
 // a miss, none from the back of a one-sided surface; a hit no card answers is shaded from its material.
 // The texel holds the radiance and the distance travelled (-1: no ray, the direction is under the surface; -2: NO SAMPLE, the
 // filter leaves the ray out).
+// A HIT THAT IS NO SAMPLE is answered for by the probe's other hits: it keeps its distance and no light, and theirs is raised by
+// their share, all over read. Whichever hits are refused, each direction's expectation is its own light: what the filter makes of
+// the map is what it makes of a whole one. (Left out of the map the direction is dark; a neighbour or the ray beside it in its
+// place is another point's light.) A probe with no hit read holds -2 there.
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_GOOGLE_include_directive : require
@@ -18,6 +22,8 @@ layout( std430, set = 0, binding = 2 ) readonly buffer Probes { PhotonProbe prob
 layout( rgba16f, set = 0, binding = 3 ) uniform writeonly image2D probeAtlas;
 #define JAH_CARD_DEMAND 1
 #include "photon/include/jah_photon_ray.glsl"
+
+shared uint gHit[64];	// 0: no hit, 1: one that is no sample, 2: one read
 
 void main()
 {
@@ -42,6 +48,21 @@ void main()
 									  photonSample( lane + 0x2545f491u, uint( pv.grid.z ) ), at );
 		answer = vec4( light, at );
 	}
+	const float reached = answer.w <= kPhotonNoSample ? kPhotonNoSample - answer.w : answer.w;
+	const uint hit = reached < 0.0 || reached >= photonSkyDistance() ? 0u : answer.w <= kPhotonNoSample ? 1u : 2u;
+	gHit[gl_LocalInvocationIndex] = hit;
+	memoryBarrierShared();
+	barrier();
+	uint all = 0u, read = 0u;
+	for( uint i = 0u; i < 64u; ++i )
+	{
+		all += min( gHit[i], 1u );
+		read += gHit[i] >> 1u;
+	}
+	if( answer.w <= kPhotonNoSample )
+		answer = hit == 1u && read > 0u ? vec4( 0.0, 0.0, 0.0, reached ) : vec4( 0.0, 0.0, 0.0, kPhotonNoSample );
+	else if( hit == 2u && read < all )
+		answer.xyz = min( answer.xyz * ( float( all ) / float( read ) ), vec3( kMaxStoreRadiance ) );
 	imageStore( probeAtlas, photonAtlasCorner( cell, eye ) + texel, jahRoundHalf( answer ) );
 	atomicAdd( count.calls, jahRqTraces );
 }

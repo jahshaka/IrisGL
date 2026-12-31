@@ -877,8 +877,8 @@ jah_gpu_row(gi.uncarded_calls CLASS engine FRAMES 76 COMMAND test_gi_uncarded_ca
 set_tests_properties(gi.uncarded_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.mover_sky - THE TWIN of gi.mover_bus_sky on the new Photon (photon.module): a mover with no card takes its share of the floor's
-# sky and gives it back (test_gi_photon_twins.cpp says the laws). The fixture's `refused` case is no row yet: its third law is red
-# (a direction every ray of which is refused is dark in the probes' filter).
+# sky and gives it back (test_gi_photon_twins.cpp says the laws).
+# gi.refused_hits - THE TWIN of gi.hit_list_demand: a ray whose hit cannot be read is no sample, on the cards and in the picture.
 add_executable(test_gi_photon_twins test_gi_photon_twins.cpp)
 set_target_properties(test_gi_photon_twins PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -895,6 +895,9 @@ add_dependencies(test_gi_photon_twins JahshakaEngineMedia)
 jah_gpu_row(gi.mover_sky CLASS engine FRAMES 1811 COMMAND test_gi_photon_twins bus
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.mover_sky PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+jah_gpu_row(gi.refused_hits CLASS engine FRAMES 2958 COMMAND test_gi_photon_twins refused
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.refused_hits PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.glass_pass (PHOTON-7 10-4, R6; L9) — A PANE IS SHADED BY THE LIGHT THAT REACHES IT, NEVER BY THE SURFACE BEHIND IT: a
 # pane before a lamp-lit niche in a black world, its four blending modes against the hole (test_gi_glass_pass.cpp says the

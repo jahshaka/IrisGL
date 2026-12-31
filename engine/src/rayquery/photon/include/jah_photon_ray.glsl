@@ -67,7 +67,7 @@ vec4 jahCardLobe( float v, float r )
 	return ab;
 }
 
-/// What `at` holds where the ray is NO SAMPLE: its hit named a map the bound set does not hold (jah_photon_material.glsl), or a
+/// What `at` holds, less the distance it reached, where the ray is NO SAMPLE: its hit named a map the bound set does not hold (jah_photon_material.glsl), or a
 /// traversal was cut short. The caller's mean leaves the ray out; it is no black light. (-1 is the caller's own: no ray.)
 const float kPhotonNoSample = -2.0;
 
@@ -82,7 +82,7 @@ bool refusedByArm( vec3 dir, vec2 u )
 	return float( photonHash( k ^ floatBitsToUint( u.y ) ) >> 8u ) / 16777216.0 < pv.material.w;
 }
 
-/// The radiance arriving along `dir`, `at` its distance or kPhotonNoSample. `share` the ray's share of the sphere: the cone its
+/// The radiance arriving along `dir`, `at` its distance, or kPhotonNoSample less it. `share` the ray's share of the sphere: the cone its
 /// hit's lobe is read at; `u` the hit's two uniforms. THE SKY IS READ AT THE RAY's OWN DIRECTION, no wider: the rays are spread
 /// over their share by their draws, and a wider read would bring the sky through a wall beside an opening. HELD AT WHAT A HALF
 /// FLOAT HOLDS and no lower: the answer feeds a mean, and a bound on a bright ray would be a bias of it.
@@ -166,7 +166,7 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 		if( !sampled )
 		{
 			atomicAdd( count.refused, 1u );
-			at = kPhotonNoSample;
+			at = kPhotonNoSample - ( leg == 0 ? reached : at );
 			return vec3( 0.0 );
 		}
 		light += carried * got;
