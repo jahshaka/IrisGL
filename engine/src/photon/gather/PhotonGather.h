@@ -31,7 +31,7 @@ public:
 
     /// One view's rays of its last frame the card has finished: `noCard` of `hits` met no valid card and gave no light.
     struct Rays {
-        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u;
+        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u, back = 0u;
     };
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
     /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most

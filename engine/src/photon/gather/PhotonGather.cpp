@@ -40,8 +40,8 @@ constexpr unsigned kCapFrames = 10u;
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kBindings = 37u;
-static_assert(kBindings == kHitSetBindings + 4u, "the hit set and the gather's four");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kBindings = 38u;
+static_assert(kBindings == kHitSetBindings + 5u, "the hit set and the gather's five");
 
 /// jah_photon_gather.glsl's PhotonView.
 struct ViewParams {
@@ -119,6 +119,7 @@ bool PhotonGather::makePipeline(std::string &err) {
     own(kProbes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     own(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     own(kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    own(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -278,6 +279,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.rays.hits += v.last.hits;
         s.rays.noCard += v.last.noCard;
         s.rays.sky += v.last.sky;
+        s.rays.back += v.last.back;
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);
@@ -324,7 +326,9 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     Ogre::HlmsComputeJob *integrate = hc->findComputeJobNoThrow("Jahshaka/PhotonIntegrate");
     if (!place || !filter || !integrate) return fail("a Jahshaka/Photon* job is missing");
     if (!hitSetInputsMade(mHost, "photon gather", in.hits)) return;
-    if (!in.normals || !in.depth) return;
+    const detail::GpuScene &gs = in.scene->gpuScene();
+    Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
+    if (!in.normals || !in.depth || !instances) return;
     if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return;
     View &v = mViews[key];
     const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
@@ -370,6 +374,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     }
     Params all{};
     hitSetParams(in.hits, geomSlots, all.hit, HitReader::View);
+    all.hit.hitList[2] = float(gs.slotCount());   // (the instance table is bound whether a hit list is or not)
     ViewParams &p = all.view;
     std::memcpy(p.eye[0][0], in.camPos, sizeof(in.camPos));
     std::memcpy(p.eye[1][0], in.camPos2, sizeof(in.camPos2));
@@ -422,9 +427,11 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     if (!hitWrite.write(mHost, v.sets[ring], kHitSlots, in.hits, geomSlots ? v.rowOfSlot[ring].buffer : VK_NULL_HANDLE, w,
                         err))
         return;
-    VkDescriptorBufferInfo bufs[3] = { { v.params[ring].buffer, 0u, VK_WHOLE_SIZE },
+    VkDescriptorBufferInfo bufs[4] = { { v.params[ring].buffer, 0u, VK_WHOLE_SIZE },
                                        { VK_NULL_HANDLE, 0u, v.probes->getTotalSizeBytes() },
-                                       { v.counts[ring].buffer, 0u, VK_WHOLE_SIZE } };
+                                       { v.counts[ring].buffer, 0u, VK_WHOLE_SIZE },
+                                       { VK_NULL_HANDLE, 0u, instances->getTotalSizeBytes() } };
+    detail::atomBufferOf(instances, bufs[3].buffer, bufs[3].offset);
     detail::atomBufferOf(v.probes, bufs[1].buffer, bufs[1].offset);
     const VkDescriptorImageInfo img = { VK_NULL_HANDLE, atlas, VK_IMAGE_LAYOUT_GENERAL };
     const auto put = [&](unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b,
@@ -440,6 +447,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     put(kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0], nullptr);
     put(kProbes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1], nullptr);
     put(kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2], nullptr);
+    put(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[3], nullptr);
     put(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
     vkUpdateDescriptorSets(mHost.gatherDevice(), kBindings, w, 0u, nullptr);
 
@@ -455,6 +463,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
         solver.resolveTransition(trans, v.probes, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         solver.resolveTransition(trans, v.atlas, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
         hitSetTransitions(solver, trans, in.hits);

@@ -10879,6 +10879,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         const PhotonGather::Status s = mPhotonGather->status(scene);
         out.photonHits = s.rays.hits;
         out.photonHitsNoCard = s.rays.noCard;
+        out.photonHitsBack = s.rays.back;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
         if (scene->photonModule().on()) out.ownSurfaceRestarts = s.restarts;

@@ -2,7 +2,7 @@
 // JAH_ESTIMATE( pixel.diffuse, photon_probes ) the new gather's rays
 // rq_photon_trace.comp - THE NEW GATHER's RAYS: one workgroup a probe, one ray a direction of its equal-area map, jittered
 // inside its texel. A ray returns the radiance that arrives along it: the hit card's (jah_photon_hit.glsl), the sky's on
-// a miss. A HIT WITH NO VALID CARD RETURNS NO LIGHT AND IS COUNTED; its re-shading is the far cache's piece.
+// a miss, none from the back of a one-sided surface. A HIT WITH NO VALID CARD RETURNS NO LIGHT AND IS COUNTED; its re-shading is the far cache's piece.
 // The texel holds the radiance and the distance travelled (-1: no ray, the direction is under the surface).
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require
@@ -45,8 +45,12 @@ layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahG
 #define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
 #include "jah_rq_geom.glsl"
 #include "jah_rq_alpha.glsl"
-/// The frame's rays: traced, that hit, that hit no valid card, that left to the sky.
-layout( std430, set = 0, binding = 36 ) buffer Count { uint traced; uint hits; uint noCard; uint sky; } count;
+/// The frame's rays: traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back.
+layout( std430, set = 0, binding = 36 ) buffer Count { uint traced; uint hits; uint noCard; uint sky; uint back; } count;
+/// The GPU scene's instances, ten lanes a slot (its flags: a two-sided surface has no back).
+layout( std430, set = 0, binding = 37 ) readonly buffer JahHitInstances { uvec4 jahHitInstances[]; };
+#define JAH_HIT_INSTANCE( s, k ) jahHitInstances[( s ) * 10u + ( k )]
+#include "jah_rq_hit_flags.glsl"
 
 vec4 jahCardLobe( float v, float r )
 {
@@ -89,16 +93,24 @@ void main()
 		{
 			at = min( jahRqT( rq, true ), 0.999 * photonSkyDistance() );
 			const uint slot = uint( jahRqCustomIndex( rq, true ) );
-			vec3 facing;
-			jahHitGeometricNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
-								   jahRqObjectToWorld( rq, true ), dir, facing );
-			// (the half angle of the cap that holds one ray's share of the sphere, 1 / 64: 0.2507, a roughness of 0.4413)
-			const float cone = acos( 1.0 - 2.0 / float( kProbeSide * kProbeSide ) );
-			bool ok;
-			light = photonCardRadiance( slot, origin + dir * at, facing, -dir, cone, ok );
+			vec3 wound;
+			if( !jahHitWoundNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
+									jahRqObjectToWorld( rq, true ), wound ) )
+				wound = -dir;
 			atomicAdd( count.hits, 1u );
-			if( !ok )
-				atomicAdd( count.noCard, 1u );
+			if( photonIsBack( wound, dir, ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) != 0u ) )
+				atomicAdd( count.back, 1u );
+			else
+			{
+				// (one ray's share of the sphere, 1 / 64: a half angle of 0.2507, a roughness of 0.4413)
+				const float cone = photonRayCone( 1.0 / float( kProbeSide * kProbeSide ) );
+				const uint lane = index * 64u + uint( texel.y * kProbeSide + texel.x );
+				bool ok;
+				light = photonCardRadiance( slot, origin + dir * at, dot( wound, dir ) > 0.0 ? -wound : wound, -dir, cone,
+											photonSample( lane + 0x2545f491u, uint( pv.grid.z ) ), ok );
+				if( !ok )
+					atomicAdd( count.noCard, 1u );
+			}
 		}
 		else
 		{

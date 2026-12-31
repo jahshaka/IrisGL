@@ -801,6 +801,7 @@ std::string Session::statusJson()
       << ",\"adaptiveRequested\":" << gi.gather.adaptiveRequested
       << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe
       << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
+      << ",\"photonHitsBack\":" << gi.gather.photonHitsBack
       << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts;
     {
         // ...and THE FAST UPDATE's instrument (PHOTON-7 stage 8B, B5): the most probes of the retained frames' records (the

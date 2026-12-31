@@ -8,6 +8,10 @@
 // the width the lamp's own size would give it at that angle, kJahSphereLobeK x cone; more rays make a smaller cone and a
 // lower floor, so the picture still converges to the true lobe. The view of the card's diffuse light keeps the true one.
 //
+// AN AREA LIGHT's LOBE is one point drawn uniformly on its rectangle (photonAreaLobe): unbiased, no ray. Its visibility is
+// the card's stored byte, ONE for all a card's area lights and weighted for diffuse light: exact where the light is wholly
+// seen or wholly hidden from the texel.
+//
 // ITS OWN VALIDITY: a card answers when it was captured and its direct light relit under the module (kPhotonCardDirect),
 // never by the old bit, which asks for a marched bounce the new cards do not hold.
 //
@@ -17,7 +21,59 @@
 
 const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radiance is the direct half alone
 
-vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, out bool ok )
+/// The half angle of the cap that holds the share `share` of the sphere: the cone one ray of 1 / share stands for.
+float photonRayCone( float share ) { return acos( 1.0 - 2.0 * share ); }
+
+/// THE BACK FACE LAW: a ray that meets the back of a one-sided surface is inside a solid and carries no light. `wound` the
+/// hit triangle's wound normal, `twoSided` its instance's (jahHitFlags).
+bool photonIsBack( vec3 wound, vec3 dir, bool twoSided ) { return !twoSided && dot( wound, dir ) > 0.0; }
+
+/// The area lights' lobe toward V: Le x lobe x cos x cos' x area / d^2 at the light's one drawn point, Le = v1 / pi the
+/// rectangle's radiance (v1 its irradiance scale, jah_rq_hit_direct.glsl), in its range window. `u` the hit's two
+/// uniforms, turned by a fixed step for each light.
+vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vis, vec2 u )
+{
+	const uvec2 a = JAH_HIT_TABLE;
+	if( ( a.x | a.y ) == 0u || !( vis > 0.0 ) )
+		return vec3( 0.0 );
+	JahHitTableRef T = JahHitTableRef( a );
+	const uint base = T.u[2];
+	// (the count by the table's own section and its buffer's capacity, as jahHitLightCount's)
+	const float held = JAH_HIT_PARAMS.worldMax.w;
+	const uint most = min( T.u[3] > base ? ( T.u[3] - base ) / kJahHitLightWords : 0u,
+						   finite1( held ) ? uint( clamp( held, 0.0, 16777216.0 ) ) : 0u );
+	const uint count = min( T.u[0], most );
+	vec3 sum = vec3( 0.0 );
+	for( uint i = 0u; i < count; ++i )
+	{
+		const uint o = base + i * kJahHitLightWords;
+		if( int( uintBitsToFloat( T.u[o + 3u] ) + 0.5 ) != 5 )
+			continue;
+		const vec3 centre = uintBitsToFloat( uvec3( T.u[o], T.u[o + 1u], T.u[o + 2u] ) );
+		const vec4 v1 = uintBitsToFloat( uvec4( T.u[o + 4u], T.u[o + 5u], T.u[o + 6u], T.u[o + 7u] ) );
+		const vec3 faces = uintBitsToFloat( uvec3( T.u[o + 8u], T.u[o + 9u], T.u[o + 10u] ) );
+		const bool twoSided = uintBitsToFloat( T.u[o + 15u] ) > 0.5;
+		const vec3 c0 = uintBitsToFloat( uvec3( T.u[o + 16u], T.u[o + 17u], T.u[o + 18u] ) );
+		const vec3 eu = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) ) - c0;
+		const vec3 ev = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) ) - c0;
+		const vec2 at = fract( u + float( i ) * vec2( 0.7548776662, 0.5698402910 ) );
+		const vec3 d = c0 + eu * at.x + ev * at.y - P;
+		const float d2 = dot( d, d );
+		if( !( d2 > 1e-12 ) )
+			continue;
+		const vec3 L = d / sqrt( d2 );
+		const float mu = dot( N, L );
+		const float leaves = twoSided ? abs( dot( L, faces ) ) : -dot( L, faces );
+		if( !( mu > 0.0 ) || !( leaves > 0.0 ) )
+			continue;
+		const float window = v1.w > 0.0 ? jahLightWindow( length( centre - P ), v1.w ) : 1.0;
+		sum += v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 ) *
+			   jahSpecularLobe( N, L, V, r, F0, w );
+	}
+	return sum * vis;
+}
+
+vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, vec2 u, out bool ok )
 {
 	const JahCardPick pick = jahCardPick( slot, hitPos, facing );
 	jahCardDemand( slot, pick, facing );
@@ -37,8 +93,13 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, flo
 	const vec3 V = normalize( toViewer );
 	vec3 lobe = vec3( 0.0 );
 	if( spec.w > 0.0 )
-		lobe = jahCardLightsLobe( hitPos, N, V, max( r, sqrt( kJahSphereLobeK * cone ) ), spec.www * 0.04 + spec.xyz * 0.96, spec.w,
-								  JAH_CARD_SUN_VIS( pick.texel ), JAH_CARD_LAMP_BITS( pick.texel ), pick.card );
+	{
+		const float floored = max( r, sqrt( kJahSphereLobeK * cone ) );
+		const vec3 F0 = spec.www * 0.04 + spec.xyz * 0.96;
+		const uvec4 lampBits = JAH_CARD_LAMP_BITS( pick.texel );
+		lobe = jahCardLightsLobe( hitPos, N, V, floored, F0, spec.w, JAH_CARD_SUN_VIS( pick.texel ), lampBits, pick.card ) +
+			   photonAreaLobe( hitPos, N, V, floored, F0, spec.w, jahSunVisRest( lampBits ), u );
+	}
 	vec3 cut;
 	const vec3 viewed = jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), JAH_CARD_INDIRECT( pick.texel ),
 										 JAH_CARD_FLAT( pick.texel ), albedo.xyz, spec, alpha,
