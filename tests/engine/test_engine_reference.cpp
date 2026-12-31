@@ -1112,16 +1112,18 @@ int main(int argc, char **argv)
         PbrParams p = lambert(0.0f, own), f = lambert(0.0f, 1.0f);
         p.alphaMode = PbrAlphaMode::Blend;
         p.alpha = a;
-        const NodeId pane = slab(scene, p, Vec3{0.0f, 0.5f, 0.0f}, Vec3{6.0f, 0.1f, 6.0f});
+        // (one two-sided sheet: both rays cross the SAME triangle, so their draws are told apart by the ray alone)
+        const NodeId pane = quadAt(scene, scene->createPbrMaterial(p), 0.5f);
+        CHECK(pane != 0, "blend: the pane (%s)", e->lastError().c_str());
+        scene->setNodeFaceCull(pane, FaceCull::TwoSided);
         const NodeId floor = slab(scene, f, Vec3{0.0f, -0.5f, 0.0f}, Vec3{20.0f, 1.0f, 20.0f});
         const ReferenceCamera cam = pinhole(V3{0.0, 2.0, 0.0}, V3{0.0, -1.0, 0.0}, V3{0.0, 0.0, -1.0}, 60.0);
         for (int lit = 0; lit < 2; ++lit) {
             if (lit) {
                 p.emissive = f.emissive = Colour(0.0f, 0.0f, 0.0f);
                 f.albedo = lambert(rho, 0.0f).albedo;
-                const MeshId cube = scene->createMesh(enginetest::unitCubeMesh());
-                CHECK(scene->attachMesh(pane, cube, scene->createPbrMaterial(p)) &&
-                      scene->attachMesh(floor, cube, scene->createPbrMaterial(f)) && sunToward(scene, V3{0.0, 1.0, 0.0}, I) != 0,
+                CHECK(scene->attachMesh(pane, scene->createMesh(quadMesh(kQuadHalf)), scene->createPbrMaterial(p)) &&
+                      scene->attachMesh(floor, scene->createMesh(enginetest::unitCubeMesh()), scene->createPbrMaterial(f)) && sunToward(scene, V3{0.0, 1.0, 0.0}, I) != 0,
                       "blend: the lit arm (%s)", e->lastError().c_str());
             }
             enginetest::frames(e, 2);
