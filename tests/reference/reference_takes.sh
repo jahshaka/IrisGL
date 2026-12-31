@@ -41,6 +41,7 @@ take() {   # <take> <env> <batches> <bounces> <gating terms>
 take photon-room photon-room 32 0 "whole indirect_d indirect_s"
 take photon-room.bounce1.eyes photon-room 32 1 "indirect_d"
 take photon-room.edges.bounce1.eyes photon-room 32 1 "indirect_d"
+take photon-room.floor.bounce1.eyes photon-room 32 1 "indirect_d"
 take flat-mirror flat-mirror 1024 0 "indirect_s"
 echo "reference_takes: $([ $rc -eq 0 ] && echo PASSED || echo 'FAILED (1)')"
 exit $rc

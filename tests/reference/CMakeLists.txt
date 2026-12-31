@@ -56,13 +56,15 @@ endforeach()
 # photon-room.indirect_d1_corner: the edge view again, judged on 8 px either side of the corner line alone (the walls' rows
 # above the floor): a pixel beside an edge must read its own surface, and over the whole picture so narrow a line is lost.
 # The same laws and the same bars, taken of that region.
+# photon-room.indirect_d1_floor: the same fault at the floor line, seen at 16 degrees (a floor pixel there spans 8 cm of floor):
+# a camera square to one wall, so the line is one picture row, judged on the 8 rows either side of it.
 # photon-room.indirect_d1 and .indirect_d1_edges: the same picture IN BOTH EYES of a stereo view (each eye against its own
 # camera's reference, the lines .left / .right), at the stop and at a corner with its floor lines
 # (reference_views.sh), against the ONE-BOUNCE take (bounces 1): the rebuilt Photon's judge while its
-# cards hold no bounce, so these three alone run with the arm photon.module at 1 (old Photon, which holds every bounce, reads
-# 1 / 0.776 = +29 % against it). They print the share of the rays' hits with no valid card (0 expected).
+# cards hold no bounce, so the indirect_d1 rows alone run with the arm photon.module at 1 (old Photon, which holds every bounce, reads
+# 1 / 0.776 = +29 % against it). They print the rays' hits with no valid card, and one such hit is red.
 # photon-room.indirect_d1_edges GATES: its laws judge the interpolation at an edge, and the arm gather.interpUnweighted
-# (every plane and normal weight off) turns it red. The arm does not move the bare wall and the band is over its bar: both print.
+# (every plane and normal weight off) turns it red. The arm does not move the bare wall and the two bands are over their bar: they print.
 if(TARGET jahlab)
   # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
   # the gather's history 10 apart)
@@ -71,16 +73,20 @@ if(TARGET jahlab)
   set(_frames_photon-room.indirect_d1 196)   # (6 to take the arm, a rest of 88, 102)
   set(_frames_photon-room.indirect_d1_edges 196)
   set(_frames_photon-room.indirect_d1_corner 196)
+  set(_frames_photon-room.indirect_d1_floor 196)
   foreach(_env photon-room flat-mirror)
     set(_terms whole indirect_d indirect_s)
     if(_env STREQUAL photon-room)
-      list(APPEND _terms indirect_d1 indirect_d1_edges indirect_d1_corner)
+      list(APPEND _terms indirect_d1 indirect_d1_edges indirect_d1_corner indirect_d1_floor)
     endif()
     foreach(_term ${_terms})
       set(_take ${_env})
       set(_region)
       if(_term STREQUAL indirect_d1)
         set(_take ${_env}.bounce1.eyes)
+      elseif(_term STREQUAL indirect_d1_floor)
+        set(_take ${_env}.floor.bounce1.eyes)
+        set(_region region 8,210,248,226)
       elseif(_term MATCHES "indirect_d1_(edges|corner)")
         set(_take ${_env}.edges.bounce1.eyes)
         if(_term STREQUAL indirect_d1_corner)
