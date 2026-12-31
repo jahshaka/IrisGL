@@ -1461,6 +1461,16 @@ set_tests_properties(engine.card_priority PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.card_priority)
 jah_builds(test_card_priority ROWS engine.card_priority)
 
+# engine.far_lattice - THE FAR CACHE's LATTICE (the laws in test_far_lattice.cpp): engine/src/photon/far/FarLattice.h COMPILED
+# into the row: a cell the world point's, the index, the offset off whole metres, the levels' blend, the charge, the order.
+add_executable(test_far_lattice test_far_lattice.cpp)
+set_target_properties(test_far_lattice PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_far_lattice PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_test(NAME engine.far_lattice COMMAND test_far_lattice)
+set_tests_properties(engine.far_lattice PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.far_lattice)
+jah_builds(test_far_lattice ROWS engine.far_lattice)
+
 # engine.probe_interp_law - THE NEW GATHER's INTERPOLATION (the laws in test_probe_interp_law.cpp): the shaders' header
 # jah_photon_interp.glsl COMPILED into the row: a plane's linear field read exactly, no depth or normal edge crossed.
 add_executable(test_probe_interp_law test_probe_interp_law.cpp)

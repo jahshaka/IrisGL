@@ -122,6 +122,7 @@ int main()
     if (!view) { std::printf("FAIL: the view: %s\n", e->lastError().c_str()); ++failures; return finish(); }
     Scene *scene = e->createScene("hit-table");
     view->setScene(scene);
+    enginetest::declareRoutes(view, scene, enginetest::Routes(), "gi.hit_reads_table's view");
 
     std::vector<unsigned char> px(size_t(kSide) * kSide * 4u, 255u);
     for (int j = 0; j < kSide; ++j)
