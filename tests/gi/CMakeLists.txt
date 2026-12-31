@@ -1379,6 +1379,12 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/card_follow_bound
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.card_follow_bound PROPERTIES TIMEOUT 60 LABELS "engine")
+    # gi.bounce_not_starved - A LAMP-LIT MOVER DOES NOT STOP THE CARDS' BOUNCE (bounce_not_starved.sh says the laws). One session.
+    jah_gpu_row(gi.bounce_not_starved CLASS engine FRAMES 1200
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bounce_not_starved.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/bounce_not_starved
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.bounce_not_starved PROPERTIES TIMEOUT 60 LABELS "engine")
     jah_gpu_row(gi.fast_update CLASS engine FRAMES 560
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fast_update.sh $<TARGET_FILE:jahlab> $<TARGET_FILE:card_follow>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update

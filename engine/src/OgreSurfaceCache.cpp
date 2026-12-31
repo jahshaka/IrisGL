@@ -2212,6 +2212,43 @@ void SurfaceCache::staleSet(const CardSceneView &view) {
                                 std::fabs(c.u.z) * c.halfU + std::fabs(c.v.z) * c.halfV + std::fabs(c.d.z) * hd);
         return Ogre::Aabb(c.centre, ext);
     };
+    // THE LAMPS' SHADOWS OF THE MOVERS (the new Photon; cards::mayShadow): each lamp a casting mover stands in, its source's
+    // box (a point, an area light's rectangle) and the movers it reaches.
+    struct LampShadow { const Ogre::Light *lamp = nullptr; Ogre::Aabb source; std::vector<const Ogre::Aabb *> casters; };
+    std::vector<LampShadow> shadows;
+    if (!view.casters.empty() && !view.allDirect)
+        for (Ogre::Light *l : sceneLightListOf(mSceneMgr).byRank(mSceneMgr)) {
+            if (l->getType() == Ogre::Light::LT_DIRECTIONAL || !l->getParentNode()) continue;
+            LampShadow s{ l, Ogre::Aabb(l->getParentNode()->_getDerivedPosition(), Ogre::Vector3::ZERO), {} };
+            for (const Ogre::Aabb &b : view.casters) {
+                SceneLightList::Consumer c;
+                c.boxMin = b.getMinimum();
+                c.boxMax = b.getMaximum();
+                if (SceneLightList::reaches(l, c)) s.casters.push_back(&b);
+            }
+            if (s.casters.empty()) continue;
+            if (l->getType() == Ogre::Light::LT_AREA_LTC) {
+                Ogre::Vector3 corner[4];
+                detail::lightextras::areaLightCorners(l, corner);
+                for (const Ogre::Vector3 &k : corner) s.source.merge(k);
+            }
+            shadows.push_back(std::move(s));
+        }
+    const auto shadowed = [&](const CardRec &c, Ogre::Aabb box) {
+        box.mHalfSize += Ogre::Vector3(sunLiftOf(c));   // (a texel's ray starts lifted)
+        SceneLightList::Consumer at;
+        at.boxMin = box.getMinimum();
+        at.boxMax = box.getMaximum();
+        for (const LampShadow &s : shadows) {
+            if (!SceneLightList::reaches(s.lamp, at)) continue;
+            const Ogre::Vector3 lo = s.source.getMinimum(), hi = s.source.getMaximum();
+            for (const Ogre::Aabb *b : s.casters) {
+                const Ogre::Vector3 bLo = b->getMinimum(), bHi = b->getMaximum();
+                if (cards::mayShadow(lo.ptr(), hi.ptr(), bLo.ptr(), bHi.ptr(), at.boxMin.ptr(), at.boxMax.ptr())) return true;
+            }
+        }
+        return false;
+    };
     bool direct = view.allDirect, indirect = view.allIndirect;
     unsigned long long regionRoot = 0ull;   // (R3 (c): a region's or an overflow's work is its own root's)
     for (CardRec &c : mCards) {
@@ -2219,11 +2256,12 @@ void SurfaceCache::staleSet(const CardSceneView &view) {
         if (!d || !n || !again) {
             const Ogre::Aabb box = boxOf(c);
             for (size_t k = 0; !d && k < view.directBoxes.size(); ++k) d = box.intersects(view.directBoxes[k]);
+            d = d || (!shadows.empty() && shadowed(c, box));
             for (size_t k = 0; !n && k < view.indirectBoxes.size(); ++k) n = box.intersects(view.indirectBoxes[k]);
             for (size_t k = 0; !again && k < view.restartBoxes.size(); ++k) again = box.intersects(view.restartBoxes[k]);
         }
-        // THE RESTART (the new Photon): a scene change met the card, so its bounce's mean starts again at the next visit, which
-        // waits for the direct light; until then the readers keep the old value. The samples start again with it: a card
+        // THE RESTART (the new Photon): a scene change met the card, so its bounce's mean starts again at the next visit; until
+        // then the readers keep the old value. The samples start again with it: a card
         // restarted on every frame of a motion draws the same rays each time, and what it holds moves with the scene alone.
         if ((d || again) && c.bounceVisits) { c.bounceVisits = 0u; mBounceAtCap = 0u; ++mBounceRestarts; }
         if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
@@ -2285,7 +2323,7 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
     if (charged && !owed) return true;
     const unsigned long long texels = (unsigned long long)c.size * c.size;
     const unsigned long long calls = charged ? texels * ((owed & 1u) + (owed >> 1u & 1u) + (owed & 4u ? cards::kOpenCalls : 0u)) : directCallsOf(c, sunRays);
-    if (!force && mCharge && mCharge + calls > mTraceBudget) return false;
+    if (!force && mCharge && mCharge + calls > mDirectBudget) return false;
     c.chargedRays = (unsigned char)(charged ? c.chargedRays | sunRays : sunRays);
     c.chargedAt = mFrame;
     noteCharge(calls);
@@ -2293,8 +2331,11 @@ bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
 }
 
 // THE FRAME's DIRECT WORK: the captures owed (a capture carries its first relight: it is admitted when that fits; one
-// workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale.
+// workspace update holds kCaptureBatch of them) and the captured cards whose direct light is stale; the visits' floor is
+// kept out of it while a card is owed one.
 void SurfaceCache::scheduleDirect() {
+    mDirectBudget = cards::directBudget(mTraceBudget, !mBounceOff && std::any_of(mCards.begin(), mCards.end(),
+                                                          [this](const CardRec &c) { return visitOwed(c); }));
     const auto ask = [this](unsigned i) {
         const CardRec &c = mCards[i];
         cards::Card k;
@@ -2990,7 +3031,7 @@ void SurfaceCache::relightCards() {
 
 // THE NEW PHOTON's BOUNCE: the frame's visits in the one order (photon/cards/CardSchedule.h), after the relight, so a visit
 // reads this frame's direct light; its rays read the layers before its fold writes them. A visit is no change of the scene:
-// no region is listed for it.
+// no region is listed for it. A card whose own direct light waits is visited too: a visit reads the light of others.
 void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
     if (mBounceOff) {
@@ -3005,9 +3046,7 @@ void SurfaceCache::bounceCards() {
     unsigned long long round = 0ull;
     for (unsigned i = 0; i < mCards.size(); ++i) {
         const CardRec &c = mCards[i];
-        if (!c.size) continue;
-        if (c.queued || c.relight || !c.lastUpdated) return;   // direct work was left: no visit before it is served
-        if (!c.directValid) continue;
+        if (!visitOwed(c)) continue;
         cards::Card k;
         k.index = i;
         k.texels = c.size * c.size;
@@ -3018,7 +3057,7 @@ void SurfaceCache::bounceCards() {
     }
     mBounceWork = round;
     mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
-    cards::Frame f = cards::schedule(std::move(due), mTraceBudget, mAreaStrata, mCharge);
+    cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget, mCharge), mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
     if (f.served.empty()) return;
     if (!mBounceMoments) {
@@ -3063,6 +3102,18 @@ void SurfaceCache::bounceCards() {
         noteCharge(cards::bounceCharge(k.texels));
         ++mBounceVisits;
     }
+}
+
+// The most frames since the last visit (or its arrival) of a card owed one that a view's rays read within the demand window.
+unsigned SurfaceCache::mostBounceWait() const {
+    unsigned long long most = 0ull;
+    for (const CardRec &c : mCards) {
+        if (!visitOwed(c)) continue;
+        bool read = false;
+        for (unsigned r = 0; r < kDemandReaders; ++r) read = read || (c.readBy[r] && c.readBy[r] + mDemandWindow >= mDemandNewest[r]);
+        if (read) most = std::max(most, mFrame - std::max(c.lastBounce, c.since));
+    }
+    return unsigned(std::min<unsigned long long>(most, ~0u));
 }
 
 // The fewest visits a resident card's mean has taken since it last started (0 with no card).
@@ -4979,6 +5030,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.bounceVisitsLeast = leastBounceVisits();
     out.bounceFramesAtCap = mBounceAtCap;
     out.bounceWork = mBounceWork;
+    out.bounceWaitMost = mostBounceWait();
     out.traceBudget = mDirectOnly ? mTraceBudget : 0u;
     out.traceCharge = mCharge;
     out.traceChargeMax = mChargeMax;

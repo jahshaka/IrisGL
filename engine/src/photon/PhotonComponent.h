@@ -1689,13 +1689,18 @@ private:
         /// 4-aligned in its cascade's (a coarse cascade's are metres wide), and the occlusion reach grows with the box,
         /// so the bricks are activated from the boxes that CHANGED (mRegionActivations)
         bool listedOnly = false;
+        /// ...the same, by the store alone (a merge with any other box clears it): no change of the scene, the new cards skip it
+        bool store = false;
     };
+    std::vector<char> mRegionsClosedStore;   ///< RegionEntry::store of each closed region
     /// THE FRAME'S REGION-REBUILD ACTIVATIONS (stage 8A): each changed box once (a mover's swept box, an edit's box) as
     /// it was told, cut to the cascade that re-voxelised it - what runFeedback grows by the occlusion reach (an Edit's;
     /// a Material's activates its box alone).
     struct RegionActivation { Ogre::Aabb box; GiRegionKind kind = GiRegionKind::Edit; };
     std::vector<RegionActivation> mRegionActivations;
     std::vector<RegionEntry> mRegionsOpen;
+    /// The frame's casting movers' swept boxes, and the last closed frame's: the new cards test each lamp's shadow of them.
+    std::vector<Ogre::Aabb> mCastersOpen, mCastersClosed;
     uint32_t mRegionOverflowOpen = 0u;
     uint32_t mRegionMergesOpen = 0u;
     /// The lamps whose shadow sphere this frame's list already holds (a SET: listMover asks it once per lamp per mover,

@@ -5,7 +5,11 @@
 //   unit    - every distance past the floor scaled by one factor, every age by another: the same order.
 //   charge  - texels x (lamps + strata^2 x area lights) (64 / 36 / 16 rays at 8 / 6 / 4 strata); a visit texels x 2 x 2.
 //   budget  - every frame's charge is at most T, or one card's; nothing is banked: the frame after an idle one gets no more.
-//   waits   - no bounce in a frame that leaves direct work waiting; one that serves it all gives the visits what is left.
+//   waits   - the direct work is served before a visit; a frame that serves it all gives the visits what is left.
+//   floor   - 1 / 8 of T is kept for the visits while one is owed: beside direct work without end, 24 cards of T / 24 a visit are all
+//             visited in 8 frames; and a direct card over T leaves the floor whole.
+//   shadow  - mayShadow is the segments' own answer: against 27 x 27 segments source to card through 4000 random triples of boxes,
+//             every caster met is told, and one told is met once the caster grows by the segments' spacing.
 //   spent   - what the frame has charged already counts against T, and then no card passes over it.
 //   served  - no card starves. While card i waits past R x F frames (R the largest distance over the smallest, F the frames the
 //             whole set's work needs at T less its largest card), a card j served before it has age_j >= age_i d_j / d_i >= F, so
@@ -87,9 +91,65 @@ int main() {
 
     // waits
     const Frame left = schedule({ card(1, Work::Bounce, 99, 1), card(2, Work::Direct, 2, 50, 600), card(3, Work::Direct, 1, 50, 600) }, T, 8);
-    CHECK(left.served.size() == 1u && left.served[0].index == 2u, "waits: no bounce visit in a frame that leaves direct work");
+    CHECK(left.served.size() == 1u && left.served[0].index == 2u, "waits: no visit is served before direct work");
     const Frame lit = schedule({ card(1, Work::Bounce, 99, 1), card(2, Work::Direct, 1, 50) }, T, 8);
     CHECK(lit.served.size() == 2u && lit.served[0].index == 2u && lit.charge == 500u, "waits: the direct work served whole, a visit follows");
+
+    // floor
+    std::vector<Card> starved;
+    for (uint32_t i = 0; i < 24u; ++i) starved.push_back(card(i, Work::Bounce, 0, 1.0f, 100u));
+    const uint64_t wide = 24u * bounceCharge(100u);   // T: 9600, its floor 1200, three visits of 400
+    bool bounded = true;
+    for (unsigned frame = 0; frame < 8u; ++frame) {
+        std::vector<Card> lamps;
+        for (uint32_t i = 0; i < 40u; ++i) lamps.push_back(card(100u + i, Work::Direct, 1, 1.0f, 350u));
+        const uint64_t spent = schedule(lamps, directBudget(wide, true), 8).charge;
+        for (Card &c : starved) ++c.age;
+        const Frame f = schedule(starved, visitBudget(wide, spent), 8, spent);
+        bounded = bounded && spent == 8400u && spent + f.charge <= wide;
+        for (const Card &c : f.served) starved[c.index].age = 0u;
+    }
+    CHECK(bounded && std::all_of(starved.begin(), starved.end(), [](const Card &c) { return c.age < 8u; }),
+          "floor: beside endless direct work every card is visited within 8 frames, every frame in budget");
+    CHECK(directBudget(wide, false) == wide && visitBudget(wide, 5u * wide) == 5u * wide + wide / 8u,
+          "floor: none kept with no visit owed; whole beside a direct card over the budget");
+
+    // shadow
+    unsigned seed = 1u, met = 0u, missed = 0u, loose = 0u;
+    const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return float(seed >> 8u) / 16777216.0f; };
+    for (unsigned n = 0; n < 4000u; ++n) {
+        float b[3][2][3];   // source, caster, card: its min and max
+        float widest = 0.0f;
+        for (unsigned i = 0; i < 3u; ++i)
+            for (unsigned k = 0; k < 3u; ++k) {
+                b[i][0][k] = 8.0f * next();
+                b[i][1][k] = b[i][0][k] + (i == 0u && n % 2u ? 0.0f : 2.0f * next());
+                if (i != 1u) widest = std::max(widest, b[i][1][k] - b[i][0][k]);
+            }
+        const auto segments = [&](float grow) {
+            for (unsigned p = 0; p < 27u * 27u; ++p) {
+                double from = 0.0, to = 1.0;
+                for (unsigned k = 0, q = p; k < 3u; ++k) {   // the segment's slab test
+                    const double s = b[0][0][k] + 0.5 * (q % 3u) * (b[0][1][k] - b[0][0][k]);
+                    q /= 3u;
+                    const double e = b[2][0][k] + 0.5 * (q % 3u) * (b[2][1][k] - b[2][0][k]);
+                    q /= 3u;
+                    const double lo = b[1][0][k] - grow - s, hi = b[1][1][k] + grow - s, d = e - s;
+                    if (d == 0.0) { if (lo > 0.0 || hi < 0.0) to = -1.0; continue; }
+                    from = std::max(from, std::min(lo / d, hi / d));
+                    to = std::min(to, std::max(lo / d, hi / d));
+                }
+                if (from <= to) return true;
+            }
+            return false;
+        };
+        const bool told = mayShadow(b[0][0], b[0][1], b[1][0], b[1][1], b[2][0], b[2][1]);
+        const bool hit = segments(0.0f);
+        met += hit;
+        missed += hit && !told;
+        loose += told && !segments(0.25f * widest + 1e-4f);
+    }
+    CHECK(met > 200u && !missed && !loose, "shadow: %u of 4000 casters met, %u of them not told, %u told that no segment nears", met, missed, loose);
 
     // spent
     CHECK(schedule({ card(1, Work::Bounce, 9, 2) }, T, 8, 600u).served.size() == 1u &&

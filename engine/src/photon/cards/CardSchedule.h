@@ -3,13 +3,13 @@
 // caller hands the cards and the eyes in and carries out the answer. Its row: engine.card_priority.
 //
 // THE ORDER: a card never lit; then a card whose direct light a scene change made stale; then a card due a bounce visit. In a
-// class, the greatest age / distance to the nearest eye; a tie goes to the lower card index. No bounce visit is made in a frame
-// that leaves direct work waiting: a visit's first sample after a change reads the new light. In a frame that serves it all the
-// visits take what is left (they run after the relight), so a light that never holds still does not stop the bounce.
+// class, the greatest age / distance to the nearest eye; a tie goes to the lower card index. The visits run after the direct
+// work and take what it leaves, never less than THE FLOOR, 1 / kVisitFloor of the budget: a light that never holds still
+// spreads its direct work over more frames and does not stop the bounce.
 //
 // THE BUDGET is trace calls a frame, known before the dispatch. The frame stops at the first card that does not fit, so a large
-// card is never passed over for ever; the first card always passes (one card may cost more than the budget). Nothing is carried
-// from frame to frame.
+// card is never passed over for ever; the first direct card always passes (one card may cost more than the budget: the frame is
+// then that card and the floor). Nothing is carried from frame to frame.
 #ifndef JAH_PHOTON_CARD_SCHEDULE_H
 #define JAH_PHOTON_CARD_SCHEDULE_H
 
@@ -31,6 +31,9 @@ constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mea
 /// THE DISTANCE's FLOOR, metres. An eye inside a card's box is at distance 0, whose priority would be endless: that card would
 /// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
 constexpr float kNearestEye = 1.0f;
+
+/// THE VISITS' FLOOR, one part in this many of the frame's calls (ruled). At the smallest tier's budget it holds a whole page's visit.
+constexpr unsigned kVisitFloor = 8u;
 
 /// What a card waits for, in the order it is served.
 enum class Work : uint8_t { NeverLit = 0, Direct = 1, Bounce = 2 };
@@ -69,6 +72,30 @@ inline uint64_t bounceCharge(uint64_t texels) { return texels * kBounceRays * kC
 
 inline uint64_t chargeOf(const Card &c, uint32_t areaStrata) {
     return c.work == Work::Bounce ? bounceCharge(c.texels) : directCharge(c.texels, c.lamps, c.areaLights, areaStrata);
+}
+
+/// The direct work's share of a frame: all of it with no visit owed.
+inline uint64_t directBudget(uint64_t budget, bool visitOwed) { return visitOwed ? budget - budget / kVisitFloor : budget; }
+/// What the frame may reach with its visits, `spent` charged already: the budget, or one large direct card and the floor.
+inline uint64_t visitBudget(uint64_t budget, uint64_t spent) { return std::max(budget, spent + budget / kVisitFloor); }
+
+/// CAN `caster`'s SHADOW OF A LAMP REACH A CARD (boxes, min and max; `source` a point's or an area light's)? Every ray of the
+/// lamp to the card ends in ( 1 - t ) source + t card, 0 <= t <= 1: at each t that is a box, so the caster is met exactly where
+/// six inequalities linear in t hold together.
+inline bool mayShadow(const float sourceMin[3], const float sourceMax[3], const float casterMin[3], const float casterMax[3],
+                      const float cardMin[3], const float cardMax[3]) {
+    double from = 0.0, to = 1.0;
+    const auto clip = [&](double at0, double at1) {   // at0 + t ( at1 - at0 ) >= 0
+        const double slope = at1 - at0;
+        if (slope > 0.0) from = std::max(from, -at0 / slope);
+        else if (slope < 0.0) to = std::min(to, -at0 / slope);
+        else if (at0 < 0.0) to = -1.0;
+    };
+    for (unsigned k = 0; k < 3u; ++k) {
+        clip(double(casterMax[k]) - sourceMin[k], double(casterMax[k]) - cardMin[k]);
+        clip(double(sourceMax[k]) - casterMin[k], double(cardMax[k]) - casterMin[k]);
+    }
+    return from <= to;
 }
 
 inline double priorityOf(const Card &c) { return double(c.age) / double(std::max(c.distance, kNearestEye)); }
@@ -113,26 +140,28 @@ inline unsigned settledVisits(double reflectance, double share = 1.0 / 255.0, un
 }
 
 /// THE FOLLOW: the share of a lamp's step shown on each of the `frames` frames after it (the first is k = 1), in a room of mean
-/// reflectance `reflectance`. The direct light rises over ceil(directWork / budget) frames; then a share 1 / ceil(bounceWork / budget)
-/// of the texels is visited each frame, a visit's sample reflectance x (direct + the mean bounce), its mean restarted at the
-/// step and capped at kCapVisits; the screen reads direct + bounce through its own mean at its cap of `screenCap` frames, not
-/// restarted. Empty: no such room.
+/// reflectance `reflectance`. The direct light rises as its budget serves it; the texels are visited in turn, a group for each
+/// whole floor of calls the frame leaves (all kVisitFloor of them once the direct light is up), a visit's sample reflectance x
+/// (direct + the mean bounce), its mean restarted at the step and capped at kCapVisits; the screen reads direct + bounce through
+/// its own mean at its cap of `screenCap` frames, not restarted. Empty: no such room.
 inline std::vector<double> followShares(double reflectance, uint64_t directWork, uint64_t bounceWork, uint64_t budget,
                                         unsigned screenCap, unsigned frames) {
     std::vector<double> shares;
-    if (!budget || !screenCap || !(reflectance >= 0.0) || !(reflectance < 1.0)) return shares;
-    const uint64_t rise = std::max<uint64_t>((directWork + budget - 1u) / budget, 1u);
-    const uint64_t round = std::max<uint64_t>((bounceWork + budget - 1u) / budget, 1u);
+    const uint64_t least = budget / kVisitFloor;
+    if (!least || !screenCap || !(reflectance >= 0.0) || !(reflectance < 1.0)) return shares;
+    const uint64_t round = std::max<uint64_t>((bounceWork + least - 1u) / least, 1u);   // the groups
+    uint64_t left = directWork;
     std::vector<double> mean(size_t(round), 0.0);
     std::vector<unsigned> visits(size_t(round), 0u);
     const double whole = 1.0 / (1.0 - reflectance);   // direct + every bounce of it
     double sum = 0.0, shown = 0.0;
     size_t turn = 0u;
     for (unsigned k = 1u; k <= frames; ++k) {
-        const double direct = std::min(1.0, double(k) / double(rise));
-        // (the direct queue is empty on the frame after its last; with one frame of it the visits begin at once)
-        if (k > rise || rise == 1u) {
-            const double sample = reflectance * (direct + sum / double(round));
+        const uint64_t spent = std::min(left, directBudget(budget, true));
+        left -= spent;
+        const double direct = directWork ? 1.0 - double(left) / double(directWork) : 1.0;
+        const double sample = reflectance * (direct + sum / double(round));   // (the frame's visits read the light before them)
+        for (uint64_t g = std::min((budget - spent) / least, round); g; --g) {
             visits[turn] = std::min(visits[turn] + 1u, kCapVisits);
             const double was = mean[turn];
             mean[turn] += (sample - was) / double(visits[turn]);

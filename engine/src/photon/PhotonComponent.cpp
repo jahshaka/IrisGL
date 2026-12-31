@@ -368,6 +368,7 @@ void PhotonComponent::appendRegion(GiRegionKind kind, const Ogre::Aabb &box, uin
     if (best < mRegionsOpen.size()) {
         mRegionsOpen[best].box.merge(box);
         mRegionsOpen[best].mask |= cascadeMask;
+        mRegionsOpen[best].store = false;
         ++mRegionMergesOpen;
         return;
     }
@@ -386,6 +387,7 @@ void PhotonComponent::appendRegion(GiRegionKind kind, const Ogre::Aabb &box, uin
     if (bi < mRegionsOpen.size()) {
         mRegionsOpen[bi].box.merge(mRegionsOpen[bj].box);
         mRegionsOpen[bi].mask |= mRegionsOpen[bj].mask;
+        mRegionsOpen[bi].store = mRegionsOpen[bi].store && mRegionsOpen[bj].store;
         mRegionsOpen.erase(mRegionsOpen.begin() + std::ptrdiff_t(bj));
         ++mRegionMergesOpen;
     }
@@ -395,28 +397,27 @@ void PhotonComponent::appendRegion(GiRegionKind kind, const Ogre::Aabb &box, uin
 void PhotonComponent::listMover(const Ogre::Aabb &swept, bool casts, bool voxel) {
     if (regionEmpty(swept)) return;
     appendRegion(GiRegionKind::Mover, swept);
+    // At a list's cap the boxes merge (the smallest growth of the margin), never drop.
+    const auto file = [&swept](std::vector<Ogre::Aabb> &list, size_t cap) {
+        if (list.size() < cap) { list.push_back(swept); return; }
+        size_t best = 0u;
+        double bestGrowth = std::numeric_limits<double>::max();
+        for (size_t i = 0; i < list.size(); ++i) {
+            Ogre::Aabb m = list[i];
+            m.merge(swept);
+            const double g = regionMargin(m) - regionMargin(list[i]);
+            if (g < bestGrowth) { bestGrowth = g; best = i; }
+        }
+        list[best].merge(swept);
+    };
+    if (casts) file(mCastersOpen, 16u);   // (each is tested against every card of every lamp it stands in)
     // A MOVER IS GI GEOMETRY (PHOTON-7 stage 8A): its swept box - where it was in the store and where it is in the table
-    // the next frame's writer point reads - is that frame's region rebuild. At the cap the boxes merge (the smallest
-    // growth of the margin, as the list's own), never drop: a mover left out would leave its ghost in the store.
+    // the next frame's writer point reads - is that frame's region rebuild: a mover left out would leave its ghost in
+    // the store.
     // ...OWED ONLY TO A CHAIN THAT EXISTS (NONDET-1 1a): with none (GI off, or before its first build) there is no store
     // to rebuild and the next chain voxelises the table as it is - a box kept would be served as a region rebuild in
     // that chain's first frame (a mover removed with GI off: OgreScene::removeItemSlot lists its last box).
-    if (voxel && !mVctCascades.empty()) {
-        constexpr size_t kMoverVoxelCap = 64u;
-        if (mMoverVoxelOpen.size() < kMoverVoxelCap) {
-            mMoverVoxelOpen.push_back(swept);
-        } else {
-            size_t best = 0u;
-            double bestGrowth = std::numeric_limits<double>::max();
-            for (size_t i = 0; i < mMoverVoxelOpen.size(); ++i) {
-                Ogre::Aabb m = mMoverVoxelOpen[i];
-                m.merge(swept);
-                const double g = regionMargin(m) - regionMargin(mMoverVoxelOpen[i]);
-                if (g < bestGrowth) { bestGrowth = g; best = i; }
-            }
-            mMoverVoxelOpen[best].merge(swept);
-        }
-    }
+    if (voxel && !mVctCascades.empty()) file(mMoverVoxelOpen, 64u);
     if (!casts || !mSceneMgr) return;
     // ITS SHADOWS: the sun's along -toSun from the box (the header carries the direction - the box, never the
     // extrusion's AABB), and each lamp's inside the lamp's range sphere (conservative: a lamp's shadow cannot leave
@@ -522,6 +523,7 @@ void PhotonComponent::closeRegions() {
     c.merges = mRegionMergesOpen;
     c.regions.clear();
     c.regions.reserve(mRegionsOpen.size());
+    mRegionsClosedStore.clear();
     for (const RegionEntry &e : mRegionsOpen) {
         const Ogre::Vector3 lo = e.box.getMinimum(), hi = e.box.getMaximum();
         GiChangedRegion r;
@@ -530,6 +532,7 @@ void PhotonComponent::closeRegions() {
         r.kind = e.kind;
         r.cascadeMask = e.mask;
         c.regions.push_back(r);
+        mRegionsClosedStore.push_back(e.store ? 1 : 0);
     }
     ++mRegionCloses;
     mRegionCloseFrame = frame;
@@ -538,6 +541,8 @@ void PhotonComponent::closeRegions() {
     // step keeps it for the next.)
     // ...AND THE NEXT FRAME'S LIST STARTS EMPTY.
     mRegionsOpen.clear();
+    mCastersClosed.swap(mCastersOpen);
+    mCastersOpen.clear();
     mRegionOverflowOpen = 0u;
     mRegionMergesOpen = 0u;
     mRegionLampShadows.clear();

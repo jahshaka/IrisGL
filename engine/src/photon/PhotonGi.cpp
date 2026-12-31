@@ -4836,7 +4836,7 @@ void PhotonComponent::serviceRegions() {
                 corner + Ogre::Vector3(float(b[3]), float(b[4]), float(b[5])) * cell);
             // LISTED (the contract): where the store's geometry changed, this cascade's (a swap's alone: its light)
             appendRegion(material ? GiRegionKind::Material : GiRegionKind::Edit, w, bit);
-            if (!mRegionsOpen.empty() && mRegionsOpen.back().box == w) mRegionsOpen.back().listedOnly = true;
+            if (!mRegionsOpen.empty() && mRegionsOpen.back().box == w) mRegionsOpen.back().listedOnly = mRegionsOpen.back().store = true;
             // ...and owed to this cascade's direct term and every inner cascade's march
             for (size_t j = 0; j <= i; ++j)
                 if (mVctCascades[j].built && mVctCascades[j].lighting)
@@ -7362,9 +7362,13 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     // producers), and this frame's open one so far (its early ones). A region in both is taken twice: a card staled
     // twice is relit once.
     const SceneLightList *lampList = mSceneMgr ? &sceneLightListOf(mSceneMgr) : nullptr;
+    // (THE NEW PHOTON takes a mover's lamp by its shadow alone, below: not every card in the lamp's range; and not THE VOXEL
+    // STORE's OWN REGIONS, an Edit for each cascade a mover was re-voxelised in on every frame of its motion: its cards read no
+    // voxel, and an edit's own box is listed where the edit was told)
+    const bool byShadow = mScene.photonModule().on();
     const auto take = [&](GiRegionKind kind, const Ogre::Aabb &box) {
         if (kind == GiRegionKind::Edit || kind == GiRegionKind::Material || kind == GiRegionKind::Mover) view.restartBoxes.push_back(box);
-        if (kind == GiRegionKind::Lamp || kind == GiRegionKind::LampShadow) view.directBoxes.push_back(box);
+        if (kind == GiRegionKind::Lamp || (kind == GiRegionKind::LampShadow && !byShadow)) view.directBoxes.push_back(box);
         else if (kind == GiRegionKind::Slab) view.indirectBoxes.push_back(box);
         else if (kind == GiRegionKind::Edit && lampList) {
             SceneLightList::Consumer c;
@@ -7383,12 +7387,16 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     if (mRegionsClosed.available && mRegionsClosed.frame != mCardsClosedTaken) {
         mCardsClosedTaken = mRegionsClosed.frame;
         overflow |= mRegionsClosed.overflow;
-        for (const GiChangedRegion &r : mRegionsClosed.regions) {
-            take(r.kind, Ogre::Aabb::newFromExtents(toOgre(r.lo), toOgre(r.hi)));
+        for (size_t i = 0; i < mRegionsClosed.regions.size(); ++i) {
+            const GiChangedRegion &r = mRegionsClosed.regions[i];
+            if (!byShadow || !mRegionsClosedStore[i]) take(r.kind, Ogre::Aabb::newFromExtents(toOgre(r.lo), toOgre(r.hi)));
             lateKinds.push_back(r.kind);
         }
+        if (byShadow) view.casters = mCastersClosed;
     }
-    for (const RegionEntry &e : mRegionsOpen) take(e.kind, e.box);
+    for (const RegionEntry &e : mRegionsOpen)
+        if (!byShadow || !e.store) take(e.kind, e.box);
+    if (byShadow) view.casters.insert(view.casters.end(), mCastersOpen.begin(), mCastersOpen.end());
     view.allDirect = (overflow & (kGiRegionOverflowSun | kGiRegionOverflowSomewhere)) != 0u;
     view.allIndirect = view.allRestart = (overflow & (kGiRegionOverflowSky | kGiRegionOverflowSomewhere)) != 0u;
     for (const VctCascade &c : mVctCascades)

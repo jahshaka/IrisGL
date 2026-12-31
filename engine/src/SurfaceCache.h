@@ -371,6 +371,8 @@ struct CardSceneView {
     /// mover's swept box; `allRestart` the sky, or a change with no box.
     std::vector<Ogre::Aabb> restartBoxes;
     bool allRestart = false;
+    /// ...and its casting movers' swept boxes: a card a lamp's shadow of one can reach has a stale direct half.
+    std::vector<Ogre::Aabb> casters;
     unsigned long long frame = 0ull;
     /// The relight budget, texels a frame (GiQualityFacts::cardLightTexels).
     unsigned lightBudgetTexels = 0u;
@@ -1044,13 +1046,16 @@ private:
     /// no room); the visits in what is left (bounceCards).
     void staleSet(const CardSceneView &view);
     void scheduleDirect();
+    bool visitOwed(const CardRec &c) const { return c.size && c.directValid && !c.queued; }
     bool chargeDirect(unsigned idx, unsigned sunRays, bool force = false);
     unsigned long long directCallsOf(const CardRec &c, unsigned sunRays) const;
     float eyeDistance(const CardRec &c) const;
+    unsigned mostBounceWait() const;
     void noteCharge(unsigned long long calls);
     std::vector<unsigned> mPlanned;
     Ogre::Vector3 mEyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
     unsigned mEyeCount = 1u, mTraceBudget = 0u;
+    unsigned long long mDirectBudget = 0ull;   ///< the budget less the visits' floor (cards::directBudget)
     unsigned long long mCharge = 0ull, mChargeMax = 0ull, mChargeCardMax = 0ull;
     /// The bounce's marks of each slot's six faces, the newest and the one before, its clock, and a round of visits in frames.
     std::vector<unsigned long long> mBounceMarks, mBouncePrev;
