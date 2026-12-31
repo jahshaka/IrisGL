@@ -2,17 +2,18 @@
 // read from the cards' emissive capture and from the light its probes bring the pixels. (The row held the voxel store's
 // merge, which cut every emitter at 16; re-targeted by the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P1.)
 // THE FIXTURE: a sealed room (8 x 4 x 8 m, 0.3 m slabs, albedo 0.5), every slab emitting E, no lamp and no sky; two arms,
-// E = 100 and 1000, each its own scene, every value of both under the ray's own ceiling (1024, jah_rq_finite.glsl).
+// E = 100 and 1000, each its own scene. A hit returns E and its card's stored bounce, up to 2 E = 2000: over 1024, the old ray's
+// ceiling, and under 65504, what a half float holds and the ray is held at (jah_rq_finite.glsl kMaxStoreRadiance).
 // THE LAWS:
 //   (1) THE CARDS HOLD THE MATERIAL: at a grid of points on the six inner faces the captured emissive and the card's
 //       radiance (its direct light alone, and there is no light but the emission) are E, within the emissive store's half step,
 //       a share of the value: RGB9E5 2^-9 (9 bits of mantissa, at least 256 of 512), R11G11B10F 2^-7 in red and green and
 //       2^-6 in blue (6 and 5 bits under a leading one). The device's format is the published one.
-//   (2) THE PROBES' LIGHT FOLLOWS E: every ray hits a card of radiance E, so a pixel's indirect diffuse is E times its own
-//       response, and the picture's mean over E is the same in both arms. Both arms draw the same rays (the sequence counts
+//   (2) THE PROBES' LIGHT FOLLOWS E: every ray hits a card whose light, its bounce with it, is E times a number of the room and
+//       the frame, so a pixel's indirect diffuse is too, and the picture's mean over E is the same in both arms. Both arms draw the same rays (the sequence counts
 //       the frames since the scene's bind, and both read at the same frame), so what is left is rounding: two half-float
 //       steps, 2 / 1024.
-// RED with the ray's ceiling held at 256: spikes/photon-rewrite/red-once/gi.emitter_energy.log (the lead repo's).
+// RED with the ray's ceiling held at 1024: spikes/photon-rewrite/red-once/gi.emitter_energy-ceiling-1024.log (the lead repo's).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/GiCards.h"
 #include "jahshaka/engine/GiParams.h"

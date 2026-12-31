@@ -187,34 +187,33 @@ jah_gpu_row(gi.card_truth CLASS engine COMMAND test_gi_card_truth
 set_tests_properties(gi.card_truth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.card_truth PROPERTIES JAHSHAKA_TEST_FRAMES 261)
-# gi.card_closed_form — THE CARDS CONVERGE TO THE SERIES' LIMIT INSIDE A SEALED ROOM, AND NOTHING REACHES THE OUTSIDE
-# (PHOTON-7 stage 10-3, R12): bounce_series' emitting room with the cards on at the ray tier - the inner faces' area mean
-# within q of E / (1 - a') (a' by direct integration); an outer face within q of E. A SESSION, ONE VERDICT A PROOF
-# (REDS-BUDGET-3: the unnamed process of both read 10.44 s against the fixture's 10): `tier` the tier's 16 rays, `truth`
-# the truth door's 128, each run to its cards' rest decision and not past it (test_gi_card_closed_form.cpp: the laws, the
-# fewest frames).
-add_executable(test_gi_card_closed_form test_gi_card_closed_form.cpp)
-set_target_properties(test_gi_card_closed_form PROPERTIES
+# gi.card_bounce_fixed_point - THE CARDS' STORED BOUNCE IS THE RADIOSITY SOLUTION OF A SEALED ROOM, AND NOTHING OF IT REACHES
+# THE OUTSIDE (photon.module; it replaces gi.card_closed_form): a small emitting room after the visits the closed form needs,
+# counted. A SESSION, a verdict a room: `matte` (every texel holds E / (1 - rho)), `lobe` (the area's mean, the specular layer
+# on). test_gi_card_bounce_fixed_point.cpp says the laws.
+add_executable(test_gi_card_bounce_fixed_point test_gi_card_bounce_fixed_point.cpp)
+set_target_properties(test_gi_card_bounce_fixed_point PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
     INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
-target_compile_definitions(test_gi_card_closed_form PRIVATE
+target_compile_definitions(test_gi_card_bounce_fixed_point PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
-target_link_libraries(test_gi_card_closed_form PRIVATE JahshakaEngine)
-add_dependencies(test_gi_card_closed_form JahshakaEngineMedia)
-jah_gpu_row(gi.card_closed_form CLASS engine FRAMES 276 VERDICTS tier truth
-         COMMAND ${JAH_SESSION_RUN} --row gi.card_closed_form --class engine
-                 -- $<TARGET_FILE:test_gi_card_closed_form> gi.card_closed_form -- tier truth
+target_link_libraries(test_gi_card_bounce_fixed_point PRIVATE JahshakaEngine)
+target_include_directories(test_gi_card_bounce_fixed_point PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_card_bounce_fixed_point JahshakaEngineMedia)
+jah_gpu_row(gi.card_bounce_fixed_point CLASS engine FRAMES 1060 VERDICTS matte lobe
+         COMMAND ${JAH_SESSION_RUN} --row gi.card_bounce_fixed_point --class engine
+                 -- $<TARGET_FILE:test_gi_card_bounce_fixed_point> gi.card_bounce_fixed_point -- matte lobe
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-jah_builds(test_gi_card_closed_form ROWS gi.card_closed_form)
-set_tests_properties(gi.card_closed_form PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+jah_builds(test_gi_card_bounce_fixed_point ROWS gi.card_bounce_fixed_point)
+set_tests_properties(gi.card_bounce_fixed_point PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
-# gi.mirror_closed_form — A MIRROR WALL CONSERVES ENERGY IN THE STORE (PHOTON-7 11-2 (7)): card_closed_form's emitting
-# room twice, all matte and with one wall a near-mirror; the matte faces' mean ratio within q of a seeded path-traced
-# reference's (test_gi_mirror_closed_form.cpp states the law).
+# gi.mirror_closed_form - A MIRROR WALL CONSERVES ENERGY IN THE CARDS' BOUNCE (photon.module): a small emitting room twice, all
+# matte and with one wall a near-mirror; the matte faces' mean ratio is a seeded path-traced reference's within 3 SE
+# (test_gi_mirror_closed_form.cpp states the law).
 add_executable(test_gi_mirror_closed_form test_gi_mirror_closed_form.cpp)
 set_target_properties(test_gi_mirror_closed_form PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -227,6 +226,7 @@ target_compile_definitions(test_gi_mirror_closed_form PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_mirror_closed_form PRIVATE JahshakaEngine)
+target_include_directories(test_gi_mirror_closed_form PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 # (the reference path trace is the row's CPU half: optimised, so the row keeps its 10 s budget in a Debug tree)
 target_compile_options(test_gi_mirror_closed_form PRIVATE -O2)
 add_dependencies(test_gi_mirror_closed_form JahshakaEngineMedia)
@@ -234,7 +234,7 @@ jah_gpu_row(gi.mirror_closed_form CLASS engine COMMAND test_gi_mirror_closed_for
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.mirror_closed_form PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
-set_tests_properties(gi.mirror_closed_form PROPERTIES JAHSHAKA_TEST_FRAMES 196)
+set_tests_properties(gi.mirror_closed_form PROPERTIES JAHSHAKA_TEST_FRAMES 1138)
 add_executable(test_sun_contact_acne test_sun_contact_acne.cpp)
 set_target_properties(test_sun_contact_acne PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -799,10 +799,9 @@ endforeach()
 set_tests_properties(gi.sealed_sky PROPERTIES JAHSHAKA_TEST_FRAMES 160)
 set_tests_properties(gi.sealed_sky_epic PROPERTIES JAHSHAKA_TEST_FRAMES 218)
 
-# gi.card_trace_calls (RELIGHT-A, the relight budget's sub-step A) - THE CARDS' GATHER COUNTS ITS TRACE CALLS AND THE COUNT
-# IS CONSERVED: in a closed room with no light and no specular every call is a texel's buried test or one of its trips
-# (exact), the cards' own words sum to the total, a card's record carries its count; the control the specular on (the
-# hits' lobe rays counted above). Prints the calls a texel and the GPU time a call (test_gi_card_trace_calls.cpp).
+# gi.card_trace_calls - THE CARDS' BOUNCE COUNTS ITS TRACE CALLS AND THE COUNT IS CONSERVED (photon.module): in a roofless matte
+# room every call is a ray's near query or its far one, every texel sends the schedule's rays, every ray is answered once, all
+# exact. Prints the GPU time a call (test_gi_card_trace_calls.cpp).
 add_executable(test_gi_card_trace_calls test_gi_card_trace_calls.cpp)
 set_target_properties(test_gi_card_trace_calls PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -814,8 +813,9 @@ target_compile_definitions(test_gi_card_trace_calls PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_card_trace_calls PRIVATE JahshakaEngine)
+target_include_directories(test_gi_card_trace_calls PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 add_dependencies(test_gi_card_trace_calls JahshakaEngineMedia)
-jah_gpu_row(gi.card_trace_calls CLASS engine FRAMES 104 COMMAND test_gi_card_trace_calls
+jah_gpu_row(gi.card_trace_calls CLASS engine FRAMES 76 COMMAND test_gi_card_trace_calls
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_trace_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
