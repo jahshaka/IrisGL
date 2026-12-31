@@ -28,6 +28,7 @@
 
 #include "rayquery/rq_photon_cards_spv.h"
 #include "rayquery/rq_photon_far_spv.h"
+#include "rayquery/rq_photon_glass_spv.h"
 #include "rayquery/rq_photon_trace_spv.h"
 
 #include <algorithm>
@@ -47,8 +48,8 @@ constexpr unsigned kCapFrames = 10u;
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kBindings = 42u;
-static_assert(kBindings == kHitSetBindings + 9u, "the hit set and the three jobs' nine");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kBindings = 44u;
+static_assert(kBindings == kHitSetBindings + 11u, "the hit set and the four jobs' eleven");
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
 constexpr unsigned kFarVisits = far::visitsAFrame(0);   ///< its most visits a frame
@@ -173,12 +174,14 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     own(kFarIndex, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    own(kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+    own(kAir, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     detail::DescriptorPoolPlan plan;
-    if (!plan.makeLayout(dev, b, kBindings, (2u * kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
+    if (!plan.makeLayout(dev, b, kBindings, (4u * kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
         !plan.create(dev, "photon gather", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, mPool, err))
         return false;
     VkPipelineLayoutCreateInfo pli{};
@@ -196,10 +199,11 @@ bool PhotonGather::makeShared(std::string &err) {
 bool PhotonGather::makePipeline(Job job, std::string &err) {
     VkDevice dev = mHost.gatherDevice();
     const unsigned k = unsigned(job);
-    const struct { const char *name; const uint32_t *code; size_t bytes; } of[3] = {
+    const struct { const char *name; const uint32_t *code; size_t bytes; } of[4] = {
         { "photon trace", krq_photonTraceSpv, sizeof(krq_photonTraceSpv) },
         { "photon cards", krq_photonCardsSpv, sizeof(krq_photonCardsSpv) },
-        { "photon far", krq_photonFarSpv, sizeof(krq_photonFarSpv) } };
+        { "photon far", krq_photonFarSpv, sizeof(krq_photonFarSpv) },
+        { "photon glass", krq_photonGlassSpv, sizeof(krq_photonGlassSpv) } };
     const char *name = of[k].name;
     VkShaderModuleCreateInfo smi{};
     smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -331,7 +335,21 @@ void PhotonGather::drop(View &v) {
     v = View();
 }
 
+void PhotonGather::drop(Glass &g) {
+    for (unsigned i = 0; i < kRing; ++i) {
+        for (Buffer *b : { &g.params[i], &g.block[i], &g.rowOfSlot[i] })
+            if (b->buffer) mHost.gatherRetireBuffer(b->buffer, b->memory);
+        if (g.sets[i]) mHost.gatherRetireSet(g.sets[i], mPool);
+    }
+    g = Glass();
+}
+
 void PhotonGather::forget(const void *key) {
+    for (unsigned which = 0; which < 2u; ++which)
+        if (const auto g = mGlass.find({ key, which }); g != mGlass.end()) {
+            drop(g->second);
+            mGlass.erase(g);
+        }
     auto it = mViews.find(key);
     if (it == mViews.end()) return;
     drop(it->second);
@@ -343,6 +361,11 @@ void PhotonGather::forgetScene(const detail::OgreScene *scene) {
         if (it->second.sceneId != scene->historyId()) { ++it; continue; }
         drop(it->second);
         it = mViews.erase(it);
+    }
+    for (auto g = mGlass.begin(); g != mGlass.end();) {
+        if (g->second.sceneId != scene->historyId()) { ++g; continue; }
+        drop(g->second);
+        g = mGlass.erase(g);
     }
     if (const auto c = mCards.find(scene->historyId()); c != mCards.end()) {
         drop(c->second);
@@ -377,6 +400,8 @@ void PhotonGather::close() {
     mCards.clear();
     for (auto &kv : mFar) drop(kv.second);
     mFar.clear();
+    for (auto &kv : mGlass) drop(kv.second);
+    mGlass.clear();
     VkDevice dev = mHost.gatherDevice();
     for (VkPipeline &p : mPipeline) {
         if (p) vkDestroyPipeline(dev, p, nullptr);
@@ -827,6 +852,78 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     detail::photonFillBuffer(c.errors, 0u);
     runFold(JobRun{ hc, rs, scene, job.count, nullptr, Access::ReadWrite });
     c.errorTickets[ring] = c.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
+    return true;
+}
+
+// THE BLENDED PASSES' REFLECTIONS: the records of one pass, traced on the scene as the pass left it.
+bool PhotonGather::recordGlass(const void *key, detail::OgreScene *scene, const HitSetSources &hits, const GlassJob &job) {
+    const float *reach = farthestReach(scene);
+    GatherHost::MaterialTableAt materials;
+    const detail::GpuScene &gs = scene->gpuScene();
+    Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
+    std::string err;
+    if (mFailed || !reach || !instances || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon glass", hits)) return false;
+    if (!mPipeline[3] && !(makeShared(err) && makePipeline(Job::Glass, err))) {
+        notePipelineFailed(err);
+        return false;
+    }
+    Far *far = farOf(scene);
+    const auto at = std::make_pair(key, job.which);
+    if (!far || (mGlass.find(at) == mGlass.end() && mGlass.size() >= 2u * kMaxViews)) return false;
+    Glass &g = mGlass[at];
+    g.sceneId = scene->historyId();
+    const unsigned ring = g.frame % kRing;
+    const unsigned geomSlots = hits.geomRows && hits.geomRowOfSlot ? unsigned(hits.geomRowOfSlot->size()) : 0u;
+    if (!fit(g.params[ring], sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
+        !fit(g.block[ring], sizeof(job.block), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
+        (geomSlots && !fit(g.rowOfSlot[ring], VkDeviceSize(geomSlots) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err)) ||
+        (!g.sets[ring] && !makeSet(g.sets[ring], err)))
+        return false;
+    if (geomSlots) std::memcpy(g.rowOfSlot[ring].mapped, hits.geomRowOfSlot->data(), size_t(geomSlots) * sizeof(uint32_t));
+    std::memcpy(g.block[ring].mapped, &job.block, sizeof(job.block));
+    Params all{};
+    hitSetParams(hits, geomSlots, all.hit, HitReader::View);
+    all.hit.hitList[2] = float(gs.slotCount());
+    std::memcpy(all.view.reach, reach, sizeof(all.view.reach));
+    far->marksInto(all.view.farHead);
+    materialsInto(materials, all.view);
+    std::memcpy(g.params[ring].mapped, &all, sizeof(all));
+    VkWriteDescriptorSet w[kBindings] = {};
+    HitSetWrite hitWrite;
+    FarWrite farWrite;
+    if (!hitWrite.write(mHost, g.sets[ring], kHitSlots, hits, geomSlots ? g.rowOfSlot[ring].buffer : VK_NULL_HANDLE, w, err) ||
+        !bindFar(farWrite, w, g.sets[ring], *far))
+        return false;
+    const VkDescriptorBufferInfo params = { g.params[ring].buffer, 0u, VK_WHOLE_SIZE }, block = { g.block[ring].buffer, 0u, VK_WHOLE_SIZE },
+                                 list = { job.list, 0u, VK_WHOLE_SIZE }, sums = { job.sums, 0u, VK_WHOLE_SIZE },
+                                 counts = { job.counts, 0u, VK_WHOLE_SIZE }, slots = wholeOf(instances);
+    const VkDescriptorImageInfo air = { mHost.gatherLinearSampler(), job.air, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    const VkDescriptorType store = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindInto(w, g.sets[ring], kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &params, nullptr);
+    bindInto(w, g.sets[ring], kProbes, store, &list, nullptr);
+    bindInto(w, g.sets[ring], kCounts, store, &counts, nullptr);
+    bindInto(w, g.sets[ring], kInstances, store, &slots, nullptr);
+    bindInto(w, g.sets[ring], kSamples, store, &sums, nullptr);
+    bindInto(w, g.sets[ring], kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block, nullptr);
+    bindInto(w, g.sets[ring], kAir, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &air);
+    updateSet(mHost.gatherDevice(), w);
+    Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
+    {
+        Ogre::BarrierSolver &solver = rs->getBarrierSolver();
+        Ogre::ResourceTransitionArray trans;
+        solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        farTransitions(solver, trans, *far);
+        hitSetTransitions(solver, trans, hits);
+        rs->executeResourceTransition(trans);
+    }
+    VkCommandBuffer cmd = mHost.gatherFrameCmd();
+    if (!cmd) return false;
+    const VkDescriptorSet sets[2] = { g.sets[ring], materials.set };
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[3]);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
+    JAH_GPU_CHECKPOINT(cmd);
+    vkCmdDispatchIndirect(cmd, job.list, 4u);
+    ++g.frame;
     return true;
 }
 

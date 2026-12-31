@@ -2,7 +2,7 @@
 // jah_photon_ray.glsl - ONE GATHER RAY of the new module, the screen probes' and the cards' (one text, one call site a job):
 // the near query, past its end the far copies, and what comes back - the hit card's light, none from the back of a one-sided
 // surface, the sky's on a miss. A HIT NO CARD ANSWERS is shaded from its material (photonUncardedRadiance) and counted; one that
-// cannot be is NO SAMPLE. Its bindings are the ray set's (PhotonGather.cpp) and the texture table's; a job binds its own at 2, 3 and 38.
+// cannot be is NO SAMPLE. Its bindings are the ray set's (PhotonGather.cpp) and the texture table's; a job binds its own at 2, 3, 38, 42 and 43.
 // EVERY HIT ASKS FOR THE FAR CACHE at its point (jah_photon_far.glsl photonFarMark).
 #ifndef JAH_PHOTON_RAY_GLSL
 #define JAH_PHOTON_RAY_GLSL
@@ -43,7 +43,7 @@ layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahG
 #include "jah_rq_alpha.glsl"
 /// The job's rays (a continued one again): traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
 /// asked the far copies; its trace calls as the seam counts them (JAH_RQ_INIT); the cards' texels gathered and covered; the rays
-/// that are no sample.
+/// that are no sample. (The glass job's `texels` and `covered`: its records traced, those whose sum passed its pixel's top.)
 layout( std430, set = 0, binding = 36 ) buffer Count
 { uint traced; uint hits; uint noCard; uint sky; uint back; uint far; uint calls; uint texels; uint covered; uint refused; } count;
 /// The GPU scene's instances, ten lanes a slot (its flags: a two-sided surface has no back).
@@ -196,6 +196,7 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 		if( !any( greaterThan( next.weight, vec3( 0.0 ) ) ) )
 			break;
 		carried = next.weight;
+		photonPixel.y += reached;
 		origin = from;
 		dir = next.dir;
 	}

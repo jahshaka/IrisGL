@@ -112,6 +112,9 @@ struct PhotonSurface
 	float lod;	///< the footprint in the map's whole width, log2 (a map of n texels is read at level lod + log2 n)
 };
 
+/// The eye behind the ray, where a pixel sees its light with no mean: the angle a pixel spans and the way from the eye to the ray's start.
+vec2 photonPixel = vec2( 0.0 );
+
 /// The surface at a hit: `t` its distance along `dir`, `cone` the ray's half angle, `facing` the triangle's normal on the
 /// ray's side. False: NO SAMPLE.
 bool photonSurface( uint slot, uint geometryIndex, uint primitive, vec2 bary, mat4x3 o2w, vec3 dir, float t, float cone,
@@ -138,11 +141,11 @@ bool photonSurface( uint slot, uint geometryIndex, uint primitive, vec2 bary, ma
 	const vec2 a = geomUv( g, i0 ), e1 = geomUv( g, i1 ) - a, e2 = geomUv( g, i2 ) - a;
 	const vec2 raw = a + e1 * w.y + e2 * w.z, scaled = raw * s.m.uvScaleBias.xy;
 	s.uv = vec2( dot( vec2( s.m.uvTurn.x, -s.m.uvTurn.y ), scaled ), dot( s.m.uvTurn.yx, scaled ) ) + s.m.uvScaleBias.zw;
-	// THE FOOTPRINT: the cone's width across the ray, over the slope, times the uv a metre of the triangle spans
+	// THE FOOTPRINT: the cone's width across the ray, never under the eye's pixel there, over the slope, times the uv a metre of the triangle spans
 	const vec3 p0 = o2w * vec4( geomPosition( g, i0 ), 1.0 );
 	const float world = length( cross( o2w * vec4( geomPosition( g, i1 ), 1.0 ) - p0, o2w * vec4( geomPosition( g, i2 ), 1.0 ) - p0 ) );
 	const float mapped = abs( ( e1.x * e2.y - e1.y * e2.x ) * s.m.uvScaleBias.x * s.m.uvScaleBias.y );
-	const float wide = 2.0 * t * tan( cone ) / max( abs( dot( facing, dir ) ), 1e-4 );
+	const float wide = max( 2.0 * t * tan( cone ), ( photonPixel.y + t ) * photonPixel.x ) / max( abs( dot( facing, dir ) ), 1e-4 );
 	s.lod = log2( max( wide * sqrt( mapped / max( world, 1e-20 ) ), 1e-20 ) );
 	vec4 normalTexel = vec4( 0.0 );
 	for( uint k = 0u; k < 5u; ++k )

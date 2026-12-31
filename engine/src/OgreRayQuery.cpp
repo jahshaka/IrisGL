@@ -1023,7 +1023,7 @@ private:
     /// (COLD-BOOT-1 stage 4) kAheadGather: the screen-probe gather's twelve pipelines (its trace and its integrate the two
     /// heavy ones, 13.4 s cold in the render thread's frame before - spikes/cold-boot-1/S1b) on a worker like the rest.
     enum AheadId { kAheadReflect, kAheadCardGather, kAheadCardMovers, kAheadVoxelSides, kAheadGlassEscape, kAheadGather,
-                   kAheadPhotonTrace, kAheadPhotonCards, kAheadPhotonFar, kAheadCount };
+                   kAheadPhotonTrace, kAheadPhotonCards, kAheadPhotonFar, kAheadPhotonGlass, kAheadCount };
     struct Ahead {
         std::thread th;
         bool started = false, joined = false, ok = false;
@@ -1044,10 +1044,10 @@ private:
     /// order): the reflection's six (reflect, its compact twin, the filter, the temporal, the resolve, the compose), the
     /// cards' gather and movers one each, the voxel sides one, the glass escape and its add, the screen-probe gather's
     /// ten (place select, place, trace, filter, integrate and the resume's five: ScreenProbeGather::buildPipelines), the
-    /// new module's screen trace, its cards' rays and its far cache's one each (PhotonGather::Job; its other jobs are Ogre's, built by the
+    /// new module's screen trace, its cards' rays, its far cache's and its glass's one each (PhotonGather::Job; its other jobs are Ogre's, built by the
     /// background compiler).
     /// ITS PROOF is joinAhead's: a build that succeeded created exactly its entry, else "FAIL:" and a misfit.
-    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u, 1u, 1u, 1u };
+    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u, 1u, 1u, 1u, 1u };
     /// The set's counts: the pipelines of the builds launched, those created on a worker (createComputePipeline, any
     /// thread: atomic) plus, at a failed build's join, the rest it never created (a failure is a landing), and the
     /// table's misfits.
@@ -1087,10 +1087,11 @@ private:
     bool aheadHeld(AheadId id) const;
     /// The gather's build, on its worker (kAheadGather): the gather object is made on the render thread at the launch.
     bool makeGatherPipelinesNow(std::string &err);
-    /// The new module's three ray jobs, each on its worker; the module and what the two share are made at the launch.
+    /// The new module's four ray jobs, each on its worker; the module and what the two share are made at the launch.
     bool makePhotonTraceNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Trace, err); }
     bool makePhotonCardsNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Cards, err); }
     bool makePhotonFarNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Far, err); }
+    bool makePhotonGlassNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Glass, err); }
 public:
     /// THE REFLECTION's NEED (ORPHAN-REDS-1): a drawn view's chain carries the ray reflection, so its recordReflect
     /// runs this frame - its build starts now, if it is not started (the render thread; no wait), before the passes.
@@ -2322,7 +2323,7 @@ private:
         EscapeList lists[2];
         /// host-visible: per frame in flight and list, 16 words - the header's record count, then the job's counts
         RawBuffer readback;
-        struct Pending { uint32_t frame = 0u; bool live = false; unsigned capacity = 0u; };
+        struct Pending { uint32_t frame = 0u; bool live = false, photon = false; unsigned capacity = 0u; };   // photon: its counts are PhotonGather::Rays
         Pending pending[kFramesInFlight][2];
         unsigned frame = 0u;
         /// the area draws' moving index: `frame` since the scene's bind or the target's size change (MovingSample.h)
@@ -3194,12 +3195,13 @@ bool RayQueryTier::launchAhead(AheadId id) {
         &RayQueryTier::makeReflectPipelineNow, &RayQueryTier::makeCardGatherPipelineNow,
         &RayQueryTier::makeCardMoverPipelineNow, &RayQueryTier::makeVoxelSidePipelineNow,
         &RayQueryTier::makeGlassEscapePipelinesNow, &RayQueryTier::makeGatherPipelinesNow,
-        &RayQueryTier::makePhotonTraceNow, &RayQueryTier::makePhotonCardsNow, &RayQueryTier::makePhotonFarNow };
+        &RayQueryTier::makePhotonTraceNow, &RayQueryTier::makePhotonCardsNow, &RayQueryTier::makePhotonFarNow,
+        &RayQueryTier::makePhotonGlassNow };
     bool (RayQueryTier::*make)(std::string &) = kMake[id];
     // THE GATHER's OBJECT IS MADE HERE, on the render thread (its readers there test the pointer); the worker builds
     // only its pipelines.
     if (id == kAheadGather && !mGather) mGather = new ScreenProbeGather(*this);
-    if (id == kAheadPhotonTrace || id == kAheadPhotonCards || id == kAheadPhotonFar) {
+    if (id == kAheadPhotonTrace || id == kAheadPhotonCards || id == kAheadPhotonFar || id == kAheadPhotonGlass) {
         if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
         if (!mPhotonGather->makeShared(err)) {
             mPhotonGather->notePipelineFailed(err);
@@ -15098,7 +15100,9 @@ static_assert(kEscapeBindings == kHitSetBindings + 5u, "the escapes' set is the 
 constexpr unsigned kEscapeAddBindings = 3u;
 /// rq_glass_escape.comp's kCountWords, and the list's header (eight words: the count, the trace's groups, the add's)
 constexpr unsigned kEscapeCounts = 9u;
-static_assert(kEscapeCounts * 4u + 4u <= 64u, "the readback slot holds the record count and the counts");
+/// ...and the counts' words, either job's (PhotonGather::Rays)
+constexpr unsigned kEscapeCountWords = sizeof(PhotonGather::Rays) / 4u;
+static_assert(kEscapeCountWords >= kEscapeCounts && kEscapeCountWords * 4u + 4u <= 64u, "the readback slot holds the record count and the counts");
 constexpr VkDeviceSize kEscapeHeaderBytes = 32u;
 constexpr VkDeviceSize kEscapeRecordBytes = 32u;   ///< two uvec4 (rq_glass_escape.comp's head)
 /// The pixels' sums' fixed point: 2^16 a unit of radiance - a hit's term is at most kMaxRadiance (1024) x a weight at most
@@ -15231,7 +15235,13 @@ void RayQueryTier::readGlassEscape(EscapeView &ev) {
         ev.records += w[0];
         ev.dropped += w[0] > pd.capacity ? w[0] - pd.capacity : 0u;
         ev.capacity += pd.capacity;
-        for (unsigned k = 0; k < kEscapeCounts; ++k) ev.counts[k] += w[1u + k];
+        if (pd.photon) {
+            PhotonGather::Rays r;
+            std::memcpy(&r, w + 1, sizeof(r));
+            const uint32_t as[kEscapeCounts] = { r.texels, r.hits - std::min(r.hits, r.noCard + r.back), 0u, r.noCard, r.far, r.sky, r.back, r.refused, r.covered };
+            for (unsigned k = 0; k < kEscapeCounts; ++k) ev.counts[k] += as[k];
+        } else
+            for (unsigned k = 0; k < kEscapeCounts; ++k) ev.counts[k] += w[1u + k];
     }
     ev.everRead = true;
     ev.readDraw = ev.scene ? const_cast<OgreScene *>(ev.scene)->drawSerial() : 0u;
@@ -15260,6 +15270,11 @@ void RayQueryTier::prepareGlassEscape(const ReflectPassListener *key, OgreView *
     // escape) and the build PENDING - every rest predicate waits for it (10-4 R4's picture change after a rest is
     // why a pending build counts, never a silent late landing)
     if (!aheadReady(kAheadGlassEscape, scene)) return;
+    if (scene->photonModule().on()) {
+        if (!aheadReady(kAheadPhotonGlass, scene)) return;
+        if (mAhead[kAheadPhotonGlass].started && !mAhead[kAheadPhotonGlass].ok && mPhotonGather)
+            mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonGlass].err);
+    }
     std::string err;
     if (!mEscPipeline && !makeGlassEscapePipelines(err)) {
         mEscFailed = true;
@@ -15313,7 +15328,7 @@ void RayQueryTier::prepareGlassEscape(const ReflectPassListener *key, OgreView *
             l.capacity = want;
         }
         if (!l.counts.buffer &&
-            !makeBuffer(kEscapeCounts * sizeof(uint32_t),
+            !makeBuffer(kEscapeCountWords * sizeof(uint32_t),
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                         false, false, l.counts, err))
@@ -15414,6 +15429,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
         hs.hit.farLift = sa.farOverlap;
     }
     hitSetOf(scene, sa, hs);
+    const bool photon = scene->photonModule().on() && mPhotonGather;   // (the new module's job traces the list: PhotonGather::recordGlass)
     GlassEscapeParams pp{};
     Ogre::TextureGpu *fogAerial = nullptr;
     scene->fogAlong(pp.fog, fogAerial);
@@ -15508,7 +15524,8 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
     // ---- THE SETS: the trace's own four, the hit set through its one writer, the air; the add's three
     VkWriteDescriptorSet w[kEscapeBindings] = {};
     HitSetWrite hitSet;
-    if (!hitSet.write(*this, l.sets[ring], kCardGatherHitSlots, hs, geomSlots ? l.rowOfSlot[ring].buffer : VK_NULL_HANDLE,
+    if (!photon &&
+        !hitSet.write(*this, l.sets[ring], kCardGatherHitSlots, hs, geomSlots ? l.rowOfSlot[ring].buffer : VK_NULL_HANDLE,
                       w, err))
         return;
     VkDescriptorBufferInfo ub{}, lb{}, sb{}, cb{}, aub{};
@@ -15542,7 +15559,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
     own(w[3], l.sets[ring], 3u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &sb;
     own(w[4], l.sets[ring], 4u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &cb;
     own(w[37], l.sets[ring], 37u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo = &fogImg;
-    vkUpdateDescriptorSets(mVk, kEscapeBindings, w, 0, nullptr);
+    if (!photon) vkUpdateDescriptorSets(mVk, kEscapeBindings, w, 0, nullptr);
     VkWriteDescriptorSet aw[kEscapeAddBindings] = {};
     own(aw[0], l.addSets[ring], 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo = &aub;
     own(aw[1], l.addSets[ring], 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &sb;
@@ -15584,10 +15601,27 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0,
                                          which == 0u ? "escape.blended" : "escape.refractives", mRs, scene);
         work.setUnits(unsigned(std::min<unsigned long long>(ev.records, 0xFFFFFFFFull)));
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mEscPipeline);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mEscPipeLayout, 0, 1, &l.sets[ring], 0, nullptr);
-        JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
-        vkCmdDispatchIndirect(cmd, l.list.buffer, 4u);
+        if (photon) {
+            PhotonGather::GlassJob job;
+            job.list = l.list.buffer;
+            job.sums = ev.accum.buffer;
+            job.counts = l.counts.buffer;
+            job.air = fogView;
+            job.which = which;
+            const CameraRecord &eyes = view->cameraRecord();
+            const float list[4] = { float(l.capacity), kEscapeFixedScale, float(ev.eyes), 0.0f }, size[4] = { float(ev.width), float(ev.height), 0.0f, 0.0f };
+            std::memcpy(job.block.list, list, sizeof(list));
+            std::memcpy(job.block.size, size, sizeof(size));
+            std::memcpy(job.block.eye, pp.eye, sizeof(pp.eye));
+            for (unsigned e = 0; e < 2u; ++e) job.block.eye[e][3] = pixelSpan(eyes, e);
+            std::memcpy(job.block.fog, pp.fog, sizeof(pp.fog));
+            mPhotonGather->recordGlass(key, scene, hs, job);
+        } else {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mEscPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mEscPipeLayout, 0, 1, &l.sets[ring], 0, nullptr);
+            JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
+            vkCmdDispatchIndirect(cmd, l.list.buffer, 4u);
+        }
         VkMemoryBarrier b{};
         b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -15614,7 +15648,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
         head.dstOffset = base;
         head.size = sizeof(uint32_t);
         counts.dstOffset = base + sizeof(uint32_t);
-        counts.size = kEscapeCounts * sizeof(uint32_t);
+        counts.size = kEscapeCountWords * sizeof(uint32_t);
         vkCmdCopyBuffer(cmd, l.list.buffer, ev.readback.buffer, 1, &head);
         vkCmdCopyBuffer(cmd, l.counts.buffer, ev.readback.buffer, 1, &counts);
         VkMemoryBarrier h{};
@@ -15627,6 +15661,7 @@ void RayQueryTier::traceGlassEscape(const ReflectPassListener *key, OgreView *vi
         pd.frame = frameNow();
         pd.live = true;
         pd.capacity = l.capacity;
+        pd.photon = photon;
     }
 }
 

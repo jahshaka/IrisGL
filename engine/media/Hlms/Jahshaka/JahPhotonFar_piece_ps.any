@@ -48,9 +48,9 @@
 		@property( !use_parallax_correct_cubemaps )
 			float jahFarShare = jahFarLobeShare( float( pixelData.perceptualRoughness ) );
 			@property( jah_glass_escape && !jah_blend_no_escape )
-				if( jahFarShare < 1.0 &&
-					!jahGlassEscapeAppend( inPs.pos.xyz, float3( pixelData.geomNormal ), float3( pixelData.reflDir ), 0.0,
-										   float( pixelData.perceptualRoughness ), 1.0 - jahFarShare ) )
+				// (a lobe all the cache's appends too, at a weight no ray is sent for: the record is what asks for the probes here)
+				if( !jahGlassEscapeAppend( inPs.pos.xyz, float3( pixelData.geomNormal ), float3( pixelData.reflDir ), 0.0,
+										   float( pixelData.perceptualRoughness ), max( 1.0 - jahFarShare, 1e-6 ) ) )
 					jahFarShare = 1.0;
 			@else
 				jahFarShare = 1.0;

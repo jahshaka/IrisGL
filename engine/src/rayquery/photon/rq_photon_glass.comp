@@ -1,0 +1,117 @@
+#version 460
+// JAH_ESTIMATE( pixel.specular, photon_glass ) a blended fragment's narrow lobe, by one ray from its surface
+// rq_photon_glass.comp - THE BLENDED PASSES' REFLECTIONS (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P3): one thread a record a blended or
+// refractive fragment appended (PhotonShared_piece_ps.any jahGlassEscapeAppend; the list, its header and the add after it are
+// rq_glass_escape.comp's, the old module's job this one stands in for). The record's ray starts at the surface and carries the lobe's
+// whole share: photonRay's light, the media along it, what the panes before the fragment pass of it, the record's weight, summed in fixed
+// point into the pixel. A miss is the environment over the lobe, unbounded, as the fragment's own term would be; a ray that is NO
+// SAMPLE is answered by the far cache along it (no mean hides it here).
+// ITS CONE is the lobe's: a GGX lobe of width alpha reflects within about 2 atan( alpha ) of its direction (JahPhotonFar_piece_ps.any), the
+// share alpha^2 / ( 1 + alpha^2 ) of the sphere; no footprint is finer than the eye's pixel there (photonPixel).
+// THE DRAWS ARE THE PIXEL's, THE SAME EVERY FRAME: the pane has no mean, and a moving draw would flicker. A NAMED LIMIT: where a hit takes one lamp
+// of several, or an area light by one point, the pane shows a still grain.
+// EVERY RECORD ASKS FOR THE FAR CACHE AT ITS POINT, its lobe black or wide too: the fragment's diffuse light is read there.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_gather.glsl"
+#define JAH_CARD_DEMAND 0
+#include "photon/include/jah_photon_ray.glsl"
+#include "jah_oct_dir.glsl"
+
+layout( std430, set = 0, binding = 2 ) readonly buffer Records { uint records; uint traceGroups[3]; uint addGroups[3]; uint addFull; uvec4 rec[]; };
+layout( std430, set = 0, binding = 38 ) buffer Sums { uint sums[]; };
+layout( std140, set = 0, binding = 42 ) uniform Glass
+{
+	vec4 list;		// the capacity, the fixed point's scale, the eyes
+	vec4 size;		// one eye's width and height
+	vec4 eye[2];	// each eye's place and the angle one of its rows spans
+	vec4 fog[8];	// OgreScene::fogAlong
+} glass;
+layout( set = 0, binding = 43 ) uniform sampler3D fogAerial;
+#define JAH_FOG_P( k ) glass.fog[k]
+#define JAH_FOG_AERIAL( uvw ) textureLod( fogAerial, uvw, 0.0 )
+#define JAH_FOG_HAS_AIR
+#define JAH_FOG_HAS_HEIGHT_FOG
+#include "jah_atmosphere.glsl"
+#include "jah_height_fog.glsl"
+#include "jah_fog_along.glsl"
+
+/// Adds to a pixel's word, held at its top: true where it was passed.
+bool addHeld( uint at, float v )
+{
+	if( !( v >= 1.0 ) )
+		return false;
+	const bool big = v >= 4294967040.0;
+	const uint u = big ? 0xFFFFFFFFu : uint( v + 0.5 );
+	const uint was = atomicAdd( sums[at], u );
+	if( !big && was <= 0xFFFFFFFFu - u )
+		return false;
+	atomicMax( sums[at], 0xFFFFFFFFu );
+	return true;
+}
+
+void main()
+{
+	const uint i = gl_GlobalInvocationID.x;
+	if( i >= min( records, uint( glass.list.x ) ) )
+		return;
+	const uvec4 r0 = rec[2u * i], r1 = rec[2u * i + 1u];
+	const vec3 origin = uintBitsToFloat( r0.xyz );
+	if( !finite3( origin ) )
+		return;
+	photonFarMark( origin );
+	const vec2 wb = unpackHalf2x16( r1.w );
+	const vec3 weight = vec3( unpackHalf2x16( r1.z ), wb.x );
+	const uvec3 px = uvec3( r1.y & 0x7FFFu, ( r1.y >> 15u ) & 0x7FFFu, ( r1.y >> 30u ) & 1u );
+	const uvec2 size = uvec2( glass.size.xy );
+	// (under kLeast the record is a wide lobe's, made to ask for the cache: JahPhotonFar_piece_ps.any)
+	const float kLeast = 1e-5;
+	if( !finite3( weight ) || !( max( weight.x, max( weight.y, weight.z ) ) > kLeast ) || px.x >= size.x || px.y >= size.y || float( px.z ) >= glass.list.z )
+		return;
+	atomicAdd( count.texels, 1u );
+	const vec4 eye = px.z == 1u ? glass.eye[1] : glass.eye[0];
+	const float eyeDist = max( unpackHalf2x16( r0.w ).y, 0.0 ), rough = clamp( wb.y, 0.0, 1.0 );
+	const vec3 dir = jahOctDecodeDir( unpackSnorm2x16( r1.x ) );
+	const float alpha = max( rough * rough, 0.001 );
+	photonPixel = vec2( eye.w, eyeDist );
+	const vec2 u = fract( vec2( px.xy ) * 0.7548776662 + vec2( px.yx ) * 0.5698402910 );
+	float at;
+	vec3 light = photonRay( origin, dir, alpha * alpha / ( 1.0 + alpha * alpha ), u, at );
+	const bool sky = at >= photonSkyDistance();
+	if( at <= kPhotonNoSample )
+	{
+		bool answered;
+		at = kPhotonNoSample - at;
+		light = photonFarReadOf( origin, origin, dir, dir, true, answered ).xyz;
+	}
+	light = sky ? jahFogAlongSky( jahEnvLobe( dir, rough ), origin.y, dir, eyeDist )
+				: clamp( jahFogAlong( light, origin.y, dir, at, eyeDist ), vec3( 0.0 ), vec3( kMaxRadiance ) );
+	// THE PANES BEFORE THE FRAGMENT: the sum is added over every layer drawn, so what those pass of it is taken here (an opaque commit
+	// does not count: the fragment passed its depth test)
+	const vec3 to = origin - eye.xyz;
+	const float dist = length( to );
+	if( dist > 1e-3 )
+	{
+		JahRq rq;
+		float front = 1.0;
+		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, eye.xyz, 0.0, to / dist, dist * ( 1.0 - 1e-4 ) );
+		JAH_RQ_PROCEED_TRANSMIT( rq, front )
+		light *= front;
+	}
+	const uint word = ( ( px.z * size.y + px.y ) * size.x + px.x ) * 3u;
+	if( finite3( light ) )
+	{
+		const vec3 v = max( light, vec3( 0.0 ) ) * weight * glass.list.y;
+		bool held = addHeld( word, v.x );
+		held = addHeld( word + 1u, v.y ) || held;
+		held = addHeld( word + 2u, v.z ) || held;
+		if( held )
+			atomicAdd( count.covered, 1u );
+	}
+	atomicAdd( count.calls, jahRqTraces );
+}

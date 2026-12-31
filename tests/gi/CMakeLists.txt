@@ -992,6 +992,13 @@ jah_gpu_row(gi.glass_escape_weight CLASS engine COMMAND test_gi_glass_escape wei
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.glass_escape_weight PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 422)
+# ...and THEIR TWINS on the new Photon (photon.module): the pane's whole narrow lobe by one ray from its surface.
+jah_gpu_row(gi.photon_glass CLASS engine FRAMES 663 COMMAND test_gi_glass_escape trace photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(gi.photon_glass_weight CLASS engine FRAMES 692 COMMAND test_gi_glass_escape weight photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.photon_glass gi.photon_glass_weight PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                     TIMEOUT 60 LABELS "engine")
 
 # gi.photon_window (PHOTON-7 10-4, item 2; L9) — A WINDOW PASSES THE LIGHT ITS MATERIAL PASSES, ON EVERY PATH: gi.sealed_sky's
 # room with a 1 m pane in its roof (Glass / Blend / Refractive at alpha 0.1) against a hole, under a white sky and a sun

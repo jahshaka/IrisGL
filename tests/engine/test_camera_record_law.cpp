@@ -58,8 +58,37 @@ struct Holder {
     }
 };
 
-int main()
+// `span`, gi.glass_footprint_eye: THE ANGLE A PIXEL OF EACH EYE SPANS (pixelSpan: the finest footprint of a ray sent from glass), by each eye's
+// own frustum. Two eyes of different heights read their own; one eye keeps the value the glass read before (2 tan( v / 2 ) over the rows), in its bits.
+int span()
 {
+    volatile float lens[4] = { 45.0f, 60.0f, 90.0f, 37.5f };
+    for (float fov : lens)
+        for (unsigned rows : { 469u, 720u, 1080u }) {
+            CameraInputs in;
+            in.desc.fovDegrees = fov;
+            in.width = in.displayWidth = rows * 2u;
+            in.height = in.displayHeight = rows;
+            const float before = 2.0f * std::tan(0.5f * cameraRadians(cameraFovDegrees(in.desc, displayAspectOf(in)))) / float(rows);
+            const float now = pixelSpan(makeCameraRecord(in), 0u);
+            if (!same(now, before)) std::printf("    %g degrees over %u rows: %.9g, before %.9g\n", double(fov), rows, double(now), double(before));
+            check(same(now, before), "one eye's span is the one it had, bit for bit");
+        }
+    LocatedEyes pair;
+    pair.eye[0].top = 1.0f;   pair.eye[0].bottom = -1.25f;
+    pair.eye[1].top = 0.75f;  pair.eye[1].bottom = -0.75f;
+    CameraInputs in;
+    in.width = in.displayWidth = in.height = in.displayHeight = 512u;
+    in.located = &pair;
+    const CameraRecord r = makeCameraRecord(in);
+    check(same(pixelSpan(r, 0u), 2.25f / 512.0f) && same(pixelSpan(r, 1u), 1.5f / 512.0f), "each eye of a pair spans its own tangents over its rows");
+    std::printf("gi.glass_footprint_eye: %s (%d)\n", gFail ? "FAILED" : "PASSED", gFail);
+    return gFail ? 1 : 0;
+}
+
+int main(int argc, char **)
+{
+    if (argc > 1) return span();
     // the display 1001 x 700 at a render scale of 0.67: 671 x 469 - two DIFFERENT aspects, which is what (a) to (e) tell apart
     // (angles are read at run time: the library's tangent stands on both sides of a comparison, never the compiler's folded one)
     volatile float runtimeLens = 60.0f, runtimeWide = 90.0f;

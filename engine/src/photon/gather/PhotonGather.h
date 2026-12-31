@@ -23,9 +23,9 @@ namespace engine {
 class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
-    /// The three ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
+    /// The four ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
     /// thread has made what they share; a build that failed turns the module off, by its reason.
-    enum class Job : unsigned { Trace, Cards, Far };
+    enum class Job : unsigned { Trace, Cards, Far, Glass };
     bool makeShared(std::string &err);
     bool makePipeline(Job job, std::string &err);
     void notePipelineFailed(const std::string &why);
@@ -43,6 +43,16 @@ public:
     /// THE FAR CACHE's FRAME, before any ray of the frame: the marks of some frames ago into its pool (FarPool.h), the visits it
     /// owes, their rays and their fold. Once a frame for the scene and for both eyes.
     void recordFar(detail::OgreScene *scene, const HitSetSources &hits, const FarTrace &job);
+    /// THE BLENDED PASSES' REFLECTIONS (rq_photon_glass.comp), after the pass that appended `job`'s records and before their add: the
+    /// tier's own buffers, the caller's barriers about them. False: nothing was dispatched and the sums stay as they were.
+    struct GlassJob {
+        VkBuffer list = VK_NULL_HANDLE, sums = VK_NULL_HANDLE, counts = VK_NULL_HANDLE;   ///< counts: a Rays
+        VkImageView air = VK_NULL_HANDLE;
+        unsigned which = 0u;   ///< the view's list: the blended pass's, the refractives'
+        /// rq_photon_glass.comp's Glass block
+        struct Block { float list[4] = {}, size[4] = {}, eye[2][4] = {}, fog[8][4] = {}; } block;
+    };
+    bool recordGlass(const void *key, detail::OgreScene *scene, const HitSetSources &hits, const GlassJob &job);
     void forget(const void *key);
     void forgetScene(const detail::OgreScene *scene);
     void close();
@@ -147,6 +157,14 @@ private:
             for (int k = 0; k < 4; ++k) to[k] = float(at[k]);
         }
     };
+    /// A view's list of glass records: the job's own ring.
+    struct Glass {
+        NodeId sceneId = 0u;
+        uint32_t frame = 0u;
+        Buffer params[kRing], block[kRing], rowOfSlot[kRing];
+        VkDescriptorSet sets[kRing] = {};
+    };
+    void drop(Glass &g);
     struct FarWrite { VkDescriptorBufferInfo marks{}; VkDescriptorImageInfo index{}, atlas{}; };
     bool bindFar(FarWrite &out, VkWriteDescriptorSet *w, VkDescriptorSet set, const Far &f);
     void farTransitions(Ogre::BarrierSolver &solver, Ogre::ResourceTransitionArray &trans, const Far &f);
@@ -170,12 +188,13 @@ private:
     std::map<const void *, View> mViews;
     std::map<NodeId, Cards> mCards;   ///< by the scene (OgreScene::historyId)
     std::map<NodeId, Far> mFar;       ///< ...and so
+    std::map<std::pair<const void *, unsigned>, Glass> mGlass;   ///< by the view and its list
     bool mFailed = false, mShared = false;
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkShaderModule mModule[3] = {};
-    VkPipeline mPipeline[3] = {};   ///< by Job
+    VkShaderModule mModule[4] = {};
+    VkPipeline mPipeline[4] = {};   ///< by Job
 };
 
 }   // namespace engine

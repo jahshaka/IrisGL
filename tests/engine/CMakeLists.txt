@@ -1346,6 +1346,9 @@ target_include_directories(test_camera_record_law PRIVATE ${JAH_IRISGL_DIR}/engi
 add_test(NAME engine.camera_record_law COMMAND test_camera_record_law)
 set_tests_properties(engine.camera_record_law PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.camera_record_law)
+add_test(NAME gi.glass_footprint_eye COMMAND test_camera_record_law span)
+set_tests_properties(gi.glass_footprint_eye PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(gi.glass_footprint_eye)
 
 # engine.camera_record — ONE RECORD GIVES EVERY EYE (ONE-CAMERA-1; the law in test_engine_camera_record.cpp): the Ogre
 # camera reads back the record in its bits, a resize's first frame is square, a camera on a node, the headset's fixed eye

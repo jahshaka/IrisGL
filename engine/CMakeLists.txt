@@ -433,7 +433,7 @@ if(JAH_RAY_QUERY_OK)
     # which a first build must order.
     set(JAH_RQ_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include")
     # THE NEW PHOTON's JOBS (src/rayquery/photon; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md): "<job>;<symbol>"
-    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv")
+    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
         set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
@@ -754,6 +754,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_photon_trace_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_cards_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_far_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_glass_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"

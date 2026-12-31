@@ -152,6 +152,13 @@ inline void letterboxRect(float aspect, float targetAspect, float inner[4])
 }
 }   // namespace chain
 
+/// The tangent one row of an eye's internal target spans, the eye's own (a pair's may differ); 0 when the record is orthographic.
+inline float pixelSpan(const CameraRecord &r, unsigned eye)
+{
+    const CameraEye &e = r.eye[eye];
+    return r.orthographic ? 0.0f : (e.top - e.bottom) / float(std::max(r.height, 1u));
+}
+
 /// THE LAW.
 inline CameraRecord makeCameraRecord(const CameraInputs &in)
 {

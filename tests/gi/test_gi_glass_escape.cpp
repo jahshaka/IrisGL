@@ -28,6 +28,10 @@
 // so the record's light must be passed by the front pane's 1 - alpha itself (the escape's eye ray, rq_glass_escape.comp):
 // the two-pane mean equals T x the one-pane mean (T as the pane word stores 0.5: 1024/2047) within the noise plus one
 // code. RED BEFORE F5: +35.42 codes (the front pane's alpha x the traced light, over).
+// ITS TWINS ON THE NEW PHOTON (the second argument `photon`, the arm photon.module: gi.photon_glass, gi.photon_glass_weight; the lead repo's
+// SPECS/PHOTON_REWRITE_SPEC.md section 4, P3): the record is the whole narrow lobe's, from the surface, traced by rq_photon_glass.comp, and the
+// same laws hold. Two arms differ: without a record the far cache answers, so THE RED of `trace` is the door beside far.off; and the environment
+// term `weight` compares with is the old module's (the door with photon.module 0): the new one lights nothing by a term that asks no ray.
 // A fixture (the engine alone, one small offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/GiParams.h"
@@ -85,6 +89,7 @@ int main(int argc, char **argv)
     // fragment's own environment term (the four blends, the bright sky, the sky past the top)
     const std::string mode = argc > 1 ? argv[1] : "trace";
     if (mode != "trace" && mode != "weight") { std::printf("FAIL: the mode is trace or weight, not '%s'\n", mode.c_str()); return 2; }
+    const bool photon = argc > 2 && std::string(argv[2]) == "photon";
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-glass-escape-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
@@ -147,30 +152,38 @@ int main(int argc, char **argv)
     scene->setNodeVisible(occluder, false);
     float sh[27] = { 0 };   // no sky
     scene->setAmbientSh(sh);
+    if (photon) {
+        e->setArm("photon.module", 1.0);
+        run(1);   // (an arm is taken at a frame's start)
+    }
     GiParams gi;
     gi.mode = GiMode::Vct;
     gi.quality = GiQuality::High;
     gi.ddgi = GiToggle::On;
     gi.cards = true;
     gi.bounces = true;
-    gi.updateBudget = 0;
+    if (!photon) gi.updateBudget = 0;
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
     const Vec3 eye(0.0f, 1.5f, 0.0f), at(0.0f, 1.5f, paneZ);
     enginetest::testCameraLookAt(view, eye, at);
     e->waitForAsyncShaders();
+    if (photon) enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards(), "gi.photon_glass");
+    else enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().field().store().paused(), "gi.glass_escape");
+    bool still = !photon;   // (the new module's cards are visited for ever: its frames are counted)
 
     // THE REST (gi.glass_pass's): the chain owes nothing, the cache relit nothing, for 30 frames in a row
     const auto settle = [&]() {
+        if (!still) { run(60); return 0; }
         unsigned long long relights = ~0ull, admitted = ~0ull;
         int quiet = 0, f = 0;
         for (; f < 900 && quiet < 30; ++f) {
             run(1);
             const GiStatus g = scene->published().gi;
-            const bool still = !g.chainOwed && !g.feedbackOwed && !g.ifdWorking && g.cards.built &&
+            const bool rests = !g.chainOwed && !g.feedbackOwed && !g.ifdWorking && g.cards.built &&
                                g.cards.relights == relights && g.cards.admitted == admitted && g.cards.queueLength == 0u;
             relights = g.cards.relights;
             admitted = g.cards.admitted;
-            quiet = still ? quiet + 1 : 0;
+            quiet = rests ? quiet + 1 : 0;
         }
         return quiet >= 30 ? f - quiet : -1;
     };
@@ -215,6 +228,7 @@ int main(int argc, char **argv)
     // (0) THE REFERENCE: the pane opaque, its reflection the traced reflection's
     const int restRef = settle();
     const Pic ref = read();
+    if (photon) check(scene->published().gi.gather.photonHits > 0u, "the new Photon lights the picture");
     run(1);
     const Pic ref2 = read();
     const double noise = std::fabs(ref2.mean - ref.mean);
@@ -297,6 +311,7 @@ int main(int argc, char **argv)
 
     // THE RED (the door): the same blended arms with no record
     e->setArm("rq.glassEscapeOff", 1.0);
+    if (photon) e->setArm("far.off", 1.0);
     for (const Arm &a : arms) {
         PbrParams p = paneP;
         p.alphaMode = a.m;
@@ -313,11 +328,25 @@ int main(int argc, char **argv)
         check(pic.ok && std::fabs(d) > noise + code, what);
     }
     e->setArm("rq.glassEscapeOff", 0.0);
+    e->setArm("far.off", 0.0);
 
     std::printf("\n%s (%d failures, %d frames)\n", g_fail ? "FAIL" : "PASS", g_fail, frames);
     return g_fail ? 1 : 0;
     }
 
+    // (the arm that lights the lobe by the fragment's own environment term)
+    const auto noRecord = [&](bool on) {
+        e->setArm("rq.glassEscapeOff", on ? 1.0 : 0.0);
+        if (!photon) return;
+        // (the scene takes the module when its light is built again)
+        e->setArm("photon.module", on ? 0.0 : 1.0);
+        run(1);
+        GiParams off = gi;
+        off.mode = GiMode::Off;
+        scene->setGlobalIllumination(off);
+        run(1);
+        scene->setGlobalIllumination(gi);
+    };
     // THE RECORD'S WEIGHT: the wall hidden, a uniform sky; each blend at alpha 0.5, the record against the door
     scene->setNodeVisible(front, false);
     scene->setNodeVisible(wall, false);
@@ -338,14 +367,13 @@ int main(int argc, char **argv)
         Pic pic[2];
         double moved[2] = { 0.0, 0.0 };
         for (int door = 1; door >= 0; --door) {
-            e->setArm("rq.glassEscapeOff", door ? 1.0 : 0.0);
+            noRecord(door);
             e->waitForAsyncShaders();
             settle();
             pic[door] = read();
             run(1);
             moved[door] = std::fabs(read().mean - pic[door].mean);
         }
-        e->setArm("rq.glassEscapeOff", 0.0);
         const RayQueryStatus rq = counts(a.name);
         const double d = pic[0].mean - pic[1].mean, c = oneCodeAt(pic[1].mean), n = std::max(moved[0], moved[1]);
         std::printf("   THE WEIGHT, %s at alpha 0.5 under the sky: the record %.6f against the fragment's environment "
@@ -355,6 +383,7 @@ int main(int argc, char **argv)
         std::snprintf(what, sizeof(what), "%s: the record's weight is the pixel's own take of the open share (the "
                       "record's picture within one code of the environment term's)", a.name);
         check(pic[0].ok && pic[1].ok && pic[1].mean > 0.0 && std::fabs(d) <= n + c && rq.escapeTraced > 0ull, what);
+        if (photon) check(rq.escapeFar > 0ull, "the new Photon's job traced them (a ray that meets nothing asks the far copies)");
     }
     // THE BRIGHT SKY (the one read's F11): a miss is the environment the fragment itself takes, unbounded as its own term
     // is - the escape used to clamp it at the reflections' radiance bound (1024), so a sun glint in glass read differently
@@ -378,7 +407,7 @@ int main(int argc, char **argv)
         double moved[2] = { 0.0, 0.0 };
         RayQueryStatus rq;
         for (int door = 1; door >= 0; --door) {
-            e->setArm("rq.glassEscapeOff", door ? 1.0 : 0.0);
+            noRecord(door);
             e->waitForAsyncShaders();
             settle();
             pic[door] = read();
