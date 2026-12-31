@@ -911,6 +911,14 @@ add_dependencies(test_gi_far_pane JahshakaEngineMedia)
 jah_gpu_row(gi.far_pane CLASS engine FRAMES 325 COMMAND test_gi_far_pane
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.far_pane PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.far_pane_eyes - the pane's reflection by the ray, by the cache and by both, in the two eyes of a stereo view.
+jah_gpu_row(gi.far_pane_eyes CLASS engine FRAMES 445 COMMAND test_gi_far_pane mirror
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_pane_eyes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.far_no_pop - the pane half: a pane never pops as the head walks over a level's edge, nor falls after a lamp's step up.
+jah_gpu_row(gi.far_no_pop CLASS engine FRAMES 423 COMMAND test_gi_far_pane step
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_no_pop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.mover_sky - THE TWIN of gi.mover_bus_sky on the new Photon (photon.module): a mover with no card takes its share of the floor's
 # sky and gives it back (test_gi_photon_twins.cpp says the laws).
