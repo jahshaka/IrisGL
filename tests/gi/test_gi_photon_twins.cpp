@@ -1,0 +1,367 @@
+// test_gi_photon_twins.cpp - THE NEW PHOTON's TWINS of rows whose fixtures read the voxel store (the arm photon.module; the lead
+// repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P3, ROWS RE-MADE). Each takes its old row's name at the switch-over.
+//
+// `refused` (gi.refused_hits; gi.hit_list_demand's): A REFUSED HIT IS NO SAMPLE, never a black ray. A closed carded room under one
+// lamp, twice: as it is, and with the arm photon.refuseHits taking a third of the hits at random. A mean that leaves them out
+// has the same expectation, so the two are two estimates of one picture:
+//   (1) every wall texel holds light and a whole cap of visits: a visit whose every ray was refused (one in nine) keeps them;
+//   (2) the texels' bounce, texel by texel: the 99th percentile of |a - b| over its error is at most 3 (a correct estimator leaves
+//       0.27 % of them past it), and the mean of a - b is within 3 errors of 0. The error: both published ones and the store's
+//       rounding in quadrature; beside it the light the visits leave stale (card_rounds.h), as a share of the bounce;
+//   (3) the pixels' indirect light, the mean of kReadings readings a run: the same two laws, a pixel's error its readings' own
+//       spread. kApart frames apart the gather's mean keeps 0.9^kApart of itself. For the mean, whose pixels share probes, the
+//       error is the spread of the readings' own picture means.
+//   THE CONTROL: a third of the second run's hits is refused (within 5 binomial deviations), and none of the first's.
+//   RED ONCE, twice: the refused hit written as a black ray; the card's refused sample written with w 0.
+//
+// `bus` (gi.mover_sky; gi.mover_bus_sky's): A MOVER TAKES ITS SHARE OF THE FLOOR's SKY, AND GIVES IT BACK. A floor under a uniform
+// sky L; a box with no cards drives 3 m and stops. A floor point then sees L less over the box's form factor F, and the box's own
+// radiance there, at most its albedo times the brightest light round it, L. So the share it loses lies in
+//       [ (1 - albedo) F, F ],
+// F the rectangle's closed form (its two corners' angles), averaged over the pixels judged: the floor 0.5 to 3 m before the
+// box's long face, inside its ends. (1) the measured share, within 3 errors of the readings; (2) with the box gone the picture is
+// the empty court's: the mean of the difference within 3 errors and a half float's step, and no pixel off by more than 1 %.
+//   RED ONCE: the box out of the rays' mask (the hit taken for a miss).
+// Counted in frames.
+#include "jahshaka/engine/Engine.h"
+#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Lights.h"
+#include "jahshaka/engine/Materials.h"
+#include "jahshaka/engine/Mesh.h"
+#include "jahshaka/engine/Overlay.h"
+#include "jahshaka/engine/Pictures.h"
+#include "jahshaka/engine/Published.h"
+#include "jahshaka/engine/Reference.h"
+#include "jahshaka/engine/Sky.h"
+#include "../support/enginetesthelpers.h"
+#include "card_rounds.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace jahshaka::engine;
+
+namespace {
+constexpr int kReadings = 16, kApart = 30;
+constexpr double kPi = 3.14159265358979;
+int failures = 0, frames = 0;
+void check(bool ok, const char *what)
+{
+    std::printf("%s %s\n", ok ? "  ok  " : "  FAIL", what);
+    if (!ok) ++failures;
+}
+void run(Engine *e, int n) { enginetest::frames(e, n); frames += n; }
+
+NodeId box(Scene *s, const Vec3 &at, const Vec3 &size, float albedo, bool carded, bool movable = false)
+{
+    const NodeId node = s->createNode();
+    if (movable) s->setNodeMovable(node, true);
+    MeshData d = enginetest::unitCubeMesh();
+    if (carded) d.cards = enginetest::boxCards(0.5f);
+    PbrParams p;
+    p.albedo = Colour(albedo, albedo, albedo);
+    p.roughness = 0.9f;
+    p.specularColour = Colour(0.0f, 0.0f, 0.0f);
+    s->attachMesh(node, s->createMesh(d), s->createPbrMaterial(p));
+    enginetest::poseRegistry()[s][node] = enginetest::NodePose{};
+    s->setNodeTransform(node, at, Quat(), size);
+    return node;
+}
+
+struct Stage {
+    View *view = nullptr;
+    Scene *s = nullptr;
+};
+bool open(Engine *e, Stage &g)
+{
+    g.view = e->createOffscreenView("twins", 128, 128, Colour(0, 0, 0), OffscreenContract::StillPicture);
+    g.s = e->createScene("twins");
+    if (!g.view || !g.s || !enginetest::requireRays(e, "the gather's rays")) return false;
+    g.view->setScene(g.s);
+    PostFxDesc fx;
+    fx.allowOffscreen = true;
+    fx.hdrReadback = true;
+    g.view->setPostFx(fx);
+    g.s->setPhotonView(PhotonView::Diffuse);
+    return true;
+}
+bool light(Engine *e, Stage &g, const char *row)
+{
+    GiParams gi;
+    gi.mode = GiMode::Vct;
+    gi.quality = GiQuality::High;
+    gi.ddgi = GiToggle::Off;
+    gi.cards = true;
+    gi.bounces = true;
+    if (!g.s->setGlobalIllumination(gi)) return false;
+    enginetest::declareRoutes(g.view, g.s, enginetest::Routes().gather().cards().store(), row);
+    e->waitForAsyncShaders();
+    return true;
+}
+void close(Engine *e, Stage &g)
+{
+    GiParams off;
+    off.mode = GiMode::Off;
+    g.s->setGlobalIllumination(off);
+    run(e, 2);
+    g.view->setScene(nullptr);
+    failures += enginetest::destroyView(e, g.view);
+    e->destroyScene(g.s);
+    run(e, 2);
+}
+
+/// The green channel over kReadings readings: a pixel's mean and its error, and the same of the mean over the pixels `judged` keeps.
+struct Picture {
+    std::vector<double> mean, se;
+    double all = 0.0, allSe = 0.0;
+};
+template <class Judged>
+bool readPicture(Engine *e, View *view, Picture &out, const Judged &judged)
+{
+    std::vector<double> squares, means;
+    for (int k = 0; k < kReadings; ++k) {
+        run(e, kApart);
+        ImageF img;
+        if (!view->readPixelsHdr(img) || !img.width) return false;
+        const size_t n = size_t(img.width) * img.height;
+        out.mean.resize(n, 0.0);
+        squares.resize(n, 0.0);
+        double sum = 0.0, kept = 0.0;
+        for (size_t i = 0; i < n; ++i) {
+            const double v = img.rgba[i * 4u + 1u];
+            out.mean[i] += v / kReadings;
+            squares[i] += v * v / kReadings;
+            if (judged(unsigned(i % img.width), unsigned(i / img.width))) { sum += v; kept += 1.0; }
+        }
+        means.push_back(kept > 0.0 ? sum / kept : 0.0);
+    }
+    for (size_t i = 0; i < squares.size(); ++i)
+        out.se.push_back(std::sqrt(std::max(squares[i] - out.mean[i] * out.mean[i], 0.0) / (kReadings - 1)));
+    for (double m : means) out.all += m / kReadings;
+    double off = 0.0;
+    for (double m : means) off += (m - out.all) * (m - out.all);
+    out.allSe = std::sqrt(off / (kReadings - 1) / kReadings);
+    return true;
+}
+double percentile99(std::vector<double> z)
+{
+    if (z.empty()) return 1e30;
+    std::sort(z.begin(), z.end());
+    return z[size_t(std::ceil(0.99 * double(z.size()))) - 1u];
+}
+
+// ---- refused --------------------------------------------------------------------------------------------------------
+constexpr float kHalf = 2.0f, kHigh = 3.0f, kThick = 0.4f, kAlbedo = 0.4f;
+struct Session {
+    std::vector<CardSample> texels;
+    size_t asked = 0u, empty = 0u;
+    Picture picture;
+    double hits = 0.0, refused = 0.0, left = 1.0;
+    bool ok = false;
+};
+void refusedSession(Engine *e, double share, Session &out)
+{
+    e->setArm("photon.refuseHits", share);
+    run(e, 1);
+    Stage g;
+    if (!open(e, g)) return;
+    const float w = 2.0f * (kHalf + kThick), h = kHigh + 2.0f * kThick, far = kHalf + 0.5f * kThick, mid = 0.5f * kHigh;
+    const NodeId walls[6] = {
+        box(g.s, Vec3(0, -0.5f * kThick, 0), Vec3(w, kThick, w), kAlbedo, true), box(g.s, Vec3(0, kHigh + 0.5f * kThick, 0), Vec3(w, kThick, w), kAlbedo, true),
+        box(g.s, Vec3(-far, mid, 0), Vec3(kThick, h, w), kAlbedo, true),         box(g.s, Vec3(far, mid, 0), Vec3(kThick, h, w), kAlbedo, true),
+        box(g.s, Vec3(0, mid, -far), Vec3(w, h, kThick), kAlbedo, true),         box(g.s, Vec3(0, mid, far), Vec3(w, h, kThick), kAlbedo, true) };
+    LightDesc l;
+    l.type = LightType::Point;
+    l.intensity = 4.0f;
+    l.range = 12.0f;
+    const NodeId lamp = g.s->createNode();
+    enginetest::setNodePosition(g.s, lamp, Vec3(0.5f, 2.2f, -0.4f));
+    if (!g.s->setLight(lamp, l)) return;
+    enginetest::testCameraLookAt(g.view, Vec3(1.6f, 1.7f, 1.6f), Vec3(-1.0f, 0.4f, -1.0f));
+    if (!light(e, g, share > 0.0 ? "gi.refused_hits, a third refused" : "gi.refused_hits")) return;
+    // (a refused visit counts for its card and not for its texel: the visits are asked for over the share that is kept)
+    const unsigned rounds = unsigned(std::ceil(cardrounds::roundsFor(kAlbedo, 3e-3, out.left) / (1.0 - share * share)));
+    int waited = 0;
+    for (; waited < 3000 && g.s->published().gi.cards.bounceVisitsLeast < rounds; ++waited) run(e, 1);
+    const unsigned least = g.s->published().gi.cards.bounceVisitsLeast;
+    out.ok = least >= rounds && readPicture(e, g.view, out.picture, [](unsigned, unsigned) { return true; });
+    const auto pub = g.s->published();
+    const CardCacheStatus::BounceCounts c = pub.gi.cards.bounce;
+    out.hits = double(c.hits);
+    out.refused = double(c.refused);
+    std::printf("   %.3f asked for: the cards' rays: %llu hits, %llu refused, %llu to the sky; the screen's last frame: %u hits, %u refused; every "
+                "card visited %u times since the last change (%u asked) in %d frames\n", share, c.hits, c.refused, c.sky, pub.gi.gather.photonHits, pub.gi.gather.photonHitsRefused, least, rounds,
+                waited);
+    const auto read = [&](NodeId wall, const Vec3 &p, const Vec3 &n) {
+        CardSample cs;
+        ++out.asked;
+        const bool got = g.s->readCardAt(p, n, cs, wall) && cs.ok;
+        if (!got || cs.bounceVisits < float(cards::kCapVisits) || !(cs.bounce[1] > 0.0f)) ++out.empty;
+        out.texels.push_back(cs);
+    };
+    for (float u = -1.75f; u < 1.8f; u += 0.5f) {
+        for (float v = -1.75f; v < 1.8f; v += 0.5f) {
+            read(walls[0], Vec3(u, 0, v), Vec3(0, 1, 0));
+            read(walls[1], Vec3(u, kHigh, v), Vec3(0, -1, 0));
+        }
+        for (float y = 0.25f; y < kHigh; y += 0.5f) {
+            read(walls[2], Vec3(-kHalf, y, u), Vec3(1, 0, 0));
+            read(walls[3], Vec3(kHalf, y, u), Vec3(-1, 0, 0));
+            read(walls[4], Vec3(u, y, -kHalf), Vec3(0, 0, 1));
+            read(walls[5], Vec3(u, y, kHalf), Vec3(0, 0, -1));
+        }
+    }
+    close(e, g);
+}
+void refused(Engine *e)
+{
+    Session a, b;
+    refusedSession(e, 0.0, a);
+    refusedSession(e, 1.0 / 3.0, b);
+    e->setArm("photon.refuseHits", 0.0);
+    check(a.ok && b.ok, "both rooms come to rest and are read");
+    // (`hits` holds the refused ones)
+    const double share = b.hits > 0.0 ? b.refused / b.hits : 0.0, dev = std::sqrt(2.0 / 9.0 / std::max(b.hits, 1.0));
+    std::printf("   the refused share %.6f of %.0f hits (1/3 within %.6f)\n", share, b.hits, 5.0 * dev);
+    check(a.refused == 0.0 && a.hits > 0.0 && std::fabs(share - 1.0 / 3.0) <= 5.0 * dev, "THE CONTROL: a third of the hits is refused, and none without the arm");
+    std::printf("   %zu texels a run, without light or a cap of visits: %zu and %zu\n", a.asked, a.empty, b.empty);
+    check(a.asked == b.asked && a.asked && !a.empty && !b.empty, "(1) every wall texel holds its light and its visits");
+    if (!a.ok || !b.ok) return;
+    std::vector<double> z;
+    double sum = 0.0, squares = 0.0, level = 0.0;
+    for (size_t i = 0; i < std::min(a.texels.size(), b.texels.size()); ++i) {
+        const CardSample &x = a.texels[i], &y = b.texels[i];
+        const double d = double(y.bounce[1]) - x.bounce[1], stale = a.left * std::max(x.bounce[1], y.bounce[1]);
+        const double var = double(x.bounceSe) * x.bounceSe + double(y.bounceSe) * y.bounceSe +
+                           2.0 * cardrounds::storeVariance(std::ldexp(std::max(double(x.bounce[1]), 6.1e-5), -10));
+        z.push_back(std::max(std::fabs(d) - stale, 0.0) / std::sqrt(var));
+        sum += d;
+        squares += var;
+        level += x.bounce[1];
+    }
+    const double n = double(z.size()), bar = 3.0 * std::sqrt(squares) / n + a.left * level / n;
+    std::printf("LAW refused.texel_p99 %.3f <= 3; refused.texel_mean %+.6f, allowed %.6f, of a bounce of %.5f\n", percentile99(z), sum / n, bar, level / n);
+    check(percentile99(z) <= 3.0 && std::fabs(sum / n) <= bar, "(2) the walls' bounce is the unrefused room's, texel by texel and in the mean");
+    z.clear();
+    for (size_t i = 0; i < a.picture.mean.size(); ++i) {
+        const double d = b.picture.mean[i] - a.picture.mean[i], step = std::ldexp(a.picture.mean[i], -10);
+        const double var = a.picture.se[i] * a.picture.se[i] + b.picture.se[i] * b.picture.se[i] + step * step / 12.0;
+        z.push_back(std::max(std::fabs(d) - a.left * a.picture.mean[i], 0.0) / std::sqrt(std::max(var, 1e-20)));
+    }
+    const double off = b.picture.all - a.picture.all, allowed = 3.0 * std::hypot(a.picture.allSe, b.picture.allSe) + a.left * a.picture.all;
+    std::printf("LAW refused.pixel_p99 %.3f <= 3 (%zu pixels); refused.pixel_mean %+.6f, allowed %.6f, of %.5f\n", percentile99(z), z.size(), off, allowed, a.picture.all);
+    check(percentile99(z) <= 3.0 && std::fabs(off) <= allowed, "(3) the pixels' indirect light is the unrefused room's, pixel by pixel and in the mean");
+}
+
+// ---- bus -----------------------------------------------------------------------------------------------------------
+constexpr float kBusAlbedo = 0.35f, kBusLong = 10.0f, kBusHigh = 2.5f, kBusDeep = 2.5f;
+/// The share of a floor point's cosine hemisphere behind an upright rectangle standing on the floor at distance `d`, `high` tall,
+/// from the point's foot to `along` on one side: ( atan( along / d ) - d / m atan( along / m ) ) / 2 pi, m = sqrt( d^2 + high^2 ).
+double behind(double d, double high, double along)
+{
+    const double m = std::sqrt(d * d + high * high);
+    return (std::atan(along / d) - d / m * std::atan(along / m)) / (2.0 * kPi);
+}
+/// The point of the floor (y = 0) the middle of a pixel of the 128 x 128 picture sees.
+Vec3 floorUnder(const ReferenceCamera &c, unsigned x, unsigned y)
+{
+    const float u = 2.0f * (float(x) + 0.5f) / 128.0f - 1.0f, v = 1.0f - 2.0f * (float(y) + 0.5f) / 128.0f;
+    float d[3];
+    for (int k = 0; k < 3; ++k) d[k] = c.x[k] * u + c.y[k] * v + c.z[k];
+    const float t = -c.origin[1] / d[1];
+    return Vec3(c.origin[0] + t * d[0], 0.0f, c.origin[2] + t * d[2]);
+}
+void bus(Engine *e)
+{
+    Stage g;
+    if (!open(e, g)) { check(false, "the view, the scene, the rays"); return; }
+    SkyDesc sky;
+    sky.mode = SkyMode::Cubemap;
+    std::vector<unsigned char> face(8 * 8 * 4, 200);
+    for (size_t k = 3; k < face.size(); k += 4) face[k] = 255;
+    for (int f = 0; f < 6; ++f) sky.faces[f] = g.s->createTexture(8, 8, face.data(), true, false);
+    if (!g.s->setSky(sky)) { check(false, "the sky"); return; }
+    box(g.s, Vec3(0.0f, -0.5f, 0.0f), Vec3(60.0f, 1.0f, 60.0f), 0.7f, true);
+    // the camera looks straight down at the floor before the box's long face (z = -10 + kBusDeep / 2)
+    const float faceZ = -10.0f + 0.5f * kBusDeep, high = 6.0f;
+    const Vec3 eye(0.0f, high, faceZ + 1.75f);
+    enginetest::testCameraLookAt(g.view, eye, Vec3(0.0f, 0.0f, faceZ + 1.7f));
+    if (!light(e, g, "gi.mover_sky")) { check(false, "the GI"); return; }
+    run(e, 1);   // (the camera of the last drawn frame)
+    ReferenceCamera cam;
+    if (!g.view->referenceCamera(cam)) { check(false, "the camera"); return; }
+    // the floor under a pixel, and what it loses to the box where it is judged
+    std::vector<double> loses(128u * 128u, -1.0);
+    double form = 0.0, kept = 0.0;
+    for (unsigned y = 0; y < 128u; ++y)
+        for (unsigned x = 0; x < 128u; ++x) {
+            const Vec3 at = floorUnder(cam, x, y);
+            const double d = double(at.z) - faceZ;
+            if (!(d > 0.5 && d < 3.0) || std::fabs(at.x) > 0.5f * kBusLong - 0.5f) continue;
+            const double f = behind(d, kBusHigh, 0.5 * kBusLong - at.x) + behind(d, kBusHigh, 0.5 * kBusLong + at.x);
+            loses[y * 128u + x] = f;
+            form += f;
+            kept += 1.0;
+        }
+    form /= std::max(kept, 1.0);
+    const auto judged = [&](unsigned x, unsigned y) { return loses[y * 128u + x] >= 0.0; };
+    const auto rest = [&] {   // (the floor reads no card: only the gather's mean is waited for)
+        int n = 0;
+        for (; n < 1500; ++n) {
+            run(e, 1);
+            if (g.s->published().gi.gather.photonFramesAtCap >= 100u) break;
+        }
+        return n < 1500;
+    };
+    Picture empty, with, after;
+    bool ok = rest() && readPicture(e, g.view, empty, judged);
+    Vec3 at(-3.0f, 0.5f * kBusHigh, -10.0f);
+    const Vec3 size(kBusLong, kBusHigh, kBusDeep);
+    const NodeId mover = box(g.s, at, size, kBusAlbedo, false, true);
+    run(e, 2);
+    for (int f = 1; f <= 30; ++f) {
+        at.x = -3.0f + 0.1f * float(f);
+        g.s->setNodeTransform(mover, at, Quat(), size);
+        run(e, 1);
+    }
+    ok = ok && rest() && readPicture(e, g.view, with, judged);
+    const unsigned uncarded = g.s->published().gi.gather.photonHitsNoCard;
+    g.s->removeNode(mover);
+    ok = ok && rest() && readPicture(e, g.view, after, judged);
+    std::printf("   rested %d, %.0f pixels judged, %u uncarded hits\n", int(ok), kept, uncarded);
+    check(ok && kept > 1000.0 && uncarded > 0u, "THE CONTROL: the court rests three times, and rays meet the box, which has no card");
+    if (ok) {
+        const double lost = 1.0 - with.all / empty.all, se = 3.0 * std::hypot(with.allSe, empty.allSe) / empty.all;
+        std::printf("LAW mover_sky.share %.5f in [%.5f, %.5f], +- %.5f (F %.5f over %.0f pixels; the empty floor %.5f, %u uncarded hits a frame)\n", lost,
+                    (1.0 - kBusAlbedo) * form, form, se, form, kept, empty.all, uncarded);
+        check(lost >= (1.0 - kBusAlbedo) * form - se && lost <= form + se, "(1) the floor loses the sky behind the box, less at most the box's own light");
+        double worst = 0.0;
+        for (size_t i = 0; i < empty.mean.size(); ++i)
+            if (loses[i] >= 0.0) worst = std::max(worst, std::fabs(after.mean[i] / empty.mean[i] - 1.0));
+        const double off = after.all / empty.all - 1.0, bar = 3.0 * std::hypot(after.allSe, empty.allSe) / empty.all + 1.0 / 1024.0;
+        std::printf("LAW mover_sky.back %+.6f, allowed %.6f; the worst pixel %.5f <= 0.01\n", off, bar, worst);
+        check(std::fabs(off) <= bar && worst <= 0.01, "(2) with the box gone the floor is the empty court's");
+    }
+    close(e, g);
+}
+}   // namespace
+
+int main(int argc, char **argv)
+{
+    const std::string row = argc > 1 ? argv[1] : "";
+    if (row != "refused" && row != "bus") { std::printf("FAIL: test_gi_photon_twins refused | bus\n"); return 2; }
+    std::string err;
+    auto engine = Engine::create(enginetest::testEngineConfig("test-gi-photon-twins-ogre.log"), err);
+    if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
+    Engine *e = engine.get();
+    e->setArm("photon.module", 1.0);
+    run(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
+    if (row == "refused") refused(e); else bus(e);
+    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : "gi.mover_sky", failures ? "FAILED" : "PASSED", failures, frames);
+    return failures ? 1 : 0;
+}

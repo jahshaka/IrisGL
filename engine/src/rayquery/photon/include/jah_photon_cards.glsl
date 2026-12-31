@@ -5,6 +5,14 @@
 
 const uint kPhotonCardRays = 2u;	///< CardSchedule.h kBounceRays
 const uint kPhotonCardCap = 32u;	///< CardSchedule.h kCapVisits: the visits a texel's mean holds
+const float kPhotonCardCount = 2048.0;	// a texel's stored count stops here: a half float's last exact whole number
+
+/// CardSchedule.h heldVisits: the samples a mean of `visits` visits is worth.
+float photonCardHeld( float visits )
+{
+	const float cap = float( kPhotonCardCap ), rest = 1.0 / ( 2.0 * cap - 1.0 );
+	return visits <= cap ? visits : 1.0 / ( rest + ( 1.0 / cap - rest ) * pow( 1.0 - 1.0 / cap, 2.0 * ( visits - cap ) ) );
+}
 
 struct PhotonCardVisit
 {

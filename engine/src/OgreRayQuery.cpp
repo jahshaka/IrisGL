@@ -1805,7 +1805,7 @@ public:
     VkCommandBuffer gatherFrameCmd() override { return frameCmd(); }
     bool gatherMaterials(MaterialTableAt &out) override {
         if (!mTexTableSet || mMatSlots.published() < 0) return false;
-        out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots };
+        out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }

@@ -71,7 +71,7 @@ struct CardSample {
     /// the card's indirect has been marched, and 0 in a channel with no diffuse albedo.
     float indirect[3] = { 0, 0, 0 };
     /// THE NEW PHOTON's BOUNCE (photon.module 1; the three above are 0 there): the mean radiance over the texel's cosine
-    /// hemisphere (its irradiance / pi, no albedo), the visits its mean holds (0: none yet) and the mean's standard error (of
+    /// hemisphere (its irradiance / pi, no albedo), the visits since its mean started (0: none yet) and the mean's standard error (of
     /// the three channels' mean; -1 under two visits). `radiance` is then the direct light alone.
     float bounce[3] = { 0, 0, 0 };
     float bounceVisits = 0.0f, bounceSe = -1.0f;
@@ -264,8 +264,8 @@ struct CardCacheStatus {
         float se = -1.0f;
     } bounce;
     unsigned long long bounceVisits = 0ull;
-    /// ...the means started again (a scene change met the card), the fewest visits of any resident card's since, the frames every
-    /// one has stood at its cap (0: inside it), a round's trace calls, and the most frames a card a view reads has waited.
+    /// ...the means started again (a scene change met the card), the fewest visits a resident card has had
+    /// since the last change of any card, the frames that has stood at a whole cap (0: under it), a round's trace calls, and the most frames a card a view reads has waited.
     unsigned long long bounceRestarts = 0ull, bounceWork = 0ull;
     unsigned bounceVisitsLeast = 0u, bounceFramesAtCap = 0u, bounceWaitMost = 0u;
     /// THE NEW PHOTON's SCHEDULE: the budget in trace calls a frame, the last frame's charge, the largest of any frame's, and the

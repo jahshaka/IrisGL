@@ -2177,6 +2177,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(UpscaleSharpen, "upscale.sharpen") /* the upscale's sharpen lobe, a scale (1 shipped; 0 = the upsample's own picture: U1-d's L3 and L4) */ \
     X(GatherInterpUnweighted, "gather.interpUnweighted") /* 1 = the new gather's plane and normal weights off: the judge row's defect arm */ \
     X(CardFixedDirections, "cards.fixedDirections") /* 1 = every texel of every card sends the same sixteen rays for ever: the judge rows' defect arm */ \
+    X(PhotonRefuseHits, "photon.refuseHits") /* the share of the new Photon's hits refused at random, as a hit whose map is not up is (a test door, gi.refused_hits) */ \
     X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
 
 enum class ArmId : unsigned {

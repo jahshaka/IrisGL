@@ -2263,6 +2263,7 @@ void SurfaceCache::staleSet(const CardSceneView &view) {
         // THE RESTART (the new Photon): a scene change met the card, so its bounce's mean starts again at the next visit; until
         // then the readers keep the old value. The samples start again with it: a card
         // restarted on every frame of a motion draws the same rays each time, and what it holds moves with the scene alone.
+        if (d || again) ++mBounceMet;
         if ((d || again) && c.bounceVisits) { c.bounceVisits = 0u; mBounceAtCap = 0u; ++mBounceRestarts; }
         if ((d || n) && !regionRoot) regionRoot = 1ull << rootBit('r', mFrame);
         if (d) { c.relight = true; direct = true; c.roots |= regionRoot; c.sceneCause = true; }
@@ -3074,6 +3075,13 @@ void SurfaceCache::relightCards() {
 // no region is listed for it. A card whose own direct light waits is visited too: a visit reads the light of others.
 void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
+    // THE LAST CHANGE of any card (met by a scene change, relit, gone): a mean's samples until now read other light, so what a
+    // reader waits for is counted from here, for every card.
+    if (const unsigned long long changes = mBounceMet + mRelights + mEvicted; changes != mBounceChanges) {
+        mBounceChanges = changes;
+        mBounceAtCap = 0u;
+        for (CardRec &c : mCards) c.bounceSince = 0u;
+    }
     const uint64_t kBudget = GiQualityFacts().cardTraceCalls;   // the largest tier's: the samples' room
     constexpr unsigned kMaxVisits = 1024u;
     const unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
@@ -3137,6 +3145,7 @@ void SurfaceCache::bounceCards() {
         if (!c.bounceHeld) mTableDirty = true;   // the ray read takes the bounce from here
         c.bounceHeld = true;
         c.bounceVisits += c.bounceVisits < ~0u ? 1u : 0u;
+        c.bounceSince += c.bounceSince < ~0u ? 1u : 0u;
         c.bounceDraw = cards::nextDraw(c.bounceDraw);
         c.lastBounce = mFrame;
         noteCharge(cards::chargeOf(k, mAreaStrata));
@@ -3157,11 +3166,11 @@ unsigned SurfaceCache::mostBounceWait() const {
     return unsigned(std::min<unsigned long long>(most, ~0u));
 }
 
-// The fewest visits a resident card's mean has taken since it last started (0 with no card).
+// The fewest visits a resident card has had since the last change of any card (0 with no card).
 unsigned SurfaceCache::leastBounceVisits() const {
     unsigned least = ~0u;
     for (const CardRec &c : mCards)
-        if (c.size) least = std::min(least, c.bounceVisits);
+        if (c.size) least = std::min(least, c.bounceSince);
     return least == ~0u ? 0u : least;
 }
 
@@ -5374,7 +5383,7 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
             ind[k] = 0.0f;   // (the old layer's reading: not this one's)
         }
         out.bounceVisits = m[0];
-        out.bounceSe = m[0] > 1.5f ? m[1] / std::sqrt(m[0] - 1.0f) : -1.0f;
+        out.bounceSe = m[0] > 1.5f ? m[1] / float(std::sqrt(cards::heldVisits(m[0]) - 1.0)) : -1.0f;
     }
     // ...and THE GATHER LAYER (PHOTON-7 stage 10, 10-2a): the TLAS gather's irradiance and the texel's escaped share.
     if (mGather) {

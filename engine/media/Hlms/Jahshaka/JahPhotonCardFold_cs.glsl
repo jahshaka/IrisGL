@@ -1,8 +1,7 @@
 // Jahshaka - THE CARDS' BOUNCE, ITS FOLD (photon/gather/PhotonGather.cpp): a visit's samples into each texel's running mean,
 // weight 1 / visits down to 1 / 32. The Indirect layer holds the mean radiance over the texel's cosine hemisphere (its
-// irradiance / pi, no albedo); the moments layer the visits held (x) and the samples' standard deviation (y, the mean of the
-// three channels). THE TEXEL's STANDARD ERROR is y / sqrt( x - 1 ): exact for the plain mean, and over the true one past the
-// cap, where the running mean holds more than its last 32.
+// irradiance / pi, no albedo); the moments layer the visits since the mean started (x, not held to the cap) and the samples' standard deviation (y, the
+// mean of the three channels). THE TEXEL's STANDARD ERROR is y / sqrt( photonCardHeld( x ) - 1 ).
 // A sample of w 0 is a texel with no ray: it holds no light and no visit. One of w -1 is NO SAMPLE (every ray of the visit was
 // refused): the texel keeps its mean and its count, a mean that was to start again keeps its light and starts at the next sample. One thread a texel, a card a slice.
 // No Hlms directive mark appears in any comment here.
@@ -53,15 +52,15 @@ void main()
 				spread = held.y;
 			}
 		}
-		n = min( n + 1.0, float( kPhotonCardCap ) );
-		const float w = 1.0 / n;
+		n = min( n + 1.0, kPhotonCardCount );
+		const float w = 1.0 / min( n, float( kPhotonCardCap ) );
 		const float off = dot( s.xyz - mean, vec3( 1.0 / 3.0 ) );
 		spread = n > 1.5 ? sqrt( ( 1.0 - w ) * ( spread * spread + w * off * off ) ) : 0.0;
 		mean += ( s.xyz - mean ) * w;
 		const float light = dot( mean, vec3( 1.0 / 3.0 ) );
 		if( n > 1.5 && light > 0.0 )
 		{
-			atomicAdd( errorSum, uint( min( spread / ( sqrt( n - 1.0 ) * light ), 4.0 ) * 1024.0 ) );
+			atomicAdd( errorSum, uint( min( spread / ( sqrt( photonCardHeld( n ) - 1.0 ) * light ), 4.0 ) * 1024.0 ) );
 			atomicAdd( errorCount, 1u );
 		}
 	}

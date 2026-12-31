@@ -21,10 +21,11 @@
 //             each is served at most once in the next F frames, which hold the whole set: i is served within (R + 1) x F.
 //   follow  - K at photon-room's work (reflectance 0.2153, 1.70 M texels, one lamp): 24 / 26 / 30 frames at rounds of 6 / 12 /
 //             24 with the direct light in one frame, the spec's table.
-//   settled - the stale share under the cap is Gamma(n + r) / (Gamma(n + 1) Gamma(r)), the product's closed form; past it every visit
-//             leaves 1 - (1 - r) / 32 of it: the least n that leaves 1 / 255 is that form's, 88 at r 0.2153 and 238 at 0.5.
+//   settled - a visit of a mean at its cap leaves 1 - (1 - r) / 32 of the stale share: the least n that leaves 1 / 255 is the
+//             logarithms' ratio, 228 at r 0.23 and 352 at 0.5.
+//   held    - the samples a mean is worth: its weights 1 / min(k, 32) squared and added up, 32 at the cap and 63 far past it.
 // Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority*.txt): the age left out of priorityOf; the visits
-// ordered by age / distance; the floor, the shadow; the draw stopped at 2^20.
+// ordered by age / distance; the floor, the shadow; the draw stopped at 2^20; a mean worth 32 samples past the cap.
 #include "photon/cards/CardSchedule.h"
 
 #include <cstdio>
@@ -223,14 +224,23 @@ int main() {
     // settled
     bool closed = true;
     unsigned n[2] = {};
-    const double rs[2] = { 0.2153, 0.5 };
+    const double rs[2] = { 0.23, 0.5 };
     for (unsigned i = 0; i < 2u; ++i) {
-        const double r = rs[i], cap = double(kCapVisits);
-        const double atCap = std::exp(std::lgamma(cap + r) - std::lgamma(cap + 1.0) - std::lgamma(r));
+        const double r = rs[i];
         n[i] = settledVisits(r);
-        closed = closed && n[i] == kCapVisits + unsigned(std::ceil(std::log(1.0 / 255.0 / atCap) / std::log1p(-(1.0 - r) / cap)));
+        closed = closed && n[i] == unsigned(std::ceil(std::log(1.0 / 255.0) / std::log1p(-(1.0 - r) / double(kCapVisits))));
     }
-    CHECK(closed && n[0] == 88u && n[1] == 238u, "settled: %u and %u visits at reflectance 0.2153 and 0.5 (88 and 238), the closed form's", n[0], n[1]);
+    CHECK(closed && n[0] == 228u && n[1] == 352u, "settled: %u and %u visits at reflectance 0.23 and 0.5 (228 and 352), the closed form's", n[0], n[1]);
+
+    // held: the weights themselves, squared and added up, against the closed form
+    double squares = 0.0, worst = 0.0;
+    for (unsigned v = 1u; v <= 2048u; ++v) {
+        const double w = 1.0 / double(std::min(v, kCapVisits));
+        squares = squares * (1.0 - w) * (1.0 - w) + w * w;
+        worst = std::max(worst, std::fabs(heldVisits(double(v)) * squares - 1.0));
+    }
+    CHECK(worst < 1e-9 && std::fabs(heldVisits(2048.0) - 63.0) < 1e-6,
+          "held: a mean is worth 1 / (its weights squared) samples through 2048 visits, off by at most %.1e; at the end %.3f (63)", worst, heldVisits(2048.0));
 
     std::printf(gFailures ? "engine.card_priority: FAILED (%d)\n" : "engine.card_priority: PASSED\n", gFailures);
     return gFailures ? 1 : 0;

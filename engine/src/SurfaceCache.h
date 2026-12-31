@@ -244,6 +244,7 @@ struct CardRec {
     /// THE BOUNCE: its mean's visits since it last started (0: the next sample replaces what it holds: a scene change met the
     /// card, SurfaceCache::staleSet), whether the Indirect layer holds a value of this capture's, and the last visit's frame.
     unsigned bounceVisits = 0u;
+    unsigned bounceSince = 0u;   ///< its visits since the last change of any card (mBounceChanges)
     unsigned bounceDraw = 0u;   ///< the next visit's draw (cards::nextDraw), from 0 with the mean
     bool bounceHeld = false;
     unsigned long long lastBounce = 0ull;
@@ -948,9 +949,10 @@ private:
     /// first visit.
     Ogre::TextureGpu *mBounceMoments = nullptr;
     unsigned long long mBounceVisits = 0ull, mBounceRestarts = 0ull, mBounceWork = 0ull;
+    unsigned long long mBounceMet = 0ull, mBounceChanges = 0ull;   ///< cards a scene change met; the changes at the last visits
     unsigned mAreaLights = 0u;   ///< the scene's, as a visit is charged for them (cards::callsARay)
     unsigned long long largestVisit() const;   ///< the charge of the largest resident card's visit (0: no card)
-    unsigned mBounceAtCap = 0u;   ///< frames every resident card's mean has stood at its cap
+    unsigned mBounceAtCap = 0u;   ///< frames every resident card has had a whole cap of visits since the last change
     unsigned leastBounceVisits() const;
     std::vector<float> mVisitCpu;
     void bounceCards();

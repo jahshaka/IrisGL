@@ -42,6 +42,14 @@ constexpr unsigned kOpenExcess = 8u * 3u - kOpenCalls;
 /// A GPU count's ring, in dispatches (both jobs' rings are held to it), and the frames until the schedule has read a frame's.
 constexpr unsigned kCountRing = 3u, kCountLag = kCountRing + 1u;
 constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mean, in visits
+/// THE SAMPLES A MEAN IS WORTH after `visits` of weight 1 / min( k, cap ): 1 / (the sum of its samples' squared weights) =
+/// `visits` up to the cap, then rising to 2 cap - 1. Its standard error is spread / sqrt( heldVisits - 1 ), the spread measured
+/// about the mean itself. The fold's twin: jah_photon_cards.glsl photonCardHeld.
+inline double heldVisits(double visits) {
+    const double cap = double(kCapVisits), rest = 1.0 / (2.0 * cap - 1.0);
+    if (visits <= cap) return visits;
+    return 1.0 / (rest + (1.0 / cap - rest) * std::pow(1.0 - 1.0 / cap, 2.0 * (visits - cap)));
+}
 /// THE DRAW: which rays a visit sends (rq_photon_cards.comp: its place in the run of kCapVisits, the run's own shift). It goes on
 /// past the mean's cap and starts again after a period of whole runs; a count that stopped would send one visit's rays for ever.
 /// (A float holds it exactly.)
@@ -170,14 +178,14 @@ inline Frame schedule(std::vector<Card> cards, uint64_t budget, uint32_t areaStr
     return f;
 }
 
-/// THE STALE SHARE: a visit replaces 1 / min( k, cap ) of a mean by a sample of which the share `reflectance` (the light a
-/// bounce returns) is itself stale, so after n visits from a restart product( 1 - ( 1 - reflectance ) / min( k, cap ) ) of the
-/// bounce is old light. The least n that leaves at most `share` (1 / 255: under one code whatever the bounce's size on the
-/// display); 0: not within `most` visits.
+/// THE STALE SHARE: a visit replaces 1 / cap of a mean already at its cap (a card the change did not meet keeps its count, so its
+/// weight is the least there is) by a sample of which the share `reflectance` (the light a bounce returns) is itself stale, so
+/// after n visits since the last change ( 1 - ( 1 - reflectance ) / cap )^n of the bounce is old light. The least n that leaves
+/// at most `share` (1 / 255: under one code whatever the bounce's size on the display); 0: not within `most` visits.
 inline unsigned settledVisits(double reflectance, double share = 1.0 / 255.0, unsigned most = 65536u) {
     double stale = 1.0;
     for (unsigned n = 1u; n <= most; ++n) {
-        stale *= 1.0 - (1.0 - reflectance) / double(std::min(n, kCapVisits));
+        stale *= 1.0 - (1.0 - reflectance) / double(kCapVisits);
         if (stale <= share) return n;
     }
     return 0u;

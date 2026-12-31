@@ -1844,6 +1844,10 @@ constexpr ArmDef kArms[] = {
       "sends the first sixteen points of the sequence, eight visits' worth, and those again for ever, so the store holds a "
       "fixed pattern no visit averages out. Read at each visit; a mean begun before it keeps its light. 0 = shipped. Heard "
       "with photon.module 1." },
+    { ArmId::PhotonRefuseHits, 0.0, 0.0, 1.0,
+      "A TEST DOOR (jah_photon_ray.glsl): this share of the new Photon's rays that hit is refused, at random, as a hit whose map "
+      "is not up yet is: no sample, for the screen's rays and the cards'. gi.refused_hits compares the light with the "
+      "unrefused room's. Read each frame. 0 = shipped. Heard with photon.module 1." },
     { ArmId::PhotonModule, 0.0, 0.0, 1.0,
       "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
       "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "

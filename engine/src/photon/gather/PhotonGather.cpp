@@ -65,6 +65,7 @@ struct Params {
 void materialsInto(const GatherHost::MaterialTableAt &at, ViewParams &p) {
     std::memcpy(p.material, &at.rows, sizeof(at.rows));
     p.material[2] = float(at.slots);
+    p.material[3] = at.refuse;
 }
 
 Ogre::DescriptorSetUav::BufferSlot slotOf(Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess access) {
