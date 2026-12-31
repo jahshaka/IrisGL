@@ -1,0 +1,41 @@
+#version 460
+// JAH_ESTIMATE( far.radiance, photon_far ) the far cache's visits: a ray a direction of a probe's sphere
+// rq_photon_far.comp - THE FAR CACHE, ITS RAYS: one group a probe's visit, one thread a direction of its 8 x 8 equal-area map. The
+// direction is drawn in its cell and the draws are keyed to the probe's place in the world and its visit, never to where the
+// lattice or the pool keeps it. A ray returns what a screen probe's does (jah_photon_ray.glsl), the cone 1 / 64 of the sphere.
+// BESIDE THE LIGHT, THE PLANE it met: its normal turned toward the probe and the probe's height over it; no surface is a plane
+// every point is before, a surface's back one no point is (jah_photon_far.glsl kFarOpen, kFarBuried).
+// Jahshaka/PhotonFarFold takes both in AFTER this job, which writes no tile a ray reads.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+#define JAH_CARD_DEMAND 2	// a hit asks for the card of its face (jah_rq_card.glsl)
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_gather.glsl"
+#include "photon/include/jah_photon_ray.glsl"
+layout( std430, set = 0, binding = 2 ) readonly buffer Visits { PhotonFarVisit visits[]; };
+layout( std430, set = 0, binding = 38 ) writeonly buffer Samples { vec4 samples[]; };
+
+void main()
+{
+	const PhotonFarVisit v = visits[gl_WorkGroupID.z];
+	if( v.job.x < 0.0 )
+		return;
+	const ivec2 t = ivec2( gl_LocalInvocationID.xy );
+	const uint lane = uint( t.y * 8 + t.x ), draw = uint( v.at.w );
+	uint key = photonHash( floatBitsToUint( v.at.x ) );
+	key = photonHash( key ^ floatBitsToUint( v.at.y ) );
+	key = photonHash( key ^ floatBitsToUint( v.at.z ) ) + lane;
+	const vec3 dir = photonDirOf( ( vec2( t ) + photonSample( key, draw ) ) / 8.0 );
+	float at;
+	const vec3 light = photonRay( v.at.xyz, dir, 1.0 / 64.0, photonSample( key ^ 0x2545f491u, draw ), at );
+	const uint to = ( gl_WorkGroupID.z * 64u + lane ) * 2u;
+	samples[to] = vec4( light, at <= kPhotonNoSample ? -1.0 : 1.0 );
+	samples[to + 1u] = photonMet.w == 0.0 ? vec4( -dir, kFarOpen )
+					 : photonMet.w < 0.0 ? vec4( -dir, kFarBuried )
+										 : vec4( photonMet.xyz, max( -dot( photonMet.xyz, dir ) * photonMet.w, 0.0 ) );
+	atomicAdd( count.calls, jahRqTraces );
+}

@@ -31,6 +31,7 @@ struct PhotonView
 	vec4 material;	// the material rows' device address (x, y: a uvec2's bits, 0 none), a pool's slots, the share of hits refused by the arm photon.refuseHits (the ray jobs')
 	PhotonEye last[2];	// last frame's eyes
 	vec4 history;	// the mean's cap in frames, last frame's mean stands, the interpolation unweighted (an arm), the filter on
+	vec4 farHead;	// the head the frame's marks are made about, the far cache's levels (0: no mark; jah_photon_far.glsl)
 };
 #ifdef JAH_PHOTON_JOB
 layout( std430, ogre_U0 ) readonly restrict buffer PhotonViewBuffer { PhotonView pv; };

@@ -7309,6 +7309,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
         hooks.gather = [this](const CardGatherTrace &t) { return mScene.gatherCards(t); };
         hooks.gatherCounts = [this](CardCacheStatus::GatherCounts &c) { mScene.cardGatherCounts(c); };
         hooks.bounce = [this](const CardBounceTrace &t) { return mScene.bounceCards(t); };
+        hooks.far = [this](const FarTrace &t) { mScene.traceFarCache(t); };
         hooks.bounceCounts = [this](CardCacheStatus::BounceCounts &c) { mScene.cardBounceCounts(c); };
         hooks.callCounts = [this](std::vector<CardCallCount> &c) { mScene.cardCallCounts(c); };
         hooks.gatherReadings = [this](std::vector<CardGatherReading> &s) { mScene.cardGatherReadings(s); };

@@ -1,0 +1,185 @@
+// engine.far_pool - THE FAR CACHE's POOL (engine/src/photon/far/FarPool.h, compiled as it is). Exact laws:
+//   marks   - a point's mark at every level that holds it (jah_photon_far.glsl photonFarMark's own arithmetic, here in double) gives it
+//             the eight probes about it at each, and makes no other: 400 points about 6 heads, the marks taken with the head moved on.
+//   follow  - a head that walks 300 m leaves no probe outside a box, and each entry that lost its probe is cleared once.
+//   full    - more cells than places: every place is held, what found none is counted, and no probe the newest marks read has left;
+//             what the older marks alone read leaves first.
+//   visits  - never-visited probes first, the nearest to an eye before the others; then every probe in use is visited once in each
+//             roundOf frames; one unread past kKeepFrames is not visited, and holds its place.
+// Red once: the marks read against the newest head in place of their own.
+#include "photon/far/FarPool.h"
+
+#include <array>
+#include <cstdio>
+#include <random>
+#include <set>
+
+using namespace jahshaka::engine::far;
+
+static int gFailures = 0;
+#define CHECK(cond, ...)                                                                                                 \
+    do {                                                                                                              \
+        std::printf((cond) ? "  ok   " : "  FAIL ");                                                                     \
+        std::printf(__VA_ARGS__);                                                                                        \
+        std::printf("\n");                                                                                               \
+        if (!(cond)) ++gFailures;                                                                                        \
+    } while (0)
+
+namespace {
+using Bits = std::vector<uint32_t>;
+void mark(Bits &bits, const Point &p, const Point &head)
+{
+    for (int l = 0; l < kLevels; ++l)
+        if (levelShare(p, head, l) > 0.0) {
+            const uint32_t i = indexOf(cellOf(p, l), l);
+            bits[i / 32u] |= 1u << (i % 32u);
+        }
+}
+Bits none() { return Bits(size_t(kLevels) * kIndexCells / 32u, 0u); }
+bool answered(const Pool &pool, const Point &p, const Point &head)
+{
+    for (int l = 0; l < kLevels; ++l) {
+        if (!(levelShare(p, head, l) > 0.0)) continue;
+        const Cell c = cellOf(p, l);
+        for (int k = 0; k < 8; ++k)
+            if (pool.placeAt({ c.x + (k & 1), c.y + (k >> 1 & 1), c.z + (k >> 2) }, l) < 0) return false;
+    }
+    return true;
+}
+}   // namespace
+
+int main()
+{
+    std::mt19937 rng(7u);
+    const auto within = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rng); };
+
+    // marks
+    unsigned missing = 0u, points = 0u, unasked = 0u;
+    for (int h = 0; h < 6; ++h) {
+        Pool pool(kLevels);
+        const Point then = { within(-90, 90), within(-9, 9), within(-90, 90) }, now = { then.x + 6.0, then.y, then.z - 5.0 };
+        std::vector<Point> asked;
+        Bits bits = none();
+        for (int i = 0; i < 400; ++i) {
+            const double r = i % 4 ? 6.0 : 60.0;
+            asked.push_back({ then.x + within(-r, r), then.y + within(-3, 3), then.z + within(-r, r) });
+            mark(bits, asked.back(), then);
+        }
+        std::vector<uint32_t> cleared;
+        pool.follow(now, cleared);
+        pool.take(bits.data(), then, 10u, cleared);
+        std::set<std::array<int, 4>> wanted;
+        for (const Point &p : asked)
+            for (int l = 0; l < kLevels; ++l)
+                for (int k = 0; k < 8 && levelShare(p, then, l) > 0.0; ++k) {
+                    const Cell c = cellOf(p, l);
+                    wanted.insert({ l, c.x + (k & 1), c.y + (k >> 1 & 1), c.z + (k >> 2) });
+                }
+        for (const Probe &p : pool.probes()) unasked += p.level < 0 || wanted.count({ p.level, p.cell.x, p.cell.y, p.cell.z }) ? 0u : 1u;
+        for (const Point &p : asked) {
+            bool inside = true;   // (a point at a level's reach may have lost a probe to the head's move)
+            for (int l = 0; l < kLevels; ++l) inside = inside && (levelShare(p, then, l) == 0.0 || levelShare(p, now, l) > 0.0);
+            if (!inside) continue;
+            ++points;
+            missing += answered(pool, p, then) ? 0u : 1u;
+        }
+    }
+    CHECK(points > 1500u && missing == 0u && unasked == 0u, "marks: %u of %u points without their eight probes at a level that holds them, %u probes no point asked for", missing, points, unasked);
+
+    // follow
+    {
+        Pool pool(kLevels);
+        std::multiset<uint32_t> gone;
+        std::set<uint32_t> had;
+        unsigned outside = 0u, wrong = 0u;
+        for (int step = 0; step <= 100; ++step) {
+            const Point head = { 3.0 * step - 150.0, 1.6, 0.5 * step };
+            std::vector<uint32_t> cleared;
+            pool.follow(head, cleared);
+            for (uint32_t e : cleared) wrong += had.erase(e) == 1u ? 0u : 1u;
+            Bits bits = none();
+            for (int i = 0; i < 40; ++i) mark(bits, { head.x + within(-20, 20), 0.0, head.z + within(-20, 20) }, head);
+            cleared.clear();
+            pool.take(bits.data(), head, uint64_t(step + 1), cleared);
+            for (uint32_t e : cleared) wrong += had.erase(e) == 1u ? 0u : 1u;
+            for (const Probe &p : pool.probes())
+                if (p.level >= 0) {
+                    had.insert(indexOf(p.cell, p.level));
+                    outside += inBox(p.cell, head, p.level) ? 0u : 1u;
+                }
+            wrong += had.size() == pool.held() ? 0u : 1u;
+        }
+        CHECK(outside == 0u && wrong == 0u, "follow: over 300 m %u probes outside their box, %u entries not cleared once", outside, wrong);
+    }
+
+    // full
+    {
+        Pool pool(kLevels);
+        std::vector<uint32_t> cleared;
+        const Point head = { 0.0, 0.0, 0.0 };
+        pool.follow(head, cleared);
+        const auto slab = [&](double y) {
+            Bits bits = none();
+            for (int x = -18; x < 18; ++x)
+                for (int z = -18; z < 18; ++z) mark(bits, { x + 0.5, y, z + 0.5 }, head);
+            return bits;
+        };
+        const Bits low = slab(-6.5), high = slab(6.5), both = [&] { Bits b = slab(-6.5), c = slab(0.5), d = slab(6.5), f = slab(12.5); for (size_t i = 0; i < b.size(); ++i) b[i] |= c[i] | d[i] | f[i]; return b; }();
+        pool.take(low.data(), head, 1u, cleared);
+        const uint32_t first = pool.held();
+        pool.take(high.data(), head, 2u, cleared);
+        const uint32_t two = pool.held();
+        CHECK(first > 2500u && two > first && two <= kPoolProbes && pool.unplaced() == 0u && cleared.empty(), "full: %u and %u probes, none left", first, two);
+        pool.take(both.data(), head, 3u, cleared);
+        unsigned old = 0u;
+        for (const Probe &p : pool.probes()) old += p.level >= 0 && p.lastRead < 3u ? 1u : 0u;
+        CHECK(pool.held() == kPoolProbes && pool.unplaced() > 0u && old == 0u, "full: every place held, %u cells with none, %u held by older marks", pool.unplaced(), old);
+        cleared.clear();
+        pool.take(low.data(), head, 4u, cleared);
+        unsigned lost = 0u;
+        for (const Probe &p : pool.probes()) lost += p.level >= 0 && p.lastRead == 4u ? 0u : 1u;
+        CHECK(pool.unplaced() == 0u && lost == kPoolProbes - first, "full: the low slab's %u probes all stand again", first);
+    }
+
+    // visits
+    {
+        Pool pool(kLevels);
+        std::vector<uint32_t> cleared;
+        const Point head = { 0.0, 1.6, 0.0 }, eyes[2] = { { -0.03, 1.6, 0.0 }, { 0.03, 1.6, 0.0 } };
+        pool.follow(head, cleared);
+        Bits bits = none();
+        for (int i = 0; i < 300; ++i) mark(bits, { within(-8, 8), within(0, 3), within(-8, 8) }, head);
+        double last = 0.0;
+        bool nearest = true;
+        uint32_t done = 0u;
+        uint64_t frame = 1u;
+        const auto step = [&](bool read) {
+            if (read) pool.take(bits.data(), head, frame, cleared);
+            const std::vector<uint32_t> v = pool.visit(eyes, 2, 256u, frame);
+            for (uint32_t p : v) {
+                const Probe &q = pool.probes()[p];
+                double d = 1e30;
+                for (const Point &e : eyes)
+                    d = std::min(d, std::hypot(std::hypot(probeAt(q.cell.x, q.level) - e.x, probeAt(q.cell.y, q.level) - e.y), probeAt(q.cell.z, q.level) - e.z));
+                if (!q.seen) { nearest = nearest && d >= last - 1e-9; last = d; ++done; }
+                pool.visited(p, frame);
+            }
+            ++frame;
+            return v.size();
+        };
+        const uint32_t held = (step(true), pool.held()), round = roundOf(held, 256u);
+        while (frame <= round) step(true);
+        CHECK(nearest && done == held && round > 1u, "visits: the first round takes all %u probes in %u frames, the nearest first", held, round);
+        uint64_t longest = 0u;
+        for (int k = 0; k < 40; ++k) {
+            step(true);
+            for (const Probe &p : pool.probes()) if (p.level >= 0) longest = std::max(longest, frame - 1u - p.lastVisit);
+        }
+        CHECK(longest <= round, "visits: no probe waited over a round, %u frames (%u)", unsigned(longest), round);
+        for (uint64_t k = 0; k < kKeepFrames; ++k) step(false);
+        const size_t late = step(false);
+        CHECK(late == 0u && pool.held() == held, "visits: unread for %u frames, %zu visited, %u held", unsigned(kKeepFrames), late, pool.held());
+    }
+    std::printf(gFailures ? "engine.far_pool: FAILED (%d)\n" : "engine.far_pool: PASSED\n", gFailures);
+    return gFailures ? 1 : 0;
+}

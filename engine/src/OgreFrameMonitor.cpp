@@ -1763,12 +1763,12 @@ constexpr ArmDef kArms[] = {
       "for the background compiles, land it at once (a hold is never a wait). A late driver compile on a warm cache. "
       "0 = shipped.",
       true },
-    { ArmId::RayBuildHoldIds, 0.0, 0.0, 255.0,
+    { ArmId::RayBuildHoldIds, 0.0, 0.0, 1023.0,
       "A TEST DOOR (COLD-BOOT-1 item 3, gi.card_build_late): the builds rays.buildHold holds, bit k for RayQueryTier's "
       "AheadId k (1 the reflection, 2 the cards' gather, 4 the card movers, 8 the voxel sides, 16 the glass escape, 32 "
-      "the screen-probe gather, 64 the new gather's screen trace, 128 its cards' rays). 0 = every build.",
+      "the screen-probe gather, 64 the new gather's screen trace, 128 its cards' rays, 256 its far cache's). 0 = every build.",
       true },
-    { ArmId::RayBuildFail, 0.0, 0.0, 255.0,
+    { ArmId::RayBuildFail, 0.0, 0.0, 1023.0,
       "A TEST DOOR (COLD-BOOT-1 item 3, gi.card_build_late's failure case): the builds named, bit k for RayQueryTier's AheadId "
       "k (rays.buildHoldIds' bits), FAIL on their workers - nothing is built, the build reports a failure, and its consumer "
       "latches it as a pipeline that cannot be made (no reader). Read at each build's launch. 0 = shipped.",

@@ -1,0 +1,170 @@
+// FarPool.h - THE FAR CACHE's POOL, pure (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P3): which cells of the lattice
+// (FarLattice.h) hold a probe, from the marks the rays left some frames ago, and which probes a frame visits. No engine type. Its row:
+// engine.far_pool.
+//
+// A MARK is the lowest of a point's eight probes at one level, a bit at the index's own place (indexOf), written against the head of
+// the frame it was made in. A ray marks every level that holds its point, so a probe's coarser parents are read whenever it is.
+// THE POOL FULL: the probe read longest ago leaves, then the farthest; one read by the newest marks never does, and a cell that
+// finds no place is counted. A probe whose cell the box left behind leaves with it: its entry is another cell's now.
+// A VISIT goes to a probe read inside kKeepFrames alone, in FarLattice.h's order; one not read keeps what it holds.
+#ifndef JAH_PHOTON_FAR_POOL_H
+#define JAH_PHOTON_FAR_POOL_H
+
+#include "photon/far/FarLattice.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+namespace jahshaka {
+namespace engine {
+namespace far {
+
+constexpr uint32_t kPoolProbes = 8192u;
+constexpr uint64_t kKeepFrames = 64u;    ///< a probe not read for longer waits for no visit
+constexpr uint32_t kFadeVisits = 8u;     ///< a probe's weight rises to 1 over its first visits
+
+struct Probe {
+    Cell cell;
+    int level = -1;          ///< -1: the place is free
+    uint32_t visits = 0u;    ///< since its mean started
+    uint32_t seen = 0u;      ///< since it was made, to kFadeVisits
+    uint32_t draw = 0u;      ///< the next visit's draw
+    uint64_t lastRead = 0u, lastVisit = 0u;
+};
+
+class Pool {
+public:
+    explicit Pool(int levels) : mLevels(levels), mProbes(kPoolProbes), mPlaceOf(size_t(levels) * kIndexCells, -1) {
+        for (uint32_t p = kPoolProbes; p; --p) mFree.push_back(p - 1u);
+    }
+    int levels() const { return mLevels; }
+    const std::vector<Probe> &probes() const { return mProbes; }
+    int placeAt(const Cell &c, int level) const {
+        const int p = mPlaceOf[indexOf(c, level)];
+        return p >= 0 && same(mProbes[size_t(p)].cell, c) ? p : -1;
+    }
+    int placeOf(uint32_t entry) const { return mPlaceOf[entry]; }
+    uint32_t held() const { return kPoolProbes - uint32_t(mFree.size()); }
+    uint32_t unplaced() const { return mUnplaced; }   ///< cells the newest marks asked for that found no place
+
+    /// The head moves: what left a level's box leaves the pool. `cleared` gains the entries that now hold nothing.
+    void follow(const Point &head, std::vector<uint32_t> &cleared) {
+        mHead = head;
+        for (uint32_t p = 0u; p < kPoolProbes; ++p)
+            if (mProbes[p].level >= 0 && !inBox(mProbes[p].cell, head, mProbes[p].level)) release(p, cleared);
+    }
+    /// `bits`: a frame's marks, made about `head`; `frame` the frame they are taken in.
+    void take(const uint32_t *bits, const Point &head, uint64_t frame, std::vector<uint32_t> &cleared) {
+        std::vector<Wanted> wanted;
+        for (int l = mLevels; l-- > 0;) {   // (the coarser first: a child never stands without its parents)
+            const int fx = boxFirst(head.x, l), fy = boxFirst(head.y, l), fz = boxFirst(head.z, l);
+            const auto cellOn = [](int first, uint32_t at) { return first + ((int(at) - first) % kSide + kSide) % kSide; };
+            const uint32_t base = uint32_t(l) * kIndexCells;
+            const size_t from = wanted.size();
+            for (uint32_t w = base / 32u; w < (base + kIndexCells) / 32u; ++w)
+                for (uint32_t left = bits[w]; left; left &= left - 1u) {
+                    uint32_t b = 0u;
+                    while (!(left >> b & 1u)) ++b;
+                    const uint32_t i = w * 32u + b - base;
+                    const Cell c = { cellOn(fx, i % kSide), cellOn(fy, i / kSide % kSide), cellOn(fz, i / (kSide * kSide)) };
+                    for (int k = 0; k < 8; ++k) want({ c.x + (k & 1), c.y + (k >> 1 & 1), c.z + (k >> 2) }, l, frame, wanted);
+                }
+            std::sort(wanted.begin() + long(from), wanted.end(), [](const Wanted &a, const Wanted &b) {
+                return a.away != b.away ? a.away < b.away : a.entry < b.entry;
+            });
+        }
+        mUnplaced = 0u;
+        if (wanted.size() > mFree.size()) makeRoom(wanted.size() - mFree.size(), frame, cleared);
+        for (const Wanted &w : wanted) {
+            if (mFree.empty()) { mPlaceOf[w.entry] = -1; ++mUnplaced; continue; }
+            const uint32_t p = mFree.back();
+            mFree.pop_back();
+            mProbes[p] = Probe();
+            mProbes[p].cell = w.cell;
+            mProbes[p].level = w.level;
+            mProbes[p].lastRead = frame;
+            mPlaceOf[w.entry] = int(p);
+        }
+    }
+    /// The places a frame visits, at most `most`: taken as visited. `eyes` may be none (then the head's distance orders).
+    std::vector<uint32_t> visit(const Point *eyes, int eyeCount, uint32_t most, uint64_t frame) {
+        std::vector<Turn> turns;
+        for (uint32_t p = 0u; p < kPoolProbes; ++p) {
+            const Probe &q = mProbes[p];
+            if (q.level < 0 || q.lastRead + kKeepFrames < frame) continue;
+            Turn t;
+            t.visited = q.seen != 0u;
+            t.age = uint32_t(std::min<uint64_t>(frame - q.lastVisit, 0xFFFFFFu));
+            t.distance = eyeCount ? away(q.cell, q.level, eyes[0]) : away(q.cell, q.level, mHead);
+            for (int e = 1; e < eyeCount; ++e) t.distance = std::min(t.distance, away(q.cell, q.level, eyes[e]));
+            t.place = p;
+            turns.push_back(t);
+        }
+        mInUse = uint32_t(turns.size());
+        const size_t n = std::min<size_t>(most, turns.size());
+        std::partial_sort(turns.begin(), turns.begin() + long(n), turns.end(), servedBefore);
+        std::vector<uint32_t> out;
+        for (size_t i = 0; i < n; ++i) out.push_back(turns[i].place);
+        return out;
+    }
+    /// ...told once its rays were sent.
+    void visited(uint32_t place, uint64_t frame) {
+        Probe &q = mProbes[place];
+        ++q.visits;
+        ++q.draw;
+        q.seen = std::min(q.seen + 1u, kFadeVisits);
+        q.lastVisit = frame;
+    }
+    uint32_t inUse() const { return mInUse; }   ///< the probes read inside kKeepFrames at the last visit
+
+private:
+    struct Wanted { Cell cell; int level = 0; uint32_t entry = 0u; double away = 0.0; };
+    static bool same(const Cell &a, const Cell &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+    static double away(const Cell &c, int l, const Point &from) {
+        const double x = probeAt(c.x, l) - from.x, y = probeAt(c.y, l) - from.y, z = probeAt(c.z, l) - from.z;
+        return std::sqrt(x * x + y * y + z * z);
+    }
+    void want(const Cell &c, int level, uint64_t frame, std::vector<Wanted> &wanted) {
+        if (!inBox(c, mHead, level)) return;   // (the head moved on since the mark)
+        const uint32_t entry = indexOf(c, level);
+        const int p = mPlaceOf[entry];
+        if (p >= 0) mProbes[size_t(p)].lastRead = frame;
+        else if (p == -1) {   // (marks beside each other share most of their probes: a cell is wanted once)
+            wanted.push_back({ c, level, entry, away(c, level, mHead) });
+            mPlaceOf[entry] = -2;
+        }
+    }
+    void release(uint32_t p, std::vector<uint32_t> &cleared) {
+        const uint32_t entry = indexOf(mProbes[p].cell, mProbes[p].level);
+        mPlaceOf[entry] = -1;
+        cleared.push_back(entry);
+        mProbes[p] = Probe();
+        mFree.push_back(p);
+    }
+    void makeRoom(size_t n, uint64_t frame, std::vector<uint32_t> &cleared) {
+        std::vector<uint32_t> old;
+        for (uint32_t p = 0u; p < kPoolProbes; ++p)
+            if (mProbes[p].level >= 0 && mProbes[p].lastRead < frame) old.push_back(p);
+        std::sort(old.begin(), old.end(), [this](uint32_t a, uint32_t b) {
+            const Probe &x = mProbes[a], &y = mProbes[b];
+            if (x.lastRead != y.lastRead) return x.lastRead < y.lastRead;
+            const double dx = away(x.cell, x.level, mHead), dy = away(y.cell, y.level, mHead);
+            return dx != dy ? dx > dy : a < b;
+        });
+        for (size_t i = 0; i < std::min(n, old.size()); ++i) release(old[i], cleared);
+    }
+
+    int mLevels = 0;
+    Point mHead;
+    std::vector<Probe> mProbes;
+    std::vector<int> mPlaceOf;   ///< an entry's place in the pool, -1 none, -2 wanted (inside take)
+    std::vector<uint32_t> mFree;
+    uint32_t mUnplaced = 0u, mInUse = 0u;
+};
+
+}   // namespace far
+}   // namespace engine
+}   // namespace jahshaka
+
+#endif   // JAH_PHOTON_FAR_POOL_H

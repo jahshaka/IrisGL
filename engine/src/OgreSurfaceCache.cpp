@@ -2155,6 +2155,12 @@ void SurfaceCache::photonUpdate() {
         detail::monitor::PhaseScope phase("cards.light", rs);
         relightCards();
     }
+    if (mDirectOnly && mMoverHooks.far) {
+        FarTrace eyes;
+        eyes.eyeCount = mEyeCount;
+        for (unsigned e = 0; e < mEyeCount; ++e) eyes.eyes[e] = mEyes[e];
+        mMoverHooks.far(eyes);
+    }
     bounceCards();
     detail::monitor::PhaseScope phase("cards.tables.pass", rs);   // (the plan's own sync is cards.tables)
     if (syncBuffers()) phase.noteWork();

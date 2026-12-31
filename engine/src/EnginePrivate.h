@@ -184,6 +184,7 @@ namespace jahshaka { namespace engine {
 class SurfaceCache;
 struct CardMoverTrace;
 struct CardGatherTrace;
+struct FarTrace;
 struct CardCallCount;
 struct CardBounceTrace;
 struct CardGatherReading;
@@ -5064,6 +5065,7 @@ public:
     void cardGatherCounts(CardCacheStatus::GatherCounts &out) const;
     /// THE NEW PHOTON's CARDS' BOUNCE (PhotonGather::recordCards) and its counts.
     bool bounceCards(const CardBounceTrace &job);
+    void traceFarCache(const FarTrace &job);
     void cardBounceCounts(CardCacheStatus::BounceCounts &out) const;
     void cardCallCounts(std::vector<CardCallCount> &out);
     void cardGatherReadings(std::vector<CardGatherReading> &out);

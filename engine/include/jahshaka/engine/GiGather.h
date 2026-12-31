@@ -68,6 +68,11 @@ struct GatherStatus {
     /// its last finished frame left BLACK (newly seen, no probe on their surface), its error relative to the light (-1: none yet).
     unsigned photonFramesAtCap = 0u, photonUnlit = 0u;
     float photonSe = -1.0f;
+    /// ...its FAR CACHE: the pool's probes held (of 8,192), those read lately, the cells asked for that found no place; the newest
+    /// finished frame's rays and trace calls; the probes' visits made; the means' relative standard error (-1: none yet).
+    unsigned farProbes = 0u, farInUse = 0u, farUnplaced = 0u, farRays = 0u, farCalls = 0u;
+    unsigned long long farVisits = 0ull;
+    float farSe = -1.0f;
     /// The uniform grid, in probes.
     unsigned probesX = 0u, probesY = 0u, probes = 0u;
     /// ...and the adaptive probes the last frame appended, against its cap.

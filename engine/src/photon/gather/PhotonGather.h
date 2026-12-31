@@ -6,6 +6,7 @@
 #pragma once
 
 #include "photon/cards/CardSchedule.h"
+#include "photon/far/FarPool.h"
 #include "ScreenProbeGather.h"
 #include "SurfaceCache.h"
 
@@ -13,6 +14,7 @@
 #include <Vao/OgreAsyncTicket.h>
 
 #include <map>
+#include <memory>
 #include <string>
 
 namespace jahshaka {
@@ -21,9 +23,9 @@ namespace engine {
 class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
-    /// The two ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
+    /// The three ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
     /// thread has made what they share; a build that failed turns the module off, by its reason.
-    enum class Job : unsigned { Trace, Cards };
+    enum class Job : unsigned { Trace, Cards, Far };
     bool makeShared(std::string &err);
     bool makePipeline(Job job, std::string &err);
     void notePipelineFailed(const std::string &why);
@@ -38,6 +40,9 @@ public:
     /// layer and its moments. False: nothing was dispatched and no visit is made (no view of the scene has recorded yet - its
     /// far plane ends the rays - or an input or a pipeline is missing); its fold still building is told to the scene.
     bool recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job);
+    /// THE FAR CACHE's FRAME, before any ray of the frame: the marks of some frames ago into its pool (FarPool.h), the visits it
+    /// owes, their rays and their fold. Once a frame for the scene and for both eyes.
+    void recordFar(detail::OgreScene *scene, const HitSetSources &hits, const FarTrace &job);
     void forget(const void *key);
     void forgetScene(const detail::OgreScene *scene);
     void close();
@@ -51,6 +56,14 @@ public:
     void cardCounts(const detail::OgreScene *scene, CardCacheStatus::BounceCounts &out) const;
     /// ...and each dispatch's trace calls by the cache's frame, those landed since the last call (called once a frame).
     void cardCalls(const detail::OgreScene *scene, std::vector<CardCallCount> &out);
+    /// The far cache of the scene: its probes, those read lately, the cells that found no place at the newest marks; the visits
+    /// made; the newest finished dispatch's rays, trace calls and directions refused; its means' relative standard error (-1: none).
+    struct FarStatus {
+        uint32_t probes = 0u, inUse = 0u, unplaced = 0u, rays = 0u, calls = 0u, refused = 0u;
+        unsigned long long visits = 0ull;
+        float se = -1.0f;
+    };
+    FarStatus farStatus(const detail::OgreScene *scene) const;
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
     /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most
     /// surface pixels a view found no history for on their plane (added up over its frames), the most its last finished frame
@@ -112,6 +125,31 @@ private:
         std::vector<CardCallCount> landed;
         CardCacheStatus::BounceCounts sum;
     };
+    /// A scene's far cache: the atlas and the index every reader binds, the marks every ray job writes, the job's own ring.
+    struct Far {
+        uint32_t frame = 0u;
+        std::unique_ptr<far::Pool> pool;
+        std::vector<uint32_t> cleared;   ///< the index's entries that hold nothing any more and still say they do
+        far::Point head, markedAbout[kRing];
+        Ogre::TextureGpu *atlas = nullptr, *index = nullptr;
+        Ogre::UavBufferPacked *view = nullptr, *visits = nullptr, *samples = nullptr, *errors = nullptr, *marks = nullptr;
+        Ogre::AsyncTicketPtr markTickets[kRing], errorTickets[kRing];
+        Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
+        VkDescriptorSet sets[kRing] = {};
+        bool pending[kRing] = {};
+        FarStatus sum;
+        /// PhotonView::farHead: no ray marks before the head is known.
+        void marksInto(float to[4]) const {
+            const double at[4] = { head.x, head.y, head.z, frame ? double(pool->levels()) : 0.0 };
+            for (int k = 0; k < 4; ++k) to[k] = float(at[k]);
+        }
+    };
+    /// The scene's, made at its first use (null: no room for another scene's).
+    Far *farOf(const detail::OgreScene *scene);
+    void drop(Far &f);
+    /// The rays' ends of the scene's farthest-reaching view, as it last recorded (null: none has).
+    const float *farthestReach(const detail::OgreScene *scene) const;
+    bool makeSet(VkDescriptorSet &set, std::string &err);
     void land(Cards &c, unsigned ring);
     void drop(Cards &c);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
@@ -125,12 +163,13 @@ private:
     GatherHost &mHost;
     std::map<const void *, View> mViews;
     std::map<NodeId, Cards> mCards;   ///< by the scene (OgreScene::historyId)
+    std::map<NodeId, Far> mFar;       ///< ...and so
     bool mFailed = false, mShared = false;
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkShaderModule mModule[2] = {};
-    VkPipeline mPipeline[2] = {};   ///< by Job
+    VkShaderModule mModule[3] = {};
+    VkPipeline mPipeline[3] = {};   ///< by Job
 };
 
 }   // namespace engine

@@ -506,6 +506,11 @@ struct CardBounceTrace {
     unsigned long long frame = 0ull;   ///< the cache's frame: its count's (CardCallCount)
     Ogre::TextureGpu *open = nullptr, *indirect = nullptr, *moments = nullptr;
 };
+/// THE FAR CACHE's FRAME (PhotonGather::recordFar): the eyes its lattice stands about.
+struct FarTrace {
+    Ogre::Vector3 eyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
+    unsigned eyeCount = 0u;
+};
 struct CardGatherTrace {
     const float *records = nullptr;
     unsigned count = 0u;
@@ -533,6 +538,8 @@ struct CardMoverHooks {
     /// THE NEW PHOTON's BOUNCE (true: the visits were made) and its counts.
     std::function<bool(const CardBounceTrace &)> bounce;
     std::function<void(CardCacheStatus::BounceCounts &)> bounceCounts;
+    /// ...and the far cache's frame, before the cards' visits.
+    std::function<void(const FarTrace &)> far;
     /// ...and every job's count of the cards' trace calls that landed since the last call (called once a frame).
     std::function<void(std::vector<CardCallCount> &)> callCounts;
     std::function<void(CardCacheStatus::GatherCounts &)> gatherCounts;

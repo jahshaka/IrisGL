@@ -803,7 +803,10 @@ std::string Session::statusJson()
       << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe << ",\"photonUnlit\":" << gi.gather.photonUnlit
       << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
       << ",\"photonHitsBack\":" << gi.gather.photonHitsBack << ",\"photonShadowRays\":" << gi.gather.photonShadowRays
-      << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts;
+      << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts
+      << ",\"farProbes\":" << gi.gather.farProbes << ",\"farInUse\":" << gi.gather.farInUse << ",\"farUnplaced\":" << gi.gather.farUnplaced
+      << ",\"farRays\":" << gi.gather.farRays << ",\"farCalls\":" << gi.gather.farCalls << ",\"farVisits\":" << gi.gather.farVisits
+      << ",\"farSe\":" << gi.gather.farSe;
     {
         // ...and THE FAST UPDATE's instrument (PHOTON-7 stage 8B, B5): the most probes of the retained frames' records (the
         // last 32 retired) with a moving ray, and with their own amount past one half

@@ -1,6 +1,7 @@
 // PhotonGather.cpp - the new Photon's screen gather (PhotonGather.h).
 // JAH_ESTIMATE( pixel.diffuse, photon_probes ) covers Hlms/Jahshaka/JahPhotonFilter_cs.glsl, Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl - the probes filtered, projected and read by the pixel
 // JAH_ESTIMATE( card.indirect, photon_cards ) covers Hlms/Jahshaka/JahPhotonCardFold_cs.glsl - the cards' visits folded into their mean
+// JAH_ESTIMATE( far.radiance, photon_far ) covers Hlms/Jahshaka/JahPhotonFarFold_cs.glsl, Hlms/Jahshaka/JahPhotonFar_piece_all.any, src/rayquery/photon/include/jah_photon_far.glsl - the far cache's visits folded into their means and their irradiance
 // JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
 // JAH_NOT_ESTIMATE( not an estimator of light: the parameters, the probes' placement and the prepass surface: geometry ) covers src/rayquery/photon/include/jah_photon_gather.glsl, src/rayquery/photon/include/jah_photon_cards.glsl, src/rayquery/include/jah_geometric_normal.glsl, Hlms/Jahshaka/JahPhotonPlace_cs.glsl, Hlms/Jahshaka/JahPhotonScreen_piece_all.any, Hlms/Jahshaka/JahPhotonGather_piece_all.any, Hlms/Jahshaka/JahPhotonSurface_piece_all.any
 #include "photon/gather/PhotonGather.h"
@@ -10,8 +11,9 @@
 #include "GpuCheckpoints.h"
 #include "VkDescriptorPools.h"
 #include "photon/PhotonDispatch.h"
-#include "photon/far/FarLattice.h"
+#include "photon/far/FarPool.h"
 
+#include <Compute/OgreComputeTools.h>
 #include <OgreHlmsCompute.h>
 #include <OgreHlmsComputeJob.h>
 #include <OgreHlmsManager.h>
@@ -24,6 +26,7 @@
 #include <Vao/OgreVaoManager.h>
 
 #include "rayquery/rq_photon_cards_spv.h"
+#include "rayquery/rq_photon_far_spv.h"
 #include "rayquery/rq_photon_trace_spv.h"
 
 #include <algorithm>
@@ -43,9 +46,17 @@ constexpr unsigned kCapFrames = 10u;
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kBindings = 39u;
-static_assert(kBindings == kHitSetBindings + 6u, "the hit set and the two jobs' six");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kBindings = 40u;
+static_assert(kBindings == kHitSetBindings + 7u, "the hit set and the three jobs' seven");
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
+constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
+constexpr unsigned kFarVisits = 256u;   ///< its visits a frame: High and Epic; Medium half, Low a quarter
+constexpr unsigned kFarRecords = kFarVisits + far::kPoolProbes;   ///< ...and every entry a frame can have to clear
+
+/// jah_photon_far.glsl's PhotonFarVisit.
+struct FarVisit {
+    float at[4] = {}, job[4] = {};
+};
 
 /// jah_photon_gather.glsl's PhotonView.
 struct ViewParams {
@@ -53,9 +64,9 @@ struct ViewParams {
     float viewAxis[3][4] = {};
     float proj[4] = {}, size[4] = {}, grid[4] = {}, reach[4] = {}, material[4] = {};
     float last[2][5][4] = {};
-    float history[4] = {};
+    float history[4] = {}, farHead[4] = {};
 };
-static_assert(sizeof(ViewParams) == (10u + 3u + 5u + 10u + 1u) * 16u, "PhotonView is twenty-nine vec4s");
+static_assert(sizeof(ViewParams) == (10u + 3u + 5u + 10u + 2u) * 16u, "PhotonView is thirty vec4s");
 /// ...and its PhotonParams, the ray pass's uniform block.
 struct Params {
     HitSetParams hit;
@@ -66,6 +77,30 @@ void materialsInto(const GatherHost::MaterialTableAt &at, ViewParams &p) {
     std::memcpy(p.material, &at.rows, sizeof(at.rows));
     p.material[2] = float(at.slots);
     p.material[3] = at.refuse;
+}
+
+void bindInto(VkWriteDescriptorSet (&w)[kBindings], VkDescriptorSet set, unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b,
+              const VkDescriptorImageInfo *i) {
+    w[at].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[at].dstSet = set;
+    w[at].dstBinding = at;
+    w[at].descriptorCount = 1u;
+    w[at].descriptorType = type;
+    w[at].pBufferInfo = b;
+    w[at].pImageInfo = i;
+}
+/// The bindings a job wrote, and no other: a job names only its own of the one set.
+void updateSet(VkDevice dev, const VkWriteDescriptorSet (&w)[kBindings]) {
+    VkWriteDescriptorSet made[kBindings];
+    unsigned n = 0u;
+    for (const VkWriteDescriptorSet &x : w)
+        if (x.descriptorCount) made[n++] = x;
+    vkUpdateDescriptorSets(dev, n, made, 0u, nullptr);
+}
+VkDescriptorBufferInfo wholeOf(Ogre::UavBufferPacked *b) {
+    VkDescriptorBufferInfo i = { VK_NULL_HANDLE, 0u, b->getTotalSizeBytes() };
+    detail::atomBufferOf(b, i.buffer, i.offset);
+    return i;
 }
 
 Ogre::DescriptorSetUav::BufferSlot slotOf(Ogre::UavBufferPacked *b, Ogre::ResourceAccess::ResourceAccess access) {
@@ -132,13 +167,14 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     own(kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     own(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-    own(kSamples, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);   // (the cards' alone: the screen's job names no such binding)
+    own(kSamples, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);   // (the cards' and the far cache's: the screen's job names no such binding)
+    own(kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     detail::DescriptorPoolPlan plan;
-    if (!plan.makeLayout(dev, b, kBindings, (kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
+    if (!plan.makeLayout(dev, b, kBindings, (2u * kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
         !plan.create(dev, "photon gather", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, mPool, err))
         return false;
     VkPipelineLayoutCreateInfo pli{};
@@ -156,11 +192,15 @@ bool PhotonGather::makeShared(std::string &err) {
 bool PhotonGather::makePipeline(Job job, std::string &err) {
     VkDevice dev = mHost.gatherDevice();
     const unsigned k = unsigned(job);
-    const char *name = job == Job::Trace ? "photon trace" : "photon cards";
+    const struct { const char *name; const uint32_t *code; size_t bytes; } of[3] = {
+        { "photon trace", krq_photonTraceSpv, sizeof(krq_photonTraceSpv) },
+        { "photon cards", krq_photonCardsSpv, sizeof(krq_photonCardsSpv) },
+        { "photon far", krq_photonFarSpv, sizeof(krq_photonFarSpv) } };
+    const char *name = of[k].name;
     VkShaderModuleCreateInfo smi{};
     smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    smi.codeSize = job == Job::Trace ? sizeof(krq_photonTraceSpv) : sizeof(krq_photonCardsSpv);
-    smi.pCode = job == Job::Trace ? krq_photonTraceSpv : krq_photonCardsSpv;
+    smi.codeSize = of[k].bytes;
+    smi.pCode = of[k].code;
     VkComputePipelineCreateInfo cpi{};
     cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -188,6 +228,17 @@ bool PhotonGather::fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, 
     if (!mHost.gatherMakeBuffer(bytes, usage, host, b.buffer, b.memory, host ? &b.mapped : nullptr, err)) return false;
     b.bytes = bytes;
     return true;
+}
+
+bool PhotonGather::makeSet(VkDescriptorSet &set, std::string &err) {
+    VkDescriptorSetAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = mPool;
+    ai.descriptorSetCount = 1u;
+    ai.pSetLayouts = &mLayout;
+    if (vkAllocateDescriptorSets(mHost.gatherDevice(), &ai, &set) == VK_SUCCESS) return true;
+    err = "photon gather: no descriptor set";
+    return false;
 }
 
 bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err) {
@@ -229,15 +280,7 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
             !fit(v.counts[i], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err))
             return false;
         std::memset(v.counts[i].mapped, 0, sizeof(Rays));
-        VkDescriptorSetAllocateInfo ai{};
-        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        ai.descriptorPool = mPool;
-        ai.descriptorSetCount = 1u;
-        ai.pSetLayouts = &mLayout;
-        if (vkAllocateDescriptorSets(mHost.gatherDevice(), &ai, &v.sets[i]) != VK_SUCCESS) {
-            err = "photon gather: no descriptor set";
-            return false;
-        }
+        if (!makeSet(v.sets[i], err)) return false;
     }
     // (last: what says the view is whole)
     Ogre::VaoManager *vao = rs->getVaoManager();
@@ -278,10 +321,14 @@ void PhotonGather::forgetScene(const detail::OgreScene *scene) {
         drop(it->second);
         it = mViews.erase(it);
     }
-    const auto c = mCards.find(scene->historyId());
-    if (c == mCards.end()) return;
-    drop(c->second);
-    mCards.erase(c);
+    if (const auto c = mCards.find(scene->historyId()); c != mCards.end()) {
+        drop(c->second);
+        mCards.erase(c);
+    }
+    if (const auto f = mFar.find(scene->historyId()); f != mFar.end()) {
+        drop(f->second);
+        mFar.erase(f);
+    }
 }
 
 void PhotonGather::drop(Cards &c) {
@@ -305,6 +352,8 @@ void PhotonGather::close() {
     mViews.clear();
     for (auto &kv : mCards) drop(kv.second);
     mCards.clear();
+    for (auto &kv : mFar) drop(kv.second);
+    mFar.clear();
     VkDevice dev = mHost.gatherDevice();
     for (VkPipeline &p : mPipeline) {
         if (p) vkDestroyPipeline(dev, p, nullptr);
@@ -393,6 +442,9 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     View &v = mViews[key];
     const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
     if (!ensure(v, in, std::max(stride, 1u), err)) { drop(v); return fail(err); }
+    detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
+    Far *far = farOf(in.scene);
+    if (!far) return true;
 
     // THE THREE OGRE JOBS, their bindings said once: asked for first, dispatched below
     using Access = Ogre::ResourceAccess::ResourceAccess;
@@ -478,6 +530,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         p.reach[1] = std::max(0.001f, p.reach[0] - std::max(0.0f, in.farOverlap));
         p.reach[2] = farPlane > p.reach[0] ? farPlane : 0.0f;
     }
+    far->marksInto(p.farHead);
     materialsInto(materials, p);
     std::memcpy(v.params[ring].mapped, &all, sizeof(all));
 
@@ -496,26 +549,19 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     detail::atomBufferOf(instances, bufs[3].buffer, bufs[3].offset);
     detail::atomBufferOf(v.probes, bufs[1].buffer, bufs[1].offset);
     const VkDescriptorImageInfo img = { VK_NULL_HANDLE, atlas, VK_IMAGE_LAYOUT_GENERAL };
-    const auto put = [&](unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b,
-                         const VkDescriptorImageInfo *i) {
-        w[at].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[at].dstSet = v.sets[ring];
-        w[at].dstBinding = at;
-        w[at].descriptorCount = 1u;
-        w[at].descriptorType = type;
-        w[at].pBufferInfo = b;
-        w[at].pImageInfo = i;
+    const VkDescriptorBufferInfo marks = wholeOf(far->marks);
+    const auto put = [&](unsigned at, VkDescriptorType type, const VkDescriptorBufferInfo *b, const VkDescriptorImageInfo *i) {
+        bindInto(w, v.sets[ring], at, type, b, i);
     };
     put(kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0], nullptr);
     put(kProbes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1], nullptr);
     put(kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2], nullptr);
     put(kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[3], nullptr);
     put(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
-    static_assert(kSamples == kBindings - 1u, "the cards' own binding is the last: this job names none there");
-    vkUpdateDescriptorSets(mHost.gatherDevice(), kSamples, w, 0u, nullptr);
+    put(kMarks, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &marks, nullptr);
+    updateSet(mHost.gatherDevice(), w);
 
     // THE PLACEMENT: an eye a slice, both in the one dispatch
-    detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
     rs->endRenderPassDescriptor();
     v.view->upload(&p, 0u, 1u);
     const JobRun run = { hc, rs, key, probes };
@@ -526,6 +572,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
         solver.resolveTransition(trans, v.probes, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        solver.resolveTransition(trans, far->marks, Ogre::ResourceAccess::ReadWrite, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         solver.resolveTransition(trans, v.atlas, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
@@ -618,13 +665,18 @@ void PhotonGather::cardCalls(const detail::OgreScene *scene, std::vector<CardCal
     c.landed.clear();
 }
 
-bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job) {
-    // THE RAYS' ENDS ARE A VIEW's (its far plane): the scene's farthest-reaching view's, as it last recorded
+// THE RAYS' ENDS ARE A VIEW's (its far plane), for a job no view records.
+const float *PhotonGather::farthestReach(const detail::OgreScene *scene) const {
     const float *reach = nullptr;
     for (const auto &kv : mViews)
         if (kv.second.sceneId == scene->historyId() && kv.second.frame &&
             (!reach || std::max(kv.second.reach[0], kv.second.reach[2]) > std::max(reach[0], reach[2])))
             reach = kv.second.reach;
+    return reach;
+}
+
+bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job) {
+    const float *reach = farthestReach(scene);
     GatherHost::MaterialTableAt materials;
     if (mFailed || !reach || !job.count || !hits.cardsBound() || !mHost.gatherMaterials(materials)) return false;
     std::string err;
@@ -643,6 +695,8 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         !mHost.gatherInputsMade("photon cards", { open }))
         return false;
     if (mCards.find(scene->historyId()) == mCards.end() && mCards.size() >= kMaxScenes) return false;
+    Far *far = farOf(scene);
+    if (!far) return false;
     Cards &c = mCards[scene->historyId()];
     const unsigned ring = c.frame % kRing;
     if (!c.visits) {
@@ -654,14 +708,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     if (!fit(c.params[ring], sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
         !fit(c.counts[ring], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err))
         return false;
-    if (!c.sets[ring]) {
-        VkDescriptorSetAllocateInfo ai{};
-        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        ai.descriptorPool = mPool;
-        ai.descriptorSetCount = 1u;
-        ai.pSetLayouts = &mLayout;
-        if (vkAllocateDescriptorSets(mHost.gatherDevice(), &ai, &c.sets[ring]) != VK_SUCCESS) return false;
-    }
+    if (!c.sets[ring] && !makeSet(c.sets[ring], err)) return false;
     using Access = Ogre::ResourceAccess::ResourceAccess;
     const auto runFold = [&](const JobRun &run) {
         run(fold, "photon.cards.fold", {},
@@ -688,6 +735,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     hitSetParams(hits, geomSlots, all.hit, HitReader::Cache);
     all.hit.hitList[2] = float(gs.slotCount());
     std::memcpy(all.view.reach, reach, sizeof(all.view.reach));
+    far->marksInto(all.view.farHead);
     materialsInto(materials, all.view);
     std::memcpy(c.params[ring].mapped, &all, sizeof(all));
     VkWriteDescriptorSet w[kBindings] = {};
@@ -703,23 +751,16 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     detail::atomBufferOf(instances, bufs[3].buffer, bufs[3].offset);
     detail::atomBufferOf(c.samples, bufs[4].buffer, bufs[4].offset);
     const VkDescriptorImageInfo img = { VK_NULL_HANDLE, open, VK_IMAGE_LAYOUT_GENERAL };
-    const struct { unsigned at; VkDescriptorType type; const VkDescriptorBufferInfo *b; const VkDescriptorImageInfo *i; } own[6] = {
-        { kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0], nullptr },
-        { kProbes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1], nullptr },
-        { kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2], nullptr },
-        { kInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[3], nullptr },
-        { kSamples, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[4], nullptr },
-        { kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img } };
-    for (const auto &o : own) {
-        w[o.at].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[o.at].dstSet = c.sets[ring];
-        w[o.at].dstBinding = o.at;
-        w[o.at].descriptorCount = 1u;
-        w[o.at].descriptorType = o.type;
-        w[o.at].pBufferInfo = o.b;
-        w[o.at].pImageInfo = o.i;
-    }
-    vkUpdateDescriptorSets(mHost.gatherDevice(), kBindings, w, 0u, nullptr);
+    const VkDescriptorBufferInfo marks = wholeOf(far->marks);
+    const VkDescriptorType store = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindInto(w, c.sets[ring], kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0], nullptr);
+    bindInto(w, c.sets[ring], kProbes, store, &bufs[1], nullptr);
+    bindInto(w, c.sets[ring], kCounts, store, &bufs[2], nullptr);
+    bindInto(w, c.sets[ring], kInstances, store, &bufs[3], nullptr);
+    bindInto(w, c.sets[ring], kSamples, store, &bufs[4], nullptr);
+    bindInto(w, c.sets[ring], kMarks, store, &marks, nullptr);
+    bindInto(w, c.sets[ring], kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
+    updateSet(mHost.gatherDevice(), w);
 
     rs->endRenderPassDescriptor();
     c.view->upload(&all.view, 0u, 1u);
@@ -731,6 +772,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         solver.resolveTransition(trans, c.visits, Ogre::ResourceAccess::Read, stage);
         solver.resolveTransition(trans, instances, Ogre::ResourceAccess::Read, stage);
         solver.resolveTransition(trans, c.samples, Ogre::ResourceAccess::Write, stage);
+        solver.resolveTransition(trans, far->marks, Ogre::ResourceAccess::ReadWrite, stage);
         solver.resolveTransition(trans, job.open, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Read, stage);
         hitSetTransitions(solver, trans, hits);
         rs->executeResourceTransition(trans);
@@ -763,6 +805,237 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     runFold(JobRun{ hc, rs, scene, job.count, nullptr, Access::ReadWrite });
     c.errorTickets[ring] = c.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
     return true;
+}
+
+// THE FAR CACHE's STORE, one for a scene and for both eyes: made at the first of its writers and markers.
+PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
+    if (mFar.find(scene->historyId()) == mFar.end() && mFar.size() >= kMaxViews) return nullptr;
+    const int levels = scene->photon().giParams().quality == GiQuality::Low ? far::kLevelsLow : far::kLevels;
+    Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
+    Ogre::VaoManager *vao = rs->getVaoManager();
+    Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
+    Far &f = mFar[scene->historyId()];
+    if (f.pool && f.pool->levels() != levels) drop(f);
+    if (!f.pool) {
+        rs->endRenderPassDescriptor();
+        static unsigned sSerial = 0u;
+        const std::string serial = std::to_string(++sSerial);
+        const auto texture = [&](const char *name, Ogre::PixelFormatGpu format, unsigned w, unsigned h) {
+            Ogre::TextureGpu *x = rs->getTextureGpuManager()->createTexture(name + serial, Ogre::GpuPageOutStrategy::Discard,
+                                                                            Ogre::TextureFlags::Uav, Ogre::TextureTypes::Type2D);
+            x->setResolution(w, h, 1u);
+            x->setPixelFormat(format);
+            x->setNumMipmaps(1u);
+            x->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+            return x;
+        };
+        f.atlas = texture("JahPhotonFar/", Ogre::PFG_RGBA16_FLOAT, kFarAcross * 24u, far::kPoolProbes / kFarAcross * 8u);
+        f.index = texture("JahPhotonFarIndex/", Ogre::PFG_R32_UINT, unsigned(far::kSide * far::kSide), unsigned(far::kSide * far::kLevels));
+        f.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
+        f.visits = vao->createUavBuffer(kFarRecords, sizeof(FarVisit), 0, nullptr, false);
+        f.samples = vao->createUavBuffer(kFarVisits * far::kRaysAVisit * 2u, 16u, 0, nullptr, false);
+        f.errors = vao->createUavBuffer(2u, sizeof(uint32_t), 0, nullptr, false);
+        f.marks = vao->createUavBuffer(far::kIndexCells / 32u * unsigned(far::kLevels), sizeof(uint32_t), 0, nullptr, false);
+        f.pool.reset(new far::Pool(levels));
+        const unsigned zero[4] = { 0u, 0u, 0u, 0u };
+        Ogre::ComputeTools tools(hc);
+        detail::photonClearUavUint(&tools, f.index, zero);
+        detail::photonFillBuffer(f.marks, 0u);
+    }
+    return &f;
+}
+
+void PhotonGather::drop(Far &f) {
+    for (unsigned i = 0; i < kRing; ++i) {
+        for (Buffer *b : { &f.params[i], &f.counts[i], &f.rowOfSlot[i] })
+            if (b->buffer) mHost.gatherRetireBuffer(b->buffer, b->memory);
+        if (f.sets[i]) mHost.gatherRetireSet(f.sets[i], mPool);
+    }
+    for (Ogre::UavBufferPacked *b : { f.view, f.visits, f.samples, f.errors, f.marks })
+        if (b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(b);
+    for (Ogre::TextureGpu *t : { f.atlas, f.index })
+        if (t) mHost.gatherRetireTexture(t);
+    f = Far();
+}
+
+PhotonGather::FarStatus PhotonGather::farStatus(const detail::OgreScene *scene) const {
+    const auto f = mFar.find(scene->historyId());
+    return f == mFar.end() ? FarStatus() : f->second.sum;
+}
+
+// ---- THE FAR CACHE -------------------------------------------------------------------------------------------------------------
+// Once a frame for the scene, before any ray of the frame: last frame's marks into the pool, the frame's visits, their rays, their
+// fold. A frame an input is missing visits no probe; the marks and the pool move all the same.
+void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits, const FarTrace &job) {
+    std::string err;
+    Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
+    Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
+    const GiQuality tier = scene->photon().giParams().quality;
+    const unsigned most = tier == GiQuality::Low ? 64u : tier == GiQuality::Medium ? 128u : kFarVisits;
+    if (mFailed || !job.eyeCount) return;
+    Far *made = farOf(scene);
+    if (!made) return;
+    Far &f = *made;
+    const unsigned ring = f.frame % kRing;
+    // THE MARKS of the frame before go to the CPU, and those of kRing frames ago are taken
+    far::Point eyes[2];
+    far::Point head;
+    for (unsigned e = 0; e < job.eyeCount; ++e) {
+        eyes[e] = { job.eyes[e].x, job.eyes[e].y, job.eyes[e].z };
+        head.x += eyes[e].x / job.eyeCount;
+        head.y += eyes[e].y / job.eyeCount;
+        head.z += eyes[e].z / job.eyeCount;
+    }
+    f.pool->follow(head, f.cleared);
+    if (f.markTickets[ring]) {
+        f.pool->take(static_cast<const uint32_t *>(f.markTickets[ring]->map()), f.markedAbout[ring], f.frame, f.cleared);
+        f.markTickets[ring]->unmap();
+        f.markTickets[ring].reset();
+    }
+    if (f.frame) {
+        f.markTickets[ring] = f.marks->readRequest(0u, f.marks->getNumElements(), /*accurateTracking=*/false);
+        f.markedAbout[ring] = f.head;
+        detail::photonFillBuffer(f.marks, 0u);
+    }
+    f.head = head;
+    ++f.frame;
+    f.sum.probes = f.pool->held();
+    f.sum.unplaced = f.pool->unplaced();
+
+    const float *reach = farthestReach(scene);
+    GatherHost::MaterialTableAt materials;
+    const detail::GpuScene &gs = scene->gpuScene();
+    Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
+    Ogre::HlmsComputeJob *fold = hc->findComputeJobNoThrow("Jahshaka/PhotonFarFold");
+    if (!fold || !reach || !instances || !hits.cardsBound() || !mHost.gatherMaterials(materials) || !hitSetInputsMade(mHost, "photon far", hits))
+        return;
+    if (!mPipeline[2] && !(makeShared(err) && makePipeline(Job::Far, err))) return notePipelineFailed(err);
+    using Access = Ogre::ResourceAccess::ResourceAccess;
+    const auto runFold = [&](const JobRun &run, unsigned count) {
+        run(fold, "photon.far.fold", {},
+            { slotOf(f.view, Access::Read), slotOf(f.visits, Access::Read), slotOf(f.samples, Access::Read), slotOf(f.errors, Access::ReadWrite) },
+            { f.atlas, f.index }, 8u, 8u, count);
+    };
+    if (scene->computeOnService()) {
+        bool ready = true;
+        runFold(JobRun{ hc, rs, scene, 1u, &ready, Access::ReadWrite }, 1u);
+        if (!ready) return scene->photonModule().noteDeferred();
+    }
+    // THE FRAME's RECORDS: the visits first, then the entries to clear, what does not fit the next frame's
+    const std::vector<uint32_t> places = f.pool->visit(eyes, int(job.eyeCount), most, f.frame);
+    f.sum.inUse = f.pool->inUse();
+    std::vector<FarVisit> records;
+    for (uint32_t p : places) {
+        const far::Probe &q = f.pool->probes()[p];
+        FarVisit r;
+        r.at[0] = float(far::probeAt(q.cell.x, q.level));
+        r.at[1] = float(far::probeAt(q.cell.y, q.level));
+        r.at[2] = float(far::probeAt(q.cell.z, q.level));
+        r.at[3] = float(q.draw);
+        r.job[0] = float(p);
+        r.job[1] = float(far::indexOf(q.cell, q.level));
+        r.job[2] = q.visits ? 0.0f : q.seen ? 1.0f : 2.0f;
+        r.job[3] = float(std::min(q.seen + 1u, far::kFadeVisits));
+        records.push_back(r);
+    }
+    // (an entry whose cell was taken again and visited, now or before, is its new probe's: that visit writes it)
+    std::vector<uint32_t> &old = f.cleared;
+    std::sort(old.begin(), old.end());
+    old.erase(std::unique(old.begin(), old.end()), old.end());
+    old.erase(std::remove_if(old.begin(), old.end(), [&](uint32_t entry) {
+        const int p = f.pool->placeOf(entry);
+        return p >= 0 && (f.pool->probes()[size_t(p)].seen || std::find(places.begin(), places.end(), uint32_t(p)) != places.end());
+    }), old.end());
+    const size_t clears = std::min<size_t>(f.cleared.size(), kFarRecords - records.size());
+    for (size_t i = 0; i < clears; ++i) {
+        FarVisit r;
+        r.job[0] = -1.0f;
+        r.job[1] = float(f.cleared[i]);
+        records.push_back(r);
+    }
+    if (records.empty()) return;
+    if (!fit(f.params[ring], sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
+        !fit(f.counts[ring], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err))
+        return;
+    if (!f.sets[ring] && !makeSet(f.sets[ring], err)) return;
+    unsigned geomSlots = 0u;
+    if (hits.geomRows && hits.geomRowOfSlot && !hits.geomRowOfSlot->empty()) {
+        const VkDeviceSize bytes = VkDeviceSize(hits.geomRowOfSlot->size()) * sizeof(uint32_t);
+        if (!fit(f.rowOfSlot[ring], bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err)) return;
+        std::memcpy(f.rowOfSlot[ring].mapped, hits.geomRowOfSlot->data(), size_t(bytes));
+        geomSlots = unsigned(hits.geomRowOfSlot->size());
+    }
+    Params all{};
+    hitSetParams(hits, geomSlots, all.hit, HitReader::Cache);
+    all.hit.hitList[2] = float(gs.slotCount());
+    std::memcpy(all.view.reach, reach, sizeof(all.view.reach));
+    f.marksInto(all.view.farHead);
+    materialsInto(materials, all.view);
+    std::memcpy(f.params[ring].mapped, &all, sizeof(all));
+    VkWriteDescriptorSet w[kBindings] = {};
+    HitSetWrite hitWrite;
+    if (!hitWrite.write(mHost, f.sets[ring], kHitSlots, hits, geomSlots ? f.rowOfSlot[ring].buffer : VK_NULL_HANDLE, w, err)) return;
+    const VkDescriptorBufferInfo params = { f.params[ring].buffer, 0u, VK_WHOLE_SIZE }, counts = { f.counts[ring].buffer, 0u, VK_WHOLE_SIZE },
+                                 visits = wholeOf(f.visits), slots = wholeOf(instances), samples = wholeOf(f.samples), marks = wholeOf(f.marks);
+    const VkDescriptorType store = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindInto(w, f.sets[ring], kParams, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &params, nullptr);
+    bindInto(w, f.sets[ring], kProbes, store, &visits, nullptr);
+    bindInto(w, f.sets[ring], kCounts, store, &counts, nullptr);
+    bindInto(w, f.sets[ring], kInstances, store, &slots, nullptr);
+    bindInto(w, f.sets[ring], kSamples, store, &samples, nullptr);
+    bindInto(w, f.sets[ring], kMarks, store, &marks, nullptr);
+    updateSet(mHost.gatherDevice(), w);
+
+    rs->endRenderPassDescriptor();
+    f.view->upload(&all.view, 0u, 1u);
+    f.visits->upload(records.data(), 0u, records.size());
+    {
+        Ogre::BarrierSolver &solver = rs->getBarrierSolver();
+        Ogre::ResourceTransitionArray trans;
+        const Ogre::uint8 stage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
+        solver.resolveTransition(trans, f.visits, Access::Read, stage);
+        solver.resolveTransition(trans, instances, Access::Read, stage);
+        solver.resolveTransition(trans, f.samples, Access::Write, stage);
+        solver.resolveTransition(trans, f.marks, Access::ReadWrite, stage);
+        hitSetTransitions(solver, trans, hits);
+        rs->executeResourceTransition(trans);
+    }
+    VkCommandBuffer cmd = mHost.gatherFrameCmd();
+    if (!cmd) return;
+    mHost.gatherClearDummies(cmd);
+    if (f.pending[ring]) {   // (the frame kRing ago: the card has finished it)
+        Rays r;
+        std::memcpy(&r, f.counts[ring].mapped, sizeof(r));
+        f.sum.rays = r.traced;
+        f.sum.calls = r.calls;
+        f.sum.refused = r.refused;
+        const uint32_t *e = static_cast<const uint32_t *>(f.errorTickets[ring]->map());
+        f.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
+        f.errorTickets[ring]->unmap();
+    }
+    std::memset(f.counts[ring].mapped, 0, sizeof(Rays));
+    if (!places.empty()) {
+        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.far.trace", rs, scene);
+        work.setUnits(unsigned(places.size()));
+        const VkDescriptorSet sets[2] = { f.sets[ring], materials.set };
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[2]);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
+        JAH_GPU_CHECKPOINT(cmd);
+        vkCmdDispatch(cmd, 1u, 1u, uint32_t(places.size()));
+    }
+    VkMemoryBarrier toHost{};
+    toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
+                         nullptr);
+    f.pending[ring] = true;
+    detail::photonFillBuffer(f.errors, 0u);
+    runFold(JobRun{ hc, rs, scene, unsigned(records.size()), nullptr, Access::ReadWrite }, unsigned(records.size()));
+    f.errorTickets[ring] = f.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
+    for (uint32_t p : places) f.pool->visited(p, f.frame);
+    f.cleared.erase(f.cleared.begin(), f.cleared.begin() + long(clears));
+    f.sum.visits += places.size();
 }
 
 }   // namespace engine

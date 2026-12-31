@@ -1471,6 +1471,16 @@ set_tests_properties(engine.far_lattice PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.far_lattice)
 jah_builds(test_far_lattice ROWS engine.far_lattice)
 
+# engine.far_pool - THE FAR CACHE's POOL (the laws in test_far_pool.cpp): engine/src/photon/far/FarPool.h COMPILED into the row:
+# the marks' probes and no other, the boxes followed, a full pool's leavers, the visits' order.
+add_executable(test_far_pool test_far_pool.cpp)
+set_target_properties(test_far_pool PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_far_pool PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_test(NAME engine.far_pool COMMAND test_far_pool)
+set_tests_properties(engine.far_pool PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.far_pool)
+jah_builds(test_far_pool ROWS engine.far_pool)
+
 # engine.probe_interp_law - THE NEW GATHER's INTERPOLATION (the laws in test_probe_interp_law.cpp): the shaders' header
 # jah_photon_interp.glsl COMPILED into the row: a plane's linear field read exactly, no depth or normal edge crossed.
 add_executable(test_probe_interp_law test_probe_interp_law.cpp)

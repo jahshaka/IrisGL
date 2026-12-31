@@ -33,6 +33,8 @@ void main()
 	const uint index = photonProbeIndex( cell, eye );
 	const PhotonProbe probe = probes[index];
 	const vec3 dir = photonRayDir( index, texel );
+	if( gl_LocalInvocationIndex == 0u && probe.posW.w > 0.5 )
+		photonFarMark( probe.posW.xyz );
 	vec4 answer = vec4( 0.0, 0.0, 0.0, -1.0 );
 	if( probe.posW.w > 0.5 && dot( dir, probe.geomW.xyz ) > 0.0 )
 	{

@@ -3,6 +3,7 @@
 // the near query, past its end the far copies, and what comes back - the hit card's light, none from the back of a one-sided
 // surface, the sky's on a miss. A HIT NO CARD ANSWERS is shaded from its material (photonUncardedRadiance) and counted; one that
 // cannot be is NO SAMPLE. Its bindings are the ray set's (PhotonGather.cpp) and the texture table's; a job binds its own at 2, 3 and 38.
+// EVERY HIT ASKS FOR THE FAR CACHE at its point (jah_photon_far.glsl photonFarMark).
 #ifndef JAH_PHOTON_RAY_GLSL
 #define JAH_PHOTON_RAY_GLSL
 #define JAH_RQ_COUNT_TRACES
@@ -54,6 +55,8 @@ layout( std430, set = 0, binding = 37 ) readonly buffer JahHitInstances { uvec4 
 #define JAH_MATERIAL_SLOTS uint( pv.material.z )
 #include "photon/include/jah_photon_material.glsl"
 #include "photon/include/jah_photon_hit.glsl"
+#define JAH_PHOTON_FAR_MARKS
+#include "photon/include/jah_photon_far.glsl"
 
 vec4 jahCardLobe( float v, float r )
 {
@@ -82,6 +85,10 @@ bool refusedByArm( vec3 dir, vec2 u )
 	return float( photonHash( k ^ floatBitsToUint( u.y ) ) >> 8u ) / 16777216.0 < pv.material.w;
 }
 
+/// WHAT THE LAST RAY MET FIRST: the surface's normal turned toward the ray and its distance; 0 in w a miss, under 0 a one-sided
+/// surface's back.
+vec4 photonMet = vec4( 0.0 );
+
 /// The radiance arriving along `dir`, `at` its distance, or kPhotonNoSample less it. `share` the ray's share of the sphere: the cone its
 /// hit's lobe is read at; `u` the hit's two uniforms. THE SKY IS READ AT THE RAY's OWN DIRECTION, no wider: the rays are spread
 /// over their share by their draws, and a wider read would bring the sky through a wall beside an opening. HELD AT WHAT A HALF
@@ -94,6 +101,7 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 	const float cone = photonRayCone( share );
 	vec3 light = vec3( 0.0 ), carried = vec3( 1.0 );
 	at = -1.0;
+	photonMet = vec4( 0.0 );
 	for( int leg = 0; leg < 2; ++leg )
 	{
 		bool cut = false, hit = false, far = false;
@@ -143,11 +151,18 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 				wound = -dir;
 			atomicAdd( count.hits, 1u );
 			if( photonIsBack( wound, dir, ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) != 0u ) )
+			{
 				atomicAdd( count.back, 1u );
+				if( leg == 0 )
+					photonMet = vec4( -dir, -1.0 );
+			}
 			else
 			{
 				bool ok = false;
 				const vec3 P = origin + dir * reached, facing = dot( wound, dir ) > 0.0 ? -wound : wound;
+				if( leg == 0 )
+					photonMet = vec4( facing, max( reached, 1e-6 ) );
+				photonFarMark( P );
 				from = jahRayOrigin( P, facing, reached, far ? JAH_HIT_FAR_LIFT : 0.0 );
 				if( !far )
 					got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, next, ok );

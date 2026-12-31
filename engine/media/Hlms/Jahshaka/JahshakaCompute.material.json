@@ -284,6 +284,17 @@
 			"uav_units" : 6
 		},
 
+		"Jahshaka/PhotonFarFold" :
+		{
+			"threads_per_group" : [8, 8, 1],
+			"thread_groups" : [1, 1, 1],
+			"source" : "JahPhotonFarFold_cs",
+			"pieces" : ["CrossPlatformSettings_piece_all", "UavCrossPlatform_piece_all", "JahPhotonGather_piece_all.any", "JahPhotonCards_piece_all.any", "JahPhotonFar_piece_all.any", "JahHalfRound_piece_all.any"],
+			"inform_shader_of_texture_size" : false,
+			"inform_shader_of_texture_data_change" : true,
+			"uav_units" : 6
+		},
+
 		"Jahshaka/PhotonIntegrate" :
 		{
 			"threads_per_group" : [8, 8, 1],

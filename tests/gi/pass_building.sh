@@ -46,7 +46,7 @@ stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
   printf 'photon diffuse\nuntil gi.gather.probes >= 1 20000\nframes 30\n'
   printf 'arm shaders.serviceSlow 1000\narm photon.module 1\ngi off\nframes 2\ngi on\n'
   stage $((3 * N))
-  printf 'arm rays.buildHoldIds 128\n'
+  printf 'arm rays.buildHoldIds 384\n'
   stage $((6 * N))
   printf 'shot held\nstatus s.json\n'
   printf 'until gi.gather.photonHits >= 1 20000\nstatus s.json\n'
@@ -57,7 +57,7 @@ stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
   printf 'until gi.cards.bounceVisits >= 1 20000\narm shaders.serviceSlow 0\n'
   printf 'until gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\nquit\n' "$N"
 } > "$WD/p.lab"
-"$LAB" --no-stdin --size 480x270 --arm rays.buildHold=100000 --arm rays.buildHoldIds=192 --data-root "$WD/data" --env photon-room --script "$WD/p.lab" > "$WD/p.log" 2>&1
+"$LAB" --no-stdin --size 480x270 --arm rays.buildHold=100000 --arm rays.buildHoldIds=448 --data-root "$WD/data" --env photon-room --script "$WD/p.lab" > "$WD/p.log" 2>&1
 rc=$?
 grep -E '^LAB (ASYNCHRONOUS|UNTIL|END)' "$WD/p.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/p.log" | head; tail -5 "$WD/p.log"; exit 1; }
@@ -85,6 +85,8 @@ check(not moved, "(1) %d held frames wrote and counted nothing (%s)"
 visits = [s["gi"]["cards"]["bounceVisits"] for s in S]
 check(not any(visits[:D.stop]), "(1) no card made a visit on the %d frames read before the cards' jobs were built (at last %d)"
       % (D.stop, visits[D.stop - 1]))
+far = [g["farVisits"] for g in G]
+check(not any(far[:D.stop]), "(1) no probe of the far cache was visited before its jobs were built (at last %d)" % far[D.stop - 1])
 check(first["photonSe"] >= 0.0 and first["photonFramesAtCap"] == 0, "(2) the first rays read, on frame %d of the hold: %s"
       % (frame[at] - frame[0] + 1, said(first)))
 check(last["ownSurfaceRestarts"] == pixels, "(3) every pixel began its history once: %d restarts, %d pixels"
@@ -112,7 +114,8 @@ def light(name):   # sRGB's decode of the 8-bit picture
 ratio = light("held") / np.maximum(light("settled"), 1e-6)
 check(ratio.min() >= 0.5, "(4) the held picture's light over the settled one's: %.3f at the least, %.3f the median"
       % (ratio.min(), np.median(ratio)))
-check(visits[-1] > 0 and terms[-1] == 0, "control: the cards made %d visits, the last frame's terms %d" % (visits[-1], terms[-1]))
+check(visits[-1] > 0 and far[-1] > 0 and terms[-1] == 0, "control: the cards made %d visits, the far cache %d, the last frame's terms %d"
+      % (visits[-1], far[-1], terms[-1]))
 check(last["photonFramesAtCap"] >= N and last["photonSe"] > 0.0, "control: the light came and settled: %s" % said(last))
 print("gi.pass_building_writes_nothing: %s" % ("FAILED (%d)" % len(fails) if fails else "PASSED"))
 sys.exit(1 if fails else 0)
