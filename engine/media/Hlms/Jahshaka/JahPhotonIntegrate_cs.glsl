@@ -109,7 +109,7 @@ void main()
 			const mat3 y = photonSh9( N );
 			@foreach( 9, n )
 			sampled += sh@n * photonY@n( y );@end
-			sampled = max( sampled / W, vec4( 0.0 ) );
+			sampled /= W;
 		}
 
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
@@ -158,11 +158,13 @@ void main()
 			mean = mix( mean, sampled, 1.0 / n );
 		}
 	}
-	const vec3 stored = jahRestStoreMean( mean.xyz, px, eye, pv.grid.z );
+	// THE MEAN IS KEPT SIGNED: nine coefficients can read under zero beside a bright direction, and a clamp inside a mean is a
+	// bias. The two pictures alone are cut at zero. (The rounding is a positive value's: a negative one's by its size.)
+	const vec3 stored = sign( mean.xyz ) * jahRestStoreMean( abs( mean.xyz ), px, eye, pv.grid.z );
 	const uint s = jahRestHash( uint( px.x ) * 73856093u ^ uint( px.y ) * 19349663u ^ uint( pv.grid.z ) * 2654435761u );
 	imageStore( meanOut, jahPhotonAt( px, eye ), vec4( stored, n ) );
 	imageStore( surfaceOut, jahPhotonAt( px, eye ),
-				vec4( jahHalfStochastic( mean.w, float( s >> 8u ) / 16777216.0 ), dist, 0.0, 0.0 ) );
-	imageStore( irradianceOut, jahPhotonAt( px, eye ), vec4( stored, n > 0.0 ? 1.0 : 0.0 ) );
+				vec4( sign( mean.w ) * jahHalfStochastic( abs( mean.w ), float( s >> 8u ) / 16777216.0 ), dist, 0.0, 0.0 ) );
+	imageStore( irradianceOut, jahPhotonAt( px, eye ), vec4( max( stored, vec3( 0.0 ) ), n > 0.0 ? 1.0 : 0.0 ) );
 	imageStore( skyVisOut, jahPhotonAt( px, eye ), vec4( n > 0.0 ? clamp( mean.w, 0.0, 1.0 ) : 1.0 ) );
 }
