@@ -1,0 +1,72 @@
+// Jahshaka - THE FAR CACHE IN A PBS PASS (photon/voxel/PhotonPassBinding.cpp; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4,
+// P3): the light a blended fragment, and any pass with no screen gather, takes from the far cache at its own point, in place of the
+// voxel cascades and the field. Its pieces carry upstream's names (DeclVctTextures, applyVoxelConeTracing), which no other file defines
+// here: the cascades' stand under vct_num_probes, never set beside jah_far_cache. The reader is jah_photon_far.glsl, one text with
+// the rays' hits and the gather's integrate.
+// THE DIFFUSE: the cache's E / pi at the point and shading normal. THE SPECULAR: a lobe narrower than a cached direction is a ray's
+// (the escape record, from the surface, the whole lobe); one wider than two is the cache's radiance along the reflected direction;
+// between, both by a continuous share. Where no ray can be asked (no TLAS, a full list, a blend a later add cannot follow) the cache
+// answers at every width. No term reads the sky: what the cache does not know is 0.
+// LIMITS: the lobe is read as one direction (a draw with no history would flicker); with probe cubemaps they alone reflect.
+// No at-sign in any comment of this file (the Hlms parser reads them).
+@property( jah_far_cache && !hlms_shadowcaster )
+
+@piece( DeclVctTextures )
+	vulkan_layout( ogre_t@value(jahFarAtlas) ) uniform texture2D jahFarAtlas;
+	vulkan_layout( ogre_t@value(jahFarIndex) ) uniform utexture2D jahFarIndex;
+	vulkan( layout( ogre_s@value(jahFarAtlas) ) uniform sampler jahFarSampler );
+	#define pv passBuf.jahFar
+	#define JAH_FAR_INDEX( q ) texelFetch( jahFarIndex, q, 0 ).x
+	#define JAH_FAR_ATLAS( q ) texelFetch( jahFarAtlas, q, 0 )
+	#define JAH_FAR_ATLAS_AT( p ) textureLod( sampler2D( jahFarAtlas, jahFarSampler ), ( p ) * JAH_FAR_TEXEL, 0.0 )
+	#define JAH_FAR_TEXEL ( 1.0 / vec2( textureSize( jahFarAtlas, 0 ) ) )
+	#define JAH_PHOTON_FAR_READ
+	@insertpiece( JahPhotonFar )
+	#undef pv
+	vec3 jahFarToWorld( vec4 v )
+	{
+		return vec3( dot( passBuf.jahFar.toWorld0, v ), dot( passBuf.jahFar.toWorld1, v ), dot( passBuf.jahFar.toWorld2, v ) );
+	}
+	/// The share of a lobe the cache holds. A GGX lobe of width alpha reflects within about 2 atan( alpha ) of its direction; a cached
+	/// direction covers 0.25 rad (FarPool.h's 64 over the sphere): none under one direction, all from two.
+	float jahFarLobeShare( float perceptualRoughness )
+	{
+		return clamp( 8.0 * atan( perceptualRoughness * perceptualRoughness ) - 1.0, 0.0, 1.0 );
+	}
+	@insertpiece( JahGlassEscapeAppend )
+@end
+
+@property( needs_env_brdf )
+@piece( applyVoxelConeTracing )
+	{
+		const vec3 jahFarP = jahFarToWorld( vec4( inPs.pos.xyz, 1.0 ) );
+		const vec3 jahFarG = normalize( jahFarToWorld( vec4( vec3( pixelData.geomNormal ), 0.0 ) ) );
+		const vec3 jahFarN = normalize( jahFarToWorld( vec4( vec3( pixelData.normal ), 0.0 ) ) );
+		const vec3 jahFarFrom = jahFarP + jahFarG * ( 0.001 * length( inPs.pos.xyz ) );
+		bool jahFarAnswered;
+		pixelData.envColourD.xyz += midf3_c( photonFarRead( jahFarP, jahFarFrom, jahFarG, jahFarN, jahFarAnswered ).xyz );
+		@property( !use_parallax_correct_cubemaps )
+			float jahFarShare = jahFarLobeShare( float( pixelData.perceptualRoughness ) );
+			@property( jah_glass_escape && !jah_blend_no_escape )
+				if( jahFarShare < 1.0 &&
+					!jahGlassEscapeAppend( inPs.pos.xyz, float3( pixelData.geomNormal ), float3( pixelData.reflDir ), 0.0,
+										   float( pixelData.perceptualRoughness ), 1.0 - jahFarShare ) )
+					jahFarShare = 1.0;
+			@else
+				jahFarShare = 1.0;
+			@end
+			if( jahFarShare > 0.0 )
+			{
+				const vec3 jahFarR = normalize( jahFarToWorld( vec4( vec3( pixelData.reflDir ), 0.0 ) ) );
+				pixelData.envColourS.xyz +=
+					midf3_c( photonFarReadOf( jahFarP, jahFarFrom, jahFarG, jahFarR, true, jahFarAnswered ).xyz * jahFarShare );
+			}
+		@end
+	}
+@end
+// (the material's own cube is the sky with nothing in the way: the ray or the cache answered the lobe)
+@piece( jahGlobalEnvVisibility )* midf_c( 0.0f )@end
+@end
+
+@undefpiece( DoAmbientLighting )
+@end

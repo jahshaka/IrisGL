@@ -190,59 +190,7 @@
 										 probeParams.rayLastShell, true ) * probeParams.blendFade;
 	}
 
-	@property( jah_glass_escape )
-	// THE BLENDED PASSES' ESCAPES FOLLOW THE RAY (PHOTON-7 10-4 R4, the lead's design (D); L9). Past the voxel chain an
-	// open share is the environment's only past the WORLD: inside the world box the escape meets what the chain no longer
-	// holds. So at the ray tier a blended or refractive fragment appends its lobe's open share as a RECORD
-	// (rq_glass_escape.comp's layout) - the origin lifted on the lobe's side (jahViewRayOrigin, a view ray's one law), the lobe's
-	// dominant direction, where the chain's read of the escapes ended (`openMetres`: the TLAS ray starts there), the eye's
-	// distance and the roughness - and lights NONE of the share itself: the job traces it on the TLAS after the pass and
-	// adds the answer into the pixel (rq_glass_escape_add.comp). The weight is completed after the body
-	// (JahGlassEscapeWeight: the lobe's albedo, the eye leg's media, the blend's coverage). A FULL LIST keeps the share
-	// on the environment, as before - the record counted past the capacity (the list grows to the frame's demand).
-	// `w0` the share's weight in the environment term (the open share x the probe's fade).
-	bool jahGlassEscapeAppend( float3 viewPos, float3 viewGeomN, float3 viewDir, float openMetres, float rough, float w0 )
-	{
-		const uint2 addr = passBuf.jahEscapeAddr.xy;
-		if( ( addr.x | addr.y ) == 0u || !( w0 > 0.0f ) )
-			return false;
-		JahEscapeList jahL = JahEscapeList( addr );
-		const uint idx = atomicAdd( jahL.count, 1u );
-		if( idx >= passBuf.jahEscapeAddr.z )
-			return false;
-		// (the job's groups: the record that opens one counts it; the first record arms the add)
-		if( ( idx & 63u ) == 0u )
-			atomicMax( jahL.traceX, idx / 64u + 1u );
-		if( idx == 0u )
-			jahL.addX = jahL.addFull;
-		const float3 wp = float3( dot( passBuf.jahLampInvView0.xyz, viewPos ) + passBuf.jahLampInvView0.w,
-								  dot( passBuf.jahLampInvView1.xyz, viewPos ) + passBuf.jahLampInvView1.w,
-								  dot( passBuf.jahLampInvView2.xyz, viewPos ) + passBuf.jahLampInvView2.w );
-		const float3 wn = normalize( float3( dot( passBuf.jahLampInvView0.xyz, viewGeomN ),
-											 dot( passBuf.jahLampInvView1.xyz, viewGeomN ),
-											 dot( passBuf.jahLampInvView2.xyz, viewGeomN ) ) );
-		const float3 wd = normalize( float3( dot( passBuf.jahLampInvView0.xyz, viewDir ),
-											 dot( passBuf.jahLampInvView1.xyz, viewDir ),
-											 dot( passBuf.jahLampInvView2.xyz, viewDir ) ) );
-		const float eye = length( viewPos );
-		// (a view ray: its origin carries the drawn surface's bound for the eye that drew it - GATHER-HANG-1 stage 3)
-		const float3 origin = jahViewRayOrigin( wp, dot( wn, wd ) < 0.0f ? -wn : wn, eye, 0.0f, jahLampViewDrawn() );
-		@property( hlms_multiview )
-			const uint layer = uint( gl_ViewIndex ) & 1u;
-		@else
-			const uint layer = 0u;
-		@end
-		const uint pix = ( uint( gl_FragCoord.x ) & 0x7FFFu ) | ( ( uint( gl_FragCoord.y ) & 0x7FFFu ) << 15u ) |
-						 ( layer << 30u );
-		jahL.rec[2u * idx] = uint4( floatBitsToUint( origin ), packHalf2x16( float2( max( openMetres, 0.0f ), eye ) ) );
-		// (a zero weight until the body's end writes it: a fragment discarded after this traces nothing)
-		jahL.rec[2u * idx + 1u] = uint4( packSnorm2x16( jahOctEncode( wd ) ), pix, 0u, packHalf2x16( float2( 0.0f, rough ) ) );
-		jahEscapeIdx = idx;
-		jahEscapeW0 = w0;
-		jahEscapeRough = rough;
-		return true;
-	}
-	@end
+	@insertpiece( JahGlassEscapeAppend )
 
 	INLINE void computeVctProbe
 	(

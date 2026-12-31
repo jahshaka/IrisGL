@@ -97,7 +97,15 @@ const float kFarPlaneError = 0.002;
 /// by the weight it took: a refusal darkens nothing. No probe answers: 0, `answered` false, never the sky. Past the outermost
 /// level's reach the light gives way to none, by the point's distance from the head.
 /// (No ray proves the way free, for a job with none reads the same: spikes/photon-rewrite/LEAD-RULINGS-RUN.md 15.)
-vec4 photonFarRead( vec3 P, vec3 from, vec3 G, vec3 N, out bool answered )
+/// photonFarReadOf with `radiance`: the mean radiance arriving FROM the direction N instead, over the direction's own 0.25 rad (w no share).
+vec4 photonFarRadianceAt( ivec2 tile, vec3 d )
+{
+	const vec2 q = photonUvOf( d ) * 8.0 - 0.5, f = fract( q );
+	const ivec2 c = ivec2( floor( q ) );
+	return mix( mix( JAH_FAR_ATLAS( tile + photonFarWrap( c ) ), JAH_FAR_ATLAS( tile + photonFarWrap( c + ivec2( 1, 0 ) ) ), f.x ),
+				mix( JAH_FAR_ATLAS( tile + photonFarWrap( c + ivec2( 0, 1 ) ) ), JAH_FAR_ATLAS( tile + photonFarWrap( c + ivec2( 1, 1 ) ) ), f.x ), f.y );
+}
+vec4 photonFarReadOf( vec3 P, vec3 from, vec3 G, vec3 N, const bool radiance, out bool answered )
 {
 	const uint arms = uint( pv.reach.w );
 	const vec3 rel = abs( P - pv.farHead.xyz );
@@ -147,7 +155,7 @@ vec4 photonFarRead( vec3 P, vec3 from, vec3 G, vec3 N, out bool answered )
 					continue;
 				}
 			}
-			got += JAH_FAR_ATLAS_AT( vec2( photonFarTile( place, 1 ) ) + inB ) * w;
+			got += ( radiance ? photonFarRadianceAt( photonFarTile( place, 0 ), N ) : JAH_FAR_ATLAS_AT( vec2( photonFarTile( place, 1 ) ) + inB ) ) * w;
 			took += w;
 		}
 		sum += got * ( left * share );
@@ -157,6 +165,7 @@ vec4 photonFarRead( vec3 P, vec3 from, vec3 G, vec3 N, out bool answered )
 	answered = left < 1.0;
 	return answered ? sum * ( ( 1.0 - past ) / ( 1.0 - left ) ) : vec4( 0.0 );
 }
+vec4 photonFarRead( vec3 P, vec3 from, vec3 G, vec3 N, out bool answered ) { return photonFarReadOf( P, from, G, N, false, answered ); }
 #endif
 
 #endif   // JAH_PHOTON_FAR_GLSL

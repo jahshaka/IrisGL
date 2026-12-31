@@ -125,6 +125,7 @@ constexpr size_t kLtcPassTextures = 1u;
 constexpr size_t kPhotonPassTexturesFullest =
     size_t(kGiTierMaxCascades) * Ogre::PhotonVoxelLighting::kVolumesPerCascade +
     Ogre::PhotonIrradianceField::kPassTextures;
+static_assert(PhotonPassBinding::kFarPassTextures <= kPhotonPassTexturesFullest, "the far cache's two stand in the stores' place");
 constexpr size_t kPbsPassFullest =
     kOgrePassTexturesFullest + kLtcPassTextures + kPhotonPassTexturesFullest + kNumExtraPassSlots;
 constexpr size_t kAtomPassFullest =

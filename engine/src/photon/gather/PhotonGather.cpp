@@ -10,6 +10,7 @@
 #include "EnginePrivate.h"
 #include "GpuCheckpoints.h"
 #include "VkDescriptorPools.h"
+#include "photon/voxel/PhotonPassBinding.h"
 #include "photon/PhotonDispatch.h"
 #include "photon/far/FarPool.h"
 
@@ -868,6 +869,8 @@ PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
 }
 
 void PhotonGather::drop(Far &f) {
+    if (f.scene) f.scene->bindGiFar(detail::FarCacheBinding());
+    detail::PhotonPassBinding::forget(f.atlas);
     for (unsigned i = 0; i < kRing; ++i) {
         for (Buffer *b : { &f.params[i], &f.counts[i], &f.rowOfSlot[i] })
             if (b->buffer) mHost.gatherRetireBuffer(b->buffer, b->memory);
@@ -999,6 +1002,11 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     all.hit.hitList[2] = float(gs.slotCount());
     std::memcpy(all.view.reach, reach, sizeof(all.view.reach));
     f.marksInto(all.view.farHead);
+    f.scene = scene;
+    detail::FarCacheBinding bound{ f.atlas, f.index };
+    f.marksInto(bound.head);
+    bound.arms = all.view.reach[3];
+    scene->bindGiFar(bound);
     materialsInto(materials, all.view);
     std::memcpy(f.params[ring].mapped, &all, sizeof(all));
     VkWriteDescriptorSet w[kBindings] = {};

@@ -4099,7 +4099,15 @@ void resetSharedTextures();
 // IrradianceField pointers stay null, and the pass reads `vct` / `ifd` below through
 // the listener (PhotonPassBinding, called from FogHlmsListener's hooks), which
 // resolves the same record by the pass's SceneManager.
+/// THE FAR CACHE as a pass binds it (PhotonGather::recordFar, once a frame): its two textures, the point its lattice stands about with
+/// its levels, its arms. Null textures: none, and the pass binds the voxel stores.
+struct FarCacheBinding {
+    Ogre::TextureGpu *atlas = nullptr, *index = nullptr;
+    float head[4] = {};
+    float arms = 0.0f;
+};
 struct SceneGiBinding {
+    FarCacheBinding far;
     Ogre::PhotonVoxelLighting          *vct = nullptr;
     Ogre::PhotonIrradianceField        *ifd = nullptr;
     /// THE SCENE'S PLANAR MIRRORS (PHOTON-SCENE-SWITCH-2). Bound per pass like the
@@ -4838,17 +4846,17 @@ public:
 
     bool setGlobalIllumination(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGlobalIllumination(p); })) return true;   // U3 4a: a message
-        mPhotonModule.latch(mEngine);
+        latchPhotonModule();
         return mPhoton.setGlobalIllumination(p);
     }
     bool setGiTuning(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGiTuning(p); })) return true;   // U3 4a: a message
-        mPhotonModule.latch(mEngine);
+        latchPhotonModule();
         return mPhoton.setGiTuning(p);
     }
     void refreshGlobalIllumination(GiRefreshReason reason) override {
         if (postScene([=](OgreScene &s) { s.refreshGlobalIllumination(reason); return true; })) return;   // U3 4a: a message
-        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); mPhotonModule.latch(mEngine); return mPhoton.refreshGlobalIllumination(reason); }
+        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); latchPhotonModule(); return mPhoton.refreshGlobalIllumination(reason); }
     /// OPEN_COVER_SPEC §2 A — see the boundary's note. Sticky, per scene.
     void setLoading(bool loading) override {
         if (postScene([=](OgreScene &s) { s.setLoading(loading); return true; })) return;   // U3 4a: a message
@@ -7138,6 +7146,9 @@ public:
     const SceneGiBinding &giBinding() const { return mGiBinding; }
     void bindGiVct(Ogre::PhotonVoxelLighting *vct);
     void bindGiIfd(Ogre::PhotonIrradianceField *ifd);
+    void bindGiFar(const FarCacheBinding &far) { mGiBinding.far = far; }
+    /// The arm's value taken; the old module's passes bind no far cache.
+    void latchPhotonModule() { mPhotonModule.latch(mEngine); if (!mPhotonModule.on()) bindGiFar(FarCacheBinding()); }
     bool demoteDragMover(NodeId id);
     bool sceneLoading() const { return mSceneLoading; }
     FramePace framePace() const { return mFramePace; }

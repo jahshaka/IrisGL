@@ -3,7 +3,7 @@
 # the lead repo's SPECS/REFEREE_SPEC.md): the stored take's view (reference_views.sh), its world's
 # height fog OFF (the referee traces no fog and refuses a fogged scene; the take is of the same fogless scene), the
 # engine's own picture of the term shown FIRST (labreference.cpp showTerm), so the scene rests once, `rest` (bound 3000
-# frames), then `reference compare` against <store>/<take>.jref. The row's name is the work dir's. THE VERDICT IS jahlab's EXIT: a refusal or a law outside
+# frames; the new Photon's takes: below), then `reference compare` against <store>/<take>.jref. The row's name is the work dir's. THE VERDICT IS jahlab's EXIT: a refusal or a law outside
 # its bar is red; with `measure` the laws are printed and only a refusal is.
 # THE STORE is the box's, reached ONLY through the injected JAH_REFERENCE_STORE: unset, a missing take, a stale key,
 # another environment or a noisy take is a red row that names it, never green by default and never a take inside a row
@@ -30,7 +30,14 @@ case "$TAKE" in photon-room.*|photon-court|photon-area|photon-area.*)
     N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
     VISITS=$("$FOLLOW" settled 0.23) && [ -n "$N" ] || { echo "REFUSED: no wait for the cards and the gather"; echo "$ROW: FAILED (1)"; exit 1; }
     ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
-    WAIT="until gi.cards.bounceVisitsLeast >= $VISITS 3000\nuntil gi.gather.photonFramesAtCap >= $N 600\n" ;;
+    # ITS BOUND, derived: the env's cards x the visits the row needs / the visits a frame, x 1.25 for the captures before the first and the
+    # frames a debt takes. Cards and visits a frame, both counted from the status (gi.cards.cardsResident, .bounceVisits): photon-area
+    # 139 and 9 (a 128 x 128 card is charged 131,072 calls beside one area light, the frame's budget is 1,240,831); photon-room 116
+    # and 19. Where neither is counted (photon-court) the bound is 3000.
+    BOUND=3000
+    case "$TAKE" in photon-area*) CARDS=139; AFRAME=9 ;; photon-room.*) CARDS=116; AFRAME=19 ;; *) CARDS=0; AFRAME=1 ;; esac
+    [ $CARDS -eq 0 ] || BOUND=$(( CARDS * VISITS * 5 / (AFRAME * 4) + 1 ))
+    WAIT="until gi.cards.bounceVisitsLeast >= $VISITS $BOUND\nuntil gi.gather.photonFramesAtCap >= $N 600\n" ;;
 esac
 [ -z "$REFUSE" ] || { ARM="arm cards.refuse 1\n$ARM"; WAIT="until gi.gather.farVisitsLeast >= $VISITS 9000\n$WAIT"; }
 # (`hdr` before the rest: the radiance readback rebuilds the view's chain, so turned on by the comparison it would start the

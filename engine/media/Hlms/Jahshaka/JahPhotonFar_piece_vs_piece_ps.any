@@ -1,0 +1,16 @@
+// Jahshaka - THE FAR CACHE IN A PBS PASS, its pass-buffer block (PhotonPassBinding::preparePassBuffer; both stages declare it).
+@property( jah_far_cache )
+@piece( DeclVctStruct )
+	struct JahFarParams
+	{
+		float4 farHead;		// the point the lattice stands about, its levels
+		float4 reach;		// w: the arms (jah_photon_far.glsl)
+		float4 toWorld0;	// the pass's view space to the world, rows x, y and z: the one space both eyes' fragments are in
+		float4 toWorld1;
+		float4 toWorld2;
+	};
+@end
+@piece( DeclVctUniform )
+	JahFarParams jahFar;
+@end
+@end

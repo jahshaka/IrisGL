@@ -31,6 +31,7 @@
 #include <OgreRootLayout.h>
 #include <OgreSceneManager.h>
 
+#include <cstring>
 #include <limits>
 #include <mutex>
 
@@ -44,6 +45,8 @@ namespace {
 // not HlmsPbs's any more, those slots would be declared and never bound.
 const Ogre::IdString kJahVctCascades("jah_vct_cascades");
 const Ogre::IdString kJahIfd("jah_ifd");
+/// The far cache of the new Photon, in place of both (JahPhotonFar_piece_ps.any).
+const Ogre::IdString kJahFar("jah_far_cache");
 // Upstream's names (PbsProperty::*), read by its pieces and by ours.
 const Ogre::IdString kVctNumProbes("vct_num_probes");
 const Ogre::IdString kVctAnisotropic("vct_anisotropic");
@@ -68,6 +71,9 @@ constexpr Ogre::int32 kFieldTextures = Ogre::int32(Ogre::PhotonIrradianceField::
 /// and its pass-buffer block all follow it (they must agree, or the shader's
 /// struct and the buffer the listener writes drift apart).
 bool fieldBound(const SceneGiBinding *b) { return b && b->ifd; }
+/// ...AND THE ONE for the far cache, asked first: a pass that binds it binds neither store.
+bool farBound(const SceneGiBinding *b) { return b && b->far.atlas && b->far.head[3] > 0.0f; }
+constexpr Ogre::uint32 kFarBlock = 5u * 4u * sizeof(float);   ///< JahFarParams (JahPhotonFar_piece_vs_piece_ps.any)
 
 /// What one host binds in the pass it last prepared. One per Hlms type, like
 /// FogHlmsListener::PassBinds: RenderQueue::renderPassPrepare prepares EVERY
@@ -76,6 +82,7 @@ bool fieldBound(const SceneGiBinding *b) { return b && b->ifd; }
 struct HostBinds {
     Ogre::PhotonVoxelLighting *vct = nullptr;
     Ogre::PhotonIrradianceField *ifd = nullptr;
+    Ogre::TextureGpu *farAtlas = nullptr, *farIndex = nullptr;
 };
 HostBinds sHost[Ogre::HLMS_MAX];   // render thread only
 
@@ -192,11 +199,20 @@ void PhotonPassBinding::preparePassHash(bool casterPass, Ogre::SceneManager *sce
     const SceneGiBinding *b = bindingOf(sceneManager);
     if (!b) return;
     if (!scenePassReadsGi(sceneManager)) {   // no GI on a pass that samples none
-        if (b->vct || fieldBound(b)) ++sNonReaderPrepares;
+        if (b->vct || fieldBound(b) || farBound(b)) ++sNonReaderPrepares;
         return;
     }
-    if (b->vct || fieldBound(b)) ++sReaderPrepares;
+    if (b->vct || fieldBound(b) || farBound(b)) ++sReaderPrepares;
     const size_t tid = Ogre::Hlms::kNoTid;
+    // JAH_ESTIMATE( pixel.diffuse, photon_far ) covers Hlms/Jahshaka/JahPhotonFar_piece_ps.any, Hlms/Jahshaka/JahPhotonFar_piece_vs_piece_ps.any
+    // JAH_ESTIMATE( pixel.specular, photon_far ) covers Hlms/Jahshaka/JahPhotonFar_piece_ps.any
+    if (farBound(b)) {
+        fieldSampler(hlms->getHlmsManager());
+        hb.farAtlas = b->far.atlas;
+        hb.farIndex = b->far.index;
+        hlms->_setProperty(tid, kJahFar, 1);
+        return;
+    }
     // JAH_ESTIMATE( pixel.diffuse, vct_diffuse ) covers Photon/Hlms/PhotonVct_piece_ps.any, Photon/Hlms/PhotonVct_piece_all.any
     // JAH_ESTIMATE( pixel.specular, vct_specular ) covers Photon/Hlms/PhotonVct_piece_ps.any, Photon/Hlms/PhotonShared_piece_ps.any
     if (b->vct) {
@@ -225,6 +241,7 @@ void PhotonPassBinding::preparePassHash(bool casterPass, Ogre::SceneManager *sce
 Ogre::uint16 PhotonPassBinding::numExtraPassTextures(const Ogre::HlmsPropertyVec &properties,
                                                      bool casterPass) {
     if (casterPass) return 0u;
+    if (Ogre::Hlms::getProperty(properties, kJahFar)) return kFarPassTextures;
     const Ogre::int32 cascades = Ogre::Hlms::getProperty(properties, kJahVctCascades);
     const bool ifd = Ogre::Hlms::getProperty(properties, kJahIfd) != 0;
     return Ogre::uint16(cascades * kVolumesPerCascade + (ifd ? kFieldTextures : 0));
@@ -232,6 +249,16 @@ Ogre::uint16 PhotonPassBinding::numExtraPassTextures(const Ogre::HlmsPropertyVec
 
 void PhotonPassBinding::propertiesMerged(Ogre::Hlms *hlms, size_t tid, Ogre::int32 endSlot) {
     if (hlms->_getProperty(tid, kShadowCaster)) return;
+    // HlmsPbs: "If decals normals are enabled or VCT is used, we need to generate the TBN matrix."
+    const bool normalMapCanBeSupported = (hlms->_getProperty(tid, kNormal) && hlms->_getProperty(tid, kTangent)) ||
+                                         hlms->_getProperty(tid, kQTangent);
+    if (hlms->_getProperty(tid, kJahFar)) {
+        hlms->_setProperty(tid, kNormalMap, normalMapCanBeSupported);
+        hlms->_setTextureReg(tid, Ogre::PixelShader, "jahFarAtlas", endSlot - 2);
+        hlms->_setTextureReg(tid, Ogre::PixelShader, "jahFarIndex", endSlot - 1);
+        for (const Ogre::IdString &need : { kNeedsReflDir, kNeedsEnvBrdf, kNeedsViewDir }) hlms->_setProperty(tid, need, 1);
+        return;
+    }
     const Ogre::int32 cascades = hlms->_getProperty(tid, kJahVctCascades);
     const bool ifd = hlms->_getProperty(tid, kJahIfd) != 0;
     if (cascades <= 0 && !ifd) return;
@@ -241,11 +268,6 @@ void PhotonPassBinding::propertiesMerged(Ogre::Hlms *hlms, size_t tid, Ogre::int
         (ifd ? kFieldTextures : 0);
     if (cascades > 0) {
         hlms->_setProperty(tid, kVctNumProbes, cascades);
-        // HlmsPbs: "If decals normals are enabled or VCT is used, we need to
-        // generate the TBN matrix."
-        const bool normalMapCanBeSupported =
-            (hlms->_getProperty(tid, kNormal) && hlms->_getProperty(tid, kTangent)) ||
-            hlms->_getProperty(tid, kQTangent);
         hlms->_setProperty(tid, kNormalMap, normalMapCanBeSupported);
         // The volumes' registers, in the order the voxel lighting lists them (kVolumeRegisters).
         for (Ogre::int32 i = 0; i < kVolumesPerCascade; ++i) {
@@ -287,6 +309,7 @@ Ogre::uint32 PhotonPassBinding::passBufferSize(bool casterPass, Ogre::SceneManag
     if (casterPass || !scenePassReadsGi(sceneManager)) return 0u;
     const SceneGiBinding *b = bindingOf(sceneManager);
     if (!b) return 0u;
+    if (farBound(b)) return kFarBlock;
     size_t bytes = 0u;
     if (b->vct) bytes += b->vct->getConstBufferSize();
     if (fieldBound(b)) bytes += b->ifd->getConstBufferSize();
@@ -297,10 +320,19 @@ float *PhotonPassBinding::preparePassBuffer(bool casterPass, Ogre::SceneManager 
                                             float *passBufferPtr) {
     if (casterPass || !scenePassReadsGi(sceneManager)) return passBufferPtr;
     const SceneGiBinding *b = bindingOf(sceneManager);
-    if (!b || (!b->vct && !fieldBound(b))) return passBufferPtr;
+    if (!b || (!b->vct && !fieldBound(b) && !farBound(b))) return passBufferPtr;
     // The view matrix HlmsPbs::preparePassHash fills its own blocks with.
     const Ogre::Camera *cam = sceneManager->getCamerasInProgress().renderingCamera;
     const Ogre::Matrix4 viewMatrix = cam ? cam->getVrViewMatrix(0) : Ogre::Matrix4::IDENTITY;
+    if (farBound(b)) {
+        const Ogre::Matrix4 toWorld = viewMatrix.inverseAffine();
+        std::memcpy(passBufferPtr, b->far.head, sizeof(b->far.head));
+        for (int k = 0; k < 3; ++k) passBufferPtr[4 + k] = 0.0f;
+        passBufferPtr[7] = b->far.arms;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 4; ++c) passBufferPtr[8 + r * 4 + c] = float(toWorld[r][c]);
+        return passBufferPtr + (kFarBlock >> 2u);
+    }
     if (b->vct) {
         b->vct->fillConstBufferData(viewMatrix, passBufferPtr);
         passBufferPtr += b->vct->getConstBufferSize() >> 2u;
@@ -316,6 +348,11 @@ size_t PhotonPassBinding::bind(bool casterPass, Ogre::CommandBuffer *commandBuff
                                const Ogre::HlmsDatablock *datablock, size_t texUnit) {
     if (casterPass || !commandBuffer || !datablock || !datablock->getCreator()) return texUnit;
     const HostBinds &hb = sHost[datablock->getCreator()->getType()];
+    if (hb.farAtlas) {
+        for (Ogre::TextureGpu *t : { hb.farAtlas, hb.farIndex })
+            *commandBuffer->addCommand<Ogre::CbTexture>() = Ogre::CbTexture(Ogre::uint16(texUnit++), t, sFieldSampler);
+        return texUnit;
+    }
     if (hb.vct) {
         Ogre::PhotonVoxelLighting *vct = hb.vct;
         const size_t numCascades = vct->getNumCascades();
@@ -346,6 +383,12 @@ void PhotonPassBinding::analyzeBarriers(Ogre::BarrierSolver &barrierSolver,
     if (!scenePassReadsGi(sceneManager)) return;
     const SceneGiBinding *b = bindingOf(sceneManager);
     if (!b) return;
+    if (farBound(b)) {
+        for (Ogre::TextureGpu *t : { b->far.atlas, b->far.index })
+            barrierSolver.resolveTransition(resourceTransitions, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read,
+                                            1u << Ogre::PixelShader);
+        return;
+    }
     if (Ogre::PhotonVoxelLighting *vct = b->vct) {
         const size_t numCascades = vct->getNumCascades();
         const size_t numVolumes = vct->getNumVoxelTextures();
@@ -372,6 +415,7 @@ void PhotonPassBinding::forget(const void *volume) {
     for (HostBinds &hb : sHost) {
         if (hb.vct == volume) hb.vct = nullptr;
         if (hb.ifd == volume) hb.ifd = nullptr;
+        if (hb.farAtlas == volume) hb.farAtlas = hb.farIndex = nullptr;
     }
 }
 
@@ -392,6 +436,7 @@ void PhotonPassBinding::notePass(const Ogre::SceneManager *sceneManager, const O
         bound.push_back("ifdColour");
         bound.push_back("ifdDepth");
     }
+    if (hb.farAtlas) bound.insert(bound.end(), { "jahFarAtlas", "jahFarIndex" });
     for (size_t i = 0; i < numScreen; ++i) bound.push_back(screen[i]);
     const unsigned long long frame = Ogre::Root::getSingleton().getNextFrameNumber();
     std::lock_guard<std::mutex> lock(sPassRecordsLock);

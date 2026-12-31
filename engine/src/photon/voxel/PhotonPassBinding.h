@@ -59,6 +59,8 @@ class SceneManager;
 namespace jahshaka { namespace engine { namespace detail {
 
 struct PhotonPassBinding {
+    /// The far cache's atlas and index (the arm photon.module): bound in place of both stores.
+    static constexpr Ogre::uint16 kFarPassTextures = 2u;
     /// The colour pass `hlms` is preparing: resolve `sceneManager`'s volumes, set the
     /// pass properties, remember what this host binds. A caster pass binds nothing.
     static void preparePassHash(bool casterPass, Ogre::SceneManager *sceneManager, Ogre::Hlms *hlms);

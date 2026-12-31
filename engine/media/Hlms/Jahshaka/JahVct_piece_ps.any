@@ -47,7 +47,7 @@
 // three properties hold, so every other permutation's generated source is
 // byte-for-byte what it was before this file existed (inserting an undefined
 // piece emits nothing — which is how every custom_ hook works).
-@property( vct_num_probes && hlms_use_prepass && normal_map )
+@property( ( vct_num_probes || jah_far_cache ) && hlms_use_prepass && normal_map )
 @piece( custom_ps_posMaterialLoad )
 	// Verbatim from LoadNormalData's tangent-basis block, minus the normal-map
 	// sample itself (the prepass already did that; pixelData.normal comes from

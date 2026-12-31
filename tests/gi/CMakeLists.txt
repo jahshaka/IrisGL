@@ -894,6 +894,24 @@ jah_gpu_row(gi.far_shut_box CLASS engine FRAMES 305 COMMAND test_gi_far_shut_box
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.far_shut_box PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.far_pane - a blended pane reads the far cache, still and as the head moves (photon.module; test_gi_far_pane.cpp says the law).
+add_executable(test_gi_far_pane test_gi_far_pane.cpp)
+set_target_properties(test_gi_far_pane PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_far_pane PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_far_pane PRIVATE JahshakaEngine)
+target_include_directories(test_gi_far_pane PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_far_pane JahshakaEngineMedia)
+jah_gpu_row(gi.far_pane CLASS engine FRAMES 325 COMMAND test_gi_far_pane
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_pane PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.mover_sky - THE TWIN of gi.mover_bus_sky on the new Photon (photon.module): a mover with no card takes its share of the floor's
 # sky and gives it back (test_gi_photon_twins.cpp says the laws).
 # gi.refused_hits - THE TWIN of gi.hit_list_demand: a ray whose hit cannot be read is no sample, on the cards and in the picture.

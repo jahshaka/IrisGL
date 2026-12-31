@@ -140,6 +140,7 @@ private:
         VkDescriptorSet sets[kRing] = {};
         bool pending[kRing] = {};
         FarStatus sum;
+        detail::OgreScene *scene = nullptr;   ///< whose passes bind it (OgreScene::bindGiFar)
         /// PhotonView::farHead: no ray marks before the head is known.
         void marksInto(float to[4]) const {
             const double at[4] = { head.x, head.y, head.z, frame ? double(pool->levels()) : 0.0 };
