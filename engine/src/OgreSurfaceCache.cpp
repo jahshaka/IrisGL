@@ -3108,14 +3108,15 @@ void SurfaceCache::bounceCards() {
     CardBounceTrace job;
     unsigned at = 0u;
     for (size_t i = 0; i < f.served.size(); ++i) {
-        const CardRec &c = mCards[f.served[i].index];
+        CardRec &c = mCards[f.served[i].index];
+        if (!c.bounceVisits) c.bounceDraw = 0u;
         const Ogre::Vector3 cam = c.centre + c.d * (c.halfDepth + captureMargin(c.halfDepth));
         const float v[24] = { float(c.atlasX), float(c.atlasY), float(c.size), sunLiftOf(c),
                               cam.x, cam.y, cam.z, c.openValid ? 1.0f : 0.0f,
                               c.u.x, c.u.y, c.u.z, std::max(2.0f * c.halfU, 1e-4f),
                               c.v.x, c.v.y, c.v.z, std::max(2.0f * c.halfV, 1e-4f),
                               c.d.x, c.d.y, c.d.z, 0.0f,
-                              float(at), float(c.bounceVisits), c.bounceVisits ? 0.0f : 1.0f, 0.0f };
+                              float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : 1.0f, 0.0f };
         std::memcpy(&mVisitCpu[i * 24u], v, sizeof(v));
         at += c.size * c.size;
         job.side = std::max(job.side, unsigned(c.size));
@@ -3133,7 +3134,8 @@ void SurfaceCache::bounceCards() {
         CardRec &c = mCards[k.index];
         if (!c.bounceHeld) mTableDirty = true;   // the ray read takes the bounce from here
         c.bounceHeld = true;
-        c.bounceVisits = std::min(c.bounceVisits + 1u, 1u << 20u);
+        c.bounceVisits += c.bounceVisits < ~0u ? 1u : 0u;
+        c.bounceDraw = cards::nextDraw(c.bounceDraw);
         c.lastBounce = mFrame;
         noteCharge(cards::bounceCharge(k.texels));
         ++mBounceVisits;

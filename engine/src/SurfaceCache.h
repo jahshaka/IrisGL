@@ -244,6 +244,7 @@ struct CardRec {
     /// THE BOUNCE: its mean's visits since it last started (0: the next sample replaces what it holds: a scene change met the
     /// card, SurfaceCache::staleSet), whether the Indirect layer holds a value of this capture's, and the last visit's frame.
     unsigned bounceVisits = 0u;
+    unsigned bounceDraw = 0u;   ///< the next visit's draw (cards::nextDraw), from 0 with the mean
     bool bounceHeld = false;
     unsigned long long lastBounce = 0ull;
     /// The newest frame a ray of the cards' bounce read it (the new Photon's third reader, ranked after the views').

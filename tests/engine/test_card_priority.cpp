@@ -12,6 +12,8 @@
 //             every caster met is told, and one told is met once the caster grows by the segments' spacing.
 //   turn    - the visits' round: 60 cards of mixed sizes beside direct work without end, the largest a third of the floor: no card
 //             ever waits packedRound frames, three visits a frame at the least.
+//   draw    - the draw past the mean's cap, over a period and a half: every run of 32 visits holds 32 draws in a row of one run, no
+//             two runs in turn are the same, and a float holds each.
 //   spent   - what the frame has charged already counts against T, and then no card passes over it.
 //   served  - no card starves. While card i waits past R x F frames (R the largest distance over the smallest, F the frames the
 //             whole set's work needs at T less its largest card), a card j served before it has age_j >= age_i d_j / d_i >= F, so
@@ -21,7 +23,7 @@
 //   settled - the stale share under the cap is Gamma(n + r) / (Gamma(n + 1) Gamma(r)), the product's closed form; past it every visit
 //             leaves 1 - (1 - r) / 32 of it: the least n that leaves 1 / 255 is that form's, 88 at r 0.2153 and 238 at 0.5.
 // Red once (the lead repo's spikes/photon-rewrite/red-once/engine.card_priority*.txt): the age left out of priorityOf; the visits
-// ordered by age / distance; the floor, the shadow.
+// ordered by age / distance; the floor, the shadow; the draw stopped at 2^20.
 #include "photon/cards/CardSchedule.h"
 
 #include <cstdio>
@@ -195,6 +197,17 @@ int main() {
     unsigned k[3];
     for (unsigned i = 0; i < 3u; ++i) k[i] = followFrames(0.2153, 1u, bounceCharge(texels), bounceCharge(texels) / (6u << i) + 1u, 10u);
     CHECK(k[0] == 24u && k[1] == 26u && k[2] == 30u, "follow: %u / %u / %u frames at rounds of 6 / 12 / 24 (24 / 26 / 30)", k[0], k[1], k[2]);
+
+    // draw
+    bool runs = true;
+    unsigned draw = 0u, last = ~0u;
+    for (unsigned r = 0u; r < 3u * (kDrawPeriod / kCapVisits) / 2u; ++r) {
+        const unsigned run = draw / kCapVisits;
+        runs = runs && run != last;
+        for (unsigned v = 0u; v < kCapVisits; ++v, draw = nextDraw(draw)) runs = runs && draw == run * kCapVisits + v && unsigned(float(draw)) == draw;
+        last = run;
+    }
+    CHECK(runs, "draw: every run of %u visits a whole one, never the last one again, through %u draws", kCapVisits, 3u * kDrawPeriod / 2u);
 
     // settled
     bool closed = true;

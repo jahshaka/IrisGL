@@ -35,6 +35,11 @@ constexpr unsigned kOpenExcess = 8u * 3u - kOpenCalls;
 /// A GPU count's ring, in dispatches (both jobs' rings are held to it), and the frames until the schedule has read a frame's.
 constexpr unsigned kCountRing = 3u, kCountLag = kCountRing + 1u;
 constexpr unsigned kCapVisits = 32u;       ///< the cap of a texel's running mean, in visits
+/// THE DRAW: which rays a visit sends (rq_photon_cards.comp: its place in the run of kCapVisits, the run's own shift). It goes on
+/// past the mean's cap and starts again after a period of whole runs; a count that stopped would send one visit's rays for ever.
+/// (A float holds it exactly.)
+constexpr unsigned kDrawPeriod = kCapVisits << 15u;
+inline unsigned nextDraw(unsigned draw) { return (draw + 1u) % kDrawPeriod; }
 /// THE DISTANCE's FLOOR, metres. An eye inside a card's box is at distance 0, whose priority would be endless: that card would
 /// take every frame. Nearer than an arm's length a card fills the view whatever its distance, so there age alone orders.
 constexpr float kNearestEye = 1.0f;
