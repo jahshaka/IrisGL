@@ -7465,14 +7465,16 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     }
     // THE CARDS' REGIONS (PHOTON-7 stage 3): the instances the last frame's trace relit after its plan, then the
     // instances whose cards this frame's plan relights - one box per instance.
-    {
-        std::vector<SurfaceCache::RelitBox> late;
-        mSurfaceCache->takeLateRelitBoxes(late);
-        for (const SurfaceCache::RelitBox &b : late) appendRegion(b.scene ? GiRegionKind::CardScene : GiRegionKind::Card, b.box);
-    }
+    const auto listRelit = [this]() {
+        std::vector<SurfaceCache::RelitBox> relit;
+        mSurfaceCache->takeLateRelitBoxes(relit);
+        for (const SurfaceCache::RelitBox &b : relit) appendRegion(b.scene ? GiRegionKind::CardScene : GiRegionKind::Card, b.box);
+    };
+    listRelit();
     mSurfaceCache->setDirectOnly(mScene.photonModule().on());   // (the new module's cards hold direct light alone)
     mSurfaceCache->setBounceOff(mEngine && mEngine->armRegistry().on(ArmId::CardBounceOff));
     mSurfaceCache->update(view);
+    if (mScene.photonModule().on()) listRelit();   // (the plan's own, in the frame that relights them: no report is waited for)
     for (const Ogre::Aabb &b : mSurfaceCache->relitInstanceBoxes()) appendRegion(GiRegionKind::Card, b);
 }
 

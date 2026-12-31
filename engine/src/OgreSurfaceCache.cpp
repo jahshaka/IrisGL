@@ -2470,22 +2470,25 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
     // world box (the transform signature's: where its cards were cut).
     // (8B (A): an instance is listed CardScene when ANY card of it this plan relights carries a scene change's first
     // round - CardRec::sceneCause, cleared here: its later rounds are Card)
-    const size_t pendingFrom = mPendingRelitBoxes.size(), relitFrom = mRelitInstances.size();
+    // (THE NEW PHOTON's plan waits for no report: its boxes are listed with this frame, and every relight of a card that
+    // held light is a scene change's - its direct half never converges, it is re-made)
+    std::vector<RelitBox> &boxes = mDirectOnly ? mLateRelitBoxes : mPendingRelitBoxes;
+    const size_t pendingFrom = boxes.size(), relitFrom = mRelitInstances.size();
     for (unsigned idx : mRelight) {
         const unsigned inst = mCards[idx].instance;
-        const bool scene = mCards[idx].sceneCause;
+        const bool scene = mCards[idx].sceneCause || (mDirectOnly && mCards[idx].directValid);
         mCards[idx].sceneCause = false;
         if (inst >= mInstances.size()) continue;
         const auto at = std::find(mRelitInstances.begin(), mRelitInstances.end(), inst);
         if (at != mRelitInstances.end()) {
             const size_t k = size_t(at - mRelitInstances.begin());
-            if (scene && k >= relitFrom) mPendingRelitBoxes[pendingFrom + (k - relitFrom)].scene = true;
+            if (scene && k >= relitFrom) boxes[pendingFrom + (k - relitFrom)].scene = true;
             continue;
         }
         mRelitInstances.push_back(inst);
         // (listed when its report reads the move VISIBLE - a texel moved a code - never for a sub-quantum relight:
         // PHOTON-7 stage 8B B1, R3 (a)'s display quantum at the gather's cells; mPendingRelitBoxes)
-        mPendingRelitBoxes.push_back(RelitBox{ Ogre::Aabb(mInstances[inst].centre, mInstances[inst].halfSize), scene });
+        boxes.push_back(RelitBox{ Ogre::Aabb(mInstances[inst].centre, mInstances[inst].halfSize), scene });
     }
 }
 
@@ -2934,11 +2937,13 @@ void SurfaceCache::relightCards() {
         detail::photonDispatch(hc, mLightJob, rs);   // the one door: its barriers, the witness
         mRelitMeasured = gatherBound;   // (the frame's move words are written where the gather layer is bound)
     }
-    if (shaderReady) detail::photonDispatch(hc, mSensJob, rs);   // (ready: the sensitivity bound)
+    // (THE NEW PHOTON re-lists no card for a card's move: its bounce visits every card in turn, CardSchedule.h)
+    const bool relists = shaderReady && !mDirectOnly;
+    if (relists) detail::photonDispatch(hc, mSensJob, rs);   // (ready: the sensitivity bound)
     // THE CARD-TO-CARD RE-LISTING (10-2c): the relight's moves into the cards that read the moved ones - after the
     // sensitivity, which restarts a marched card's accumulator (a card gathered this frame read the radiance of BEFORE
     // this relight: what moved in it is still its to gather) - then the moves cleared
-    if (shaderReady) cardToCardMoves(true);
+    if (relists) cardToCardMoves(true);
     releaseRelightJobs(gatherBound, sensBound);
 
     for (size_t i = 0; shaderReady && i < mRelight.size(); ++i) {
@@ -2948,7 +2953,7 @@ void SurfaceCache::relightCards() {
             std::find(mRelitInstances.begin(), mRelitInstances.end(), c.instance) == mRelitInstances.end()) {
             mRelitInstances.push_back(c.instance);
             mLateRelitBoxes.push_back(RelitBox{ Ogre::Aabb(mInstances[c.instance].centre, mInstances[c.instance].halfSize),
-                                                c.sceneCause });
+                                                c.sceneCause || (mDirectOnly && c.directValid) });
             c.sceneCause = false;
         }
         if (mDirectOnly && c.directValid == lampsUntraced) { c.directValid = !lampsUntraced; mTableDirty = true; }
@@ -3397,7 +3402,7 @@ bool SurfaceCache::ensureIndirectBuffers() {
 void SurfaceCache::accumulateIndirect(Ogre::UavBufferPacked *brickState, const unsigned dims[3],
                                       const Ogre::Vector3 &corner, float brickSide, const Ogre::Aabb *finer,
                                       unsigned long long frame) {
-    if (!mBuilt || mFrozen || !brickState || !mCardRecords || !ensureIndirectBuffers()) return;
+    if (!mBuilt || mFrozen || mDirectOnly || !brickState || !mCardRecords || !ensureIndirectBuffers()) return;
     Ogre::Root &root = Ogre::Root::getSingleton();
     Ogre::RenderSystem *rs = root.getRenderSystem();
     Ogre::HlmsCompute *hc = root.getHlmsManager()->getComputeHlms();

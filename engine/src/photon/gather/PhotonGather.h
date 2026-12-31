@@ -98,9 +98,9 @@ private:
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
     /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change
-    /// (a mover, an edit, a lamp, a relit card: every kind but the voxel store's own) - a list the view missed counts.
-    /// `close`: the scene's list as it stands now. It moves nothing of the view.
-    static bool inputMoved(const View &v, const GatherInputs &in, unsigned long long close);
+    /// (a mover, an edit, a lamp, a card a scene change relit) - a list the view missed counts. Not the voxel store's own
+    /// (Slab) nor a card arriving or leaving (Card). `key`, `close`: the scene's as they stand now. It moves nothing.
+    static bool inputMoved(const View &v, const GatherInputs &in, unsigned long long key, unsigned long long close);
 
     GatherHost &mHost;
     std::map<const void *, View> mViews;

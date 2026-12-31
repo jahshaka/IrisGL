@@ -938,8 +938,8 @@ public:
     /// With the row off the tier records no dispatch, the Component allocates
     /// nothing, the Hlms listener sets no property and no pixel moves.
     bool probeGatherWanted() const;
-    /// The settle's key: the discontinuities only (OgreRayQuery.cpp).
-    unsigned long long gatherRestartKey() const;
+    /// The settle's key: the discontinuities only (OgreRayQuery.cpp). `voxels`: the voxel store's own steps with them.
+    unsigned long long gatherRestartKey(bool voxels = true) const;
     /// HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1). The row is stored here and
     /// read by the view (the chain's prepass) and the ray tier (the job);
     /// `sunContactWanted` is the row resolved against the machine, defined in

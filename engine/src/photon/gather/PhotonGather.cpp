@@ -335,13 +335,14 @@ void PhotonGather::bind(const void *key) const {
     detail::FogHlmsListener::setProbeGather(v.sceneMgr, b);
 }
 
-bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned long long close) {
+bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned long long key, unsigned long long close) {
     const detail::PhotonComponent &ph = in.scene->photon();
-    bool moved = v.restartKey != in.restartKey || close > v.inputClose + 1u;
+    bool moved = v.restartKey != key || close > v.inputClose + 1u;
     if (close == v.inputClose + 1u) {
         const GiChangedRegions &list = ph.changedRegions();
         moved = moved || list.overflow || list.restart;
-        for (const GiChangedRegion &r : list.regions) moved = moved || r.kind != GiRegionKind::Slab;
+        for (const GiChangedRegion &r : list.regions)
+            moved = moved || (r.kind != GiRegionKind::Slab && r.kind != GiRegionKind::Card);
     }
     return moved;
 }
@@ -433,7 +434,8 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     p.grid[2] = float(v.moving.index(v.frame, v.sceneId, v.w, v.h));
     // THE MEAN: a camera cut restarts it; every other move is followed pixel by pixel
     const unsigned long long close = in.scene->photon().regionCloseSerial();
-    const bool moved = inputMoved(v, in, close) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
+    const unsigned long long restartKey = in.scene->photon().gatherRestartKey(/*voxels=*/false);
+    const bool moved = inputMoved(v, in, restartKey, close) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
     const auto &was = v.eyes[0], &now = p.eye[0];
     const bool follows = v.frame && !isCameraCut(was[0], was[2], was[3], was[4], now[0], now[2], now[3], now[4]);
     std::memcpy(p.last, v.eyes, sizeof(p.last));
@@ -547,7 +549,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     // THE FRAME STANDS
     v.sceneMgr = in.sceneMgr;
     std::memcpy(v.reach, p.reach, sizeof(v.reach));
-    v.restartKey = in.restartKey;
+    v.restartKey = restartKey;
     v.inputClose = close;
     v.still = moved ? 0u : v.still + 1u;
     std::memcpy(v.eyes, p.eye, sizeof(v.eyes));

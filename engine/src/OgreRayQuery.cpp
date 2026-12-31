@@ -15552,13 +15552,20 @@ unsigned long long PhotonComponent::reflectionReadsKey() const {
 /// cache's counts beside it) and the cloud layer's GI change. NOT
 /// the transform epoch: a mover's per-frame write is followed per pixel by the
 /// reprojection, and a scene with one would otherwise never settle.
-unsigned long long PhotonComponent::gatherRestartKey() const {
+/// WITHOUT `voxels`: a reader whose rays never read the voxel store (photon/gather) is not told of that store's own
+/// rests, rebuilds and scrolls (giLightingSerial's other terms) - the light and environment writes alone.
+unsigned long long PhotonComponent::gatherRestartKey(bool voxels) const {
     unsigned long long key = 1469598103934665603ull;
     const auto fold = [&key](unsigned long long v) {
         key ^= v;
         key *= 1099511628211ull;
     };
-    fold(giLightingSerial());
+    if (voxels) {
+        fold(giLightingSerial());
+    } else {
+        fold(mScene.lightWriteSerial());
+        fold(mScene.lightsRemoved());
+    }
     fold(mMaterialEditSerial);
     fold(mScene.cloudGiSerial());
     fold(mScene.completionSerial());   // (COLD-BOOT-1 item 3: a frame become complete is a new picture - the rest anew)
