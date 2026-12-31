@@ -8,7 +8,7 @@
 #   (2) THE BUDGET HOLDS: no frame's charge passed the budget (no card of this room costs more than the direct work's share).
 #   (3) EIGHT FRAMES: any 8 frames' calls are at most 8 T + the worst of their excesses in (1) x the lag, the frames until a count reaches
 #       the schedule, which takes what was spent past the charge from the direct work that follows (card_follow lag: the header's).
-#       gi.card_scene.buried holds it where every texel is dear. Judged on the frames read one by one: the first 150, and every motion.
+#       gi.card_scene.follows (buried) holds it where every texel is dear. Judged on the frames read one by one: the first 150, and every motion.
 #   CONTROLS: every resident card was captured and its open fraction judged; the lamps' calls were counted; the pillar's move judged
 #   open fractions again. PRINTED: the open fraction's mean calls a texel, against the 8 charged.
 # RED, each once (the lead repo's spikes/photon-rewrite/red-once/gi.relight_frame_budget.count.txt): the open fraction's calls left

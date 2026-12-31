@@ -32,8 +32,8 @@
 //             receiver, which sees the plate's light only in the wall (a metal of F0 1, roughness 0.1: narrower than a ray's floor).
 //             THE CLOSED FORM: the receiver's gathered light is that of the plate's mirror image, L x the integral of cos cos' /
 //             (pi r^2) over it. On the receiver's near half and its far half the mean is that within 3 SE, the store's rounding and
-//             1 % (the plate's own 4 % lobe lit by its image, 0.04 x 0.17 of its light). A wall that sends its reflection alike in
-//             every direction reads 0.97 of it on the near half and 0.61 on the far one.
+//             1 % (read where the whole image is seen: past x = 1.16 the plate's dark underside hides its top; the plate's own 4 % lobe lit by its image, 0.04 x 0.17 of its light). A wall that sends its reflection alike in
+//             every direction reads 1.02 of it on the near half and 0.72 on the far one.
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -426,7 +426,7 @@ void image(World &w)
         double sum = 0.0, squares = 0.0, truth = 0.0;
         for (int i = 0; i < nx; ++i)
             for (int j = 0; j < nz; ++j) {
-                const double x = 0.74 + 0.28 * part + 0.28 * (i + 0.5) / nx, z = -0.5 + (j + 0.5) / nz;
+                const double x = 0.74 + 0.21 * part + 0.21 * (i + 0.5) / nx, z = -0.5 + (j + 0.5) / nz;
                 CardSample c;
                 if (!w.s->readCardAt(Vec3(float(x), top, float(z)), Vec3(0, 1, 0), c, receiver) || !c.ok || !c.lit) { all = false; continue; }
                 sum += mean3(c.bounce);
@@ -444,7 +444,7 @@ void image(World &w)
     }
     std::printf("   the receiver's gathered light over the plate's image's: %.4f on the near half (allowed %.4f off 1), %.4f on the far (%.4f)\n",
                 r[0], bar[0], r[1], bar[1]);
-    check(all && bar[0] < 0.1 && bar[1] < 0.1, "control: every point is read, the bars under a third of what an even reflection is off by (0.39)");
+    check(all && bar[0] < 0.093 && bar[1] < 0.093, "control: every point is read, the bars under a third of what an even reflection is off by (0.28)");
     check(holds, "the receiver holds the light of the plate's image");
 }
 }   // namespace
