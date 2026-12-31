@@ -799,7 +799,9 @@ std::string Session::statusJson()
       // ...and its twins against their cap (PHOTON-7 stage 10: the cap is an L7 count; a real scene's demand reads it)
       << ",\"adaptive\":" << gi.gather.adaptive << ",\"adaptiveCap\":" << gi.gather.adaptiveCap
       << ",\"adaptiveRequested\":" << gi.gather.adaptiveRequested
-      << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe;
+      << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe
+      << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
+      << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts;
     {
         // ...and THE FAST UPDATE's instrument (PHOTON-7 stage 8B, B5): the most probes of the retained frames' records (the
         // last 32 retired) with a moving ray, and with their own amount past one half

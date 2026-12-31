@@ -20,7 +20,7 @@ class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
     /// The frame's light: the probes placed, traced, filtered and integrated; a frame an input or a pipeline is missing
-    /// writes nothing. `unweighted`: the arm gather.interpUnweighted.
+    /// writes nothing and moves no state of the view. `unweighted`: the arm gather.interpUnweighted.
     void record(const void *key, const GatherInputs &in, bool unweighted);
     /// The view's irradiance and sky visibility registered for the pass that shades with them, over the old gather's
     /// registration, whose rough specular stays (the reflection is not this module's yet).
@@ -81,7 +81,8 @@ private:
     void drop(View &v);
     /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change
     /// (a mover, an edit, a lamp, a relit card: every kind but the voxel store's own) - a list the view missed counts.
-    static bool inputMoved(View &v, const GatherInputs &in);
+    /// `close`: the scene's list as it stands now. It moves nothing of the view.
+    static bool inputMoved(const View &v, const GatherInputs &in, unsigned long long close);
 
     GatherHost &mHost;
     std::map<const void *, View> mViews;

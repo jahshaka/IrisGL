@@ -2,7 +2,7 @@
 // weights of jah_photon_interp.glsl over the pixel's own geometric plane (in place of one that is not on it, the straight
 // line through the two inward of it), their E / pi at the pixel's shaded normal, folded into THE CAPPED RUNNING MEAN (blend
 // 1 / n up to the cap): the history is found through last frame's camera of the same eye and accepted by its distance off the
-// pixel's plane. A pixel no probe answers this frame keeps its history as it stands.
+// pixel's plane, its light tested by its bits as the sample is. A pixel no probe answers this frame keeps its history as it stands.
 // Out: jahProbeIrradiance (E / pi, w = 1 where there is any), jahSkyVis (the sky's cosine-weighted share).
 // The history is 12 bytes a pixel an eye, twice: rgba16f (the mean, its count), rg16f (the sky's mean, the view distance).
 // No Hlms directive mark appears in any comment here.
@@ -137,7 +137,7 @@ void main()
 					const float w = photonCellWeight( hf.x, hf.y, corner.x, corner.y ) *
 									( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ? 1.0 : 0.0 );
 					found = found || w > 0.0;
-					if( m.w < 0.5 )
+					if( m.w < 0.5 || !finite3( m.xyz ) || !finite1( m.w ) || !finite1( s.x ) )
 						continue;
 					was += vec4( m.xyz, s.x ) * w;
 					wasN += m.w * w;

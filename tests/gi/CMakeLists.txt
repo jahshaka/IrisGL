@@ -1378,6 +1378,14 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/fast_update_smoothed smoothed
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update.smoothed PROPERTIES TIMEOUT 60 LABELS "engine")
+    # gi.pass_building_writes_nothing - A PASS WHOSE PIPELINE IS STILL BUILDING WRITES NOTHING AND KEEPS ITS LAST VALUE, for
+    # the new gather's three Ogre jobs: photon-room in the lab's asynchronous window, the background compiler held slow while
+    # they are first asked for (pass_building.sh says the laws). One session; its frames before the light are the hold's.
+    jah_gpu_row(gi.pass_building_writes_nothing CLASS engine FRAMES 1200
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pass_building.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/pass_building
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.pass_building_writes_nothing PROPERTIES TIMEOUT 60 LABELS "engine")
 endif()
 
 # gi.hold_after_stop (PHOTON-2 stage 2 and its round, rev 8's H4 as rev 9 restated it) — THE GATHER SETTLES, THEN HOLDS:

@@ -66,16 +66,17 @@ Ogre::DescriptorSetUav::BufferSlot slotOf(Ogre::UavBufferPacked *b, Ogre::Resour
 }
 
 /// One dispatch of an Ogre job of this module through the one door, its bindings taken off again (the job outlives a view).
+/// With `ready` it is only ASKED FOR, bound as it will run (the permutation is the bindings'): `ready` ends false while one
+/// asked for still builds in the background.
 struct JobRun {
     Ogre::HlmsCompute *hc = nullptr;
     Ogre::RenderSystem *rs = nullptr;
     const void *key = nullptr;
     unsigned units = 0u;
+    bool *ready = nullptr;
     void operator()(Ogre::HlmsComputeJob *job, const char *name, std::initializer_list<Ogre::TextureGpu *> textures,
                     std::initializer_list<Ogre::DescriptorSetUav::BufferSlot> buffers,
                     std::initializer_list<Ogre::TextureGpu *> images, unsigned x, unsigned y, unsigned z) const {
-        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, name, rs, key);
-        work.setUnits(units);
         Ogre::uint8 at = 0u;
         for (Ogre::TextureGpu *t : textures) {
             Ogre::DescriptorSetTexture2::TextureSlot s = Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty();
@@ -91,7 +92,13 @@ struct JobRun {
             job->_setUavTexture(uav++, s);
         }
         job->setNumThreadGroups((x + 7u) / 8u, (y + 7u) / 8u, z);
-        detail::photonDispatch(hc, job, rs);
+        if (ready)
+            *ready = hc->requestAsync(job) != Ogre::HlmsCompute::AsyncPending && *ready;
+        else {
+            detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, name, rs, key);
+            work.setUnits(units);
+            detail::photonDispatch(hc, job, rs);
+        }
         while (at) job->setTexture(--at, Ogre::DescriptorSetTexture2::TextureSlot::makeEmpty());
         job->clearUavBuffers();
         while (uav > buffers.size()) job->_setUavTexture(--uav, Ogre::DescriptorSetUav::TextureSlot::makeEmpty());
@@ -291,17 +298,14 @@ void PhotonGather::bind(const void *key) const {
     detail::FogHlmsListener::setProbeGather(v.sceneMgr, b);
 }
 
-bool PhotonGather::inputMoved(View &v, const GatherInputs &in) {
+bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned long long close) {
     const detail::PhotonComponent &ph = in.scene->photon();
-    const unsigned long long close = ph.regionCloseSerial();
     bool moved = v.restartKey != in.restartKey || close > v.inputClose + 1u;
     if (close == v.inputClose + 1u) {
         const GiChangedRegions &list = ph.changedRegions();
         moved = moved || list.overflow || list.restart;
         for (const GiChangedRegion &r : list.regions) moved = moved || r.kind != GiRegionKind::Slab;
     }
-    v.restartKey = in.restartKey;
-    v.inputClose = close;
     return moved;
 }
 
@@ -326,10 +330,37 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
     if (!ensure(v, in, std::max(stride, 1u), err)) { drop(v); return fail(err); }
 
-    const unsigned ring = v.frame % kRing;
-    std::memcpy(&v.last, v.counts[ring].mapped, sizeof(Rays));   // (the frame kRing ago: the card has finished it)
-    std::memset(v.counts[ring].mapped, 0, sizeof(Rays));
+    // THE THREE OGRE JOBS, their bindings said once: asked for first, dispatched below
+    using Access = Ogre::ResourceAccess::ResourceAccess;
+    const unsigned ring = v.frame % kRing, half = v.frame & 1u, probes = v.gridW * v.gridH * v.layers;
+    const auto runPlace = [&](const JobRun &run) {
+        run(place, "photon.place", { in.normals, in.depth },
+            { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Write) }, {}, v.gridW, v.gridH, v.layers);
+    };
+    const auto runFilter = [&](const JobRun &run) {
+        run(filter, "photon.filter", { v.atlas },
+            { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Write),
+              slotOf(v.errors, Access::ReadWrite) },
+            {}, v.gridW, v.gridH, v.layers);
+    };
+    const auto runIntegrate = [&](const JobRun &run) {
+        run(integrate, "photon.integrate", { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u] },
+            { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read),
+              slotOf(v.errors, Access::ReadWrite) },
+            { v.irradiance, v.skyVis, v.mean[half], v.surface[half] }, v.w, v.h, v.layers);
+    };
+    // A FRAME ONE OF THEM STILL BUILDS ON MAKES NO LIGHT: nothing is dispatched and the view keeps its last frame whole. Asked
+    // where the fork would put a dispatch off (HlmsCompute::dispatch's own condition); elsewhere it builds in the frame.
+    if (hc->getDeferredDispatch() || Ogre::HlmsCompute::_getInAsyncWorkspace()) {
+        bool ready = true;
+        const JobRun ask = { hc, rs, key, probes, &ready };
+        runPlace(ask);
+        runFilter(ask);
+        runIntegrate(ask);
+        if (!ready) return;
+    }
 
+    // THE VIEW's STATE MOVES AT THE END ALONE (below the integrate): a return before it leaves the last frame's
     unsigned geomSlots = 0u;
     if (in.hits.geomRows && in.hits.geomRowOfSlot && !in.hits.geomRowOfSlot->empty()) {
         const VkDeviceSize bytes = VkDeviceSize(in.hits.geomRowOfSlot->size()) * sizeof(uint32_t);
@@ -361,12 +392,11 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     p.grid[1] = float(v.gridH);
     p.grid[2] = float(v.moving.index(v.frame, v.sceneId, v.w, v.h));
     // THE MEAN: a camera cut restarts it; every other move is followed pixel by pixel
-    const bool moved = inputMoved(v, in) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
-    v.still = moved ? 0u : v.still + 1u;
+    const unsigned long long close = in.scene->photon().regionCloseSerial();
+    const bool moved = inputMoved(v, in, close) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
     const auto &was = v.eyes[0], &now = p.eye[0];
     const bool follows = v.frame && !isCameraCut(was[0], was[2], was[3], was[4], now[0], now[2], now[3], now[4]);
     std::memcpy(p.last, v.eyes, sizeof(p.last));
-    std::memcpy(v.eyes, p.eye, sizeof(v.eyes));
     p.history[0] = float(kCapFrames);
     p.history[1] = follows ? 1.0f : 0.0f;
     p.history[2] = unweighted ? 1.0f : 0.0f;
@@ -384,16 +414,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     }
     std::memcpy(v.params[ring].mapped, &all, sizeof(all));
 
-    // THE PLACEMENT, an Ogre compute job: an eye a slice, both in the one dispatch
-    detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
-    rs->endRenderPassDescriptor();
-    v.view->upload(&p, 0u, 1u);
-    using Access = Ogre::ResourceAccess::ResourceAccess;
-    const JobRun run = { hc, rs, key, v.gridW * v.gridH * v.layers };
-    run(place, "photon.place", { in.normals, in.depth },
-        { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Write) }, {}, v.gridW, v.gridH, v.layers);
-
-    // THE RAYS
+    // THE RAYS' BINDINGS
     const VkImageView atlas = mHost.gatherView(v.atlas, detail::RayViewKind::Storage);
     if (!mHost.gatherInputsMade("photon gather", { atlas })) return;
     VkWriteDescriptorSet w[kBindings] = {};
@@ -422,7 +443,14 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     put(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
     vkUpdateDescriptorSets(mHost.gatherDevice(), kBindings, w, 0u, nullptr);
 
-    // THE LAYOUTS, before the command buffer is taken (a transition may roll the queue over to a new one)
+    // THE PLACEMENT: an eye a slice, both in the one dispatch
+    detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
+    rs->endRenderPassDescriptor();
+    v.view->upload(&p, 0u, 1u);
+    const JobRun run = { hc, rs, key, probes };
+    runPlace(run);
+
+    // THE RAYS. THE LAYOUTS, before the command buffer is taken (a transition may roll the queue over to a new one)
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
@@ -435,9 +463,11 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     VkCommandBuffer cmd = mHost.gatherFrameCmd();
     if (!cmd) return;
     mHost.gatherClearDummies(cmd);
+    std::memcpy(&v.last, v.counts[ring].mapped, sizeof(Rays));   // (the frame kRing ago: the card has finished it)
+    std::memset(v.counts[ring].mapped, 0, sizeof(Rays));
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.trace", rs, key);
-        work.setUnits(v.gridW * v.gridH * v.layers);
+        work.setUnits(probes);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mTrace);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 1, &v.sets[ring], 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
@@ -458,15 +488,8 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         v.errorTickets[ring]->unmap();
     }
     detail::photonFillBuffer(v.errors, 0u);
-    run(filter, "photon.filter", { v.atlas },
-        { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Write),
-          slotOf(v.errors, Access::ReadWrite) },
-        {}, v.gridW, v.gridH, v.layers);
-    const unsigned half = v.frame & 1u;
-    run(integrate, "photon.integrate", { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u] },
-        { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read),
-          slotOf(v.errors, Access::ReadWrite) },
-        { v.irradiance, v.skyVis, v.mean[half], v.surface[half] }, v.w, v.h, v.layers);
+    runFilter(run);
+    runIntegrate(run);
     v.errorTickets[ring] = v.errors->readRequest(0u, 3u, /*accurateTracking=*/false);
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
@@ -476,7 +499,12 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
                                      1u << Ogre::GPT_FRAGMENT_PROGRAM);
         rs->executeResourceTransition(trans);
     }
+    // THE FRAME STANDS
     v.sceneMgr = in.sceneMgr;
+    v.restartKey = in.restartKey;
+    v.inputClose = close;
+    v.still = moved ? 0u : v.still + 1u;
+    std::memcpy(v.eyes, p.eye, sizeof(v.eyes));
     ++v.frame;
 }
 
