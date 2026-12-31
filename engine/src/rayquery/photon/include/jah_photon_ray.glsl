@@ -36,7 +36,7 @@ layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahG
 #define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
 #include "jah_rq_geom.glsl"
 #include "jah_rq_alpha.glsl"
-/// The job's rays: traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
+/// The job's rays (a continued one again): traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
 /// asked the far copies; its trace calls as the seam counts them (JAH_RQ_INIT); the cards' texels gathered and covered.
 layout( std430, set = 0, binding = 36 ) buffer Count
 { uint traced; uint hits; uint noCard; uint sky; uint back; uint far; uint calls; uint texels; uint covered; } count;
@@ -60,61 +60,79 @@ vec4 jahCardLobe( float v, float r )
 /// The radiance arriving along `dir`, `at` its distance. `share` the ray's share of the sphere: the cone its hit's lobe is
 /// read at; `skySpread` the sky read's footprint; `u` the hit's two uniforms. HELD AT WHAT A HALF FLOAT HOLDS and no lower: the
 /// answer feeds a mean, and a bound on a bright ray would be a bias of it.
+/// CONTINUED ONCE at a hit whose lobe is narrower than the ray's own floor (jah_photon_hit.glsl PhotonNext), and then never past
+/// the near query's end: a ray is at most two trace calls (CardSchedule.h kCallsARay), so a mirror does not show the far copies.
+/// A flat mirror keeps the ray's cone: the second hit's lobe and the sky are read at the first's.
 vec3 photonRay( vec3 origin, vec3 dir, float share, float skySpread, vec2 u, out float at )
 {
-	bool cut = false;
-	vec3 light = vec3( 0.0 );
+	const float cone = photonRayCone( share );
+	vec3 light = vec3( 0.0 ), carried = vec3( 1.0 );
 	at = -1.0;
-	JahRq rq;
-	JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, dir, pv.reach.x );
-	JAH_RQ_PROCEED( rq, cut )
-	atomicAdd( count.traced, 1u );
-	if( !cut && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE )
+	for( int leg = 0; leg < 2; ++leg )
 	{
-		at = min( jahRqT( rq, true ), 0.999 * photonSkyDistance() );
-		const uint slot = uint( jahRqCustomIndex( rq, true ) );
-		vec3 wound;
-		if( !jahHitWoundNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
-								jahRqObjectToWorld( rq, true ), wound ) )
-			wound = -dir;
-		atomicAdd( count.hits, 1u );
-		if( photonIsBack( wound, dir, ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) != 0u ) )
-			atomicAdd( count.back, 1u );
-		else
+		bool cut = false;
+		PhotonNext next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
+		vec3 got = vec3( 0.0 ), from = origin;
+		float reached;
+		JahRq rq;
+		JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x0Fu, origin, 0.0, dir, pv.reach.x );
+		JAH_RQ_PROCEED( rq, cut )
+		atomicAdd( count.traced, 1u );
+		if( !cut && jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE )
 		{
-			bool ok;
-			light = photonCardRadiance( slot, origin + dir * at, dot( wound, dir ) > 0.0 ? -wound : wound, -dir,
-										photonRayCone( share ), u, ok );
-			if( !ok )
-				atomicAdd( count.noCard, 1u );
-		}
-	}
-	else
-	{
-		// past the near query's end the far copies stand in: geometry with no card of its own
-		bool far = false;
-		if( !cut && pv.reach.z > pv.reach.x )
-		{
-			JahRq rf;
-			JAH_RQ_INIT( rf, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, pv.reach.y, dir, pv.reach.z );
-			JAH_RQ_PROCEED( rf, cut )
-			atomicAdd( count.far, 1u );
-			far = !cut && jahRqType( rf, true ) == JAH_RQ_HIT_TRIANGLE;
-			if( far )
-				at = min( jahRqT( rf, true ), 0.999 * photonSkyDistance() );
-		}
-		if( far || cut )
-		{
-			at = far ? at : pv.reach.x;
+			reached = min( jahRqT( rq, true ), 0.999 * photonSkyDistance() );
+			const uint slot = uint( jahRqCustomIndex( rq, true ) );
+			vec3 wound;
+			if( !jahHitWoundNormal( slot, uint( jahRqGeometry( rq, true ) ), uint( jahRqPrimitive( rq, true ) ),
+									jahRqObjectToWorld( rq, true ), wound ) )
+				wound = -dir;
 			atomicAdd( count.hits, 1u );
-			atomicAdd( count.noCard, 1u );
+			if( photonIsBack( wound, dir, ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) != 0u ) )
+				atomicAdd( count.back, 1u );
+			else
+			{
+				bool ok;
+				const vec3 P = origin + dir * reached, facing = dot( wound, dir ) > 0.0 ? -wound : wound;
+				got = photonCardRadiance( slot, P, facing, -dir, cone, u, leg == 1, next, ok );
+				from = jahRayOrigin( P, facing, reached, 0.0 );
+				if( !ok )
+					atomicAdd( count.noCard, 1u );
+			}
 		}
 		else
 		{
-			light = jahEnvCone( dir, skySpread );
-			at = photonSkyDistance();
-			atomicAdd( count.sky, 1u );
+			// past the near query's end the far copies stand in: geometry with no card of its own
+			bool far = false;
+			if( leg == 0 && !cut && pv.reach.z > pv.reach.x )
+			{
+				JahRq rf;
+				JAH_RQ_INIT( rf, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), 0x10u, origin, pv.reach.y, dir, pv.reach.z );
+				JAH_RQ_PROCEED( rf, cut )
+				atomicAdd( count.far, 1u );
+				far = !cut && jahRqType( rf, true ) == JAH_RQ_HIT_TRIANGLE;
+				if( far )
+					reached = min( jahRqT( rf, true ), 0.999 * photonSkyDistance() );
+			}
+			if( far || cut )
+			{
+				reached = far ? reached : pv.reach.x;
+				atomicAdd( count.hits, 1u );
+				atomicAdd( count.noCard, 1u );
+			}
+			else
+			{
+				got = jahEnvCone( dir, skySpread );
+				reached = photonSkyDistance();
+				atomicAdd( count.sky, 1u );
+			}
 		}
+		light += carried * got;
+		at = leg == 0 ? reached : at;
+		if( !any( greaterThan( next.weight, vec3( 0.0 ) ) ) )
+			break;
+		carried = next.weight;
+		origin = from;
+		dir = next.dir;
 	}
 	return finite3( light ) ? clamp( light, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }

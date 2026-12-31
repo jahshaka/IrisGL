@@ -12,12 +12,18 @@
 // the card's stored byte, ONE for all a card's area lights and weighted for diffuse light: exact where the light is wholly
 // seen or wholly hidden from the texel.
 //
+// A LOBE NARROWER THAN THAT FLOOR SENDS ON ITS IMAGE (PhotonNext): the stored bounce is the light arriving from every side, and a
+// polished surface returns what stands in one direction. The hit asks for the ray to be CONTINUED ONCE: one draw of the true lobe
+// (the centre ray on a mirror), whose light comes back by the lobe's directional albedo; the bounce then keeps the diffuse share
+// alone. The second hit reads its bounce by the directional albedo whatever its lobe, as every rougher one does: no recursion.
+//
 // ITS OWN VALIDITY: a card answers when it was captured and its direct light relit under the module (kPhotonCardDirect),
 // never by the old bit, which asks for a marched bounce the new cards do not hold.
 //
 // Included after jah_rq_card.glsl, whose pick and lights' lobe it reads through the caller's bindings.
 #ifndef JAH_PHOTON_HIT_GLSL
 #define JAH_PHOTON_HIT_GLSL
+#include "jah_reflect_draw.glsl"
 
 const uint kPhotonCardBounce = 8u;	///< ...kGpuCardBounce: the Indirect layer holds the card's bounce
 const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radiance is the direct half alone
@@ -74,8 +80,35 @@ vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vi
 	return sum * vis;
 }
 
-vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, vec2 u, out bool ok )
+/// The ray a narrow lobe is continued by: its direction, and what the light it brings is multiplied by (0: none).
+struct PhotonNext { vec3 dir; vec3 weight; };
+
+/// One draw of the lobe about N toward V, `g` the surface's plane: a draw under it folds about it (jah_reflect_draw.glsl), one
+/// that left N's side brings nothing. `es` the lobe's directional albedo, `ab` its table's A + B: the draws' mean is es x the
+/// lobe's normalised mean of the light.
+PhotonNext photonLobeDraw( vec3 N, vec3 g, vec3 V, float alpha, vec3 es, float ab, vec2 u )
 {
+	PhotonNext next = PhotonNext( reflect( -V, N ), es );
+	const bool centre = alpha <= kMirrorPackAlpha;
+	if( !centre )
+	{
+		vec3 T, B;
+		jahReflectFrame( N, T, B );
+		const vec3 h = jahGgxVndf( vec3( dot( V, T ), dot( V, B ), dot( V, N ) ), alpha, u );
+		next.dir = reflect( -V, normalize( h.x * T + h.y * B + h.z * N ) );
+	}
+	const bool left = !( dot( next.dir, N ) > 0.0 );
+	next.dir -= 2.0 * min( dot( next.dir, g ), 0.0 ) * g;
+	if( !centre )
+		next.weight *= left ? 0.0 : jahReflectGain( N, g, V, next.dir, alpha, ab );
+	return next;
+}
+
+/// `last`: the ray was continued already. `next` the ray to continue it by.
+vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, vec2 u, bool last, out PhotonNext next,
+						 out bool ok )
+{
+	next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
 	const JahCardPick pick = jahCardPick( slot, hitPos, facing );
 #ifdef JAH_CARD_DEMAND
 	jahCardDemand( slot, pick, facing );
@@ -112,7 +145,10 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, flo
 	if( ( jahCards[pick.card].atlas.w & kPhotonCardBounce ) != 0u )
 	{
 		const vec3 es = jahCardEs( lobes.xy, spec.www * 0.04 + spec.xyz * 0.96, spec.w );
-		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + es );
+		const bool narrow = !last && spec.w > 0.0 && alpha < kJahSphereLobeK * cone && dot( N, V ) > 0.0;
+		if( narrow )
+			next = photonLobeDraw( N, facing, V, alpha, es, lobes.x + lobes.y, fract( u.yx + vec2( 0.5545497, 0.3085170 ) ) );
+		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + ( narrow ? vec3( 0.0 ) : es ) );
 	}
 	return light;
 }

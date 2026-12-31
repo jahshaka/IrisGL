@@ -28,6 +28,12 @@
 //             takes what was spent past the charge from the direct work that follows (CardSchedule.h kCountLag, kOpenExcess).
 //             CONTROL: cards waited for both traces on every frame of motion, the texels were dear (over 16 calls each), and every
 //             frame was counted.
+//   image     A POLISHED WALL SENDS ON ITS IMAGE, not the mean of what it gathers. A plate faces the wall with its back to a dark
+//             receiver, which sees the plate's light only in the wall (a metal of F0 1, roughness 0.1: narrower than a ray's floor).
+//             THE CLOSED FORM: the receiver's gathered light is that of the plate's mirror image, L x the integral of cos cos' /
+//             (pi r^2) over it. On the receiver's near half and its far half the mean is that within 3 SE, the store's rounding and
+//             1 % (the plate's own 4 % lobe lit by its image, 0.04 x 0.17 of its light). A wall that sends its reflection alike in
+//             every direction reads 0.97 of it on the near half and 0.61 on the far one.
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
@@ -58,7 +64,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -383,6 +389,64 @@ void buried(World &w)
     check(over <= 0, "(2) no frame's calls pass T and its dearest texels' excess");
     check(eight <= 0, "(3) no 8 frames' calls pass 8 T and the excess of the frames before a count lands");
 }
+
+void image(World &w)
+{
+    if (!w.open(Vec3(2.2f, 1.2f, 1.6f), Vec3(0.6f, 0.2f, 0.0f))) return;
+    w.s->removeNode(w.floor);   // (nothing but what the closed form names returns light)
+    const float sh[27] = {};
+    w.s->setAmbientSh(sh);
+    const Colour black(0.0f, 0.0f, 0.0f);
+    const float kL = 4.0f, back = 0.5f, y0 = 0.5f, y1 = 1.1f, half = 0.6f, top = 0.02f;
+    const auto solid = [&](const Vec3 &at, const Vec3 &size, const PbrParams &p) -> NodeId {
+        const NodeId n = w.s->createNode();
+        MeshData d = enginetest::unitCubeMesh();
+        d.cards = enginetest::boxCards(0.5f);
+        if (!n || !w.s->attachMesh(n, w.s->createMesh(d), w.s->createPbrMaterial(p))) return 0;
+        w.s->setNodeTransform(n, at, Quat(), size);
+        return n;
+    };
+    PbrParams wall, plate;
+    wall.albedo = Colour(1.0f, 1.0f, 1.0f);
+    wall.metalness = 1.0f;
+    wall.roughness = 0.1f;
+    plate.albedo = black;
+    plate.roughness = 1.0f;
+    plate.emissive = Colour(kL, kL, kL);
+    const NodeId receiver = w.box(Vec3(1.02f, 0.5f * top, 0.0f), Vec3(0.6f, top, 1.1f), black);
+    check(receiver && solid(Vec3(-0.05f, 1.0f, 0.0f), Vec3(0.1f, 2.0f, 4.0f), wall) &&
+              solid(Vec3(back + 0.05f, 0.5f * (y0 + y1), 0.0f), Vec3(0.1f, y1 - y0, 2.0f * half), plate) &&
+              w.box(Vec3(back + 0.125f, 0.5f * (y0 + y1) - 0.025f, 0.0f), Vec3(0.05f, y1 - y0 + 0.05f, 2.0f * half), black) &&
+              w.box(Vec3(back + 0.05f, y0 - 0.025f, 0.0f), Vec3(0.1f, 0.05f, 2.0f * half), black) && w.light(true),
+          "the wall, the plate, its dark back and the receiver are up, every mean at its cap");
+    bool all = true, holds = true;
+    double r[2] = {}, bar[2] = {};
+    for (int part = 0; part < 2; ++part) {
+        const int nx = 20, nz = 50, m = 32;
+        double sum = 0.0, squares = 0.0, truth = 0.0;
+        for (int i = 0; i < nx; ++i)
+            for (int j = 0; j < nz; ++j) {
+                const double x = 0.74 + 0.28 * part + 0.28 * (i + 0.5) / nx, z = -0.5 + (j + 0.5) / nz;
+                CardSample c;
+                if (!w.s->readCardAt(Vec3(float(x), top, float(z)), Vec3(0, 1, 0), c, receiver) || !c.ok || !c.lit) { all = false; continue; }
+                sum += mean3(c.bounce);
+                squares += double(c.bounceSe) * c.bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c.bounce), 6.1e-5), -10));
+                const double X = x + back;
+                for (int a = 0; a < m; ++a)
+                    for (int b = 0; b < m; ++b) {
+                        const double Y = y0 + (y1 - y0) * (a + 0.5) / m - top, Z = half * (2.0 * (b + 0.5) / m - 1.0) - z, r2 = X * X + Y * Y + Z * Z;
+                        truth += kL * X * Y / (3.14159265358979 * r2 * r2) * (y1 - y0) * 2.0 * half / (m * m);
+                    }
+            }
+        r[part] = sum / truth;
+        bar[part] = 3.0 * std::sqrt(squares) / truth + 0.01;
+        holds = holds && std::fabs(r[part] - 1.0) <= bar[part];
+    }
+    std::printf("   the receiver's gathered light over the plate's image's: %.4f on the near half (allowed %.4f off 1), %.4f on the far (%.4f)\n",
+                r[0], bar[0], r[1], bar[1]);
+    check(all && bar[0] < 0.1 && bar[1] < 0.1, "control: every point is read, the bars under a third of what an even reflection is off by (0.39)");
+    check(holds, "the receiver holds the light of the plate's image");
+}
 }   // namespace
 
 int main(int argc, char **argv)
@@ -412,6 +476,7 @@ int main(int argc, char **argv)
         else if (v == "order") order(w);
         else if (v == "ghost") ghost(w);
         else if (v == "buried") buried(w);
+        else if (v == "image") image(w);
         else opened(w, v == "open_sun");
         w.close();
         session.end(v, failures == before);
