@@ -709,8 +709,8 @@ bool parseRoutes(const std::vector<std::string> &words, RouteSet &out, std::stri
     for (const std::string &w : words) {
         bool *slot = w == "gather" ? &out.gather : w == "reflection" ? &out.reflection
                    : w == "field" ? &out.field : w == "cards" ? &out.cards : w == "store" ? &out.store
-                   : w == "paused" ? &out.paused : nullptr;
-        if (!slot) { error = "'" + w + "' is not a route (gather reflection field cards store paused, or none)"; return false; }
+                   : w == "photon" ? &out.photon : w == "paused" ? &out.paused : nullptr;
+        if (!slot) { error = "'" + w + "' is not a route (gather reflection field cards store photon paused, or none)"; return false; }
         if (*slot) { error = "'" + w + "' named twice"; return false; }
         *slot = true;
     }
@@ -723,15 +723,16 @@ std::string routesText(const RouteSet &r)
     std::string t;
     const auto add = [&t](bool on, const char *w) { if (on) { if (!t.empty()) t += ' '; t += w; } };
     add(r.gather, "gather"); add(r.reflection, "reflection");
-    add(r.field, "field"); add(r.cards, "cards"); add(r.store, "store"); add(r.paused, "paused");
+    add(r.field, "field"); add(r.cards, "cards"); add(r.store, "store"); add(r.photon, "photon"); add(r.paused, "paused");
     return t.empty() ? std::string("none") : t;
 }
 
 RouteVerdict judgeRoutes(const RouteSet &declared, const RouteSet &actual, int frame)
 {
-    const bool chainOk = declared.gather == actual.gather && declared.reflection == actual.reflection && declared.paused == actual.paused;
+    const bool chainOk = declared.gather == actual.gather && declared.reflection == actual.reflection && declared.paused == actual.paused &&
+                         (declared.photon || !actual.photon);
     const bool productsOk = (!declared.field || actual.field) && (!declared.cards || actual.cards) &&
-                            (!declared.store || actual.store);
+                            (!declared.store || actual.store) && (!declared.photon || actual.photon);
     if (chainOk && productsOk) return RouteVerdict::Match;
     if (chainOk && frame < kRouteProductFrames) return RouteVerdict::Wait;   // a product still coming live
     return RouteVerdict::Mismatch;

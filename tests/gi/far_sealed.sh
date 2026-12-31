@@ -23,7 +23,7 @@ session() {   # <name> <body>
     grep -E '^LAB (ROUTES|FAILED|REFUSED)' "$WD/$1.log" | sed "s/^/  $1: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; tail -5 "$WD/$1.log"; exit 1; }
 }
-ON=$'arm photon.module 1\narm cards.refuse 1\nframes 2\ngi off\nframes 4\ngi on\ncamera -1.2,1.8,3.4,0,0.5,-3\nroutes gather reflection store\nphoton diffuse'
+ON=$'arm photon.module 1\narm cards.refuse 1\nframes 2\ngi off\nframes 4\ngi on\ncamera -1.2,1.8,3.4,0,0.5,-3\nroutes gather reflection store photon\nphoton diffuse'
 if [ "$PART" = leak ]; then
     BODY=$'frames 60\nshot a\nframes 140\nshot b\nstatus s.json\narm far.distanceOff 1\nframes 60\nshot off'
     session one $'sky brightness 1.001\nsky brightness 1.002\n'"$ON"$'\n'"$BODY"

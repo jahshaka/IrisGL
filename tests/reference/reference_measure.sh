@@ -29,7 +29,7 @@ ARM=''; WAIT='rest 3000\n'
 case "$TAKE" in photon-room.*|photon-court|photon-pane|photon-area|photon-area.*)
     N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
     VISITS=$("$FOLLOW" settled 0.23) && [ -n "$N" ] || { echo "REFUSED: no wait for the cards and the gather"; echo "$ROW: FAILED (1)"; exit 1; }
-    ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
+    ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\n'
     # ITS BOUND, derived: the env's cards x the visits the row needs / the visits a frame, x 1.25 for the captures before the first and the
     # frames a debt takes. Cards and visits a frame, both counted from the status (gi.cards.cardsResident, .bounceVisits): photon-area
     # 139 and 9 (a 128 x 128 card is charged 131,072 calls beside one area light, the frame's budget is 1,240,831); photon-room 116

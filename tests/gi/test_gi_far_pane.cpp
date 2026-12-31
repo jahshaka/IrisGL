@@ -155,7 +155,7 @@ int mirror(Engine *e)
     for (int i = 0; i < 2; ++i) pair.eye[i].position = Vec3(i ? 0.032f : -0.032f, 0.0f, 0.0f);
     check(g.view->setEyePair(pair), "the two eyes");
     check(light(e, g), "the light");
-    enginetest::declareRoutes(g.view, g.s, enginetest::Routes().gather().reflection().cards(), "gi.far_pane_eyes");
+    enginetest::declareRoutes(g.view, g.s, enginetest::Routes().gather().reflection().cards().photon(), "gi.far_pane_eyes");
     struct Eyes { double mean[2] = {}; };
     const auto read = [&]() {
         ImageF img;

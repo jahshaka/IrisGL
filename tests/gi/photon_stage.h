@@ -55,7 +55,7 @@ struct Stage {
     View *view = nullptr;
     Scene *s = nullptr;
 };
-const auto kRoutes = enginetest::Routes().gather().cards().store();
+const auto kRoutes = enginetest::Routes().gather().cards().store().photon();
 bool open(Engine *e, Stage &g)
 {
     g.view = e->createOffscreenView("twins", 128, 128, Colour(0, 0, 0), OffscreenContract::StillPicture);

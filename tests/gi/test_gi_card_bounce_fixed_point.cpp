@@ -107,7 +107,7 @@ int main(int argc, char **argv)
         PostFxDesc fx;
         fx.allowOffscreen = true;
         in->setPostFx(fx);
-        enginetest::declareRoutes(in, s, enginetest::Routes().gather().cards().store(), "gi.card_bounce_fixed_point's view");
+        enginetest::declareRoutes(in, s, enginetest::Routes().gather().cards().store().photon(), "gi.card_bounce_fixed_point's view");
         float sh[27] = {};
         s->setAmbientSh(sh);
         const float t = kThick, w = 2.0f * (kHalf + t), h = kHeight + 2.0f * t, far = kHalf + 0.5f * t, mid = 0.5f * kHeight;

@@ -18,10 +18,10 @@
 set -u
 LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
 CASE=${4:-}
-R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE="routes gather reflection store"; FRAMES=60; DIRECT=0.25
+R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE="routes gather reflection store photon"; FRAMES=60; DIRECT=0.25
 case "$CASE" in
   '') ;;
-  medium|low) TIER="tier $CASE\n"; ROUTE="routes gather field store" ;;
+  medium|low) TIER="tier $CASE\n"; ROUTE="routes gather field store photon" ;;
   area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=8 ;;
   *) echo "FAIL: unknown case $CASE"; exit 64 ;;
 esac
@@ -30,7 +30,9 @@ N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$
 VISITS=$("$FOLLOW" settled $R) || { echo "FAIL: card_follow"; exit 1; }
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
-settled() { printf 'until gi.cards.bounceVisitsLeast >= %d 3000\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot %s\nstatus s.json\n' "$VISITS" "$N" "$1"; }
+# THE WAIT's BOUND, reference_measure.sh's: the cards x the visits the row needs / the visits a frame, x 1.25 (photon-area: 139 cards, 9 a frame)
+BOUND=3000; [ "$CASE" != area ] || BOUND=$(( 139 * VISITS * 5 / (9 * 4) + 1 ))
+settled() { printf 'until gi.cards.bounceVisitsLeast >= %d %d\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot %s\nstatus s.json\n' "$VISITS" "$BOUND" "$N" "$1"; }
 {
   printf 'hdr\narm photon.module 1\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
   echo "$ROUTE"   # the route it measures, asserted on the next frame (R16)

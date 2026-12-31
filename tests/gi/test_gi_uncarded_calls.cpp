@@ -60,7 +60,7 @@ int main()
     PostFxDesc fx;
     fx.allowOffscreen = true;
     view->setPostFx(fx);
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store(), "gi.uncarded_calls's view");
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store().photon(), "gi.uncarded_calls's view");
     PbrParams matte;
     matte.albedo = Colour(0.6f, 0.6f, 0.6f);
     matte.roughness = 0.9f;

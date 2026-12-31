@@ -167,7 +167,7 @@ int main(int argc, char **argv)
     const Vec3 eye(0.0f, 1.5f, 0.0f), at(0.0f, 1.5f, paneZ);
     enginetest::testCameraLookAt(view, eye, at);
     e->waitForAsyncShaders();
-    if (photon) enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards(), "gi.photon_glass");
+    if (photon) enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards().photon(), "gi.photon_glass");
     else enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().field().store().paused(), "gi.glass_escape");
     bool still = !photon;   // (the new module's cards are visited for ever: its frames are counted)
 

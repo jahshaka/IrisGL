@@ -328,7 +328,7 @@ if [ "$PART" = starts ]; then   # gi.walk_rough.nm_starts (the header): one sess
     WD=$WALK; rm -rf "$WD"; mkdir -p "$WD"
     S=-1,1.6,1.4; T=-1,0,-4; E=1,1.6,1.4; F=1,0,-4
     {
-        printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store\n'
+        printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store photon\n'
         printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$F"
         for s in 45 55 65 75; do printf 'material rough-%s normalmap off\n' "$s"; done
         printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$F"

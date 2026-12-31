@@ -86,7 +86,7 @@ int main(int, char **)
         fx.hdrReadback = true;
         view->setPostFx(fx);
         s->setPhotonView(PhotonView::Diffuse);
-        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store(), k ? "E 1000" : "E 100");
+        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store().photon(), k ? "E 1000" : "E 100");
         float sh[27] = {};
         s->setAmbientSh(sh);
         const float w = 2.0f * kHalfX + 2.0f * kThick, d = 2.0f * kHalfZ + 2.0f * kThick, h = kHeight + 2.0f * kThick;

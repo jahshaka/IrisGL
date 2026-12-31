@@ -26,7 +26,7 @@ FRAMES=60; REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'; AGAIN=$REST; [ "
 [ "$CASE" = stereo ] && { FRAMES=20; REST='until gi.cards.bounceVisitsLeast >= 1 200\n'; }
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
-  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'"$REST"
   for k in 1 2 3; do printf 'monitor %d still%d.txt\n' "$FRAMES" "$k"; done
   for k in 1 2 3; do

@@ -123,7 +123,7 @@ int main(int, char **)
             fx.allowOffscreen = true;
             in->setPostFx(fx);
         }
-        enginetest::declareRoutes(in, s, enginetest::Routes().gather().cards().store(), "gi.mirror_closed_form's view");
+        enginetest::declareRoutes(in, s, enginetest::Routes().gather().cards().store().photon(), "gi.mirror_closed_form's view");
         float sh[27] = { 0 };
         s->setAmbientSh(sh);   // the black world
         const float t = kThick;

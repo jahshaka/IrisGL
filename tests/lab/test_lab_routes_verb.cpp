@@ -39,6 +39,10 @@ int main()
     check(judgeRoutes(d, a, kRouteProductFrames) == RouteVerdict::Mismatch, "...and a mismatch at frame 16");
     a = d; a.cards = true;
     check(judgeRoutes(d, a, 1) == RouteVerdict::Match, "a live product the line did not declare is no mismatch (products: declared => live)");
+    a = d; a.photon = true;
+    check(judgeRoutes(d, a, 1) == RouteVerdict::Mismatch, "the new Photon ran undeclared: a mismatch");
+    check(judgeRoutes(a, d, 1) == RouteVerdict::Wait && judgeRoutes(a, d, kRouteProductFrames) == RouteVerdict::Mismatch,
+          "the new Photon declared and the old one ran: a mismatch at frame 16");
     std::printf("%s\n", gFail ? "lab.routes_verb: FAILED" : "lab.routes_verb: PASSED");
     return gFail ? 1 : 0;
 }

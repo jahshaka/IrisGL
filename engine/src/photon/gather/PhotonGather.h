@@ -85,6 +85,7 @@ public:
         unsigned unlit = 0u;
         unsigned framesAtCap = 0u;
         float se = -1.0f;
+        bool ran = false;
     };
     Status status(const detail::OgreScene *scene) const;
 

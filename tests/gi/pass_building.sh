@@ -31,6 +31,8 @@
 #       first frame is the one that asks: each stage is judged from its third frame; A from the first frame that says so,
 #       which is inside its first N (the light is being made again before it).
 # THE CONTROL: the light came and settled at the cap, the cards made their visits, and the frame is complete.
+# (The settled picture: the frame complete first (a capture of an asynchronous scene waits out a material still building), then the
+# mean at its cap again (the cards' first light starts it over).)
 # RED with the ask removed (every frame goes on to its dispatches), (5) with the frames put off not told, (6) with the cap
 # published as every frame's age: the lead repo's spikes/photon-rewrite/red-once/.
 # usage: pass_building.sh <jahlab> <work dir>
@@ -50,12 +52,12 @@ stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
   stage $((6 * N))
   printf 'shot held\nstatus s.json\n'
   printf 'until gi.gather.photonHits >= 1 20000\nstatus s.json\n'
-  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   stage "$N"
   printf 'arm rays.buildHold 0\n'
   stage "$N"
   printf 'until gi.cards.bounceVisits >= 1 20000\narm shaders.serviceSlow 0\n'
-  printf 'until gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\nquit\n' "$N"
+  printf 'until lab.incomplete == 0 6000\nuntil gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\nquit\n' "$N"
 } > "$WD/p.lab"
 "$LAB" --no-stdin --size 480x270 --arm rays.buildHold=100000 --arm rays.buildHoldIds=448 --data-root "$WD/data" --env photon-room --script "$WD/p.lab" > "$WD/p.log" 2>&1
 rc=$?

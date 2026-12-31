@@ -439,6 +439,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.se = std::max(s.se, v.se);
         s.restarts = std::max(s.restarts, v.restarts);
         s.unlit = std::max(s.unlit, v.unlit);
+        s.ran = s.ran || v.frame;
         any = true;
     }
     return s;

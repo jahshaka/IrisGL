@@ -121,7 +121,7 @@ struct World {
         gi.ddgi = GiToggle::Off;
         gi.cards = true;
         if (!s->setGlobalIllumination(gi)) return false;
-        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store(), "gi.card_scene's view");
+        enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().store().photon(), "gi.card_scene's view");
         e->waitForAsyncShaders();
         return rest(bounce);
     }

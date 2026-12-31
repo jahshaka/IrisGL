@@ -31,7 +31,7 @@ N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$SRC")
 rm -rf "${WD:?}"; mkdir -p "$WD"
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
-  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   [ "$MODE" = smoothed ] || echo "row aaDesktop 0"
   printf 'photon diffuse\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot before\n' "$N"
   printf 'slide mover -1.5,0,0 60\nstatus s.json\nshot s0\n'

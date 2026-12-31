@@ -14,7 +14,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
   for t in low medium; do
     printf 'arm photon.module 0\nframes 2\ngi off\ntier %s\nframes 4\ngi on\nframes 30\nstatus s.json\n' "$t"
     printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\nphoton diffuse\n'
-    echo "routes gather field store"   # both tiers' route, asserted on the next frame (R16)
+    echo "routes gather field store photon"   # both tiers' route, asserted on the next frame (R16)
     printf 'frames 300\nstatus s.json\nframes 30\nstatus s.json\n'
   done
   echo quit

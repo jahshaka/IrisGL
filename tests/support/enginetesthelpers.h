@@ -223,19 +223,22 @@ inline EngineConfig testEngineConfig(std::string logFile, const EngineOverrides 
 /// is a mismatch too) and the pause (the published GiStatus::updateBudget == 0 must equal paused()): a mismatch FAILS
 /// AT ONCE (exit 1), before any law, naming the declared and the actual routes. The scene's products (GiStatus: the
 /// field ifdBound, the cards' atlas built, the store's cascades) are built by the frames themselves, so each one
-/// declared must be live by the kRouteProductFrames-th frame after the declaration, else the same failure; the match
+/// declared must be live by the kRouteProductFrames-th frame after the declaration, else the same failure (photon(): the new
+/// Photon's job ran, and a frame where it ran undeclared fails too: an arm heard too late measures the old module); the match
 /// prints one ROUTES line (with the frame its products were live on), so the row's output says what it measured.
 /// requireRoutes() is the check now, all of it at once (a view that already rendered). source.testing_rules R16 holds
 /// every gi.* / rtreflect.* engine row to it.
 struct Routes {
     bool g = false, r = false;              ///< the view's chain: the gather, the ray reflection
     bool f = false, c = false, s = false;   ///< the scene's products: the irradiance field, the cards, the voxel store
+    bool n = false;                         ///< the new Photon's job ran (the arm photon.module; GatherStatus::photonRan)
     bool p = false;                         ///< GI paused (GiParams::updateBudget 0: the field and the probes frozen)
     Routes &gather()     { g = true; return *this; }
     Routes &reflection() { r = true; return *this; }
     Routes &field()      { f = true; return *this; }
     Routes &cards()      { c = true; return *this; }
     Routes &store()      { s = true; return *this; }
+    Routes &photon()     { n = true; return *this; }
     Routes &paused()     { p = true; return *this; }
 };
 inline std::string routesText(const Routes &r)
@@ -243,7 +246,7 @@ inline std::string routesText(const Routes &r)
     std::string t;
     const auto add = [&t](bool on, const char *w) { if (on) { if (!t.empty()) t += ' '; t += w; } };
     add(r.g, "gather"); add(r.r, "reflection");
-    add(r.f, "field"); add(r.c, "cards"); add(r.s, "store"); add(r.p, "paused");
+    add(r.f, "field"); add(r.c, "cards"); add(r.s, "store"); add(r.n, "photon"); add(r.p, "paused");
     return t.empty() ? std::string("none") : t;
 }
 /// What the view and its scene ran on the last rendered frame (the door: EngineInspect.h, URGENT #146).
@@ -258,6 +261,7 @@ inline Routes actualRoutes(View *v, Scene *s)
     a.f = gs.ifdBound;
     a.c = gs.cards.built;
     a.s = !gs.cascades.empty();
+    a.n = gs.gather.photonRan;
     a.p = gs.updateBudget == 0;   // the published pause (GiStatus::updateBudget), the scripts' door too
     return a;
 }
@@ -284,8 +288,8 @@ inline bool requireRoutes(View *v, Scene *s, const Routes &declared, const char 
             std::_Exit(1);
         }
     }
-    const bool chainOk = a.g == declared.g && a.r == declared.r && a.p == declared.p;
-    const bool productsOk = (!declared.f || a.f) && (!declared.c || a.c) && (!declared.s || a.s);
+    const bool chainOk = a.g == declared.g && a.r == declared.r && a.p == declared.p && (declared.n || !a.n);   // (never undeclared)
+    const bool productsOk = (!declared.f || a.f) && (!declared.c || a.c) && (!declared.s || a.s) && (!declared.n || a.n);
     if (chainOk && !productsOk && frame > 0 && frame < kRouteProductFrames) return false;
     const bool ok = chainOk && productsOk;
     std::fprintf(stdout, "ROUTES %s: declared {%s}, the frame ran {%s}%s - %s\n", what, routesText(declared).c_str(),

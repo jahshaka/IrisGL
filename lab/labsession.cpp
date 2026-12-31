@@ -1999,6 +1999,7 @@ void Session::judgeDeclaredRoutes()
     a.field = gs.ifdBound;
     a.cards = gs.cards.built;
     a.store = !gs.cascades.empty();
+    a.photon = gs.gather.photonRan;
     a.paused = mDoc->giUpdateBudget == 0;   // (the host's own: SceneMirror pushes GiParams::updateBudget from it)
     const RouteVerdict v = judgeRoutes(mRoutesDeclared, a, ++mRoutesFrames);
     if (v == RouteVerdict::Wait) return;

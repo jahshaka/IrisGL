@@ -22,7 +22,7 @@ swing() {   # <file> <there and back, times> <frames a way> <step>
 }
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
-  echo "routes gather reflection store"   # the route it measures, asserted on the next frame (R16)
+  echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nslide mover -1.5,0,0 0\nstatus far.json\n'
   swing far.json 1 30 '%s0.025,0,0'
   printf 'slide mover 1.5,0,0 0\nlamp lamp position 3.4,0.32,-0.3\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nstatus near.json\n'
