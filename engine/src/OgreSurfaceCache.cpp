@@ -2,6 +2,7 @@
 // The design, the two condemned shapes it replaces and the renderArea evidence
 // behind the scratch-and-copy route are all in SurfaceCache.h; this file is the
 // mechanism.
+#include "photon/cards/CardSchedule.h"
 #include "EnginePrivate.h"
 #include "SurfaceCache.h"
 #include "AtomPass.h"
@@ -227,6 +228,7 @@ struct CardGpuRec {
 static_assert(sizeof(CardGpuRec) == 272u, "the card record's layout is a contract with the ray job");
 constexpr unsigned kGpuCardCaptured = 1u;
 constexpr unsigned kGpuCardLit = 2u;
+constexpr unsigned kGpuCardBounce = 8u;   ///< CardRec::bounceVisits: the Indirect layer holds the card's bounce
 constexpr unsigned kGpuCardDirect = 4u;   ///< CardRec::directValid: the new Photon's read takes it
 
 }   // namespace
@@ -691,6 +693,7 @@ void SurfaceCache::destroyAll() {
         if (mMoverVis) { tm->destroyTexture(mMoverVis); mMoverVis = nullptr; }
         if (mOpen) { tm->destroyTexture(mOpen); mOpen = nullptr; }
         if (mGather) { tm->destroyTexture(mGather); mGather = nullptr; }
+        if (mBounceMoments) { tm->destroyTexture(mBounceMoments); mBounceMoments = nullptr; }
     }
 }
 
@@ -2101,6 +2104,7 @@ void SurfaceCache::photonUpdate() {
         detail::monitor::PhaseScope phase("cards.light", rs);
         relightCards();
     }
+    bounceCards();
     detail::monitor::PhaseScope phase("cards.tables.pass", rs);   // (the plan's own sync is cards.tables)
     if (syncBuffers()) phase.noteWork();
 }
@@ -2219,10 +2223,12 @@ void SurfaceCache::planRelights(const CardSceneView &view) {
         c.relightIndirect = true;
         if (c.indirectValid || c.directValid) mTableDirty = true;   // the ray read falls back to the voxels
         c.indirectValid = c.directValid = false;
+        c.bounceVisits = 0u;
     }
     // The direct half alone: a card that holds an indirect half is relit without it, and none is ever owed one. Back to
     // the old store, a direct-only card owes its gather.
     for (CardRec &c : mCards) {
+        if (!mDirectOnly) c.bounceVisits = 0u;
         if (mDirectOnly) {
             if (c.indirectValid) { c.indirectValid = false; c.relight = true; mTableDirty = true; }
             c.relightIndirect = false;
@@ -2382,7 +2388,8 @@ void SurfaceCache::relightCards() {
         // (mode bit 8: captured this frame - the card-to-card re-listing's arrival, 10-2c)
         const bool captured = std::find(mFreshCards.begin(), mFreshCards.end(), mRelight[i]) != mFreshCards.end();
         // (mode bit 16: the open layer holds this capture's - PHOTON-7 11-2 (5); else the relight reads the texel open)
-        r[3] = float(mRelightMode[i] | (captured ? 8u : 0u) | (c.openValid ? 16u : 0u));
+        // (mode bit 32: the Indirect layer is the new Photon's bounce, not this job's)
+        r[3] = float(mRelightMode[i] | (mDirectOnly ? 32u : 0u) | (captured ? 8u : 0u) | (c.openValid ? 16u : 0u));
         r[4] = cam.x; r[5] = cam.y; r[6] = cam.z;
         // THE MOVERS' TERM IS MULTIPLIED IN where the card carries a trace.
         r[7] = c.moverTraced ? 1.0f : 0.0f;
@@ -2820,6 +2827,79 @@ void SurfaceCache::relightCards() {
     mRelightMode.clear();
     mVct = nullptr;
     mLightMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+// THE NEW PHOTON's BOUNCE: the frame's visits in the one order (photon/cards/CardSchedule.h), after the relight, so a visit
+// reads this frame's direct light; its rays read the layers before its fold writes them. A visit is no change of the scene:
+// no region is listed for it.
+void SurfaceCache::bounceCards() {
+    if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
+    // A PLACEHOLDER until the one scheduler: the design's 1.0 ms at its stand-in of 0.88 ns a trace call
+    constexpr uint64_t kBudget = 1140000ull;
+    constexpr unsigned kMaxVisits = 1024u;
+    constexpr unsigned kMaxSamples = unsigned(kBudget / (cards::kBounceRays * cards::kCallsARay)) + kCardPageSize * kCardPageSize;
+    const float eye[1][3] = { { mViewerPos.x, mViewerPos.y, mViewerPos.z } };
+    std::vector<cards::Card> due;
+    for (unsigned i = 0; i < mCards.size(); ++i) {
+        const CardRec &c = mCards[i];
+        if (!c.size || !c.lastUpdated || c.queued) continue;
+        if (c.relight) return;   // (direct work waits: a visit's first sample after a change reads the new light)
+        if (!c.directValid) continue;
+        cards::Card k;
+        k.index = i;
+        k.texels = c.size * c.size;
+        k.age = unsigned(std::min<unsigned long long>(mFrame - c.lastBounce, 0xFFFFFFull));
+        const Ogre::Vector3 half = Ogre::Vector3(std::abs(c.u.x), std::abs(c.u.y), std::abs(c.u.z)) * c.halfU +
+                                   Ogre::Vector3(std::abs(c.v.x), std::abs(c.v.y), std::abs(c.v.z)) * c.halfV +
+                                   Ogre::Vector3(std::abs(c.d.x), std::abs(c.d.y), std::abs(c.d.z)) * c.halfDepth;
+        const Ogre::Vector3 lo = c.centre - half, hi = c.centre + half;
+        const float boxMin[3] = { lo.x, lo.y, lo.z }, boxMax[3] = { hi.x, hi.y, hi.z };
+        k.distance = cards::distanceToEyes(boxMin, boxMax, eye, 1u);
+        due.push_back(k);
+    }
+    cards::Frame f = cards::schedule(std::move(due), kBudget, mAreaStrata);
+    if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
+    if (f.served.empty()) return;
+    if (!mBounceMoments) {
+        Ogre::TextureGpuManager *tm = Ogre::Root::getSingleton().getRenderSystem()->getTextureGpuManager();
+        mBounceMoments = tm->createTexture(processUniqueName("cardBounceMoments"), Ogre::GpuPageOutStrategy::Discard,
+                                           Ogre::TextureFlags::Uav, Ogre::TextureTypes::Type2D);
+        mBounceMoments->setResolution(kCardAtlasSize, kCardAtlasSize, 1u);
+        mBounceMoments->setPixelFormat(Ogre::PFG_RG16_FLOAT);
+        mBounceMoments->setNumMipmaps(1u);
+        mBounceMoments->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+    }
+    mVisitCpu.assign(f.served.size() * 24u, 0.0f);
+    CardBounceTrace job;
+    unsigned at = 0u;
+    for (size_t i = 0; i < f.served.size(); ++i) {
+        const CardRec &c = mCards[f.served[i].index];
+        const Ogre::Vector3 cam = c.centre + c.d * (c.halfDepth + captureMargin(c.halfDepth));
+        const float v[24] = { float(c.atlasX), float(c.atlasY), float(c.size), sunLiftOf(c),
+                              cam.x, cam.y, cam.z, c.openValid ? 1.0f : 0.0f,
+                              c.u.x, c.u.y, c.u.z, std::max(2.0f * c.halfU, 1e-4f),
+                              c.v.x, c.v.y, c.v.z, std::max(2.0f * c.halfV, 1e-4f),
+                              c.d.x, c.d.y, c.d.z, 0.0f,
+                              float(at), float(c.bounceVisits), c.bounceVisits ? 0.0f : 1.0f, 0.0f };
+        std::memcpy(&mVisitCpu[i * 24u], v, sizeof(v));
+        at += c.size * c.size;
+        job.side = std::max(job.side, unsigned(c.size));
+    }
+    job.visits = mVisitCpu.data();
+    job.count = unsigned(f.served.size());
+    job.maxCount = kMaxVisits;
+    job.maxSamples = kMaxSamples;
+    job.open = mOpen;
+    job.indirect = mIndirect;
+    job.moments = mBounceMoments;
+    if (!mMoverHooks.bounce(job)) return;
+    for (const cards::Card &k : f.served) {
+        CardRec &c = mCards[k.index];
+        if (!c.bounceVisits) mTableDirty = true;   // the ray read takes the bounce from here
+        c.bounceVisits = std::min(c.bounceVisits + 1u, 1u << 20u);
+        c.lastBounce = mFrame;
+        ++mBounceVisits;
+    }
 }
 
 void SurfaceCache::bindRelightJobs(unsigned numCascades, bool &gatherBound, bool &sensBound) {
@@ -4250,7 +4330,7 @@ bool SurfaceCache::syncBuffers() {
         rec.atlas[1] = c.atlasY;
         rec.atlas[2] = c.size;
         rec.atlas[3] = (c.lastUpdated ? kGpuCardCaptured : 0u) | (c.indirectValid ? kGpuCardLit : 0u) |
-                       (c.directValid ? kGpuCardDirect : 0u);
+                       (c.directValid ? kGpuCardDirect : 0u) | (c.bounceVisits ? kGpuCardBounce : 0u);
         for (unsigned k = 0; k < kCardLampTable; ++k) rec.lamps[k] = k < c.lampCount ? c.lampIds[k] : 0u;
         std::memcpy(&mCardBufferCpu[size_t(i) * kCardGpuFloats], &rec, sizeof(rec));
     }
@@ -4601,6 +4681,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     bytes += bytesOf(mScratchDepth);
     bytes += bytesOf(mRadiance);
     bytes += bytesOf(mIndirect);
+    bytes += bytesOf(mBounceMoments);
     bytes += bytesOf(mFlat);
     bytes += bytesOf(mSunVis);
     bytes += bytesOf(mMoverVis);
@@ -4685,6 +4766,8 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     }
     out.lampRaysLastTrace = mLampRaysLastTrace;
     if (mMoverHooks.gatherCounts) mMoverHooks.gatherCounts(out.gather);
+    if (mMoverHooks.bounceCounts) mMoverHooks.bounceCounts(out.bounce);
+    out.bounceVisits = mBounceVisits;
     out.gatherWaits = mGatherWaits;
     out.indirectByCards = mIndirectByCards;
     out.indirectAnswered = mIndirectAnswered;
@@ -4937,6 +5020,27 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
     for (unsigned k = 0; k < kCardLampTable; ++k) out.lampIds[k] = rec.lampIds[k];
     out.gatherSky = rec.gatherSky;
     out.gatherTraces = rec.gatherTraces;
+    // ...and THE NEW PHOTON's BOUNCE with its moments
+    if (rec.bounceVisits && mIndirect && mBounceMoments) {
+        float m[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        for (Ogre::TextureGpu *t : { mIndirect, mBounceMoments }) {
+            Ogre::AsyncTextureTicket *tk =
+                tm->createAsyncTextureTicket(1u, 1u, 1u, Ogre::TextureTypes::Type2D, t->getPixelFormat());
+            Ogre::TextureBox src = t->getEmptyBox(0);
+            src.x = tx; src.y = ty; src.width = 1u; src.height = 1u;
+            tk->download(t, 0, true, &src, true);
+            const Ogre::TextureBox box = tk->map(0);
+            decodeTexel(t->getPixelFormat(), box.at(0, 0, 0), t == mIndirect ? ind : m);
+            tk->unmap();
+            tm->destroyAsyncTextureTicket(tk);
+        }
+        for (int k = 0; k < 3; ++k) {
+            out.bounce[k] = ind[k];
+            ind[k] = 0.0f;   // (the old layer's reading: not this one's)
+        }
+        out.bounceVisits = m[0];
+        out.bounceSe = m[0] > 1.5f ? m[1] / std::sqrt(m[0] - 1.0f) : -1.0f;
+    }
     // ...and THE GATHER LAYER (PHOTON-7 stage 10, 10-2a): the TLAS gather's irradiance and the texel's escaped share.
     if (mGather) {
         Ogre::AsyncTextureTicket *tk = tm->createAsyncTextureTicket(
@@ -4969,7 +5073,7 @@ bool SurfaceCache::sampleCard(const CardRec &rec, float u, float v, CardSample &
     out.roughness = vals[unsigned(CardLayer::ShadowRough)][1];
     out.texelX = tx;
     out.texelY = ty;
-    out.lit = rec.indirectValid;
+    out.lit = rec.indirectValid || (mDirectOnly && rec.directValid);
     // THE TEXEL'S SURFACE, as the sun trace reconstructs it (rq_card_movers.comp,
     // float for float): the capture camera, the ortho window, the depth back along
     // the card's axis; the normal from the card's view space.

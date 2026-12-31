@@ -447,6 +447,8 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, lampRaysLastTrace),
         JAH_FIELD(CardCacheStatus, areaStrata),
         JAH_FIELD(CardCacheStatus, gather),
+        JAH_FIELD(CardCacheStatus, bounce),
+        JAH_FIELD(CardCacheStatus, bounceVisits),
         JAH_FIELD(CardCacheStatus, gatherWaits),
         JAH_FIELD(CardCacheStatus, indirectByCards),
         JAH_FIELD(CardCacheStatus, indirectByBound),
@@ -517,6 +519,23 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, moverPendingAge),
         JAH_FIELD(CardCacheStatus, moverGpuMs),
         JAH_FIELD(CardCacheStatus, relightGpuMs),
+    });
+    return t;
+}
+
+const Table<CardCacheStatus::BounceCounts> &Record<CardCacheStatus::BounceCounts>::table()
+{
+    static const Table<CardCacheStatus::BounceCounts> t({
+        JAH_FIELD(CardCacheStatus::BounceCounts, dispatches),
+        JAH_FIELD(CardCacheStatus::BounceCounts, traced),
+        JAH_FIELD(CardCacheStatus::BounceCounts, hits),
+        JAH_FIELD(CardCacheStatus::BounceCounts, noCard),
+        JAH_FIELD(CardCacheStatus::BounceCounts, sky),
+        JAH_FIELD(CardCacheStatus::BounceCounts, back),
+        JAH_FIELD(CardCacheStatus::BounceCounts, farRays),
+        JAH_FIELD(CardCacheStatus::BounceCounts, calls),
+        JAH_FIELD(CardCacheStatus::BounceCounts, texels),
+        JAH_FIELD(CardCacheStatus::BounceCounts, covered),
     });
     return t;
 }

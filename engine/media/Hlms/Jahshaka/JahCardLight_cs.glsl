@@ -484,7 +484,8 @@ void main()
 			radiance = vec3( 0.0, 0.0, 0.0 );
 		}
 	}
-	if( ( mode & 3u ) != 0u )
+	// (mode bit 32, always with bit 2: the layer is another job's - the new Photon's bounce - and stays out of the radiance)
+	if( ( mode & 3u ) != 0u && ( mode & 32u ) == 0u )
 		imageStore( cardIndirect, at, vec4( jahRoundHalf( cached ), 1.0 ) );
 	// (its a holds nothing: 1, as the Indirect layer's)
 	imageStore( cardFlat, at, vec4( jahRoundHalf( flatTerm ), 1.0 ) );

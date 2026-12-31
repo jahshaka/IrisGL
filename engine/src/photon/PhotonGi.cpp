@@ -7307,6 +7307,8 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
         // ...and THE CARDS' INDIRECT BY TLAS RAYS (PHOTON-7 stage 10, 10-2a) and its counts.
         hooks.gather = [this](const CardGatherTrace &t) { return mScene.gatherCards(t); };
         hooks.gatherCounts = [this](CardCacheStatus::GatherCounts &c) { mScene.cardGatherCounts(c); };
+        hooks.bounce = [this](const CardBounceTrace &t) { return mScene.bounceCards(t); };
+        hooks.bounceCounts = [this](CardCacheStatus::BounceCounts &c) { mScene.cardBounceCounts(c); };
         hooks.gatherReadings = [this](std::vector<CardGatherReading> &s) { mScene.cardGatherReadings(s); };
         hooks.present = [this]() { return mScene.cardTracePresent(); };
         hooks.readTimes = [this](float &a, float &b) { mScene.cardMoverTimes(a, b); };

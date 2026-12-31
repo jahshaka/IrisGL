@@ -2210,6 +2210,10 @@ public:
     /// dispatch's since the last call.
     void cardGatherReadings(OgreScene *scene, std::vector<CardGatherReading> &out);
     void forgetCardGather(OgreScene *scene);
+    bool bounceCards(OgreScene *scene, const CardBounceTrace &job);
+    void cardBounceCounts(const OgreScene *scene, CardCacheStatus::BounceCounts &out) const {
+        if (mPhotonGather) mPhotonGather->cardCounts(scene, out);
+    }
 
 private:
     struct CardGatherView {
@@ -13583,6 +13587,21 @@ bool OgreScene::giVoxelSideShares(GiVoxelSideShares &out) {
 void OgreScene::voxelSideCounts(GiStatus::VoxelSideCounts &out) const {
     out = GiStatus::VoxelSideCounts();
     if (mEngine && mEngine->mRayTier) mEngine->mRayTier->voxelSideCounts(const_cast<OgreScene *>(this), out);
+}
+
+bool RayQueryTier::bounceCards(OgreScene *scene, const CardBounceTrace &job) {
+    SceneAs *sa = isOpen() && scene->rayTracingResolved() && mPhotonGather ? asOf(scene) : nullptr;
+    if (!sa || !sa->tlas || !sa->live || !sa->instanceCount) return false;
+    HitSetSources hs;
+    hitStandIns(hs.hit);
+    hitSetOf(scene, *sa, hs);
+    return mPhotonGather->recordCards(scene, hs, job);
+}
+bool OgreScene::bounceCards(const CardBounceTrace &job) {
+    return mEngine && mEngine->mRayTier && mEngine->mRayTier->bounceCards(this, job);
+}
+void OgreScene::cardBounceCounts(CardCacheStatus::BounceCounts &out) const {
+    if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardBounceCounts(this, out);
 }
 
 CardGatherResult OgreScene::gatherCards(const CardGatherTrace &job) {

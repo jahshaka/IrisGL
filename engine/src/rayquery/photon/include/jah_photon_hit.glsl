@@ -1,7 +1,7 @@
 // JAH_ESTIMATE( hit.radiance, photon_card ) the card alone, the lights' lobe toward the ray
 // jah_photon_hit.glsl - ONE HIT SHADING (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 2): what a ray of the new
-// module returns at a hit. A GATHER RAY at a carded hit returns the CARD's RADIANCE ALONE: what the card emits and
-// reflects of its direct light, each light's lobe evaluated toward the ray. Nothing is added beside the card.
+// module returns at a hit. A GATHER RAY at a carded hit returns the CARD's RADIANCE ALONE: what the card emits, reflects of
+// its direct light, each light's lobe evaluated toward the ray, and of its stored bounce. Nothing is added beside the card.
 //
 // THE LOBE's FLOOR: a ray stands for a cone of half angle `cone`, and a lobe narrower than the cone is found by a rare ray
 // that then carries it all (a lamp's glint in a polished pane, thousands of times the mean pixel). Its GGX alpha is at least
@@ -19,6 +19,7 @@
 #ifndef JAH_PHOTON_HIT_GLSL
 #define JAH_PHOTON_HIT_GLSL
 
+const uint kPhotonCardBounce = 8u;	///< ...kGpuCardBounce: the Indirect layer holds the card's bounce
 const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radiance is the direct half alone
 
 /// The half angle of the cap that holds the share `share` of the sphere: the cone one ray of 1 / share stands for.
@@ -76,7 +77,9 @@ vec3 photonAreaLobe( vec3 P, vec3 N, vec3 V, float r, vec3 F0, float w, float vi
 vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, float cone, vec2 u, out bool ok )
 {
 	const JahCardPick pick = jahCardPick( slot, hitPos, facing );
+#ifdef JAH_CARD_DEMAND
 	jahCardDemand( slot, pick, facing );
+#endif
 	ok = pick.ok && ( jahCards[pick.card].atlas.w & kPhotonCardDirect ) != 0u;
 	if( !ok )
 		return vec3( 0.0 );
@@ -100,12 +103,18 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 facing, vec3 toViewer, flo
 		lobe = jahCardLightsLobe( hitPos, N, V, floored, F0, spec.w, JAH_CARD_SUN_VIS( pick.texel ), lampBits, pick.card ) +
 			   photonAreaLobe( hitPos, N, V, floored, F0, spec.w, jahSunVisRest( lampBits ), u );
 	}
+	const vec4 lobes = jahCardLobe( clamp( dot( N, V ), 0.0, 1.0 ), r );
 	vec3 cut;
-	const vec3 viewed = jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), JAH_CARD_INDIRECT( pick.texel ),
-										 JAH_CARD_FLAT( pick.texel ), albedo.xyz, spec, alpha,
-										 jahCardLobe( clamp( dot( N, V ), 0.0, 1.0 ), r ), false,
-										 kJahCardNearMirrorAlpha, cut );
-	return viewed + lobe;
+	vec3 light = lobe + jahCardReadView( JAH_CARD_RADIANCE( pick.texel ), vec3( 0.0 ), JAH_CARD_FLAT( pick.texel ), albedo.xyz,
+										 spec, alpha, lobes, false, kJahCardNearMirrorAlpha, cut );
+	// THE BOUNCE: the layer holds the light arriving, the mean radiance over the hemisphere; the surface sends it on by its
+	// albedo and its lobe's directional albedo, each by this view's share (jah_card_view.glsl's coupled lobe)
+	if( ( jahCards[pick.card].atlas.w & kPhotonCardBounce ) != 0u )
+	{
+		const vec3 es = jahCardEs( lobes.xy, spec.www * 0.04 + spec.xyz * 0.96, spec.w );
+		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + es );
+	}
+	return light;
 }
 
 #endif   // JAH_PHOTON_HIT_GLSL

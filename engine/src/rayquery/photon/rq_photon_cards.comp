@@ -1,0 +1,100 @@
+#version 460
+// JAH_ESTIMATE( card.indirect, photon_cards ) the cards' bounce: two rays a texel a visit
+// rq_photon_cards.comp - THE CARDS' BOUNCE, ITS RAYS: one group slice a card's visit, one thread a texel, two rays over the
+// texel's cosine hemisphere. A ray returns what a probe's does (jah_photon_ray.glsl): the hit card's light with its own stored
+// bounce, so the visits sum every bounce. The visit's sample is the two rays' mean radiance (the texel's irradiance / pi, no
+// albedo); Jahshaka/PhotonCardFold takes it into the texel's mean AFTER this job, which writes no layer a ray reads.
+// THE DIRECTIONS: the points of a two-dimensional (0,2) sequence, the 64 the mean's cap holds one stratified set, turned for
+// each texel and each run of 64 by a random digital shift (unbiased, the strata kept). The shift is keyed to the card's own
+// frame in the world and the texel's place in the card, never to its place in the atlas.
+// A TEXEL WHOLLY COVERED OR BURIED (the open layer's fraction 0, judged at the capture) sends no ray and holds no light.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_gather.glsl"
+#include "photon/include/jah_photon_cards.glsl"
+layout( std430, set = 0, binding = 2 ) readonly buffer Visits { PhotonCardVisit visits[]; };
+layout( rgba8, set = 0, binding = 3 ) uniform readonly image2D cardOpen;
+layout( std430, set = 0, binding = 38 ) writeonly buffer Samples { vec4 samples[]; };
+#include "photon/include/jah_photon_ray.glsl"
+#include "jah_card_open.glsl"
+#include "jah_ray_set.glsl"
+
+vec3 pointAt( PhotonCardVisit v, vec2 t, float depth )
+{
+	const vec2 f = t / v.rect.z;
+	return v.camPos.xyz + v.axisU.xyz * ( v.axisU.w * ( f.x - 0.5 ) ) + v.axisV.xyz * ( v.axisV.w * ( 0.5 - f.y ) ) -
+		   v.axisD.xyz * depth;
+}
+PhotonCardVisit gnVisit;
+#define JAH_GN_RAW( q ) texelFetch( jahCardDepthLayer, ivec2( gnVisit.rect.xy ) + ( q ), 0 ).x
+#define JAH_GN_WORLD( q, raw ) pointAt( gnVisit, vec2( q ) + 0.5, ( raw ) )
+#define JAH_GN_DRAWN( raw ) ( ( raw ) > 0.0 )
+#define JAH_GN_MANTISSA_BITS 10.0
+#include "jah_geometric_normal.glsl"
+
+/// Point `i` of Sobol's first two dimensions, as 32-bit fractions.
+uvec2 sobol( uint i )
+{
+	uint y = 0u, d = 0x80000000u;
+	for( int k = 0; k < 6; ++k )
+	{
+		y ^= ( i >> k & 1u ) != 0u ? d : 0u;
+		d ^= d >> 1u;
+	}
+	return uvec2( bitfieldReverse( i ), y );
+}
+
+void main()
+{
+	const PhotonCardVisit v = visits[gl_WorkGroupID.z];
+	const ivec2 t = ivec2( gl_GlobalInvocationID.xy );
+	const int size = int( v.rect.z );
+	if( t.x >= size || t.y >= size )
+		return;
+	const ivec2 at = ivec2( v.rect.xy ) + t;
+	const float depth = texelFetch( jahCardDepthLayer, at, 0 ).x;
+	const vec3 open = v.camPos.w > 0.5 ? jahCardOpenRead( imageLoad( cardOpen, at ) ) : vec3( 1.0, 0.0, 0.0 );
+	vec4 answer = vec4( 0.0 );
+	if( depth > 0.0 && open.x > 0.0 )
+	{
+		const vec3 stored = JAH_CARD_NORMAL( at ).xyz * 2.0 - 1.0;
+		const vec3 shaded = normalize( v.axisU.xyz * stored.x + v.axisV.xyz * stored.y + v.axisD.xyz * stored.z );
+		const vec3 N = dot( shaded, v.axisD.xyz ) > 0.99985 ? v.axisD.xyz : shaded;
+		gnVisit = v;
+		const vec3 G = jahGeometricNormal( t, ivec2( size ), depth, pointAt( v, vec2( t ) + 0.5, depth ), shaded, v.axisD.xyz );
+		const vec3 origin = jahRayOrigin( pointAt( v, vec2( t ) + 0.5 + open.yz, depth ), G, depth, v.rect.w );
+		const mat3 basis = jahConeBasisWorld( N );
+		const uint done = uint( v.visit.y );
+		uint key = photonCardKey( v ) ^ photonHash( uint( t.y * size + t.x ) + 0x3c6ef372u );
+		key = photonHash( key ^ photonHash( done / kPhotonCardCap + 0x1b873593u ) );
+		const uvec2 turn = uvec2( key, photonHash( key ^ 0x9e3779b9u ) );
+		// one ray's share of the hemisphere's light, and of the sphere: the mean holds 64
+		const float share = 1.0 / float( 2u * kPhotonCardRays * kPhotonCardCap );
+		const float spread = sqrt( 4.0 * share );
+		vec3 sum = vec3( 0.0 );
+		for( uint j = 0u; j < kPhotonCardRays; ++j )
+		{
+			const uint i = ( done % kPhotonCardCap ) * kPhotonCardRays + j;
+			const vec2 q = min( vec2( sobol( i ) ^ turn ) / 4294967296.0, vec2( 0.99999994 ) );
+			const float r = sqrt( q.x ), phi = 6.283185307 * q.y;
+			const vec3 dir = basis * vec3( r * cos( phi ), r * sin( phi ), sqrt( 1.0 - q.x ) );
+			// (under the surface itself where the shading normal leans: no light comes from there)
+			if( dot( dir, G ) > 0.0 )
+			{
+				float away;
+				sum += photonRay( origin, dir, share, spread, photonSample( key + j, done ), away );
+			}
+		}
+		answer = vec4( sum / float( kPhotonCardRays ), 1.0 );
+		atomicAdd( count.texels, 1u );
+		atomicAdd( count.calls, jahRqTraces );
+	}
+	else if( depth > 0.0 )
+		atomicAdd( count.covered, 1u );
+	samples[uint( v.visit.x ) + uint( t.y * size + t.x )] = answer;
+}

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ScreenProbeGather.h"
+#include "SurfaceCache.h"
 
 #include <OgrePrerequisites.h>
 #include <Vao/OgreAsyncTicket.h>
@@ -25,14 +26,20 @@ public:
     /// The view's irradiance and sky visibility registered for the pass that shades with them, over the old gather's
     /// registration, whose rough specular stays (the reflection is not this module's yet).
     void bind(const void *key) const;
+    /// THE CARDS' BOUNCE, once a frame for the scene and for both eyes: the visits' rays, then their fold into the Indirect
+    /// layer and its moments. False: nothing was dispatched and no visit is made (no view of the scene has recorded yet - its
+    /// far plane ends the rays - or an input or a pipeline is missing).
+    bool recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job);
     void forget(const void *key);
     void forgetScene(const detail::OgreScene *scene);
     void close();
 
     /// One view's rays of its last frame the card has finished: `noCard` of `hits` met no valid card and gave no light.
     struct Rays {
-        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u, back = 0u;
+        uint32_t traced = 0u, hits = 0u, noCard = 0u, sky = 0u, back = 0u, far = 0u, calls = 0u, texels = 0u, covered = 0u;
     };
+    /// The cards' rays of the scene, added up over every dispatch the card has finished, and those dispatches.
+    void cardCounts(const detail::OgreScene *scene, CardCacheStatus::BounceCounts &out) const;
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
     /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most
     /// surface pixels a view found no history for on their plane (added up over its frames).
@@ -73,8 +80,19 @@ private:
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)
         unsigned still = 0u;               ///< frames since an input moved (inputMoved)
+        float reach[4] = {};               ///< its rays' ends (PhotonView::reach)
         Rays last;
     };
+    /// A scene's cards: this frame's visits and their samples, the job's own ring.
+    struct Cards {
+        uint32_t frame = 0u;
+        Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
+        VkDescriptorSet sets[kRing] = {};
+        Ogre::UavBufferPacked *view = nullptr, *visits = nullptr, *samples = nullptr;
+        bool pending[kRing] = {};
+        CardCacheStatus::BounceCounts sum;
+    };
+    void drop(Cards &c);
     bool makePipeline(std::string &err);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
@@ -86,12 +104,13 @@ private:
 
     GatherHost &mHost;
     std::map<const void *, View> mViews;
+    std::map<NodeId, Cards> mCards;   ///< by the scene (OgreScene::historyId)
     bool mFailed = false;
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkShaderModule mModule = VK_NULL_HANDLE;
-    VkPipeline mTrace = VK_NULL_HANDLE;
+    VkShaderModule mModule[2] = {};
+    VkPipeline mTrace = VK_NULL_HANDLE, mCardTrace = VK_NULL_HANDLE;
 };
 
 }   // namespace engine

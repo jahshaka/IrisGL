@@ -241,6 +241,9 @@ struct CardRec {
     bool indirectValid = false;
     /// Its radiance is its direct light alone, relit since its capture with every lamp traced (setDirectOnly).
     bool directValid = false;
+    /// THE BOUNCE's VISITS since the capture (0: the Indirect layer holds nothing of this card's) and the frame of the last.
+    unsigned bounceVisits = 0u;
+    unsigned long long lastBounce = 0ull;
     /// THE RELIGHT's CAUSE (PHOTON-7 stage 8B, (A), the lead's ruling): its next relight is a SCENE change's first round -
     /// a lamp's or the sun's write reached its direct half (the stale set's LAMP / LampShadow region or the sun's
     /// overflow; an Edit that a lamp reaches), or a material edit queued its recapture. That relight lists its instance as
@@ -470,6 +473,13 @@ struct CardMoverTrace {
 /// there this frame: the cards' indirect stays owed).
 /// THE READ LISTS' BLOCK (10-2c): a card slot's 1 + 2 x 32 words (rq_card_gather.comp kCardReadsBlock).
 constexpr unsigned kCardReadsBlock = 65u;
+/// THE CARDS' BOUNCE, one frame's visits (photon/gather/PhotonGather.h recordCards): `visits` six vec4s a card
+/// (jah_photon_cards.glsl PhotonCardVisit), `side` the largest card's, the layers the fold writes and the open one it reads.
+struct CardBounceTrace {
+    const float *visits = nullptr;
+    unsigned count = 0u, maxCount = 0u, maxSamples = 0u, side = 0u;
+    Ogre::TextureGpu *open = nullptr, *indirect = nullptr, *moments = nullptr;
+};
 struct CardGatherTrace {
     const float *records = nullptr;
     unsigned count = 0u;
@@ -494,6 +504,9 @@ struct CardMoverHooks {
     /// THE CARDS' TLAS GATHER (CardGatherTrace) and its counts as the ray tier last read them back (the life of the
     /// scene's).
     std::function<CardGatherResult(const CardGatherTrace &)> gather;
+    /// THE NEW PHOTON's BOUNCE (true: the visits were made) and its counts.
+    std::function<bool(const CardBounceTrace &)> bounce;
+    std::function<void(CardCacheStatus::BounceCounts &)> bounceCounts;
     std::function<void(CardCacheStatus::GatherCounts &)> gatherCounts;
     /// ...and each gathered card's own readings since the last call (its sky rays, its trace calls)
     std::function<void(std::vector<CardGatherReading> &)> gatherReadings;
@@ -904,6 +917,12 @@ private:
     /// THE GATHER LAYER (PHOTON-7 stage 10, 10-2a): the cards' indirect irradiance by TLAS rays (rq_card_gather.comp),
     /// RGBA16F at the atlas's size, made the first time the ray tier gathers, and read by the relight's mode bit 4.
     Ogre::TextureGpu *mGather = nullptr;
+    /// THE BOUNCE's MOMENTS (RG16F, 16 MB, once for both eyes): a texel's visits and its samples' deviation; made with the
+    /// first visit.
+    Ogre::TextureGpu *mBounceMoments = nullptr;
+    unsigned long long mBounceVisits = 0ull;
+    std::vector<float> mVisitCpu;
+    void bounceCards();
     bool ensureGatherLayer();
     std::vector<float> mGatherCpu;
     unsigned long long mGatherWaits = 0ull;

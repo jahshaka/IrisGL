@@ -99,7 +99,8 @@ set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
 # source.script_build_id B4 holds it: every file the id's sources include, transitively, is an input.
 file(GLOB JAHSHAKA_ENGINE_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/*.h
-     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/*.h)
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/*.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/cards/*.h)
 list(SORT JAHSHAKA_ENGINE_PRIVATE_HEADERS)
 # THE ENGINE'S SCRIPT HOST (SCRIPT-IN-ENGINE-1; include/jahshaka/engine/Script.h): the value and the registry, the host,
 # and the ONE file that names the JavaScript engine (js_quickjs.cpp: source.script_neutral). ITS OWN ARCHIVE,
@@ -421,7 +422,7 @@ if(JAH_RAY_QUERY_OK)
     # which a first build must order.
     set(JAH_RQ_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include")
     # THE NEW PHOTON's JOBS (src/rayquery/photon; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md): "<job>;<symbol>"
-    foreach(_jah_photon "trace;krq_photonTraceSpv")
+    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
         set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
@@ -739,6 +740,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_bindless_law_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_reference_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_trace_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_cards_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"
@@ -1163,6 +1165,7 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_strata.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_reproject.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_geometric_normal.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_cards.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl"
@@ -1250,6 +1253,11 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl
             -DIN2=${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl
             -DIN3=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonCards
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonCards_piece_all.any
+            -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_cards.glsl
+            -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any

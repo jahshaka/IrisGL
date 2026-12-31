@@ -70,6 +70,11 @@ struct CardSample {
     /// kD x pi x the lobe's hemispherical albedo — BRDF_EnvMap's arithmetic); 0 until
     /// the card's indirect has been marched, and 0 in a channel with no diffuse albedo.
     float indirect[3] = { 0, 0, 0 };
+    /// THE NEW PHOTON's BOUNCE (photon.module 1; the three above are 0 there): the mean radiance over the texel's cosine
+    /// hemisphere (its irradiance / pi, no albedo), the visits its mean holds (0: none yet) and the mean's standard error (of
+    /// the three channels' mean; -1 under two visits). `radiance` is then the direct light alone.
+    float bounce[3] = { 0, 0, 0 };
+    float bounceVisits = 0.0f, bounceSe = -1.0f;
     /// THE INDIRECT LAYER AS STORED (ENGINE-POLISH-PHOTON-1 stage 3): `indirect` where the
     /// channel has a diffuse albedo, the specular lobe's indirect share where it has none.
     float indirectStored[3] = { 0, 0, 0 };
@@ -249,6 +254,14 @@ struct CardCacheStatus {
         /// gather nothing), THE TRACE CALLS (RELIGHT-A: every query started) and their sum over the cards' words (equal)
         unsigned long long buried = 0ull, traces = 0ull, tracesByCard = 0ull;
     } gather;
+    /// THE NEW PHOTON's CARDS' BOUNCE (photon.module 1), added up over the dispatches read back: its rays (traced), those that
+    /// hit, met no valid card, left to the sky, met a one-sided surface's back, asked the far copies; the trace calls; the
+    /// texels gathered and those wholly covered. `bounceVisits` the cards' visits made.
+    struct BounceCounts {
+        unsigned long long dispatches = 0ull, traced = 0ull, hits = 0ull, noCard = 0ull, sky = 0ull, back = 0ull,
+                           farRays = 0ull, calls = 0ull, texels = 0ull, covered = 0ull;
+    } bounce;
+    unsigned long long bounceVisits = 0ull;
     unsigned long long gatherWaits = 0ull;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an
     /// overflowed read list's geometric bound took part in (both inside indirectReported).

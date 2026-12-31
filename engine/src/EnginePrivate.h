@@ -184,6 +184,7 @@ namespace jahshaka { namespace engine {
 class SurfaceCache;
 struct CardMoverTrace;
 struct CardGatherTrace;
+struct CardBounceTrace;
 struct CardGatherReading;
 enum class CardGatherResult : unsigned;
 struct CardMoverFrame;
@@ -5058,6 +5059,9 @@ public:
     /// the Gather layer, and its counts (CardCacheStatus::gather).
     CardGatherResult gatherCards(const CardGatherTrace &job);
     void cardGatherCounts(CardCacheStatus::GatherCounts &out) const;
+    /// THE NEW PHOTON's CARDS' BOUNCE (PhotonGather::recordCards) and its counts.
+    bool bounceCards(const CardBounceTrace &job);
+    void cardBounceCounts(CardCacheStatus::BounceCounts &out) const;
     void cardGatherReadings(std::vector<CardGatherReading> &out);
     /// THE VOXEL SIDES' GATHER BY TLAS RAYS (PHOTON-7 stage 10, 10-2b): a cascade pass's listed bricks traced (1), the
     /// scene not tracing (0) or its structure not there (2) - PhotonVoxelLighting::setSideTracer's answer - and the counts.
