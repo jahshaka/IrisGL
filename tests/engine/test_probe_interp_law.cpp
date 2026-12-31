@@ -6,6 +6,8 @@
 // (2) AN EDGE CHANGES NOTHING: a probe off the pixel's plane by the tolerance or more, or whose normal is at its tolerance or
 // past it, weighs exactly 0, and a pixel beside that edge still reads its own surface's LINEAR field exactly (the same bound),
 // at every place between the centres and whichever side the edge is on.
+// (4) THE PICTURE's BORDER IS SUCH AN EDGE: no probe stands past it, and the outer half cell on each side and in each corner reads
+// the same linear field exactly (the same bound).
 // (3) The weights are 1 on the plane at equal normals.
 #include <algorithm>
 #include <cmath>
@@ -37,8 +39,8 @@ template <class Field, class Surface> static double readAt(double ax, double ay,
         sum += w * field(x, y);
         W += w;
         double line = w;
-        for (int axis = 0; axis < 2 && line <= 0.0; ++axis) {   // not on the surface: the two probes inward, row then column
-            const int dx = axis ? 0 : 1 - 2 * (k & 1), dy = axis ? 1 - 2 * (k >> 1) : 0;
+        for (int axis = 0; axis < 3 && line <= 0.0; ++axis) {   // not on the surface: the two probes inward: row, column, diagonal
+            const int dx = axis == 1 ? 0 : 1 - 2 * (k & 1), dy = axis == 0 ? 0 : 1 - 2 * (k >> 1);
             line = cell * surface(x + dx, y + dy) * surface(x + 2 * dx, y + 2 * dy);
             sum += line * (law::kPhotonEdgeNear * field(x + dx, y + dy) + law::kPhotonEdgeFar * field(x + 2 * dx, y + 2 * dy));
             W += line;
@@ -49,7 +51,7 @@ template <class Field, class Surface> static double readAt(double ax, double ay,
 
 int main() {
     const double eps = 2.220446049250313e-16, stride = 16.0, dist = 3.0, pixel = 0.004;
-    double linear = 0.0, edge[2] = {}, F = 0.0;
+    double linear = 0.0, border = 0.0, edge[2] = {}, F = 0.0;
     for (int py = 0; py < 64; ++py)
         for (int px = 0; px < 64; ++px) {
             const double ax = (px + 0.5) / stride - 0.5, ay = (py + 0.5) / stride - 0.5;
@@ -62,6 +64,10 @@ int main() {
             const double here = 1.0 + 0.4 * (px + 0.5) * pixel - 0.3 * (py + 0.5) * pixel;
             const auto plane = [&](int, int) { return law::photonPlaneWeight(0.0, dist) * law::photonNormalWeight(1.0); };
             linear = std::max(linear, std::fabs(readAt(ax, ay, field, plane) - here));
+            // the same plane in a picture of 4 x 4 cells: the shader's own bounds (a probe past them would hold 100)
+            const auto inside = [&](int x, int y) { return law::photonCellInside(x, y, 4, 4) * plane(x, y); };
+            const auto held = [&](int x, int y) { return x < 0 || y < 0 || x > 3 || y > 3 ? 100.0 : field(x, y); };
+            border = std::max(border, std::fabs(readAt(ax, ay, held, inside) - here));
             // an edge past the pixel, on each of its four sides: the probes beyond it hold 100 and lie on another surface, 1 %
             // of the distance behind (0) or turned to the tolerance (1)
             for (int side = 0; side < 4; ++side)
@@ -81,6 +87,7 @@ int main() {
         }
     const double bound = 16.0 * eps * F;
     check(linear <= bound, "linear_on_a_plane", linear, bound);
+    check(border <= bound, "linear_at_the_border", border, bound);
     check(edge[0] <= bound, "linear_at_a_depth_edge", edge[0], bound);
     check(edge[1] <= bound, "linear_at_a_normal_edge", edge[1], bound);
     const double whole = std::fabs(law::photonPlaneWeight(0.0, dist) * law::photonNormalWeight(1.0) - 1.0);

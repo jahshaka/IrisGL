@@ -98,7 +98,7 @@ void main()
 				w2Measured += 1.0;
 			}
 		}
-		const float se = jahProbeRelSe( w2Var, w2Measured, 64.0, 64.0, energy / 64.0, pv.history.x );
+		const float se = jahProbeRelSe( w2Var, w2Measured, 64.0, 64.0, energy / 64.0, pv.grid.w );
 		if( se >= 0.0 && finite1( se ) )
 		{
 			atomicAdd( errorSum, uint( min( se, 4.0 ) * 4096.0 ) );

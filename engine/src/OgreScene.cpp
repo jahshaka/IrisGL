@@ -2693,7 +2693,7 @@ void OgreScene::noteFrameCompleteness() {
     // asynchronous scene's dispatch the fork deferred to the background compiler since the last note (the atmosphere's
     // tables, the convolution, the lighting arm), or one still owed its retry. The frame drew without that work.
     const unsigned long long deferrals = (mAtmosphere ? mAtmosphere->deferredUpdates() : 0u) + mIblDeferrals +
-                                         mPhoton.giDeferrals();
+                                         mPhoton.giDeferrals() + mPhotonModule.deferrals();
     const bool deferralOwed =
         (mAtmosphere && mAtmosphere->tablesPending()) || mIblPending || mPhoton.giDeferralOwed();
     terms |= (deferrals != mDispatchDeferralsSeen || deferralOwed) ? 64u : 0u;

@@ -21,15 +21,22 @@ namespace engine {
 class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
+    /// The two ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
+    /// thread has made what they share; a build that failed turns the module off, by its reason.
+    enum class Job : unsigned { Trace, Cards };
+    bool makeShared(std::string &err);
+    bool makePipeline(Job job, std::string &err);
+    void notePipelineFailed(const std::string &why);
     /// The frame's light: the probes placed, traced, filtered and integrated; a frame an input or a pipeline is missing
-    /// writes nothing and moves no state of the view. `unweighted`: the arm gather.interpUnweighted.
-    void record(const void *key, const GatherInputs &in, bool unweighted);
+    /// writes nothing and moves no state of the view. False: put off, one of its Ogre jobs still builds in the background.
+    /// `unweighted`: the arm gather.interpUnweighted.
+    bool record(const void *key, const GatherInputs &in, bool unweighted);
     /// The view's irradiance and sky visibility registered for the pass that shades with them, over the old gather's
     /// registration, whose rough specular stays (the reflection is not this module's yet).
     void bind(const void *key) const;
     /// THE CARDS' BOUNCE, once a frame for the scene and for both eyes: the visits' rays, then their fold into the Indirect
     /// layer and its moments. False: nothing was dispatched and no visit is made (no view of the scene has recorded yet - its
-    /// far plane ends the rays - or an input or a pipeline is missing).
+    /// far plane ends the rays - or an input or a pipeline is missing); its fold still building is told to the scene.
     bool recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job);
     void forget(const void *key);
     void forgetScene(const detail::OgreScene *scene);
@@ -83,6 +90,8 @@ private:
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)
         unsigned still = 0u;               ///< frames since an input moved (inputMoved)
+        unsigned meanFrames = 0u;          ///< the frames in the mean since the last cut, to the cap
+        float meanVar = 1.0f;              ///< the mean's variance over one frame's
         float reach[4] = {};               ///< its rays' ends (PhotonView::reach)
         Rays last;
     };
@@ -101,7 +110,6 @@ private:
     };
     void land(Cards &c, unsigned ring);
     void drop(Cards &c);
-    bool makePipeline(std::string &err);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
@@ -113,12 +121,12 @@ private:
     GatherHost &mHost;
     std::map<const void *, View> mViews;
     std::map<NodeId, Cards> mCards;   ///< by the scene (OgreScene::historyId)
-    bool mFailed = false;
+    bool mFailed = false, mShared = false;
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
     VkShaderModule mModule[2] = {};
-    VkPipeline mTrace = VK_NULL_HANDLE, mCardTrace = VK_NULL_HANDLE;
+    VkPipeline mPipeline[2] = {};   ///< by Job
 };
 
 }   // namespace engine

@@ -7109,6 +7109,7 @@ public:
     /// PHOTON (photon/PhotonComponent.h): the GI's products, read through its interface.
     const PhotonComponent &photon() const { return mPhoton; }
     const PhotonModule &photonModule() const { return mPhotonModule; }
+    PhotonModule &photonModule() { return mPhotonModule; }
     /// photon_update's recorder (the pass provider's): the component records its frame's GI work.
     void recordPhotonUpdatePass() { mPhoton.recordUpdatePass(); }
     // ---- THE SCENE AS PHOTON READS IT (ENGINE-UPGRADE-2B stage 1) -----------------------

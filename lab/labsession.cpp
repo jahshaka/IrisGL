@@ -746,6 +746,7 @@ std::string Session::statusJson()
     o << "{\"lab\":{\"frame\":" << mFrames << ",\"ms\":" << msSinceStart() << ",\"file\":" << jstr(mJlab.file)
       << ",\"tier\":\"" << tierName(mTier) << "\",\"view\":\"" << atomViewNames()[size_t(mAtomView)]
       << "\",\"viewPaints\":" << (mAtomView == 0 || mScene->published().atomViewPaintable ? "true" : "false")
+      << ",\"incomplete\":" << mScene->published().completeness.terms
       << ",\"gi\":" << (mGi ? "true" : "false") << ",\"occlusion\":" << (mOcclusion ? "true" : "false")
       << ",\"draw\":" << (mDraw ? "true" : "false") << ",\"sceneTriangles\":" << mSceneTriangles
       << ",\"scriptListings\":" << scriptListings()   // the scripts folder's reads (labscripts.h: one a press, none a frame)

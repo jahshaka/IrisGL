@@ -13,9 +13,14 @@ public:
     /// Takes the arm's value: where the scene's light is built or refreshed, never in a per-frame path.
     void latch(const OgreEngine *engine);
     bool on() const { return mOn; }
+    /// A frame of the module's light or of its cards' bounce was put off by a compute job still building: the frame drew
+    /// without it, and the scene's published state says so (OgreScene::noteFrameCompleteness, "a compute dispatch deferred").
+    void noteDeferred() { ++mDeferrals; }
+    unsigned long long deferrals() const { return mDeferrals; }
 
 private:
     bool mOn = false;
+    unsigned long long mDeferrals = 0ull;
 };
 
 }   // namespace detail

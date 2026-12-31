@@ -1018,7 +1018,7 @@ private:
     /// (COLD-BOOT-1 stage 4) kAheadGather: the screen-probe gather's twelve pipelines (its trace and its integrate the two
     /// heavy ones, 13.4 s cold in the render thread's frame before - spikes/cold-boot-1/S1b) on a worker like the rest.
     enum AheadId { kAheadReflect, kAheadCardGather, kAheadCardMovers, kAheadVoxelSides, kAheadGlassEscape, kAheadGather,
-                   kAheadCount };
+                   kAheadPhotonTrace, kAheadPhotonCards, kAheadCount };
     struct Ahead {
         std::thread th;
         bool started = false, joined = false, ok = false;
@@ -1038,9 +1038,11 @@ private:
     /// THE PIPELINES EACH AHEAD BUILD CREATES (SHADER-SYSTEM-1 stage 7.4a: the "Ray tracing" set's totals; AheadId's
     /// order): the reflection's six (reflect, its compact twin, the filter, the temporal, the resolve, the compose), the
     /// cards' gather and movers one each, the voxel sides one, the glass escape and its add, the screen-probe gather's
-    /// ten (place select, place, trace, filter, integrate and the resume's five: ScreenProbeGather::buildPipelines).
+    /// ten (place select, place, trace, filter, integrate and the resume's five: ScreenProbeGather::buildPipelines), the
+    /// new module's screen trace and its cards' rays one each (PhotonGather::Job; its other jobs are Ogre's, built by the
+    /// background compiler).
     /// ITS PROOF is joinAhead's: a build that succeeded created exactly its entry, else "FAIL:" and a misfit.
-    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u };
+    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u, 1u, 1u };
     /// The set's counts: the pipelines of the builds launched, those created on a worker (createComputePipeline, any
     /// thread: atomic) plus, at a failed build's join, the rest it never created (a failure is a landing), and the
     /// table's misfits.
@@ -1080,6 +1082,9 @@ private:
     bool aheadHeld(AheadId id) const;
     /// The gather's build, on its worker (kAheadGather): the gather object is made on the render thread at the launch.
     bool makeGatherPipelinesNow(std::string &err);
+    /// The new module's two ray jobs, each on its worker; the module and what the two share are made at the launch.
+    bool makePhotonTraceNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Trace, err); }
+    bool makePhotonCardsNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Cards, err); }
 public:
     /// THE REFLECTION's NEED (ORPHAN-REDS-1): a drawn view's chain carries the ray reflection, so its recordReflect
     /// runs this frame - its build starts now, if it is not started (the render thread; no wait), before the passes.
@@ -3163,11 +3168,19 @@ bool RayQueryTier::launchAhead(AheadId id) {
     static bool (RayQueryTier::*const kMake[kAheadCount])(std::string &) = {
         &RayQueryTier::makeReflectPipelineNow, &RayQueryTier::makeCardGatherPipelineNow,
         &RayQueryTier::makeCardMoverPipelineNow, &RayQueryTier::makeVoxelSidePipelineNow,
-        &RayQueryTier::makeGlassEscapePipelinesNow, &RayQueryTier::makeGatherPipelinesNow };
+        &RayQueryTier::makeGlassEscapePipelinesNow, &RayQueryTier::makeGatherPipelinesNow,
+        &RayQueryTier::makePhotonTraceNow, &RayQueryTier::makePhotonCardsNow };
     bool (RayQueryTier::*make)(std::string &) = kMake[id];
     // THE GATHER's OBJECT IS MADE HERE, on the render thread (its readers there test the pointer); the worker builds
     // only its pipelines.
     if (id == kAheadGather && !mGather) mGather = new ScreenProbeGather(*this);
+    if (id == kAheadPhotonTrace || id == kAheadPhotonCards) {
+        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
+        if (!mPhotonGather->makeShared(err)) {
+            mPhotonGather->notePipelineFailed(err);
+            return false;
+        }
+    }
     a.started = true;
     a.launchFrame = frameNow();
     mPipelinesRequested += kAheadPipelines[id];   // the "Ray tracing" set takes the build's pipelines in (7.4a)
@@ -11184,6 +11197,11 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     in.projB = float(projAB.y);
     in.farClip = float(cam->getFarClipDistance());
 
+    // (the new module's two builds start beside the old gather's, not behind it)
+    if (scene->photonModule().on()) {
+        launchAhead(kAheadPhotonTrace);
+        launchAhead(kAheadPhotonCards);
+    }
     // ITS PIPELINES ARE AN AHEAD BUILD (kAheadGather, COLD-BOOT-1 stage 4): in flight in a scene that compiles in the
     // background, not this frame; joined everywhere else. A launch that was refused builds them now, in record().
     if (!aheadReady(kAheadGather, view ? view->ogreScene() : nullptr)) {
@@ -11193,8 +11211,14 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     // THE NEW MODULE's DIFFUSE LIGHT (photon.module), bound over the old gather's in finish(); the old gather still
     // makes the rough specular.
     if (scene->photonModule().on()) {
-        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
-        mPhotonGather->record(key, in, arm(ArmId::GatherInterpUnweighted, false));
+        OgreScene *owner = view ? view->ogreScene() : nullptr;
+        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);   // (a launch that was refused made none)
+        if (aheadReady(kAheadPhotonTrace, owner)) {
+            if (mAhead[kAheadPhotonTrace].started && !mAhead[kAheadPhotonTrace].ok)
+                mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonTrace].err);
+            if (!mPhotonGather->record(key, in, arm(ArmId::GatherInterpUnweighted, false)) && owner)
+                owner->photonModule().noteDeferred();
+        }
     } else if (mPhotonGather)
         mPhotonGather->forget(key);
     if (!mGather) mGather = new ScreenProbeGather(*this);
@@ -13639,7 +13663,9 @@ void OgreScene::voxelSideCounts(GiStatus::VoxelSideCounts &out) const {
 
 bool RayQueryTier::bounceCards(OgreScene *scene, const CardBounceTrace &job) {
     SceneAs *sa = isOpen() && scene->rayTracingResolved() && mPhotonGather ? asOf(scene) : nullptr;
-    if (!sa || !sa->tlas || !sa->live || !sa->instanceCount) return false;
+    if (!sa || !sa->tlas || !sa->live || !sa->instanceCount || !aheadReady(kAheadPhotonCards, scene)) return false;
+    if (mAhead[kAheadPhotonCards].started && !mAhead[kAheadPhotonCards].ok)
+        mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonCards].err);
     HitSetSources hs;
     hitStandIns(hs.hit);
     hitSetOf(scene, *sa, hs);

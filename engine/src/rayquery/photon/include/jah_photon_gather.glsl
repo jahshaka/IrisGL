@@ -26,7 +26,7 @@ struct PhotonView
 	vec4 viewAxisZ;
 	vec4 proj;		// A, B of the depth's projection, the rasteriser's snap in pixels, the drawn surface's footprints
 	vec4 size;		// one eye's width and height, the eyes, the probe stride (pixels)
-	vec4 grid;		// one eye's probes in x and y, the frame's sample index, 0
+	vec4 grid;		// one eye's probes in x and y, the frame's sample index, the frames the mean stands for (PhotonGather::View::meanVar)
 	vec4 reach;		// the near query's end, the far query's start and its end (0: none), 0
 	PhotonEye last[2];	// last frame's eyes
 	vec4 history;	// the mean's cap in frames, last frame's mean stands, the interpolation unweighted (an arm), the filter on

@@ -111,7 +111,8 @@ struct JobRun {
 
 }   // namespace
 
-bool PhotonGather::makePipeline(std::string &err) {
+bool PhotonGather::makeShared(std::string &err) {
+    if (mShared) return true;
     VkDevice dev = mHost.gatherDevice();
     VkDescriptorSetLayoutBinding b[kBindings] = {};
     hitSetLayout(kHitSlots, b);
@@ -141,27 +142,35 @@ bool PhotonGather::makePipeline(std::string &err) {
         err = "photon gather: vkCreatePipelineLayout failed";
         return false;
     }
-    const struct { const uint32_t *code; size_t bytes; VkPipeline *into; const char *name; } jobs[2] = {
-        { krq_photonTraceSpv, sizeof(krq_photonTraceSpv), &mTrace, "photon trace" },
-        { krq_photonCardsSpv, sizeof(krq_photonCardsSpv), &mCardTrace, "photon cards" } };
-    for (unsigned k = 0; k < 2u; ++k) {
-        VkShaderModuleCreateInfo smi{};
-        smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        smi.codeSize = jobs[k].bytes;
-        smi.pCode = jobs[k].code;
-        VkComputePipelineCreateInfo cpi{};
-        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        cpi.stage.pName = "main";
-        cpi.layout = mPipeLayout;
-        if (vkCreateShaderModule(dev, &smi, nullptr, &mModule[k]) != VK_SUCCESS ||
-            (cpi.stage.module = mModule[k], mHost.gatherCreatePipeline(cpi, jobs[k].into, jobs[k].name) != VK_SUCCESS)) {
-            err = std::string(jobs[k].name) + ": the pipeline could not be made";
-            return false;
-        }
+    return mShared = true;
+}
+
+bool PhotonGather::makePipeline(Job job, std::string &err) {
+    VkDevice dev = mHost.gatherDevice();
+    const unsigned k = unsigned(job);
+    const char *name = job == Job::Trace ? "photon trace" : "photon cards";
+    VkShaderModuleCreateInfo smi{};
+    smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    smi.codeSize = job == Job::Trace ? sizeof(krq_photonTraceSpv) : sizeof(krq_photonCardsSpv);
+    smi.pCode = job == Job::Trace ? krq_photonTraceSpv : krq_photonCardsSpv;
+    VkComputePipelineCreateInfo cpi{};
+    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    cpi.stage.pName = "main";
+    cpi.layout = mPipeLayout;
+    if (vkCreateShaderModule(dev, &smi, nullptr, &mModule[k]) != VK_SUCCESS ||
+        (cpi.stage.module = mModule[k], mHost.gatherCreatePipeline(cpi, &mPipeline[k], name) != VK_SUCCESS)) {
+        err = std::string(name) + ": the pipeline could not be made";
+        return false;
     }
     return true;
+}
+
+void PhotonGather::notePipelineFailed(const std::string &why) {
+    if (mFailed) return;
+    mFailed = true;
+    Ogre::LogManager::getSingleton().logMessage("Jahshaka: the new gather is off: " + why);
 }
 
 bool PhotonGather::fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err) {
@@ -289,9 +298,10 @@ void PhotonGather::close() {
     for (auto &kv : mCards) drop(kv.second);
     mCards.clear();
     VkDevice dev = mHost.gatherDevice();
-    if (mTrace) vkDestroyPipeline(dev, mTrace, nullptr);
-    if (mCardTrace) vkDestroyPipeline(dev, mCardTrace, nullptr);
-    mTrace = mCardTrace = VK_NULL_HANDLE;
+    for (VkPipeline &p : mPipeline) {
+        if (p) vkDestroyPipeline(dev, p, nullptr);
+        p = VK_NULL_HANDLE;
+    }
     for (VkShaderModule &m : mModule) {
         if (m) vkDestroyShaderModule(dev, m, nullptr);
         m = VK_NULL_HANDLE;
@@ -302,6 +312,7 @@ void PhotonGather::close() {
     mPipeLayout = VK_NULL_HANDLE;
     mPool = VK_NULL_HANDLE;
     mLayout = VK_NULL_HANDLE;
+    mShared = false;
 }
 
 PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const {
@@ -347,25 +358,25 @@ bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned lo
     return moved;
 }
 
-void PhotonGather::record(const void *key, const GatherInputs &in, bool unweighted) {
+bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweighted) {
     std::string err;
-    if (mFailed) return;
+    if (mFailed) return true;
     const auto fail = [&](const std::string &why) {
-        mFailed = true;
-        Ogre::LogManager::getSingleton().logMessage("Jahshaka: the new gather is off: " + why);
+        notePipelineFailed(why);
+        return true;
     };
-    if (!mTrace && !makePipeline(err)) return fail(err);
+    if (!mPipeline[0] && !(makeShared(err) && makePipeline(Job::Trace, err))) return fail(err);
     Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
     Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
     Ogre::HlmsComputeJob *place = hc->findComputeJobNoThrow("Jahshaka/PhotonPlace");
     Ogre::HlmsComputeJob *filter = hc->findComputeJobNoThrow("Jahshaka/PhotonFilter");
     Ogre::HlmsComputeJob *integrate = hc->findComputeJobNoThrow("Jahshaka/PhotonIntegrate");
     if (!place || !filter || !integrate) return fail("a Jahshaka/Photon* job is missing");
-    if (!hitSetInputsMade(mHost, "photon gather", in.hits)) return;
+    if (!hitSetInputsMade(mHost, "photon gather", in.hits)) return true;
     const detail::GpuScene &gs = in.scene->gpuScene();
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
-    if (!in.normals || !in.depth || !instances) return;
-    if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return;
+    if (!in.normals || !in.depth || !instances) return true;
+    if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return true;
     View &v = mViews[key];
     const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
     if (!ensure(v, in, std::max(stride, 1u), err)) { drop(v); return fail(err); }
@@ -397,7 +408,7 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         runPlace(ask);
         runFilter(ask);
         runIntegrate(ask);
-        if (!ready) return;
+        if (!ready) return false;
     }
 
     // THE VIEW's STATE MOVES AT THE END ALONE (below the integrate): a return before it leaves the last frame's
@@ -439,6 +450,11 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     const auto &was = v.eyes[0], &now = p.eye[0];
     const bool follows = v.frame && !isCameraCut(was[0], was[2], was[3], was[4], now[0], now[2], now[3], now[4]);
     std::memcpy(p.last, v.eyes, sizeof(p.last));
+    // THE MEAN's VARIANCE over one frame's, as if no pixel had lost its history since the last cut: 1 at its first frame, 1 / n
+    // up to the cap, then down to the cap's own 1 / ( 2N - 1 ). Published as the count h that jahProbeRelSe reads it from.
+    const unsigned meanFrames = follows ? std::min(v.meanFrames + 1u, kCapFrames) : 1u;
+    const float blend = 1.0f / float(meanFrames), meanVar = (1.0f - blend) * (1.0f - blend) * v.meanVar + blend * blend;
+    p.grid[3] = 0.5f * (1.0f / meanVar + 1.0f);
     p.history[0] = float(kCapFrames);
     p.history[1] = follows ? 1.0f : 0.0f;
     p.history[2] = unweighted ? 1.0f : 0.0f;
@@ -458,12 +474,12 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
 
     // THE RAYS' BINDINGS
     const VkImageView atlas = mHost.gatherView(v.atlas, detail::RayViewKind::Storage);
-    if (!mHost.gatherInputsMade("photon gather", { atlas })) return;
+    if (!mHost.gatherInputsMade("photon gather", { atlas })) return true;
     VkWriteDescriptorSet w[kBindings] = {};
     HitSetWrite hitWrite;
     if (!hitWrite.write(mHost, v.sets[ring], kHitSlots, in.hits, geomSlots ? v.rowOfSlot[ring].buffer : VK_NULL_HANDLE, w,
                         err))
-        return;
+        return true;
     VkDescriptorBufferInfo bufs[4] = { { v.params[ring].buffer, 0u, VK_WHOLE_SIZE },
                                        { VK_NULL_HANDLE, 0u, v.probes->getTotalSizeBytes() },
                                        { v.counts[ring].buffer, 0u, VK_WHOLE_SIZE },
@@ -508,14 +524,14 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         rs->executeResourceTransition(trans);
     }
     VkCommandBuffer cmd = mHost.gatherFrameCmd();
-    if (!cmd) return;
+    if (!cmd) return true;
     mHost.gatherClearDummies(cmd);
     std::memcpy(&v.last, v.counts[ring].mapped, sizeof(Rays));   // (the frame kRing ago: the card has finished it)
     std::memset(v.counts[ring].mapped, 0, sizeof(Rays));
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.trace", rs, key);
         work.setUnits(probes);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mTrace);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[0]);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 1, &v.sets[ring], 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, v.gridW, v.gridH, v.layers);
@@ -551,9 +567,12 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     std::memcpy(v.reach, p.reach, sizeof(v.reach));
     v.restartKey = restartKey;
     v.inputClose = close;
+    v.meanFrames = meanFrames;
+    v.meanVar = meanVar;
     v.still = moved ? 0u : v.still + 1u;
     std::memcpy(v.eyes, p.eye, sizeof(v.eyes));
     ++v.frame;
+    return true;
 }
 
 // One dispatch's counts, read after the card has finished it.
@@ -594,8 +613,12 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
         if (kv.second.sceneId == scene->historyId() && kv.second.frame &&
             (!reach || std::max(kv.second.reach[0], kv.second.reach[2]) > std::max(reach[0], reach[2])))
             reach = kv.second.reach;
-    if (mFailed || !mCardTrace || !reach || !job.count || !hits.cardsBound()) return false;
+    if (mFailed || !reach || !job.count || !hits.cardsBound()) return false;
     std::string err;
+    if (!mPipeline[1] && !(makeShared(err) && makePipeline(Job::Cards, err))) {
+        notePipelineFailed(err);
+        return false;
+    }
     Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
     Ogre::VaoManager *vao = rs->getVaoManager();
     Ogre::HlmsCompute *hc = Ogre::Root::getSingleton().getHlmsManager()->getComputeHlms();
@@ -633,10 +656,13 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
               slotOf(c.errors, Access::ReadWrite) },
             { job.indirect, job.moments }, job.side, job.side, job.count);
     };
-    if (hc->getDeferredDispatch() || Ogre::HlmsCompute::_getInAsyncWorkspace()) {
+    if (scene->computeOnService()) {   // (the cards' work runs outside the fork's deferring region: asked by the scene)
         bool ready = true;
         runFold(JobRun{ hc, rs, scene, job.count, &ready, Access::ReadWrite });
-        if (!ready) return false;
+        if (!ready) {
+            scene->photonModule().noteDeferred();
+            return false;
+        }
     }
     unsigned geomSlots = 0u;
     if (hits.geomRows && hits.geomRowOfSlot && !hits.geomRowOfSlot->empty()) {
@@ -703,7 +729,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Light, 0, "photon.cards.trace", rs, scene);
         work.setUnits(job.count);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mCardTrace);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[1]);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 1, &c.sets[ring], 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, (job.side + 7u) / 8u, (job.side + 7u) / 8u, job.count);

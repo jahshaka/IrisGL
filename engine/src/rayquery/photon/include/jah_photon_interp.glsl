@@ -31,6 +31,11 @@ float photonNormalWeight( float cosNormals )
 {
 	return min( max( ( cosNormals - kPhotonNormalTolerance ) / ( 1.0 - kPhotonNormalTolerance ), 0.0 ), 1.0 );
 }
+/// 1 where the grid has the cell, 0 past the picture's border: no probe stands there, so the line below answers for it.
+float photonCellInside( int x, int y, int gridW, int gridH )
+{
+	return x >= 0 && y >= 0 && x < gridW && y < gridH ? 1.0 : 0.0;
+}
 /// The straight line through the probes one and two cells inward, read one cell further out: 2 near - far.
 const float kPhotonEdgeNear = 2.0;
 const float kPhotonEdgeFar = -1.0;
