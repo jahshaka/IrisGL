@@ -2316,6 +2316,29 @@ void SurfaceCache::noteCharge(unsigned long long calls) {
     mChargeCardMax = std::max(mChargeCardMax, calls);
 }
 
+void SurfaceCache::readCallCounts() {
+    const unsigned long long last = mFrame - 1ull;   // (mCharge is still that frame's)
+    FrameCalls &slot = mFrameCalls[last % kCallFrames];
+    if (slot.frame) {   // (kCallFrames ago: every job's count has landed)
+        ++mCallCounts.frames;
+        mCallCounts.over += slot.calls > slot.charge ? 1u : 0u;
+        mCallCounts.calls = slot.calls;
+        mCallCounts.charge = slot.charge;
+        mCallCounts.callsMost = std::max(mCallCounts.callsMost, slot.calls);
+    }
+    slot = FrameCalls{ mDirectOnly && last ? last : 0ull, mCharge, 0ull };
+    if (!mMoverHooks.callCounts) return;
+    mCallsLanded.clear();
+    mMoverHooks.callCounts(mCallsLanded);
+    for (const CardCallCount &c : mCallsLanded) {
+        FrameCalls &f = mFrameCalls[c.frame % kCallFrames];
+        if (f.frame == c.frame) f.calls += c.calls;
+        mCallCounts.lampCalls += c.lampCalls;
+        mCallCounts.openCalls += c.openCalls;
+        mCallCounts.openTexels += c.openTexels;
+    }
+}
+
 bool SurfaceCache::chargeDirect(unsigned idx, unsigned sunRays, bool force) {
     CardRec &c = mCards[idx];
     const bool charged = c.chargedAt == mFrame;
@@ -2839,6 +2862,7 @@ void SurfaceCache::relightCards() {
             job.sunVis = mSunVis;
             job.open = mOpen;
             job.lamps = true;
+            job.frame = mFrame;
             job.areaStrata = mAreaStrata;
             traced = mMoverHooks.trace(job);
             if (traced) {
@@ -3087,6 +3111,7 @@ void SurfaceCache::bounceCards() {
     }
     job.visits = mVisitCpu.data();
     job.count = unsigned(f.served.size());
+    job.frame = mFrame;
     job.maxCount = kMaxVisits;
     job.maxSamples = kMaxSamples;
     job.open = mOpen;
@@ -4261,6 +4286,7 @@ void SurfaceCache::traceSun() {
             CardMoverTrace job;
             job.records = mStillCpu.data();
             job.count = unsigned(still.size());
+            job.frame = mFrame;
             job.depth = mAtlas[unsigned(CardLayer::Depth)];
             job.normal = mAtlas[unsigned(CardLayer::Normal)];
             job.specular = mAtlas[unsigned(CardLayer::Specular)];
@@ -4418,6 +4444,7 @@ void SurfaceCache::traceSun() {
             // Its still term is stale (a demoted mover): the movers' term stands
             // until the still trace lands, never a frame of neither.
             if (c.stillPending) continue;
+            if (mDirectOnly && c.moverTraced && !chargeDirect(i, 0u)) continue;   // (its relight without the term: no room)
             c.moverPending = false;
             if (c.moverTraced) {
                 c.moverTraced = false;
@@ -4490,6 +4517,7 @@ void SurfaceCache::traceSun() {
     CardMoverTrace job;
     job.records = mMoverCpu.data();
     job.count = unsigned(now.size());
+    job.frame = mFrame;
     job.depth = mAtlas[unsigned(CardLayer::Depth)];
     job.normal = mAtlas[unsigned(CardLayer::Normal)];
     job.specular = mAtlas[unsigned(CardLayer::Specular)];
@@ -4722,6 +4750,7 @@ void SurfaceCache::update(const CardSceneView &view) {
     mEyeCount = std::min(std::max(view.eyeCount, 1u), 2u);
     for (unsigned e = 0; e < mEyeCount; ++e) mEyes[e] = view.eyes[e];
     mTraceBudget = view.traceCalls;
+    readCallCounts();
     mCharge = 0ull;
     mBounceAtCap = leastBounceVisits() >= cards::kCapVisits ? mBounceAtCap + 1u : 0u;   // (as the last frame left them)
     mPlanned.clear();
@@ -5035,6 +5064,7 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.traceCharge = mCharge;
     out.traceChargeMax = mChargeMax;
     out.traceCardMax = mChargeCardMax;
+    out.traceCalls = mCallCounts;
     out.gatherWaits = mGatherWaits;
     out.indirectByCards = mIndirectByCards;
     out.indirectAnswered = mIndirectAnswered;

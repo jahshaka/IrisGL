@@ -40,6 +40,8 @@ public:
     };
     /// The cards' rays of the scene, added up over every dispatch the card has finished, and those dispatches.
     void cardCounts(const detail::OgreScene *scene, CardCacheStatus::BounceCounts &out) const;
+    /// ...and each dispatch's trace calls by the cache's frame, those landed since the last call (called once a frame).
+    void cardCalls(const detail::OgreScene *scene, std::vector<CardCallCount> &out);
     /// The scene's views: their rays added up, the fewest frames at the mean's cap since an input moved (0: inside the
     /// cap), the largest published relative error (the mean over the probes of jahProbeRelSe; -1: none yet), the most
     /// surface pixels a view found no history for on their plane (added up over its frames).
@@ -91,8 +93,12 @@ private:
         Ogre::UavBufferPacked *view = nullptr, *visits = nullptr, *samples = nullptr, *errors = nullptr;
         Ogre::AsyncTicketPtr errorTickets[kRing];
         bool pending[kRing] = {};
+        unsigned long long countOf[kRing] = {};   ///< the cache's frame a count is of
+        unsigned age[kRing] = {};                 ///< the frames it has waited
+        std::vector<CardCallCount> landed;
         CardCacheStatus::BounceCounts sum;
     };
+    void land(Cards &c, unsigned ring);
     void drop(Cards &c);
     bool makePipeline(std::string &err);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);

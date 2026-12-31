@@ -458,6 +458,7 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, traceCharge),
         JAH_FIELD(CardCacheStatus, traceChargeMax),
         JAH_FIELD(CardCacheStatus, traceCardMax),
+        JAH_FIELD(CardCacheStatus, traceCalls),
         JAH_FIELD(CardCacheStatus, gatherWaits),
         JAH_FIELD(CardCacheStatus, indirectByCards),
         JAH_FIELD(CardCacheStatus, indirectByBound),
@@ -532,6 +533,20 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
     return t;
 }
 
+const Table<CardCacheStatus::CallCounts> &Record<CardCacheStatus::CallCounts>::table()
+{
+    static const Table<CardCacheStatus::CallCounts> t({
+        JAH_FIELD(CardCacheStatus::CallCounts, frames),
+        JAH_FIELD(CardCacheStatus::CallCounts, over),
+        JAH_FIELD(CardCacheStatus::CallCounts, calls),
+        JAH_FIELD(CardCacheStatus::CallCounts, charge),
+        JAH_FIELD(CardCacheStatus::CallCounts, callsMost),
+        JAH_FIELD(CardCacheStatus::CallCounts, lampCalls),
+        JAH_FIELD(CardCacheStatus::CallCounts, openCalls),
+        JAH_FIELD(CardCacheStatus::CallCounts, openTexels),
+    });
+    return t;
+}
 const Table<CardCacheStatus::BounceCounts> &Record<CardCacheStatus::BounceCounts>::table()
 {
     static const Table<CardCacheStatus::BounceCounts> t({

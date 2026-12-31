@@ -206,7 +206,7 @@ bool jahRqRayDefined( vec3 origin, float tMin, vec3 dir, float tMax )
 	return finite3( origin ) && finite3( dir ) && finite1( tMin ) && finite1( tMax ) && tMin >= 0.0 && tMin <= tMax;
 }
 /// THE TRACE CALLS (RELIGHT-A: the cards' relight budget is charged in what a gather COSTS, and its unit is the ray
-/// query): where the job defines JAH_RQ_COUNT_TRACES before its first include (rq_card_gather.comp alone), every query
+/// query): where the job defines JAH_RQ_COUNT_TRACES before its first include (the cards' jobs, photon's), every query
 /// JAH_RQ_INIT starts - a refused one too: the hardware still initialises it - adds one to the invocation's own
 /// jahRqTraces, the job's to publish. Elsewhere the count is no code at all.
 #ifdef JAH_RQ_COUNT_TRACES

@@ -271,6 +271,13 @@ struct CardCacheStatus {
     /// THE NEW PHOTON's SCHEDULE: the budget in trace calls a frame, the last frame's charge, the largest of any frame's, and the
     /// largest one card's (a frame may exceed the budget by one card alone).
     unsigned long long traceBudget = 0ull, traceCharge = 0ull, traceChargeMax = 0ull, traceCardMax = 0ull;
+    /// ...and WHAT THE GPU COUNTED of it, a few frames late: the frames whose every job's count was read, those of them that
+    /// started more trace calls than their charge; the newest one's calls and charge, the most calls of any; added up, the
+    /// lamps' calls, the open fraction's and the texels it was judged at.
+    struct CallCounts {
+        unsigned long long frames = 0ull, over = 0ull, calls = 0ull, charge = 0ull, callsMost = 0ull,
+                           lampCalls = 0ull, openCalls = 0ull, openTexels = 0ull;
+    } traceCalls;
     unsigned long long gatherWaits = 0ull;
     /// THE CARD-TO-CARD RE-LISTING (10-2c): the indirect listings a moved card read by the listed one made, and those an
     /// overflowed read list's geometric bound took part in (both inside indirectReported).

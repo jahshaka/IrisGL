@@ -556,6 +556,37 @@ void PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     ++v.frame;
 }
 
+// One dispatch's counts, read after the card has finished it.
+void PhotonGather::land(Cards &c, unsigned ring) {
+    Rays r;
+    std::memcpy(&r, c.counts[ring].mapped, sizeof(r));
+    c.sum.traced += r.traced;
+    c.sum.hits += r.hits;
+    c.sum.noCard += r.noCard;
+    c.sum.sky += r.sky;
+    c.sum.back += r.back;
+    c.sum.farRays += r.far;
+    c.sum.calls += r.calls;
+    c.sum.texels += r.texels;
+    c.sum.covered += r.covered;
+    ++c.sum.dispatches;
+    const uint32_t *e = static_cast<const uint32_t *>(c.errorTickets[ring]->map());
+    c.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
+    c.errorTickets[ring]->unmap();
+    c.landed.push_back(CardCallCount{ c.countOf[ring], r.calls });
+    c.pending[ring] = false;
+}
+
+void PhotonGather::cardCalls(const detail::OgreScene *scene, std::vector<CardCallCount> &out) {
+    const auto at = mCards.find(scene->historyId());
+    if (at == mCards.end()) return;
+    Cards &c = at->second;
+    for (unsigned i = 0; i < kRing; ++i)
+        if (c.pending[i] && ++c.age[i] > kRing) land(c, i);
+    out.insert(out.end(), c.landed.begin(), c.landed.end());
+    c.landed.clear();
+}
+
 bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job) {
     // THE RAYS' ENDS ARE A VIEW's (its far plane): the scene's farthest-reaching view's, as it last recorded
     const float *reach = nullptr;
@@ -667,23 +698,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     VkCommandBuffer cmd = mHost.gatherFrameCmd();
     if (!cmd) return false;
     mHost.gatherClearDummies(cmd);
-    if (c.pending[ring]) {   // (the frame kRing ago: the card has finished it)
-        Rays r;
-        std::memcpy(&r, c.counts[ring].mapped, sizeof(r));
-        c.sum.traced += r.traced;
-        c.sum.hits += r.hits;
-        c.sum.noCard += r.noCard;
-        c.sum.sky += r.sky;
-        c.sum.back += r.back;
-        c.sum.farRays += r.far;
-        c.sum.calls += r.calls;
-        c.sum.texels += r.texels;
-        c.sum.covered += r.covered;
-        ++c.sum.dispatches;
-        const uint32_t *e = static_cast<const uint32_t *>(c.errorTickets[ring]->map());
-        c.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
-        c.errorTickets[ring]->unmap();
-    }
+    if (c.pending[ring]) land(c, ring);   // (the frame kRing ago: the card has finished it)
     std::memset(c.counts[ring].mapped, 0, sizeof(Rays));
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Light, 0, "photon.cards.trace", rs, scene);
@@ -700,6 +715,8 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
                          nullptr);
     c.pending[ring] = true;
+    c.countOf[ring] = job.frame;
+    c.age[ring] = 0u;
     ++c.frame;
     detail::photonFillBuffer(c.errors, 0u);
     runFold(JobRun{ hc, rs, scene, job.count, nullptr, Access::ReadWrite });

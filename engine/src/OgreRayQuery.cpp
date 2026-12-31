@@ -2181,8 +2181,13 @@ private:
         RawBuffer       params[kReflectRing];
         RawBuffer       records[kReflectRing];
         RawBuffer       rowOfSlot[kReflectRing];   ///< the geometry rows' per-slot copy (the open fraction's buried test)
+        RawBuffer       counts[kReflectRing];      ///< the dispatch's trace calls (rq_card_movers.comp's CallCount)
+        unsigned long long countOf[kReflectRing] = {};   ///< the cache's frame a count is of (0: none waits to be read)
+        unsigned age[kReflectRing] = {};                 ///< the frames it has waited
+        std::vector<CardCallCount> landed;               ///< the counts read, not yet taken
         unsigned frame = 0;
     };
+    static void landCardCalls(CardMoverView &cv, unsigned ring, bool lamps);
     bool makeCardMoverPipeline(std::string &err) {   // (the ahead build's answer, else the build now: aheadOr)
         return aheadOr(kAheadCardMovers, err, [this](std::string &e) { return makeCardMoverPipelineNow(e); });
     }
@@ -2211,6 +2216,7 @@ public:
     void cardGatherReadings(OgreScene *scene, std::vector<CardGatherReading> &out);
     void forgetCardGather(OgreScene *scene);
     bool bounceCards(OgreScene *scene, const CardBounceTrace &job);
+    void cardCallCounts(OgreScene *scene, std::vector<CardCallCount> &out);
     void cardBounceCounts(const OgreScene *scene, CardCacheStatus::BounceCounts &out) const {
         if (mPhotonGather) mPhotonGather->cardCounts(scene, out);
     }
@@ -12365,6 +12371,7 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
 // layer, in the STILL mode against the shadow-casting still objects' near copies
 // (kRayMaskStillCaster) into the ShadowRough layer's x.
 namespace {
+constexpr unsigned kCardCallWords = 3u;   ///< a dispatch's trace calls, the open fraction's and its texels
 struct CardMoverParams {
     float toSun[4] = {};
     float knobs[4] = {};
@@ -12375,7 +12382,7 @@ struct CardMoverParams {
 /// (PHOTON-7 11-2 (5), SurfaceCache's open layer: written by the still mode, read by the other two) and 12 THE SPECULAR
 /// LAYER (the lamps' diffuse shape: the coupled lobe's light factor, MATERIAL-ENERGY-1 stage 4), 13 THE GPU SCENE's
 /// INSTANCE TABLE (the open fraction's inside test, rule W: a two-sided sheet bounds no solid - GATHER-TRUTH-1 8 (f))
-constexpr unsigned kCardMoverBindings = 14u;
+constexpr unsigned kCardMoverBindings = 15u;
 /// The job's three modes' views (movers, still, lamps), each a ring of sets per scene: the pool holds them all.
 constexpr unsigned kCardMoverModes = 3u;
 /// The records ring's capacity: the relight list's (kMaxRelights, 80 B a card).
@@ -12419,6 +12426,7 @@ bool RayQueryTier::makeCardMoverPipelineNow(std::string &err) {
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 11 the open fraction (11-2 (5))
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 12 cardSpecular (the lamps' diffuse shape)
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 13 the GPU scene's instance table (rule W's two-sided flag)
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,               // 14 the dispatch's count of its trace calls
     };
     for (unsigned i = 0; i < kCardMoverBindings; ++i) {
         b[i].binding = i;
@@ -12508,6 +12516,9 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     const VkDeviceSize recBytes = VkDeviceSize(kCardMoverMaxRecords) * kCardMoverRecordFloats * sizeof(float);
     if (!cv.records[ring].buffer &&
         !makeBuffer(recBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cv.records[ring], err))
+        return false;
+    if (!cv.counts[ring].buffer &&
+        !makeBuffer(kCardCallWords * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false, cv.counts[ring], err))
         return false;
     if (!cv.sets[ring]) {
         VkDescriptorSetAllocateInfo dai{};
@@ -12653,6 +12664,9 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     wds[12].pImageInfo = &specular;
     wds[13].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     wds[13].pBufferInfo = &instancesInfo;
+    VkDescriptorBufferInfo countInfo{ cv.counts[ring].buffer, 0u, VK_WHOLE_SIZE };
+    wds[14].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    wds[14].pBufferInfo = &countInfo;
     vkUpdateDescriptorSets(mVk, kCardMoverBindings, wds, 0, nullptr);
 
     // THE LAYOUTS through Ogre's own solver, before the command buffer is taken:
@@ -12704,10 +12718,41 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mCmPipeLayout, 0, 1,
                                 &cv.sets[ring], 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
+        landCardCalls(cv, ring, job.lamps);   // (kReflectRing dispatches ago: the card has finished it)
+        std::memset(cv.counts[ring].mapped, 0, kCardCallWords * sizeof(uint32_t));
         vkCmdDispatch(cmd, kCardPageSize / 8u, kCardPageSize / 8u, count);
+        VkMemoryBarrier toHost{};
+        toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        toHost.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr,
+                             0, nullptr);
+        cv.countOf[ring] = job.frame;
+        cv.age[ring] = 0u;
     }
     ++cv.frame;
     return true;
+}
+
+void RayQueryTier::landCardCalls(CardMoverView &cv, unsigned ring, bool lamps) {
+    if (!cv.countOf[ring]) return;
+    uint32_t n[kCardCallWords];
+    std::memcpy(n, cv.counts[ring].mapped, sizeof(n));
+    cv.landed.push_back(CardCallCount{ cv.countOf[ring], n[0], lamps ? n[0] : 0u, n[1], n[2] });
+    cv.countOf[ring] = 0ull;
+}
+
+void RayQueryTier::cardCallCounts(OgreScene *scene, std::vector<CardCallCount> &out) {
+    for (auto *views : { &mCardMovers, &mCardStill, &mCardLamps }) {
+        const auto it = views->find(scene);
+        if (it == views->end()) continue;
+        CardMoverView &cv = it->second;
+        for (unsigned i = 0; i < kReflectRing; ++i)
+            if (cv.countOf[i] && ++cv.age[i] > kReflectRing) landCardCalls(cv, i, views == &mCardLamps);
+        out.insert(out.end(), cv.landed.begin(), cv.landed.end());
+        cv.landed.clear();
+    }
+    if (mPhotonGather) mPhotonGather->cardCalls(scene, out);
 }
 
 void RayQueryTier::cardMoverTimes(OgreScene *scene, float &traceMs, float &stillMs) {
@@ -12724,6 +12769,7 @@ void RayQueryTier::forgetCardMovers(OgreScene *scene) {
             retire(it->second.rowOfSlot[i]);
             retire(it->second.params[i]);
             retire(it->second.records[i]);
+            retire(it->second.counts[i]);
         }
         views->erase(it);
     }
@@ -13599,6 +13645,9 @@ bool RayQueryTier::bounceCards(OgreScene *scene, const CardBounceTrace &job) {
 }
 bool OgreScene::bounceCards(const CardBounceTrace &job) {
     return mEngine && mEngine->mRayTier && mEngine->mRayTier->bounceCards(this, job);
+}
+void OgreScene::cardCallCounts(std::vector<CardCallCount> &out) {
+    if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardCallCounts(this, out);
 }
 void OgreScene::cardBounceCounts(CardCacheStatus::BounceCounts &out) const {
     if (mEngine && mEngine->mRayTier) mEngine->mRayTier->cardBounceCounts(this, out);

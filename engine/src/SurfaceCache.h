@@ -484,7 +484,11 @@ struct CardMoverTrace {
     bool lamps = false;
     /// ...the lamps mode's area light strata a side (n: n^2 rays a texel an area light).
     unsigned areaStrata = 8u;
+    unsigned long long frame = 0ull;   ///< the cache's frame: its count's (CardCallCount)
 };
+/// What one job of the cards' rays counted of the cache's frame `frame`, as read back: its trace calls, and of them the lamps',
+/// the open fraction's and the texels that was judged at.
+struct CardCallCount { unsigned long long frame = 0ull, calls = 0ull, lampCalls = 0ull, openCalls = 0ull, openTexels = 0ull; };
 /// THE CARDS' INDIRECT BY TLAS RAYS (PHOTON-7 stage 10, 10-2a; rq_card_gather.comp): the cards the relight re-gathers
 /// this frame (`count` records of the relight's 36 floats, the still trace's lift in float 3), the rays a texel and the
 /// reach (the outermost cascade's guaranteed radius: a miss there is the sky's), into `gather` (RGBA16F, the atlas's
@@ -497,6 +501,7 @@ constexpr unsigned kCardReadsBlock = 65u;
 struct CardBounceTrace {
     const float *visits = nullptr;
     unsigned count = 0u, maxCount = 0u, maxSamples = 0u, side = 0u;
+    unsigned long long frame = 0ull;   ///< the cache's frame: its count's (CardCallCount)
     Ogre::TextureGpu *open = nullptr, *indirect = nullptr, *moments = nullptr;
 };
 struct CardGatherTrace {
@@ -526,6 +531,8 @@ struct CardMoverHooks {
     /// THE NEW PHOTON's BOUNCE (true: the visits were made) and its counts.
     std::function<bool(const CardBounceTrace &)> bounce;
     std::function<void(CardCacheStatus::BounceCounts &)> bounceCounts;
+    /// ...and every job's count of the cards' trace calls that landed since the last call (called once a frame).
+    std::function<void(std::vector<CardCallCount> &)> callCounts;
     std::function<void(CardCacheStatus::GatherCounts &)> gatherCounts;
     /// ...and each gathered card's own readings since the last call (its sky rays, its trace calls)
     std::function<void(std::vector<CardGatherReading> &)> gatherReadings;
@@ -1052,6 +1059,13 @@ private:
     float eyeDistance(const CardRec &c) const;
     unsigned mostBounceWait() const;
     void noteCharge(unsigned long long calls);
+    /// THE CHARGE AGAINST THE GPU's COUNT: each of the last frames' charge and what its jobs counted, judged once all have landed.
+    void readCallCounts();
+    struct FrameCalls { unsigned long long frame = 0ull, charge = 0ull, calls = 0ull; };
+    static constexpr unsigned kCallFrames = 8u;
+    FrameCalls mFrameCalls[kCallFrames];
+    std::vector<CardCallCount> mCallsLanded;
+    CardCacheStatus::CallCounts mCallCounts;
     std::vector<unsigned> mPlanned;
     Ogre::Vector3 mEyes[2] = { Ogre::Vector3::ZERO, Ogre::Vector3::ZERO };
     unsigned mEyeCount = 1u, mTraceBudget = 0u;
