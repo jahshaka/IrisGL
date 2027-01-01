@@ -1240,7 +1240,7 @@ bool OgreScene::attachMesh(NodeId id, MeshId meshId, MaterialId matId) {
     JAH_TRY {
         Node &n = nit->second;
         // A TRUE MEANS NO ERROR (SCRIPT-IN-ENGINE-1 2e e1, the audit's C2): the old item's detach can leave the error
-        // of an Ogre exception its helpers caught (disarmReflector, unshareFollower: JAH_CATCH(mError, )) - then the
+        // of an Ogre exception its helpers caught (unshareFollower: JAH_CATCH(mError, )) - then the
         // attach answers false in those words, never true with an error left
         const std::string beforeDetach = mError;
         detachItem(id, n);
@@ -1322,17 +1322,6 @@ bool OgreScene::attachMesh(NodeId id, MeshId meshId, MaterialId matId) {
         // face's range): arriving is a probe input only (P7). Overlays at RQ
         // 210+ (gizmos, outlines) and helpers fail probeSeesItem.
         else if (probeSeesItem(n)) staleProbeGrid(GiStaleReason::Moved);
-        // A reflector node whose mesh was swapped keeps its flag (detachItem
-        // above only disarmed the dead Item) — re-derive the plane from the new
-        // geometry. A failure here is not fatal to attachMesh: the node simply
-        // stops reflecting - the REFLECTOR's state (the published facts' arms,
-        // rebuildFacts), never attachMesh's error: TRUE LEAVES NO ERROR
-        // (SCRIPT-IN-ENGINE-1 2e e1: an accepted message that left one is a
-        // published refusal, OgreEngine::applySceneMessage).
-        if (mReflectors.count(id)) {
-            const std::string before = mError;
-            if (!armReflector(id, n)) mError = before;
-        }
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -1375,11 +1364,6 @@ bool OgreScene::setNodeMaterial(NodeId id, MaterialId matId) {
         return false;
     }
     JAH_TRY {
-        // THE MIRROR CARES ABOUT ONE THING A SWAP CAN MOVE: whether the worn
-        // datablock is two-sided (the refusal). Read before and after; only a
-        // change re-derives the reflector — an ordinary swap leaves it armed.
-        const bool reflector = mReflectors.count(id) != 0;
-        const bool wasTwoSided = reflector && planar::isTwoSided(n.item);
         // WHAT THE VOXELS' COVERAGE READS OF A WORN DATABLOCK (MATERIAL-SWAP-1 stage 4): the voxeliser covers a piece by
         // its area x saturate(the row's alpha x the diffuse map's alpha) (Voxelizer_piece_cs.any, the coverage), the row's
         // alpha the transparency or 0 for an additive blend (PhotonVoxelMaterial.cpp), each side its own where the cull
@@ -1431,8 +1415,6 @@ bool OgreScene::setNodeMaterial(NodeId id, MaterialId matId) {
         } else if (probeSeesItem(n)) {
             staleProbeGrid(GiStaleReason::Moved);
         }
-        if (reflector && planar::isTwoSided(n.item) != wasTwoSided)
-            rederiveReflector(id, n);   // the worn datablock's cull moved across the refusal
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -1992,8 +1974,8 @@ bool OgreScene::updateTexture(TextureId id, unsigned w, unsigned h, const unsign
     JAH_TRY {
         uploadRgbaLevels(rec.texture, w, h, rgba);
         // Stales no probe: a live or video texture is time-varying content,
-        // which the probes FREEZE (REALTIME_REFLECTIONS_SPEC O4 = A — SSR and
-        // planar reflections show it live). See GiStaleReason.
+        // which the probes FREEZE (REALTIME_REFLECTIONS_SPEC O4 = A — SSR
+        // shows it live). See GiStaleReason.
         return true;
     } JAH_CATCH(mError, false);
 }
@@ -2849,8 +2831,6 @@ void OgreScene::setNodeFaceCull(NodeId id, FaceCull cull) {
         // re-voxelisation of the Item's box for an identical volume. What DOES see
         // a cull is a rasterised capture: the probe grid, when it sees the item.
         if (probeSeesItem(n)) staleProbeGrid(GiStaleReason::Moved);
-        // A planar mirror refuses a two-sided item (OgrePlanar.cpp): re-derived.
-        rederiveReflector(id, n);
     } JAH_CATCH(mError, );
 }
 

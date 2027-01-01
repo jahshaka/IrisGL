@@ -18,10 +18,10 @@ namespace jahshaka { namespace engine {
 /// VAOs really hold, summed over the sub-meshes.
 ///
 /// THE HONESTY NOTE: `mCurrentMeshLod` is one slot per object and EVERY pass that
-/// updates LOD lists writes it — a planar reflector's mirrored camera, a PiP
+/// updates LOD lists writes it — a PiP
 /// inset, a probe cube face, a thumbnail. So this is "the level the last LOD
 /// update chose", which in an ordinary editor frame is the main view's and in a
-/// frame that also rendered a mirror may be the mirror's. A shadow map's caster
+/// frame that also rendered an inset may be the inset's. A shadow map's caster
 /// passes do NOT leave theirs behind (SHADOW-LOD-1: each walks LOD at its own
 /// camera and the shadow node puts the view's levels back after its passes).
 ///
@@ -187,15 +187,9 @@ struct ShadowStatus {
     unsigned budget = 0;         ///< the EFFECTIVE ceiling (resolution-capped)
     unsigned requestedBudget = 0;///< what the host asked for before the cap
     unsigned atlasWidth = 0, atlasHeight = 0;
-    /// The depth atlases' bytes (D32): the view's atlas (atlasWidth x
-    /// atlasHeight) PLUS every live planar-mirror slot's (half resolution, the
-    /// same focused count since D3 — `reflectAtlasBytes` is that part). The
-    /// reflection probes' quarter-resolution atlases, one per shadowed probe,
-    /// are `probeAtlasBytes`, not included here. NOT included anywhere: the
+    /// The view's depth atlas's bytes (D32, atlasWidth x atlasHeight). NOT included: the
     /// point-light cube scratch (R^2 x 6 R32F + depth per instance).
     unsigned long long atlasBytes = 0;
-    unsigned long long reflectAtlasBytes = 0;
-    unsigned long long probeAtlasBytes = 0;
     /// Every light SLOT the live shadow node holds, in slot order.
     std::vector<ShadowMapInfo> mapped;
     /// Focused-map casters (as `casters`) with NO map this frame — the lights
@@ -236,16 +230,8 @@ struct ShadowStatus {
     /// (fork 6130df9d1 (was 0025) removes its cause; this counts any recurrence). Zero is
     /// the only healthy value, and a suite may assert exactly that.
     unsigned shaderLightMismatches = 0;
-    /// The same for the planar mirrors' shadow nodes (every budget slot) and
-    /// the reflection probes' (every shadowed probe that captured) — total
-    /// passes, and the part spent on point/spot maps. A probe capture renders a
-    /// dirty lamp map on its FIRST face and reuses it on the other five.
-    unsigned reflectPassesLastFrame = 0;
-    unsigned probePassesLastFrame = 0;
-    unsigned reflectLampPassesLastFrame = 0;
-    unsigned probeLampPassesLastFrame = 0;
     /// The lamp-map cache last frame (ENGINE_CACHE_POLICY_SPEC P2-P5): shadow-
-    /// node instances (views, planar slots, probes) whose lamps are cached,
+    /// node instances (views, probes) whose lamps are cached,
     /// instances left on the dynamic sort because the lamps outnumber their
     /// maps (the v1 over-budget rule), whether the counted view's own node is
     /// caching, and how many lamp maps were marked to re-render.
@@ -254,9 +240,9 @@ struct ShadowStatus {
     bool     viewCached = false;
     unsigned mapsDirtiedLastFrame = 0;
     /// HOW MANY TIMES THIS PROCESS HAS REBUILT THE SHADOW ATLAS, cumulative.
-    /// The hitch counter: a rebuild swaps the three shadow-node DEFINITIONS,
+    /// The hitch counter: a rebuild swaps the two shadow-node DEFINITIONS,
     /// which means dropping and recreating EVERY workspace that names one —
-    /// every view, every planar-mirror slot, and every reflection probe, whose
+    /// every view and every reflection probe, whose
     /// GI arm is then built from scratch. It is the single most expensive thing
     /// the shadow system does and it is invisible in every other reading, so a
     /// test can hold it still: a world that opens with casting lamps costs ONE

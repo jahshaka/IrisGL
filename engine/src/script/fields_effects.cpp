@@ -1,8 +1,7 @@
 // THE EFFECTS FAMILY's FIELD TABLES (SCRIPT-IN-ENGINE-1 stage 2): one per record records_effects.h declares, every field
 // named once in declaration order (records.h). THE DOMAINS: what the engine clamps FAILS here by name (a particle quota
 // 1..16000: quotaBucketFor, OgreParticles.cpp:109-110, kMaxParticleQuota; a key count up to 6 and key times 0..1:
-// fillInterpStages, OgreParticles.cpp:185-197; the planar budget 0..8, its resolution 64..2048 and maxDistance >=
-// 0.01: OgrePlanar.cpp:339-342 - the power of two is engine.planar.set's own check); a particle colour lies in the
+// fillInterpStages, OgreParticles.cpp:185-197); a particle colour lies in the
 // range its GPU encoding carries, [-4, 120] (Particles.h ParticleAffectorDesc); a decal's box has extent; a cone's
 // half-angle, a scope, a metalness and a roughness are what they are (0..180 degrees, 0..1). A decal box's extent
 // >= 0.001 m (OgreDecals.cpp:469-471); a particle's time to live >= 0.01 s (OgreParticles.cpp:618-619); the hole
@@ -73,16 +72,6 @@ const Table<ParticleSystemDesc> &Record<ParticleSystemDesc>::table()
                              JAH_FIELD(S, orientation), JAH_FIELD(S, commonDirection),
                              JAH_FIELD(S, commonUp), JAH_FIELD(S, emitters).upTo(kParticleEmittersMax),
                              JAH_FIELD(S, affectors).upTo(kParticleAffectorsMax)});
-    return t;
-}
-
-const Table<PlanarReflectionParams> &Record<PlanarReflectionParams>::table()
-{
-    using P = PlanarReflectionParams;
-    static const Table<P> t({JAH_FIELD(P, budget).range(0, 8), JAH_FIELD(P, resolution).range(64, 2048).in("px"),
-                             JAH_FIELD(P, mipmaps), JAH_FIELD(P, shadows), JAH_FIELD(P, hdr),
-                             JAH_FIELD(P, accurateLighting), JAH_FIELD(P, maxDistance).atLeast(0.01).in("m"),
-                             JAH_FIELD(P, background)});
     return t;
 }
 

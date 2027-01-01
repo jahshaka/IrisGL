@@ -310,7 +310,7 @@ struct PostFxDesc {
     /// normal + roughness prepass feeds a ray march against this frame's depth
     /// buffer and the PREVIOUS frame's colour; the result is handed to HlmsPbs
     /// as the pass' `ssrTexture` and upstream's own shader lerps it into the
-    /// specular environment term before planar reflections and ambient
+    /// specular environment term before ambient
     /// (`hlms_use_ssr`). Where the march found nothing — off screen, occluded,
     /// too rough, pointing back at the camera — the confidence is zero and the
     /// pixel keeps exactly the probe/sky answer it has today.

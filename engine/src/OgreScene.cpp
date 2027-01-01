@@ -799,7 +799,6 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     back.rayQuery = rayQueryStatus();
     back.sunContact = sunContactStatus();
     back.areaVis = areaVisStatus();
-    back.activePlanarReflectors = activePlanarReflectors();
     back.mobility = mMobilityCounts;
     back.rigs = mRigCounts;
     // THE COUNTERS (U3 stage 2b): what the deleted getters returned, each read once here.
@@ -816,7 +815,7 @@ void OgreScene::publishFrame(unsigned long long frame, unsigned long long serial
     back.streamedBones.clear();
     for (const auto &kv : mStreamedByNode) back.streamedBones.push_back({kv.first, kv.second});
     // THE FACTS (U3 stage 3): the same block every frame until a mutation site says a fact moved.
-    if (mFactsDirty || !mFacts || mFacts->reflectorArms != mPlanarArms) rebuildFacts();
+    if (mFactsDirty || !mFacts) rebuildFacts();
     back.facts = mFacts;
     // THE WINDOW IS FRAMES (decision 34): what the drains of the last kCompletionFrames frames answered.
     while (!mCompletions.empty() && mCompletions.front().frame + PublishedFrame::kCompletionFrames <= frame) {
@@ -1017,7 +1016,7 @@ Ogre::uint32 OgreScene::itemVisibilityFlags(Node &n, bool unlit, bool distortion
     // kMovableBit's note): a movable item carries kMovableBit INSTEAD OF
     // kVisibleBit, which takes it out of every capture pass that asks for
     // kVisibleBit — the reflection-probe faces, the raster-DDGI faces and the
-    // probe-kind shadow node — while the view, the planar mirror, SSR and the
+    // probe-kind shadow node — while the view, SSR and the
     // view/reflect shadow nodes (which ask for both channels) go on drawing it
     // every frame.
     // ...AND A DRAGGED STILL IS A MOVER FOR THE LENGTH OF ITS GESTURE
@@ -1268,7 +1267,7 @@ Ogre::uint32 OgreScene::particleVisibilityBits(const Node &n) {
     if (n.particleDistortion) return kDistortionBit;
     // A particle system is time-varying content by definition, so the document
     // resolves every emitter movable (spec §3.6, owner decision O4): the probes
-    // freeze whatever they last captured of it and SSR and the mirrors show it
+    // freeze whatever they last captured of it and SSR shows it
     // live. The channel is what implements that here.
     // Helper emitters follow the two-bit rule like every other helper
     // (VR-4-FIX finding 9): the wearer's channel is ADDITIVE here too.
@@ -1587,18 +1586,11 @@ void OgreScene::noteCompletion(unsigned long long token, bool ok, std::string er
     mCompletionsDirty = true;
 }
 
-// THE FACTS BLOCK (ENGINE-UPGRADE-U3 stage 3, decision 13): the shares (applyCounted keeps the map), the flagged
-// reflectors (armed or waiting for the arm), the actors made, and every node's clips by content id and engine name —
+// THE FACTS BLOCK (ENGINE-UPGRADE-U3 stage 3, decision 13): the shares (applyCounted keeps the map) and every node's clips by content id and engine name —
 // a fresh block, so a frame that published the previous one keeps it whole.
 void OgreScene::rebuildFacts() {
     auto f = std::make_shared<PublishedFrame::Facts>();
     for (const auto &kv : mShareSources) f->shares.push_back({kv.first, kv.second});
-    std::vector<NodeId> refl(mReflectors.begin(), mReflectors.end());
-    for (NodeId id : mReflectorsToArm) refl.push_back(id);
-    std::sort(refl.begin(), refl.end());
-    refl.erase(std::unique(refl.begin(), refl.end()), refl.end());
-    f->reflectors = std::move(refl);
-    f->reflectorArms = mPlanarArms;
     std::vector<NodeId> clipNodes;
     for (const auto &kv : mClips) clipNodes.push_back(kv.first);
     std::sort(clipNodes.begin(), clipNodes.end());
@@ -2161,11 +2153,6 @@ void OgreScene::destroy() {
         // has to go while that is still alive (teardown law: components, then the
         // manager).
         destroyAtmosphere();
-        // Before the nodes: PlanarReflections holds raw Renderable pointers, and
-        // it destroys its own cameras through the SceneManager. It also has to
-        // leave this scene's binding and every HlmsPbs host, which its destructor
-        // (like PhotonVoxelLighting's) does not do.
-        teardownPlanar();
         destroySky();   // also unbinds + destroys the reflection cubemap
         destroyEnvironmentDome();
         destroyGrid();
@@ -2183,7 +2170,6 @@ void OgreScene::destroy() {
         mFactsDirty = true;
         mNodeByOgreId.clear();
         mBoneRiderIds.clear();
-        mReflectorsToArm.clear();
         mFactsDirty = true;
         mPublished.reset(PublishedFrame());
         // The helper overlay queue's depth anchor: an entity in this
@@ -2235,12 +2221,7 @@ void OgreScene::destroy() {
 }
 
 void OgreScene::detachItem(NodeId id, Node &n) {
-    // BEFORE the Item dies: PlanarReflections keeps a raw Renderable* and its
-    // header says "You must call removeRenderable before destroying the
-    // Renderable". The reflector FLAG survives in mReflectors, so a node that is
-    // given a new mesh re-arms in attachMesh.
-    if (n.item) disarmReflector(id, n);
-    // AND BEFORE IT LEAVES ITS NODE: skeleton sharing (AVATAR_RIG_PERF_SPEC
+    // BEFORE IT LEAVES ITS NODE: skeleton sharing (AVATAR_RIG_PERF_SPEC
     // §3.3). `detachFromParent()` below ends in
     // `mSkeletonInstance->setParentNode(nullptr)` (OgreMovableObject.cpp:155),
     // and on a SLAVE that instance is the MASTER's — the whole character would
@@ -2350,12 +2331,6 @@ void OgreScene::releaseNode(NodeId id, Node &n) {
     // The particle INSTANCE dies with the node; the definition cannot be
     // destroyed at all (no such API) and returns to the recycling pool, hidden.
     releaseParticleSystem(n);
-    // A destroyed node stops being a reflector for good (unlike detachItem,
-    // which only swaps the mesh) — drop the actor AND the flag, before the Item
-    // the component tracks by raw pointer dies.
-    disarmReflector(id, n);
-    mReflectors.erase(id);
-    mReflectorsToArm.erase(std::remove(mReflectorsToArm.begin(), mReflectorsToArm.end(), id), mReflectorsToArm.end());
     mFactsDirty = true;   // a released node leaves the facts (U3 stage 3)
     // The GI side is told about the box the node occupied BEFORE the Item dies (its world AABB is read here).
     // invalidateGiCaches frees nothing: it notes the box for the cascades now and requests the cache

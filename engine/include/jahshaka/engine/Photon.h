@@ -96,7 +96,7 @@ enum class GiToggle { Auto, Off, On };
 /// TIME-VARYING CONTENT IS FROZEN in the probes (REALTIME_REFLECTIONS_SPEC O4,
 /// lead decision A, 2026-09-12): a posing rig, a particle system, a clock-driven
 /// material or a live/video texture is captured as it was when the grid last
-/// re-captured, and stales nothing on its own. SSR and planar reflections show
+/// re-captured, and stales nothing on its own. SSR shows
 /// such content live; probes are the static-environment layer.
 enum class GiStaleReason { None, Rebuild, Refresh, Moved, Light, Material, Sky, Ambient, Fog, Mobility,
                            Camera };
@@ -182,7 +182,7 @@ struct GiParams {
     /// the SAME voxel volume VCT already lit (Majercik et al.: octahedral
     /// irradiance + depth-visibility probes, cone-traced out of PhotonVoxelLighting) and
     /// binds it to every PBS pass. It is a DIFFUSE layer only: VCT keeps the specular
-    /// cones, the probes/planar/SSR keep everything they had.
+    /// cones, the probes/SSR keep everything they had.
     ///
     /// THE ONE THING TO KNOW BEFORE TURNING IT ON: binding a field makes
     /// HlmsPbs set `VctDisableDiffuse`, so DDGI REPLACES the voxel-cone diffuse

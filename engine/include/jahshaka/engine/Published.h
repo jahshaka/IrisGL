@@ -61,8 +61,7 @@ struct PublishedFrame {
         return it->owner;
     }
     /// THE ENGINE-MUTATED FACTS (ENGINE-UPGRADE-U3 stage 3, decision 13): what the engine itself changes under a
-    /// host — a skeleton share (dropped when an instance is replaced), the planar reflectors flagged (armed or waiting
-    /// for the arm), the reflector actors made, the clips each rigged node carries by content id and engine name. ONE
+    /// host — a skeleton share (dropped when an instance is replaced), the clips each rigged node carries by content id and engine name. ONE
     /// block, rebuilt only on the frame a fact changed; every other frame shares the same block (`facts` is the
     /// same pointer), so a host compares pointers to learn "nothing moved".
     struct Facts {
@@ -71,8 +70,6 @@ struct PublishedFrame {
             NodeId source = 0;
         };
         std::vector<Share> shares;            ///< SORTED by follower id (every lookup below is a binary search)
-        std::vector<NodeId> reflectors;       ///< flagged planar reflectors, SORTED
-        unsigned reflectorArms = 0;           ///< reflector actors armed since the scene was made (a diagnostic)
         struct Clip {
             std::string id;                   ///< the host's content id (ClipDesc::id)
             std::string name;                 ///< the engine's name for it (clipNameFor)
@@ -90,7 +87,6 @@ struct PublishedFrame {
             return it != shares.end() && it->follower == follower ? it->source : 0;
         }
         bool sharesSkeleton(NodeId id) const { return shareSourceOf(id) != 0; }
-        bool isPlanarReflector(NodeId id) const { return std::binary_search(reflectors.begin(), reflectors.end(), id); }
         const std::vector<Clip> *clipsOf(NodeId id) const {
             const auto it = std::lower_bound(clips.begin(), clips.end(), id,
                                              [](const NodeClips &c, NodeId n) { return c.node < n; });
@@ -187,7 +183,6 @@ struct PublishedFrame {
     RayQueryStatus       rayQuery;
     SunContactStatus     sunContact;
     AreaVisStatus        areaVis;   ///< PHOTON-7 7-A: the pixel's area light visibility
-    int                  activePlanarReflectors = 0;
     bool                 atomViewPaintable = false;
     /// THE ATOM CUT'S HIDDEN SHARE as the frame closed it (ATOM-8 stage 0; AtomDrawStatus::hiddenValid's figure, read
     /// without a wait): valid only while a view of the scene shows the Atom view's Triangles or Density mode — the

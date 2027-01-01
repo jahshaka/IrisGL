@@ -1,9 +1,7 @@
 // Screen-space reflections, pixel-asserted (POST_CHAIN_SPEC.md §4.1 row "SSR"
 // and §8 phase 6).
 //
-// THE SCENE, and why it is shaped exactly like this — deliberately the same
-// fixture the planar-reflection suite uses (tests/planar/test_planar.cpp), so
-// the two reflection techniques are measured with one ruler:
+// THE SCENE, and why it is shaped exactly like this:
 //
 //   * A glossy floor plate (a unit cube scaled to 12 x 0.2 x 12) with its top
 //     face at y = 0. Metal, roughness ~0: what it shows IS a reflection.
@@ -26,8 +24,7 @@
 //      frames; the reflection moves with it, by the same sign and a comparable
 //      distance. No capture, no re-bake, no cadence — the hit coordinates come
 //      from this frame's depth buffer. A parallax-corrected probe would need a
-//      six-face re-render to notice; a planar reflector would need its own
-//      extra scene pass. This assertion is the reason the feature exists.
+//      six-face re-render to notice. This assertion is the reason the feature exists.
 //   4. A ROUGH FLOOR DRAWS NO SHARP IMAGE. Raise the floor's roughness far above
 //      the engine's hand-over (kRayReflectHandover, Planar.h: where the traced
 //      reflection hands the lobe to the gather's) and the sharp red image

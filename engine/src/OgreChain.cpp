@@ -47,8 +47,7 @@
 // overlay pass has always been [kOverlayRenderQueue, 255) and the opaque pass
 // has always stopped below it, so a billboard set moved to 211 lands in the
 // overlay pass by construction, and every pass that must NOT see helpers
-// already excludes it twice over (planar: rq_last 199 AND visibility_mask
-// kVisibleBit, OgrePlanar.cpp; probe faces: rq_last 200 AND visibility_mask
+// already excludes it twice over (probe faces: rq_last 200 AND visibility_mask
 // 0x1, JahshakaPcc.compositor; the PiP inset: rq_last kOverlayRenderQueue; the
 // shadow node: visibility_mask kVisibleBit). What DOES belong to this file is
 // the invariant: THE OVERLAY PASS'S RANGE MUST KEEP COVERING 211, and the
@@ -72,9 +71,7 @@
 // ViewOverlayDesc::allowOffscreen. The rule is asserted, not argued:
 // test_engine's hud_overlay_is_ignored_offscreen_unless_asked renders the same
 // scene with a cover requested and with none and demands BYTE-IDENTICAL
-// readbacks. The planar-reflection pass (OgrePlanar.cpp) sets it false too,
-// even though its RQ range already excludes 254 — the guarantee must not
-// depend on an RQ constant somebody may widen later.
+// readbacks.
 #include <random>
 #include <algorithm>
 #include <cmath>
@@ -113,7 +110,6 @@
 #include "jahshaka/engine/Camera.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Math.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 
 namespace jahshaka { namespace engine { namespace detail {
@@ -1609,8 +1605,7 @@ std::string multiviewMaterial(const std::string &name) {
 /// pass with none on the refraction, distortion or overlay pass would let those
 /// passes re-pick the exact level and draw a DIFFERENT one in the same frame.
 ///
-/// Every other node definition in this engine — a planar reflector's, a probe
-/// face's, a shadow node's, the PiP inset's (buildPip) — is built by another
+/// Every other node definition in this engine — a shadow node's, the PiP inset's (buildPip) — is built by another
 /// function and never sees this sweep, so it keeps the pin's 0 and takes the
 /// exact level its own camera asks for. That is the whole point of the band
 /// being per pass: @see CompositorPassSceneDef::mLodHysteresis.
@@ -1853,9 +1848,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
             p->mLastRQ  = kOverlayRenderQueue;
             p->mIncludeOverlays = false;   // see kIncludeOverlaysNote
             p->mProfilingId = "Jahshaka opaque";
-            // THE PASS THAT UPDATES THE MIRRORS (planar::kPlanarUpdatePassIdentifier):
-            // the one that samples a planar reflection, so the one that renders it.
-            p->mIdentifier = planar::kPlanarUpdatePassIdentifier;
+            p->mIdentifier = kOpaquePassIdentifier;
             if (decode) finishAtomDecodePass(handlesOut, decode, p);
             // The LAST pass on kPassScene: it resolves (at 1x, the same as Store).
             if (desc.displayEncode) p->mStoreActionColour[0] = kMultiWorkspaceStore;
@@ -2750,8 +2743,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         p->mLastRQ  = screenGi ? kBlendedRenderQueue : sceneLastRq;
         p->mIncludeOverlays = false;   // see kIncludeOverlaysNote
         p->mProfilingId = "Jahshaka opaque";
-        // THE PASS THAT UPDATES THE MIRRORS — see the other chain shape above.
-        p->mIdentifier = planar::kPlanarUpdatePassIdentifier;
+        p->mIdentifier = kOpaquePassIdentifier;
         if (decode) finishAtomDecodePass(handlesOut, decode, p);
         if (screenGi) {
             // THE BLENDED PASS: the queues [kBlendedRenderQueue, the opaque pass's old end) - the blended surfaces

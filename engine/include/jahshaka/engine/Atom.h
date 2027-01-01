@@ -26,7 +26,7 @@ namespace jahshaka { namespace engine {
 ///                caster's cull — a cutout's caster culls nothing by law),
 ///                `cullFront` (a material that culls its FRONT faces — only back
 ///                faces drawn, an inverted hull — or whose shadow caster culls
-///                unlike its surface), `planar` (a planar mirror), `pending` (its
+///                unlike its surface), `pending` (its
 ///                textures are still being baked, so its bucket is not known yet:
 ///                PBS draws it for those frames),
 ///                `skinned` (the id pass reads the mesh's bind-pose rows), `noRow`
@@ -42,7 +42,7 @@ namespace jahshaka { namespace engine {
 ///   decodeDraws  this scene's hit decode draws, and
 ///   screenDraws  its screen decode draws.
 /// ONE SHADOW MAP'S CASTERS (ENGINE-UPGRADE-U5 stage 4), as the scene last read them back
-/// (AtomDrawStatus::casterPerMap): which map (`kind` 0 a view's node, 1 a mirror's, 2 the
+/// (AtomDrawStatus::casterPerMap): which map (`kind` 0 a view's node, 1 the
 /// probes'; `map` its index in the node; `face` a point light's cube face), the Atom casters it
 /// drew in its two halves - the FIRST cut (tested against the previous frame's pyramid of this
 /// map) and the LATE one (the first's rejected, tested again against this frame's) - and the
@@ -55,13 +55,11 @@ namespace jahshaka { namespace engine {
 /// NOT wholly behind its final depth (the triangles at the level the light's footprint picks,
 /// submesh 0 only).
 /// ONE SUN MAP'S CONTENT (Scene::shadowMapDigests, a test door; ENGINE-UPGRADE-U5 stage 4): the
-/// first view's shadow atlas (and every planar mirror's, kind 1) read back and each active directional
-/// map's rectangle hashed texel
+/// first view's shadow atlas read back and each active directional map's rectangle hashed texel
 /// for texel (FNV-1a 64 over the float bits, row by row) - two maps are equal iff the digests are,
 /// the parity arm of the caster cull (shadow.casterCull on and off). `covered` counts the texels
 /// holding a depth other than the clear.
 struct ShadowMapDigest {
-    unsigned kind = 0;   ///< 0 the view's node, 1 a mirror's
     unsigned map = 0;
     unsigned x = 0, y = 0, width = 0, height = 0;
     unsigned long long digest = 0ull;
@@ -71,13 +69,13 @@ struct ShadowMapDigest {
 /// ONE SUN MAP'S CASTERS BY ROUTE (Scene::shadowCasterRoutes, a measuring door; ENGINE-UPGRADE-U5 decision
 /// 15.1, ATOM-ROUTE-COVERAGE-1): the shown shadow-casting items whose world box reaches the map's light
 /// frustum, by the render-queue split's route (AtomDrawStatus's reasons, in its order: 0 atom, 1 notWorld,
-/// 2 notPbs, 3 customPiece, 4 blended, 5 cullFront, 6 planar, 7 pending, 8 alphaTested, 9 skinned, 10 noRow,
-/// 11 stock) - the items and their level-0 triangles - and 12 atomCaster: an item whose main pass stays on PBS
+/// 2 notPbs, 3 customPiece, 4 blended, 5 cullFront, 6 pending, 7 alphaTested, 8 skinned, 9 noRow,
+/// 10 stock) - the items and their level-0 triangles - and 11 atomCaster: an item whose main pass stays on PBS
 /// (blended) while the caster cut draws its caster (ENGINE-POLISH-ATOM-1 stage 2), so its own reason counts it
 /// no more. Read on the host from the items' boxes (a door, not a frame's work).
 struct ShadowRouteShare {
-    static constexpr unsigned kAtomCaster = 12u;   ///< the caster-only route (the split's own routes are 0..11)
-    static constexpr unsigned kRoutes = 13u;
+    static constexpr unsigned kAtomCaster = 11u;   ///< the caster-only route (the split's own routes are 0..10)
+    static constexpr unsigned kRoutes = 12u;
     unsigned map = 0;
     unsigned items[kRoutes] = {};
     unsigned long long triangles[kRoutes] = {};
@@ -143,9 +141,6 @@ struct AtomDrawStatus {
     unsigned customPiece = 0;
     unsigned blended = 0;
     unsigned cullFront = 0;
-    /// A planar mirror (Scene::setNodePlanarReflector): PBS binds its reflection per
-    /// renderable, which a decode serving a whole bucket cannot.
-    unsigned planar = 0;
     unsigned pending = 0;
     unsigned alphaTested = 0;
     unsigned skinned = 0;
@@ -155,7 +150,7 @@ struct AtomDrawStatus {
     unsigned atomCaster = 0;
     unsigned stockItems = 0;
     /// THE CAMERA VIEW BY ROUTE (ENGINE-POLISH-ATOM-1 stage 1): the shown items whose world box reaches the first
-    /// view's camera frustum, by route (ShadowRouteShare's order: 0 atom ... 11 stock), and their level-0 triangles
+    /// view's camera frustum, by route (ShadowRouteShare's order: 0 atom ... 10 stock), and their level-0 triangles
     /// (every submesh's finest level) - the main pass's share per route, beside the maps' (Scene::shadowCasterRoutes).
     /// `viewRoutesValid` false without a view.
     bool     viewRoutesValid = false;

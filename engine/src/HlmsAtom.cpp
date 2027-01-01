@@ -1350,8 +1350,8 @@ Ogre::uint32 HlmsAtom::fillBuffersForV2(const Ogre::HlmsCache *cache,
         return ret;
     }
     // THE DRAW'S CLASS, in the .w of the per-draw word PBS just wrote (its four
-    // uints end at mCurrentMappedConstBuffer; .w is the planar-reflection index, which
-    // no twin's permutation reads — a twin serves a bucket, never a planar renderable):
+    // uints end at mCurrentMappedConstBuffer; .w is upstream's planar-reflection index, which
+    // nothing here arms):
     // the vertex stage's depth in a classified pass, the pixel stage's bucket test.
     if (auto it = mTwins.find(db); it != mTwins.end())
         *(mCurrentMappedConstBuffer - 1) = it->second.classIdx;

@@ -36,7 +36,7 @@
 //   hlms_screen_pos_int   IS THE ONE THAT DECIDES WHETHER `iFragCoord` EXISTS.
 //                         The pin sets it for a PrePassUse pass and for a
 //                         refractions pass and for nothing else
-//                         (OgreHlms.cpp), so a probe capture, a planar arm or
+//                         (OgreHlms.cpp), so a probe capture or
 //                         a plain forward pass that somehow reached this
 //                         property would fail to COMPILE on an undeclared
 //                         identifier and take its frame with it.

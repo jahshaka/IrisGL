@@ -42,7 +42,7 @@ struct CompositorNodeInfo {
 /// these: every workspace, its nodes and passes, and which scene each renders.
 struct CompositorWorkspaceInfo {
     std::string name;            ///< the workspace definition's name
-    std::string owner;           ///< "view:main", "probe:7", "planar:0", "?"
+    std::string owner;           ///< "view:main", "cards", "?"
     std::string scene;           ///< the SceneManager it renders
     bool        enabled = false;
     unsigned    width = 0, height = 0;

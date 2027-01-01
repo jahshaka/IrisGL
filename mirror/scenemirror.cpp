@@ -580,7 +580,7 @@ void SceneMirror::evacuateEngineObjects()
     releaseAllRiders();
     // The document's graph is about to migrate out of our manager: everything
     // we attached to its nodes must go first, while those nodes still exist.
-    // (The 2026-09-05 player→editor faults: particle systems and the planar
+    // (The 2026-09-05 player→editor faults: particle systems and a render
     // pass reading nodes the migration had already destroyed.)
     for (Entry &e : mEntries) releaseEntry(e);
     mEntries.clear();
@@ -817,7 +817,7 @@ int SceneMirror::sync(const FrameViews &frameViews)
     //
     // It is KEPT as the guard it was written to be (the 2026-09-05 crash):
     // should a host ever bind two mirrors to one document again, the result is
-    // a full re-walk here instead of particle systems and the planar pass
+    // a full re-walk here instead of particle systems and a render pass
     // reading nodes already gone. The previous owner's evacuation hook releases
     // its engine objects first; our own
     // entries were emptied the same way when WE lost it, so the walk below
@@ -1969,12 +1969,8 @@ void SceneMirror::syncHighlight()
             // at :706, the grid, the camera bodies): the selection shell is
             // EDITOR FURNITURE, and without the flag itemVisibilityFlags gives
             // it kVisibleBit at RQ 10 — i.e. it becomes scene geometry to the
-            // planar-reflection RTT (mask kVisibleBit, RQ 0..199) and to the
-            // PCC probe faces (visibility_mask 0x1, rq_last 200). The reflected
-            // pass inverts vertex winding, so the back-face-only inverted hull
-            // renders SOLID there: selecting the Mirror Room's panel flooded it
-            // gold through the planar RTT, and the sphere through its probe
-            // capture (owner report 2026-09-08).
+            // captures (visibility_mask 0x1, rq_last 200): a selected sphere was
+            // flooded gold through its probe capture (owner report 2026-09-08).
             //
             // Marked here rather than after attachMesh because shells are
             // POOLED and re-attached to different meshes — the same trap
@@ -2475,7 +2471,7 @@ void SceneMirror::syncGroundPlane()
         mGroundPlaneNode = newNode();
         if (!mGroundPlaneNode) return;
         // A BACKDROP (EnginePrivate.h's bit scheme): out of every capture —
-        // shadow casters, GI geometry, probe faces, planar mirrors, the Atom id
+        // shadow casters, GI geometry, probe faces, the Atom id
         // pass (it still RECEIVES shadows: its material samples the maps) —
         // and drawn by every view, the Player's included (the Player's host
         // turns the widget off rather than masking it).
@@ -4267,8 +4263,8 @@ void SceneMirror::noteWrittenNode(iris::SceneNode *node)
 // ---- mobility -------------------------------------------------------------------
 // SPECS/REALTIME_REFLECTIONS_SPEC.md §3.3. The DOCUMENT decides "does this move?"
 // and the engine is told; lane R1 pushes and counts, lane R2 spends it (movable
-// objects out of the reflection probes and the GI geometry set, into the view
-// and planar shadow maps only).
+// objects out of the reflection probes and the GI geometry set, into the view's
+// shadow maps only).
 //
 // TWO THINGS HAPPEN HERE and they must not be confused:
 //

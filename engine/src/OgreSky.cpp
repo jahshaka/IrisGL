@@ -1865,8 +1865,7 @@ void OgreScene::destroyReflection() {
     // DESTROY FIRST, UNBIND SECOND. The order is load-bearing and the reverse
     // was an intermittent SIGSEGV inside the graphics driver, in
     // vkUpdateDescriptorSets (2026-09-03; it surfaced as "editor.screenshot with
-    // post-fx crashes on scenes with mirrors", because a planar reflection and
-    // an offscreen shot are each an extra scene render re-binding these sets).
+    // post-fx crashes on scenes with mirrors", because an offscreen shot is an extra scene render re-binding these sets).
     //
     // destroyTexture() fires TextureGpuListener::Deleted, and
     // HlmsTextureBaseClass::notifyTextureChanged's handler both nulls the slot

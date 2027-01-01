@@ -12,8 +12,8 @@
 // sun's surroundings are seen through: pixel = surface * a + rgb * E.
 //
 // ONE TABLE FOR EVERY CAMERA. Parameterised by direction rather than by a
-// camera's frustum, it answers the editor's view, every probe face, a planar
-// mirror and both eyes of a headset alike, and it is rebuilt only when the
+// camera's frustum, it answers the editor's view, every probe face
+// and both eyes of a headset alike, and it is rebuilt only when the
 // model or the sun moves — never per frame, never per view. The observer is
 // the model's (at the ground); a surface below the planet's surface breathes
 // sea-level air.

@@ -2057,8 +2057,8 @@ public:
     void resolveRayJobs(const ReflectPassListener *key, OgreView *view, Ogre::CompositorPass *next);
     /// THE OPAQUE SCREEN DECODE PASS (ATOM-DECODE-CLASS-1) shades with the same
     /// registrations as the opaque pass, which is the pass after it — but between the
-    /// two, in the opaque pass's early pre-execute, the planar mirrors render their
-    /// reflection workspaces on the same SceneManager, and a pass-scoped registration
+    /// two, in the opaque pass's early pre-execute, a listener may render a
+    /// workspace of its own on the same SceneManager, and a pass-scoped registration
     /// must never reach them (gi.gather_nest's GA-NEST). So the registrations are
     /// taken away after the decode pass and put back, exactly as they were, in front
     /// of the opaque pass: no job re-runs.
@@ -13975,7 +13975,7 @@ void ReflectPassListener::passPreExecute(Ogre::CompositorPass *pass) {
     // THE OPAQUE SCREEN DECODE PASS (ATOM-DECODE-CLASS-1) is the first such pass of
     // the frame and the opaque pass the last: the jobs finish once, in front of the
     // first; the registrations are held back between the two (suspendPassBindings:
-    // the planar mirrors render there) and put back in front of the second.
+    // a nested workspace may render there) and put back in front of the second.
     if (def->mIdentifier != kScreenDecodePassIdentifier && mRayJobsFinished) {
         mView->mEngine->mRayTier->resumePassBindings(this);
         return;
@@ -14083,7 +14083,7 @@ void OgreView::syncReflectListener() {
         mChainHitDecode != chainDesc().hitDecode)
         rebuildWorkspaceDef();
     sizeHitList();
-    // The same arming rule as the planar and globals listeners, and the same
+    // The same arming rule as the globals listener, and the same
     // reason it is re-evaluated every frame: the shape above can change, and a
     // view can gain or lose its scene.
     //

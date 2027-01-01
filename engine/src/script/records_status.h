@@ -28,13 +28,13 @@ JAH_ENUM_NAMES(GiArmStage, {JAH_ENUMERATOR(GiArmStage, None), JAH_ENUMERATOR(GiA
 JAH_ENUM_NAMES(GpuFault, {JAH_ENUMERATOR(GpuFault, None), JAH_ENUMERATOR(GpuFault, DeviceLost), JAH_ENUMERATOR(GpuFault, OutOfMemoryInFrame)});
 JAH_ENUM_NAMES(MonitorLevel, {JAH_ENUMERATOR(MonitorLevel, Off), JAH_ENUMERATOR(MonitorLevel, Review)});
 JAH_ENUM_NAMES(FrameCause, {JAH_ENUMERATOR(FrameCause, Unknown), JAH_ENUMERATOR(FrameCause, Driver), JAH_ENUMERATOR(FrameCause, Scripted), JAH_ENUMERATOR(FrameCause, Offscreen),JAH_ENUMERATOR(FrameCause, Player)});
-JAH_ENUM_NAMES(PassBucket, {JAH_ENUMERATOR(PassBucket, Other), JAH_ENUMERATOR(PassBucket, Main), JAH_ENUMERATOR(PassBucket, Post), JAH_ENUMERATOR(PassBucket, ShadowView), JAH_ENUMERATOR(PassBucket, ShadowReflect), JAH_ENUMERATOR(PassBucket, ShadowProbe), JAH_ENUMERATOR(PassBucket, Planar), JAH_ENUMERATOR(PassBucket, ProbeFace)});
-JAH_ENUM_NAMES(CacheKind, {JAH_ENUMERATOR(CacheKind, Probe), JAH_ENUMERATOR(CacheKind, ShadowMap), JAH_ENUMERATOR(CacheKind, Gi), JAH_ENUMERATOR(CacheKind, Planar), JAH_ENUMERATOR(CacheKind, Shader), JAH_ENUMERATOR(CacheKind, Texture), JAH_ENUMERATOR(CacheKind, Atmosphere), JAH_ENUMERATOR(CacheKind, Cull), JAH_ENUMERATOR(CacheKind, Video)});
+JAH_ENUM_NAMES(PassBucket, {JAH_ENUMERATOR(PassBucket, Other), JAH_ENUMERATOR(PassBucket, Main), JAH_ENUMERATOR(PassBucket, Post), JAH_ENUMERATOR(PassBucket, ShadowView), JAH_ENUMERATOR(PassBucket, ShadowProbe), JAH_ENUMERATOR(PassBucket, ProbeFace)});
+JAH_ENUM_NAMES(CacheKind, {JAH_ENUMERATOR(CacheKind, Probe), JAH_ENUMERATOR(CacheKind, ShadowMap), JAH_ENUMERATOR(CacheKind, Gi), JAH_ENUMERATOR(CacheKind, Shader), JAH_ENUMERATOR(CacheKind, Texture), JAH_ENUMERATOR(CacheKind, Atmosphere), JAH_ENUMERATOR(CacheKind, Cull), JAH_ENUMERATOR(CacheKind, Video)});
 JAH_ENUM_NAMES(WorkReason, {JAH_ENUMERATOR(WorkReason, None), JAH_ENUMERATOR(WorkReason, Build), JAH_ENUMERATOR(WorkReason, Rebuild), JAH_ENUMERATOR(WorkReason, Refresh), JAH_ENUMERATOR(WorkReason, Sweep), JAH_ENUMERATOR(WorkReason, Moved), JAH_ENUMERATOR(WorkReason, Caster), JAH_ENUMERATOR(WorkReason, Light), JAH_ENUMERATOR(WorkReason, Material), JAH_ENUMERATOR(WorkReason, Sky), JAH_ENUMERATOR(WorkReason, Ambient), JAH_ENUMERATOR(WorkReason, Fog), JAH_ENUMERATOR(WorkReason, Mobility), JAH_ENUMERATOR(WorkReason, Added), JAH_ENUMERATOR(WorkReason, Removed), JAH_ENUMERATOR(WorkReason, Bounds), JAH_ENUMERATOR(WorkReason, Resolution), JAH_ENUMERATOR(WorkReason, Camera), JAH_ENUMERATOR(WorkReason, Permutation), JAH_ENUMERATOR(WorkReason, Request)});
 JAH_ENUM_NAMES(MonitorEventKind, {JAH_ENUMERATOR(MonitorEventKind, GiRebuild), JAH_ENUMERATOR(MonitorEventKind, GiRefresh), JAH_ENUMERATOR(MonitorEventKind, ProbeGridBuild), JAH_ENUMERATOR(MonitorEventKind, AtlasRebuild), JAH_ENUMERATOR(MonitorEventKind, WorkspaceRebuild), JAH_ENUMERATOR(MonitorEventKind, ShaderCompile), JAH_ENUMERATOR(MonitorEventKind, TextureLoad), JAH_ENUMERATOR(MonitorEventKind, VramFlush), JAH_ENUMERATOR(MonitorEventKind, DeviceLost), JAH_ENUMERATOR(MonitorEventKind, ViewDestroyed), JAH_ENUMERATOR(MonitorEventKind, Host)});
-JAH_RECORD_COUNT(PublishedFrame, 42);
+JAH_RECORD_COUNT(PublishedFrame, 41);
 JAH_RECORD_COUNT(PublishedFrame::RiderTag, 6);
-JAH_RECORD_COUNT(PublishedFrame::Facts, 4);
+JAH_RECORD_COUNT(PublishedFrame::Facts, 2);
 JAH_RECORD_COUNT(PublishedFrame::Facts::Share, 2);
 JAH_RECORD_COUNT(PublishedFrame::Facts::NodeClips, 2);
 JAH_RECORD_COUNT(PublishedFrame::Facts::Clip, 2);
@@ -89,17 +89,17 @@ JAH_RECORD_COUNT(AsyncShaderStats::BuildSet::Batch, 4);
 JAH_RECORD_COUNT(PublishedEngineFrame::FrameError, 3);
 JAH_RECORD_COUNT(PublishedEngineFrame::Refusal, 2);
 JAH_RECORD_COUNT(MonitorStatus, 16);
-JAH_RECORD_COUNT(ShadowStatus, 30);
+JAH_RECORD_COUNT(ShadowStatus, 24);
 JAH_RECORD_COUNT(ShadowMapInfo, 6);
 JAH_RECORD_COUNT(RenderStats, 19);
-JAH_RECORD_COUNT(MonitorRecord, 48);
+JAH_RECORD_COUNT(MonitorRecord, 46);
 JAH_RECORD_COUNT(FrameStage, 2);
 JAH_RECORD_COUNT(FramePass, 22);
 JAH_RECORD_COUNT(CacheWork, 15);
 JAH_RECORD_COUNT(MonitorEvent, 8);
 JAH_RECORD_COUNT(FrameSubmitStatus, 6);
 JAH_RECORD_COUNT(ShaderCacheStats, 37);
-JAH_RECORD_COUNT(AtomDrawStatus, 79);
+JAH_RECORD_COUNT(AtomDrawStatus, 78);
 JAH_RECORD_COUNT(AtomCasterMapStats, 16);
 
 }}}  // namespace jahshaka::engine::script

@@ -4064,7 +4064,7 @@ void VrSession::ensureHiddenAreaMesh() {
         // Ogre's own convention, and lands right side up.
         mHamItem->getSubItem(0)->setUseIdentityProjection(true);
         // ITS OWN CHANNEL, INSTEAD OF kVisibleBit (kVrMaskBit's note): no probe
-        // face, sky capture, planar mirror, shadow map or GI gather can see it,
+        // face, sky capture, shadow map or GI gather can see it,
         // and no view but a session's eye pair draws it.
         mHamItem->setVisibilityFlags(kVrMaskBit);
         sm->getRootSceneNode(Ogre::SCENE_DYNAMIC)->attachObject(mHamItem);

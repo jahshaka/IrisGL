@@ -6,7 +6,7 @@
 # and §8 phase 6), including the one property no probe can have: the reflection
 # follows a moving object within two frames.
 #
-# Same runtime requirements as tests/engine and tests/planar (a reachable
+# Same runtime requirements as tests/engine (a reachable
 # DISPLAY, a Vulkan driver or lavapipe).
 #
 # The ASan copy is not decoration: the SSR shape adds five local textures, a

@@ -67,7 +67,6 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Shaders.h"
@@ -1421,13 +1420,7 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
             // its altitude decides the horizon's dip and the air it looks through.
             if (authoritative && v->camera())
                 v->ogreScene()->noteAtmosphereObserver(float(v->camera()->getDerivedPosition().y));
-            // Both ends of the planar-reflection wiring move between frames (the
-            // scene rebuilds its arm on a parameter change, the view recreates
-            // its camera on setScene), so the listener is re-synced rather than
-            // hooked up once. Idempotent and cheap when nothing changed.
-            v->syncPlanarListener();
-            // The post chain's PER-VIEW tuning (CAMERA_LENS_SPEC §4). Same
-            // shape and same reason as the planar listener above: both ends
+            // The post chain's PER-VIEW tuning (CAMERA_LENS_SPEC §4): both ends
             // move between frames (the chain rebuilds on every enable-flag
             // change, the camera is recreated on setScene), so the listener is
             // re-synced rather than hooked up once.
@@ -1466,7 +1459,7 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         if (mVrSession) vrSessionSyncMirror(mVrSession);
         // THE SCENES THIS FRAME BELONGS TO (THREADING_ADOPTION_SPEC.md P3).
         // Computed ONCE, here, and read four times below: by the deferred GI /
-        // IBL / planar work on the next line, by the refraction interlock, by
+        // IBL work on the next line, by the refraction interlock, by
         // the frame loop's update/clear passes, and by the engineObjects
         // census. Nothing between this line and the frame can change a View's
         // enabled flag, so one snapshot is honest.
@@ -1497,7 +1490,7 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         // cannot present the result, and its pendings are latches: they are
         // still set when a view of it is enabled again, so nothing is skipped,
         // only postponed to the frame it can be seen in.
-        // (THE SCENES' PENDING WORK — the sky's read, the clouds' clock, the GI / IBL / planar flushes, the cards' plan,
+        // (THE SCENES' PENDING WORK — the sky's read, the clouds' clock, the GI / IBL flushes, the cards' plan,
         // the Photon view — and the post chain's recompile globals run after the GI step, in `engine.plan` below, in
         // the order they always ran after it: U4 stage 3 moved the step after the scene graph.)
         // (THE PROBE CACHE'S LATCH runs after the GI step, in `engine.plan` below.)
@@ -1585,8 +1578,8 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         //
         // THE RULE THIS MUST NOT BREAK: a scene whose workspace runs must have
         // been updated in the SAME frame. Every workspace in this engine belongs
-        // to a View (OgreView owns it), and planar-reflection workspaces belong
-        // to a scene some enabled View draws — so the two sets agree today. A
+        // to a View (OgreView owns it) or to a scene
+        // some enabled View draws — so the two sets agree today. A
         // future feature that creates a workspace NOT owned by a View has to
         // extend `scenesFeedingEnabledViews` with it, or it will render against
         // a scene graph nobody updated.
@@ -1610,8 +1603,8 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
         }
         // THE MONITOR'S LISTENERS, re-attached for THIS frame — here and not
         // earlier, for the same reason the shadow counters are re-attached
-        // here: applyPendingGi / applyPendingPlanar may have rebuilt a probe or
-        // a planar workspace since the top of the frame, and a listener list
+        // here: applyPendingGi may have rebuilt
+        // a workspace since the top of the frame, and a listener list
         // dies with its workspace.
         syncMonitorListeners(updated);
         monPre.reset();                    // closes the "engine.pre" stage
@@ -1671,7 +1664,7 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
                             // THE CLOUD LAYER'S FRAME (CLOUDS-2D-1): its clock, its scroll
                             // and its capture cadence — before the capture below it may ask for.
                             s->tickCloudClock();
-                            s->applyPendingGiDeferrable(); s->applyPendingIbl(); s->applyPendingPlanar();
+                            s->applyPendingGiDeferrable(); s->applyPendingIbl();
                             // THIS SCENE'S IBL CHAIN LENGTH (SceneGiBinding::iblMipmaps), after
                             // the pendings that can change what its env slots hold.
                             s->resolveIblMipmaps();
@@ -1701,7 +1694,6 @@ bool OgreEngine::runFrame(FrameInput &record, bool any) {
                             s->syncPhotonView();
                         }
                     for (auto &v : mViews) {
-                        v->syncPlanarListener();
                         v->syncGlobalsListener();
                         v->syncReflectListener();
                         v->syncAtomDraw();
@@ -3133,7 +3125,7 @@ void OgreEngine::applySceneStream(OgreScene *sc, const std::vector<SceneMessage>
     // the frame's error stays the frame's own fault.
     for (const SceneMessage &m : messages) applySceneMessage(sc, m);
     // THE DRAIN'S TWO CHILDREN HERE (U4 stage 3, decision 11 f): `.records` the node records alone, `.interpolate`
-    // the free frame's interpolation and the reflector arm (timed only inside the drain; a request's stream is not).
+    // the free frame's interpolation (timed only inside the drain; a request's stream is not).
     unsigned n = 0;
     {
         std::unique_ptr<DrainPart> part;
@@ -3143,10 +3135,9 @@ void OgreEngine::applySceneStream(OgreScene *sc, const std::vector<SceneMessage>
     {
         std::unique_ptr<DrainPart> part;
         if (mInDrain) part.reset(new DrainPart(mFrameInputStatus.drainInterpolateMicros, "engine.drain.interpolate"));
-        // A FREE FRAME'S ONE WRITE PER NODE (worth-a-look 4), here — before the reflector arm and the change set read
-        // a pose, so both see what the frame draws (decision 56).
+        // A FREE FRAME'S ONE WRITE PER NODE (worth-a-look 4), here — before the change set reads
+        // a pose, so it sees what the frame draws (decision 56).
         if (mDeferNodeWrites) interpolateScene(sc);
-        sc->armDeferredReflectors();   // a reflector asked for this frame is measured at its landed pose
     }
     mFrameInputStatus.nodeRecords += n;
     for (const NodeRecord &r : nodes) if (r.fields & NodeRecord::Trs) ++mFrameInputStatus.nodeTransforms;
@@ -4588,7 +4579,7 @@ void OgreEngine::ensureHlms() {
         // and a redefinition only works after the original has been collected.
         libs.push_back(am.load(mMediaDir + "Hlms/Jahshaka", "FileSystem", true));
         // ScenePbs: upstream's HlmsPbs plus the per-pass GI binding (every scene
-        // pass binds ITS scene's probe grid, mirrors and IBL length — SceneGiBinding,
+        // pass binds ITS scene's probe grid and IBL length — SceneGiBinding,
         // EnginePrivate.h; the voxel lighting and field are bound by the listener,
         // PhotonPassBinding).
         mRoot->getHlmsManager()->registerHlms(
@@ -4857,8 +4848,8 @@ void OgreEngine::ensureHlms() {
 //                         the ambient mode (SH), the non-caster directional budget,
 //                         static-branching lights (and the per-pixel shadow receive
 //                         it forces)
-//   OgreGi.cpp,           NOTHING relayed: the PCC, the planar mirrors and the IBL
-//   OgrePlanar.cpp,       chain length are bound per PASS on every host (bindSceneGi,
+//   OgreGi.cpp,           NOTHING relayed: the PCC and the IBL
+//                         chain length are bound per PASS on every host (bindSceneGi,
 //   OgreSky.cpp           SceneGiBinding) — the scene being drawn, not a relay; the
 //                         Photon volumes are no host's at all (OWN-GI-1: the
 //                         listener binds them, PhotonPassBinding, and reads the
@@ -4914,7 +4905,7 @@ void tellEveryHlms(Ogre::HlmsManager *manager, bool force) {
             host->setIrradianceVolume(pbs->getIrradianceVolume());
         if (host->getLightProfilesTexture() != pbs->getLightProfilesTexture())
             host->setLightProfilesTexture(pbs->getLightProfilesTexture());
-        // NOT the PCC, the planar mirrors or the IBL chain length: those are the
+        // NOT the PCC or the IBL chain length: those are the
         // SCENE's, and every host binds the pass's own scene's per pass
         // (bindSceneGi). Nor the Photon volumes, which no host holds (OWN-GI-1).
         // THE LTC MATRIX: loaded once and never unloaded (OgreLights.cpp); the host
@@ -5016,34 +5007,12 @@ void OgreEngine::createShadowNode() {
     if (!cm->hasShadowNodeDefinition(OgreView::kShadowNodeName))
         buildShadowNode(OgreView::kShadowNodeName, mShadowResolution, mShadowMapCount,
                         mShadowPerMapClears);
-    // The planar-reflection pass's own atlas, at HALF resolution. Definitions
-    // are free — the VRAM is only allocated where a workspace instantiates one,
-    // which for reflections is one atlas PER BUDGET SLOT. At the default 2048 a
-    // shared full-resolution node would cost ~56 MB per slot; half is ~14 MB,
-    // and nobody has ever measured shadow-map resolution inside a mirror.
-    //
-    // ITS FOCUSED COUNT FOLLOWS THE MAIN NODE'S DERIVED COUNT (ENGINE_CACHE_
-    // POLICY_SPEC D3 = A, lead decision 2026-09-12). It used to hold two
-    // whatever the main atlas grew to, which made every lamp past the second
-    // shadowless inside a mirror AND kept the reflection off the lamp-map cache
-    // (a node caches only while its lamps fit its maps, applyShadowCacheDirties).
-    // With the count matched, a mirror reuses every lamp's cached map: at rest
-    // its lamp maps cost nothing, the whole point of P5.
-    //
-    // ...and it clears the way the view node does: per-map quads while the
-    // process holds any cacheable lamp, one whole-atlas clear otherwise
-    // (buildShadowNode's switch) — a whole-atlas clear would wipe the cached
-    // maps every frame.
-    if (!cm->hasShadowNodeDefinition(OgreView::kReflectShadowNodeName))
-        buildShadowNode(OgreView::kReflectShadowNodeName,
-                        std::max(256u, mShadowResolution / 2u), mShadowMapCount,
-                        mShadowPerMapClears);
     // The PROBE-CAPTURE node (OgreView::kProbeShadowNodeName has the numbers):
     // instantiated once PER REFLECTION PROBE by the PCC / raster-IFD probe
     // workspaces, so it is the main atlas's layout at a quarter of the
     // resolution (512 at High — the largest probe face), the same derived
     // focused count capped at four and a scratch cube of R/2. It is rebuilt with
-    // the other two whenever the resolution, the derived count or the clear
+    // the view's whenever the resolution, the derived count or the clear
     // strategy changes — the last because a probe's lamp maps are CACHED too
     // (ENGINE_CACHE_POLICY_SPEC P4): a capture's first face renders a dirty
     // lamp map and the other five reuse it, which per-map clears make possible.
@@ -5164,6 +5133,7 @@ bool Engine::vrSessionLive() const
 // JAH_NOT_ESTIMATE( not an estimator of light: helpers - macros, matrices, quaternions, unpacking, reverse depth, alpha hashing, a paraboloid map, blue noise, UAV macros, texture registers, UV macros, blend modes, detail maps, texture plumbing, the pass and material layouts ) covers Hlms/Pbs/Any/UvModifierMacros_piece_ps.any, Hlms/Pbs/Any/Main/200.BlendModes_piece_ps.any, Hlms/Pbs/Any/Main/200.DetailMaps_piece_ps.any
 // JAH_NOT_ESTIMATE( not an estimator of light: helpers - macros, matrices, quaternions, unpacking, reverse depth, alpha hashing, a paraboloid map, blue noise, UAV macros, texture registers, UV macros, blend modes, detail maps, texture plumbing, the pass and material layouts ) covers Hlms/Pbs/Any/Main/200.Textures_piece_ps.any, Hlms/Pbs/Any/Main/500.Structs_piece_vs_piece_ps.any
 // JAH_NOT_ESTIMATE( not an estimator of light: geometry: the vertex stage and the particles' quads ) covers Hlms/Common/Any/ParticleSystem_piece_vs.any, Hlms/Common/GLSL/ParticleSystem_piece_vs.glsl, Hlms/Pbs/Any/Main/800.VertexShader_piece_vs.any
+// JAH_NOT_ESTIMATE( not an estimator of light: upstream's planar mirror, staged with the Pbs library and never compiled - nothing registers its component ) covers Hlms/Pbs/Any/PlanarReflections_piece_all.any, Hlms/Pbs/Any/PlanarReflections_piece_ps.any
 // JAH_NOT_ESTIMATE( not an estimator of light: geometry: the vertex stage and the particles' quads ) covers Hlms/Pbs/GLSL/VertexShader_vs.glsl
 // JAH_NOT_ESTIMATE( not an estimator of light: closed forms - the BRDF and its albedo, a light's unshadowed radiance: punctual, Forward+, the area light's LTC fit; its IES profile, the clear coat's layer; each light's VISIBILITY is the estimate, tagged as shadow_maps, lamp_ray, area_vis ) covers Hlms/Pbs/Any/AreaLights_LTC_piece_ps.any, Hlms/Pbs/Any/ClearCoat_piece_ps.any, Hlms/Pbs/Any/JahBrdf_piece_all.any
 // JAH_NOT_ESTIMATE( not an estimator of light: closed forms - the BRDF and its albedo, a light's unshadowed radiance: punctual, Forward+, the area light's LTC fit; its IES profile, the clear coat's layer; each light's VISIBILITY is the estimate, tagged as shadow_maps, lamp_ray, area_vis ) covers Hlms/Pbs/Any/JahSpecularAlbedo_piece_all.any, Hlms/Pbs/Any/LightProfiles_piece_ps.any, Hlms/Pbs/Any/Main/200.BRDFs_piece_ps.any

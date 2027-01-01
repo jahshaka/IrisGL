@@ -332,7 +332,7 @@ struct CloudStatus {
 /// line). It is INFINITE: there is no extent and no line count; the minor
 /// lines fade out where a cell is narrower than a few pixels and everything
 /// fades to nothing by `fadeDistance` metres along the ray. A HELPER: the
-/// probes, the shadow node, the planar reflectors, the Player and the Scene
+/// probes, the shadow node, the Player and the Scene
 /// grade never draw it.
 ///
 /// IDEMPOTENT like setSky: a description equal to the live one does nothing.

@@ -34,8 +34,7 @@
 //       - THE SNAPSHOT: Engine::published() and each Scene::published(), the last closed frame's state.
 //       - THE COUNTED GETTERS that stay (host.sync_getters; Engine::syncGetters lists them): the request-shaped ones
 //         stage 3 makes requests (objectLods, dumpMaterial, memoryStats, measuredExposureScale, ...), the state the
-//         ENGINE mutates by itself that the host still reads (sharesSkeleton, boneAttachment, clipNames,
-//         nodePlanarReflector) and the snapshot-shaped ones only the fixtures read in lockstep. The editor's frame
+//         ENGINE mutates by itself that the host still reads (sharesSkeleton, boneAttachment, clipNames) and the snapshot-shaped ones only the fixtures read in lockstep. The editor's frame
 //         reads none of them (host.sync_getters).
 //     The mirror's direct commands (createDocumentNode, attachMesh, materials, lights, decals, sockets) become
 //     record messages in stage 3.
@@ -183,7 +182,7 @@ public:
     virtual bool        setSky(const SkyDesc &) = 0;
     /// THE SHADER-DRAWN EDITOR GRID (GridDesc). One quad per scene, drawn
     /// analytically from the camera ray, a helper (never in probes, shadows,
-    /// reflectors, the Player or the Scene grade). IDEMPOTENT: an equal
+    /// the Player or the Scene grade). IDEMPOTENT: an equal
     /// description does nothing; a disabled one hides the quad. False (see
     /// lastError()) when the grid material is not staged.
     virtual bool        setGrid(const GridDesc &) = 0;
@@ -1259,7 +1258,7 @@ public:
     /// AND by the VR session's view.
     ///
     /// Only meaningful on a node that is already a helper; every capture
-    /// (probes, shadow maps, GI, the planar mirrors) excludes it exactly as it
+    /// (probes, shadow maps, GI) excludes it exactly as it
     /// excludes an ordinary helper, and a view that opens NEITHER channel — the
     /// Player, a thumbnail, a preview, the offscreen view a user's screenshot
     /// renders through — draws none of it.
@@ -1378,7 +1377,7 @@ public:
     /// WHAT IT BUYS: a movable object leaves the STILL-WORLD layer of CAPTURES -
     /// it is not photographed by the reflection probes, it holds no cards, it is
     /// in none of the still world's signatures and it renders no probe-kind
-    /// shadow map - while the view, the planar mirrors, SSR and the view/reflect
+    /// shadow map - while the view, SSR and the view's
     /// shadow maps keep drawing it every frame, in the frame it moves. It STAYS
     /// GI GEOMETRY (PHOTON-7 stage 8A: it occludes and bounces like any surface):
     /// the voxel store re-voxelises its swept box by region each frame it moves.
@@ -1420,7 +1419,7 @@ public:
     /// PER-OBJECT SHADOW CASTING (Unreal's `Cast Shadow` tick).
     ///
     /// False takes this node's geometry out of EVERY shadow map — the sun's
-    /// PSSM splits, every lamp's focused map, the planar mirrors' and the
+    /// PSSM splits, every lamp's focused map and the
     /// probes' — while leaving it fully lit and fully visible. True (the
     /// default) is Ogre's own. It is the escape hatch for the things that
     /// should not darken a room: a ground plane, a sky dome, a backdrop, a
@@ -1451,43 +1450,6 @@ public:
     // Twins waiting for the sweep (a diagnostic: mirror.cull_twin) — never more
     // than the twins alive, drawn or not.
     // -> Scene::published().cullTwinCandidates (U3 stage 2b).
-
-    // ---- Planar reflections (PLANAR_REFLECTIONS_SPEC.md). Scene-level, like GI. ----
-    /// Applies the reflection state idempotently. Pushing the same params twice is
-    /// free; a CHANGE rebuilds the whole arm (render targets, cameras, private
-    /// workspaces) and a budget change additionally recompiles PBS shaders, so
-    /// hosts may call this every frame but must not animate the values.
-    /// `budget == 0` tears everything down and costs nothing.
-    ///
-    /// Only ONE scene per process can have reflections at a time: the receiving
-    /// half lives on the process-wide HlmsPbs, exactly like VCT/PCC. The last
-    /// scene to enable owns the binding; enabling on a second scene disables the
-    /// first (which is why the host arms this on the editor scene only).
-    virtual bool        setPlanarReflections(const PlanarReflectionParams &) = 0;
-    /// Makes (or un-makes) a node a reflection plane. The node must already have
-    /// a mesh attached, and that mesh must be PLATE-LIKE — its thinnest local
-    /// extent no more than a tenth of the next — because the plane, its size and
-    /// its normal are all derived from the mesh's own bounds. A sphere or a cube
-    /// is refused (false, lastError()); the 20-degree matching rule would make it
-    /// look broken rather than merely wrong.
-    ///
-    /// The plane's normal is the node's thin axis in the POSITIVE direction: the
-    /// top of a floor reflects, the underside does not. The reflector is excluded
-    /// from its own reflection render, so a mirror never contains itself.
-    /// Reflectors survive `setPlanarReflections` changes; the flag is remembered
-    /// even while the budget is 0.
-    virtual bool        setNodePlanarReflector(NodeId, bool) = 0;
-    // Is the node an ARMED reflector? STAYS A COUNTED GETTER (U3 stage 2): the ENGINE decides it — a flag asked for
-    // on a document node is measured at its landed pose in the drain (armDeferredReflectors) and refused when the
-    // geometry is not plate-like — not the host's own shadow.
-    // -> Scene::published().factsBlock().isPlanarReflector(node) (U3 stage 3).
-    // How many reflection planes actually rendered last frame — the "achieved"
-    // number against the requested budget (planes off screen do not render).
-    // 0 when reflections are off or nothing has rendered yet.
-    // -> Scene::published().activePlanarReflectors (U3 stage 2b).
-    // Reflectors ARMED (an Ogre actor made) since the scene was created — a diagnostic counter of the engine's
-    // (engine.planar): an edit that does not move a mirror-relevant state re-arms nothing.
-    // -> Scene::published().factsBlock().reflectorArms (U3 stage 3).
 
     // ---- Hardware ray tracing (NO-RAY-CUT-1: the one lighting method) -----
     /// THE ONE PREDICATE EVERY RAY-CONSUMING STAGE READS: does THIS scene trace?
@@ -1959,8 +1921,7 @@ public:
     /// engine has not built yet is built by the engine's background compile service while
     /// the view keeps drawing — the object shows the neutral placeholder until it lands
     /// (AsyncShaderStats). Off (the default): the frame compiles what it needs before it
-    /// presents, as it always did. Applies to this view's own frames and its planar
-    /// mirrors, never to a capture, a probe or a thumbnail (those render once and must
+    /// presents, as it always did. Applies to this view's own frames, never to a capture, a probe or a thumbnail (those render once and must
     /// not keep a placeholder). No-op while the service is not running. Survives a
     /// workspace rebuild.
     virtual void setAsyncShaders(bool on) = 0;
@@ -2938,8 +2899,7 @@ public:
     // there is no background history, by the owner's decision.
 
     /// Switch the monitor on (Review) or off. Attaches/detaches every listener
-    /// on every live workspace — the view's, each planar mirror's and each
-    /// reflection probe's — and allocates/frees the frame ring. Idempotent.
+    /// on every live workspace — the view's and each scene's own — and allocates/frees the frame ring. Idempotent.
     /// Listeners ride the workspace seams, so they survive an atlas rebuild, a
     /// GI rebuild and a workspace recreation.
     virtual void setFrameMonitor(MonitorLevel level) = 0;

@@ -37,7 +37,7 @@ namespace jahshaka { namespace engine { namespace detail {
 //
 // i.e. the world-space error that covers `budget` pixels at THIS pass's camera
 // and THIS pass's render target. Every pass evaluates its own: the view, a
-// planar reflector's virtual camera, a probe cube face, a 256-pixel thumbnail,
+// probe cube face, a 256-pixel thumbnail,
 // and each eye of a headset. A 2160x2376 VR eye gets the same PIXEL error as
 // the desktop window, which is the whole point (the reference-projection
 // version got twice it).
@@ -274,7 +274,7 @@ private:
 //
 // IT IS A PER-PASS NUMBER (ATOM-3-FIX; fork 5230c9390+8282f6d70 (was 0075) amended): it reaches
 // `lodSet` from the PASS DEFINITION that asked for the LOD update, so the
-// watched view carries it and a planar reflector's mirrored camera, a PiP
+// watched view carries it and a PiP
 // inset, a probe cube face and a thumbnail do not (they take the exact level
 // their own value asks for, which is what keeps a capture assertable). The
 // route is `ChainDesc::lodHysteresis` -> `chain::build`'s sweep over the

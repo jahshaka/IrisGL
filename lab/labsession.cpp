@@ -760,7 +760,7 @@ std::string Session::statusJson()
     b("live", st.live); b("on", st.on);
     f("atomItems", st.atomItems); f("atomTwoSided", st.atomTwoSided); f("atomMasked", st.atomMasked);
     f("pbsItems", st.pbsItems); f("notWorld", st.notWorld); f("notPbs", st.notPbs); f("customPiece", st.customPiece);
-    f("blended", st.blended); f("cullFront", st.cullFront); f("planar", st.planar); f("pending", st.pending);
+    f("blended", st.blended); f("cullFront", st.cullFront); f("pending", st.pending);
     f("alphaTested", st.alphaTested); f("skinned", st.skinned); f("noRow", st.noRow); f("atomCaster", st.atomCaster);
     f("stockItems", st.stockItems); f("materials", st.materials); f("buckets", st.buckets); f("twins", st.twins);
     f("decodeDraws", st.decodeDraws); f("screenDraws", st.screenDraws); f("stereoViews", st.stereoViews);

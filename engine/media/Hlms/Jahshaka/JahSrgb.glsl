@@ -20,7 +20,7 @@
 //     its contrast tail, BEFORE the dither, so the dither is in display space;
 //   * Jahshaka/DisplayEncode: the ungraded composite (HDR off, the passthrough
 //     shape, the ungraded picture-in-picture inset).
-// Captures (planar mirrors, probes, the sky's IBL, the surface cache) and the
+// Captures (probes, the sky's IBL, the surface cache) and the
 // Plain grade instrument are never encoded: they are radiance, not pictures.
 //
 // The encode clamps to [0, 1] first: a UNORM write clamps anyway, and the

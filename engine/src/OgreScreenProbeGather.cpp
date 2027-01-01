@@ -2737,8 +2737,7 @@ void ScreenProbeGather::record(const void *key, const GatherInputs &in) {
     //
     // THE REASON IS `Camera` AND NOT `None`, which the monitor reads as "no
     // recorded input change" — its redundant-work value. A screen probe is a
-    // VIEW-DEPENDENT estimate, like the planar reflector's render beside it in
-    // the same enum: it is re-made every frame because the thing it describes is
+    // VIEW-DEPENDENT estimate: it is re-made every frame because the thing it describes is
     // the picture, not because nothing told it to stop.
     {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0,

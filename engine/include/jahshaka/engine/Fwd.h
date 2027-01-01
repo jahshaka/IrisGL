@@ -99,7 +99,6 @@ struct GiStatus;
 struct FogDesc;
 struct HeightFogDesc;
 struct HeightFogStatus;
-struct PlanarReflectionParams;
 struct RayQueryStatus;
 struct ShadowMapDigest;
 struct ShadowRouteShare;

@@ -1,5 +1,5 @@
 // flat-mirror — THE FLAT MIRROR's PAR FIXTURE (FLAT-MIRROR-1 stage 2; SPECS/FLAT_MIRROR_1_SPEC.md: the ray mirror against
-// the law, never against the planar picture).
+// the law).
 //
 // photon-room's shell (envbuild.h roomShell: the 8 m matte room, its 1 x 1 m opening, its lamp 6 m up) with:
 //   * A CHECKER FLOOR of known period (0.5 m squares, matte albedo 0.8 and 0.2, x and z in [-4, 4]) 1 mm over the

@@ -928,8 +928,7 @@ struct GiBrickMask {
 constexpr float kGiBrickFloor = 5.9604645e-08f / 0.01f;
 
 /// What GI is ACHIEVING, as opposed to what GiParams requested — the same
-/// "the renderer beats the request" contract as View::sampleCount() and
-/// Scene::activePlanarReflectors().
+/// "the renderer beats the request" contract as View::sampleCount().
 /// Read it after setGlobalIllumination to assert what actually armed.
 struct GiStatus {
     /// The mode currently in force (what the scene last accepted).

@@ -29,7 +29,6 @@
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/RayQuery.h"
 #include "jahshaka/engine/Shaders.h"
@@ -125,7 +124,6 @@
 #include "photon/voxel/PhotonIrradianceField.h"
 #include <Cubemaps/OgreParallaxCorrectedCubemapAuto.h>
 #include <Cubemaps/OgrePccPerPixelGridPlacement.h>
-#include <OgrePlanarReflections.h>
 #include <Compositor/OgreCompositorWorkspaceListener.h>
 
 // NO <X11/Xlib.h> HERE, deliberately. The only X11 thing this header ever
@@ -400,7 +398,7 @@ public:
     /// unless it is taken away the moment the pass it was made for is over: a
     /// second View on the same scene (the Player IS one), an offscreen
     /// screenshot view, a VR eye whose own gather was declined, a PCC probe
-    /// capture, a planar-reflection arm. Two of those cannot even COMPILE the
+    /// capture. Some of those cannot even COMPILE the
     /// piece (a pass with no `hlms_screen_pos_int` has no `iFragCoord`, one
     /// with no `needs_env_brdf` has no `envColourD`), which loses the frame.
     void passPosExecute(Ogre::CompositorPass *pass) override;
@@ -434,8 +432,7 @@ public:
 // carrying one of THESE bits" — never "skip things carrying THIS bit". A
 // `~kNoReflectBit` pass mask was carried here until 2026-09-06 and was a total
 // no-op (probe-proven: flagging a plate visible in a reflection moved zero
-// pixels). What keeps a mirror out of its OWN reflection is upstream's, not
-// ours — see OgrePlanar.cpp's header.
+// pixels).
 //
 // The way to get "not in this pass" out of an any-bit test is INVERSION, and
 // that is what kHelperBit is (REFLECTIONS_ADOPTION_SPEC.md P1b). Editor helpers
@@ -473,7 +470,7 @@ constexpr Ogre::uint32 kHelperBit      = 1u << 3;
 // whatever is behind it, and drawn into a thumbnail it is simply wrong.
 //
 // Carrying its own bit gets that for free everywhere a mask already exists (the
-// probe-face pass, the planar pass and the shadow node all test kVisibleBit),
+// probe-face pass and the shadow node both test kVisibleBit),
 // and the two OVERLAY passes — the only passes whose render-queue range
 // contains 220 — mask it out explicitly. Every other pass in every workspace
 // excludes RQ 220 by RANGE, so the PASSTHROUGH shape never draws one at all and
@@ -499,10 +496,9 @@ constexpr Ogre::uint32 kDistortionBit  = 1u << 4;
 //     PHOTON-7 stage 8A: the voxel store holds it at its live pose, re-voxelised
 //     by region each frame it moves; the still world's own bookkeeping - the
 //     cards, the lit volume, the geometry signature - keys on this channel.)
-//   * IN, because these passes ask for the channel explicitly: the planar
-//     reflection pass (OgrePlanar.cpp) and the VIEW and REFLECT shadow nodes
-//     (shadowCasterChannels again). A mover is therefore reflected by the
-//     mirror floor and casts its shadow in the SAME frame it moves.
+//   * IN, because it asks for the channel explicitly: the VIEW shadow node
+//     (shadowCasterChannels again). A mover therefore casts its shadow in the
+//     SAME frame it moves.
 //   * IN by default everywhere else: the main chain, the SSR prepass and the
 //     thumbnail/preview shapes set no restricting visibility mask at all, and
 //     the two overlay passes mask with RESERVED_VISIBILITY_FLAGS & ~kDistortion
@@ -518,8 +514,6 @@ constexpr Ogre::uint32 kMovableBit     = 1u << 5;
 // expressible at all (the any-bit test cannot exclude).
 //   * IN, by the all-ones default: the main chain, the SSR prepass, the
 //     thumbnail/preview shapes. A user's picture has the sun in it.
-//   * IN, explicitly: the planar reflection pass asks for this bit beside
-//     kVisibleBit|kMovableBit (OgrePlanar.cpp) — a mirror shows the sun.
 //   * OUT, with no mask change anywhere: the reflection-probe faces
 //     (`visibility_mask 0x1`) and every shadow
 //     node (shadowCasterChannels). A probe that captured the disc would paint
@@ -551,9 +545,6 @@ constexpr Ogre::uint32 kSunDiscBit     = 1u << 6;
 //     grants it to a helper of either kind).
 //   * IN, by the all-ones default: the main chain and the thumbnail/preview
 //     shapes, for EVERY view — including a view that hides the furniture.
-//   * OUT of the planar mirrors, exactly as it was: the planar pass asks for
-//     kVisibleBit|kMovableBit|kSunDiscBit and is deliberately not widened, so
-//     the pixels a mirror shows do not move with this split.
 constexpr Ogre::uint32 kBackdropBit    = 1u << 7;
 
 // THE VR HELPER CHANNEL (SPECS/VR_SPEC.md §5 phase 4, lane VR-4; the rule is
@@ -586,8 +577,8 @@ constexpr Ogre::uint32 kBackdropBit    = 1u << 7;
 // this one.
 //
 // WHAT NEITHER CHANNEL EVER REACHES, and it needs no new rule: a capture. The
-// probe faces' `visibility_mask 0x1`, the shadow nodes' shadowCasterChannels,
-// the planar pass and kGiGeometryBit all ask for kVisibleBit, which an item in
+// probe faces' `visibility_mask 0x1`, the shadow nodes' shadowCasterChannels
+// and kGiGeometryBit all ask for kVisibleBit, which an item in
 // either helper channel does not carry. A user's screenshot is the same
 // statement in the other direction: its offscreen view opens NEITHER channel.
 //
@@ -604,10 +595,10 @@ constexpr Ogre::uint32 kVrHelperBit    = 1u << 8;
 // WHAT THE INVERSION BUYS HERE. The mask is a depth-only draw at the NEAR
 // plane, so anything that renders it and then shades through it comes out
 // EMPTY: a probe face would capture black corners, a sky capture would
-// integrate them into the ambient, a planar mirror would lose a wedge, a shadow
+// integrate them into the ambient, a shadow
 // map would be stamped with a wall one centimetre from the light. Every one of
 // those passes asks for kVisibleBit (the probe faces' `visibility_mask 0x1`,
-// the shadow nodes' shadowCasterChannels, OgrePlanar's allowlist, the GI
+// the shadow nodes' shadowCasterChannels, the GI
 // gathers' kGiGeometryBit), so not carrying kVisibleBit keeps the mask out of
 // all of them with no new rule.
 //
@@ -657,7 +648,7 @@ constexpr Ogre::uint32 kCardSubjectBit = 1u << 10;
 // history and the exposure meter read) and the thumbnails. With it:
 //   * OUT of every capture with no rule: the probe faces and the sky capture
 //     (`visibility_mask 0x1`), the shadow nodes (shadowCasterChannels, and the
-//     drawables cast nothing), the planar allowlist, the card capture (the
+//     drawables cast nothing), the card capture (the
 //     subject bit) — none of them asks for this bit.
 //   * OUT of every view chain's scene passes, which are born holding every
 //     RESERVED bit: chain::helperBitsToDrop drops it from every view, always.
@@ -670,7 +661,7 @@ constexpr Ogre::uint32 kPhotonViewBit  = 1u << 11;
 // (stockCasterBits). The shadow nodes' SCENE passes — the stock PBS caster — ask for THESE (shadowPassMask), never for
 // the world channels themselves, so an item whose caster the caster cut draws (kGpuAtomCaster: a blended item whose
 // colour stays on PBS) drops the pair and no stock shadow pass draws it a second time, while every other reader of
-// kVisibleBit / kMovableBit — the probe faces, the planar allowlist, the GI gathers, the GPU scene's flags, the caster
+// kVisibleBit / kMovableBit — the probe faces, the GI gathers, the GPU scene's flags, the caster
 // scans and the shadow node's casters box (Ogre's LAYER_SHADOW_CASTER under the viewport's mask, which sizes the
 // splits) — goes on seeing it exactly as before. Ogre's visibility test is ANY-BIT-SET: a pass cannot EXCLUDE a bit,
 // so the exclusion is this include channel that the cut-routed item does not carry (the inversion idea of the bits
@@ -760,24 +751,23 @@ inline unsigned probeShadowResolution(unsigned mainResolution) {
     return std::min(kProbeShadowMaxResolution, std::max(256u, mainResolution / 4u));
 }
 
-/// THE THREE SHADOW-NODE KINDS (OgreView::kShadowNodeName and its two twins).
+/// THE TWO SHADOW-NODE KINDS (OgreView::kShadowNodeName and kProbeShadowNodeName).
 /// A CompositorShadowNode is per WORKSPACE, so the lamp-map cache
 /// (ENGINE_CACHE_POLICY_SPEC P2-P5, OgreEngine::applyShadowCache) is applied
-/// per instance and counted per kind: the views' nodes, each planar budget
-/// slot's reflect node, and each shadowed reflection probe's probe node.
-enum class ShadowNodeKind : unsigned { View = 0u, Reflect = 1u, Probe = 2u };
-constexpr unsigned kShadowNodeKinds = 3u;
+/// per instance and counted per kind: the views' nodes and each shadowed reflection probe's.
+enum class ShadowNodeKind : unsigned { View = 0u, Probe = 1u };
+constexpr unsigned kShadowNodeKinds = 2u;
 /// THE CASTER SET, per kind: the render channels a shadow map of `kind` draws.
 /// ONE definition, read by the node's passes (buildShadowNode's
 /// mVisibilityMask) and by the lamp-map cache's caster scan (a changed box
 /// dirties a kind's maps only through these channels).
 ///
-/// R2: the VIEW and REFLECT kinds draw the still world AND the movers
+/// R2: the VIEW kind draws the still world AND the movers
 /// (kMovableBit), the PROBE kind draws the still world only — because a probe
 /// capture does not contain the movers in the first place (kMovableBit's note),
 /// so a shadow map rendered for one would be shadowing objects that are not
 /// there. Read as the caster scan reads it, this one line is also the rule
-/// "a mover dirties view and reflect maps only, never a probe's" (spec §5.5):
+/// "a mover dirties view maps only, never a probe's" (spec §5.5):
 /// the scan records each caster's channels and the cache dirties a kind only
 /// where they intersect. Never hard-code kVisibleBit as "the casters" elsewhere.
 inline Ogre::uint32 shadowCasterChannels(ShadowNodeKind kind) {
@@ -801,7 +791,6 @@ Ogre::TextureGpu *shadowTransmitLayer(const Ogre::CompositorShadowNode *node);
 Ogre::TextureGpu *shadowTransmitDepthLayer(const Ogre::CompositorShadowNode *node);
 inline Ogre::uint32 allShadowCasterChannels() {
     return shadowCasterChannels(ShadowNodeKind::View) |
-           shadowCasterChannels(ShadowNodeKind::Reflect) |
            shadowCasterChannels(ShadowNodeKind::Probe);
 }
 /// WHICH LAMPS A KIND'S INSTANCES HOLD FIXED (cached): EVERY cacheable lamp,
@@ -957,7 +946,7 @@ constexpr Ogre::uint8 kBlendedRenderQueue    = 14;
 // prepass and opaque pass (the fork's CompositorPassSceneDef::mSkipRQ) — the id pass
 // draws these items and the decode shades them — while every other pass keeps
 // drawing them through PBS exactly as before: the shadow node, the PCC faces and the
-// cards ([0,200)), the planar mirrors ([0,199)), and any view without an id pass
+// cards ([0,200)), and any view without an id pass
 // (a stereo chain). 11 because it must sit inside all of those ranges, below 200,
 // and in front of the blended queues it would otherwise overwrite in a PBS pass: the
 // grid at 14 and the particles at 15 draw after it, as after the items at 10.
@@ -1597,7 +1586,7 @@ struct ChainDesc {
     /// flickering when the camera breathes at a switch distance), and it is
     /// exactly wrong for a capture, which must take the level its own value
     /// asks for so the same pose gives the same pixels. `OgreView::chainDesc()`
-    /// is the one place that answers the question; a planar, probe, shadow or
+    /// is the one place that answers the question; a probe, shadow or
     /// PiP node is built by another function and never gets the sweep.
     ///
     /// GRAPH SHAPE (sameShape): it lives on the pass definitions, so a change
@@ -1743,7 +1732,7 @@ unsigned internalExtent(unsigned display, float s);
 void destroy(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
              std::vector<std::string> &nodeDefs);
 /// The name of the scene node definition for a workspace — the anchor later
-/// phases (and the planar-reflection lane) need to find the main scene pass.
+/// phases need to find the main scene pass.
 std::string sceneNodeDefName(const std::string &workspaceDef);
 /// THE NAMES OF THE CHAIN's PICTURE TEXTURES (UPSCALER-U1; ViewFrames::targets): the scene target FIRST, then every
 /// other relative-sized texture the scene node may define - the internal targets, then the display's.
@@ -1917,7 +1906,7 @@ const char *reflectionTextureName();
 const char *ssrHistoryDepthTextureName();
 
 /// One per View, owned by it, registered through OgreView::addWorkspaceListener
-/// so it survives every workspace rebuild (the planar listener's shape).
+/// so it survives every workspace rebuild.
 /// Pushes `applyViewGlobals` for its own view, immediately before that view's
 /// workspace updates.
 class ViewGlobalsListener final : public Ogre::CompositorWorkspaceListener {
@@ -2037,8 +2026,8 @@ bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key
 //
 // THE SHAPE, and why it is a file-scope pointer rather than a member the sites
 // reach through the engine: the instrumentation sites are spread over every
-// Ogre-private TU (the GI arm's probe sweep, the lamp-map cache, the planar
-// reflector, the shader cache, the frame loop), and most of them have no
+// Ogre-private TU (the GI arm's probe sweep, the lamp-map cache,
+// the shader cache, the frame loop), and most of them have no
 // OgreEngine in scope. `monitor::live()` is one load and one branch — the
 // entire cost of the monitor when it is off. Engine calls are UI-thread-only by
 // contract, so nothing here is atomic.
@@ -2253,7 +2242,7 @@ static constexpr unsigned kPendingStageCoalesce = 64u;
 
 /// The per-pass listener. ONE instance for the process, attached to every live
 /// workspace while the monitor is on: the view's (through its seam, so it rides
-/// every rebuild), each planar mirror's slot and each reflection probe's.
+/// every rebuild) and each scene's own.
 ///
 /// PASSES NEST, and that is the defect the old PassProfiler had. A scene pass
 /// that owns a shadow node executes that node's passes BETWEEN its own
@@ -2574,8 +2563,8 @@ public:
     std::vector<PassFrame> mPassStack;
     /// The pass-stack depth each OPEN workspace update started at. A workspace
     /// trims back to its own depth when it ends rather than clearing the stack,
-    /// so a workspace updated INSIDE an open pass (a probe capture, a planar
-    /// mirror) cannot destroy the enclosing pass's record — nor leave its GPU
+    /// so a workspace updated INSIDE an open pass (a probe capture)
+    /// cannot destroy the enclosing pass's record — nor leave its GPU
     /// sample open on the render system's stack.
     std::vector<unsigned> mWorkspaceDepths;
     /// The render system a pass last reported through, used only to close an
@@ -2819,7 +2808,6 @@ void noteCascadeRebuild();
 /// SUBMITS. 0 = cannot tell (not Vulkan). The frame monitor's gap rows and the
 /// voxel feed's no-drain sentry (VoxelFeed::readoutFlushes) both read it.
 std::uintptr_t queueSubmissionTag(Ogre::RenderSystem *rs);
-void notePlanarRender(unsigned slots);
 
 /// The GI arm's stale reasons and the monitor's are the same vocabulary; this
 /// is the ONE translation, kept here so no TU invents a second one.
@@ -3478,15 +3466,15 @@ public:
     /// destroyed lamp's slot. Every node either touches is marked here, and the
     /// marks are cleared at the head of the NEXT frame's pass, so every pass
     /// hashed in the frame of a change is checked (the pass count and its
-    /// properties differ per pass: the view, six probe faces, each planar arm)
+    /// properties differ per pass: the view, six probe faces)
     /// and a frame that changed nothing costs one `empty()` test per pass.
     ///
     /// It matters because the check's own comment said it must not run per
     /// pass: `anyCached` is true for every node in a scene with a cached lamp
     /// — which, since E2 made caching automatic, is every point and spot lamp
     /// in the scene — so the six `_getProperty` calls (each a linear scan of
-    /// the merged property vector) ran for the view, every probe face and
-    /// every planar arm, every frame, for ever.
+    /// the merged property vector) ran for the view and every probe face,
+    /// every frame, for ever.
     static void noteShadowAssignmentChanged(const Ogre::CompositorShadowNode *node);
     /// Drops the marks; called at the top of applyShadowCacheDirties, i.e.
     /// after the frame that made the assignments has rendered.
@@ -3709,7 +3697,7 @@ public:
     /// THE PHOTON VIEW'S ISOLATION (PHOTON-VIEW-1): Diffuse (1) or Reflections (2)
     /// for the pass being executed, registered by the view's photon listener in
     /// front of the pass that shades the scene (the opaque pass,
-    /// planar::kPlanarUpdatePassIdentifier) and taken away when it ends — the
+    /// kOpaquePassIdentifier) and taken away when it ends — the
     /// gather's pass-scoped route, so no capture, probe, card, mirror or decode
     /// pass of the same SceneManager ever sees it. The pass property
     /// `jah_photon_view` (its VALUE is the mode) selects the lighting text's own
@@ -3892,94 +3880,9 @@ private:
 extern RouteAheadListener gRouteAhead;
 
 // ---------------------------------------------------------------------------
-// Planar reflections (PLANAR_REFLECTIONS_SPEC.md; impl in OgrePlanar.cpp).
-//
-// SHAPE, in one paragraph, because the moving parts are spread over three
-// classes: OgreScene owns ONE Ogre::PlanarReflections (Ogre allows one per
-// SceneManager) plus one actor per reflector node; OgreView owns the compositor
-// listener that drives it (the call must ride the MAIN workspace's per-frame
-// update, and only the view knows its own workspace and camera); OgreEngine owns
-// the half-resolution shadow-node DEFINITION the reflective pass may reference
-// and re-syncs the view listeners once a frame.
-namespace planar {
-
-/// The reflective pass renders render queues [0, kReflectLastRQ) — the same
-/// opaque range the main chain draws, deliberately stopping before the
-/// on-top overlay queue. Gizmos, selection outlines and wire helpers must
-/// never appear inside a mirror; excluding them by RENDER QUEUE rather than by
-/// visibility bit means an overlay does not have to remember to tag itself,
-/// and it composes with the chain's own RQ policy (OgreChain.cpp).
-constexpr Ogre::uint8 kReflectLastRQ = 199u;
-
-/// THE ONE PASS THAT UPDATES THE MIRRORS, by pass-definition identifier
-/// (clean-2 lane, 2026-09-13). `PlanarReflections::update()` renders every
-/// active actor's workspace synchronously — a full scene render per mirror,
-/// with its own shadow node — and the listener that calls it used to fire on
-/// every PASS_SCENE drawn with the view's camera. At Epic that is the SSR
-/// prepass, the opaque pass, the refractive pass and the overlays pass: the
-/// mirror was rendered three times a frame (measured 1.04 / 0.70 / 0.70 ms GPU
-/// and 2.08 / 0.15 / 0.15 ms CPU on the alive room) and the second and third
-/// produced a picture nobody sampled. Upstream's own sample gates the same
-/// callback on ONE pass by identifier (Samples/2.0/ApiUsage/PlanarReflections),
-/// which is what this is: `chain::build` stamps it on the OPAQUE pass — the
-/// pass that actually samples the reflection — and nothing else carries it, so
-/// the exclusion is by construction rather than by frame order.
-constexpr Ogre::uint32 kPlanarUpdatePassIdentifier = 25001u;
-
-/// Builds the private workspace definition the reflection cameras render
-/// through, under `workspaceDef` (node definitions appended to `nodeDefsOut`).
-/// Deliberately NOT a copy of Samples/.../PlanarReflections.compositor: that
-/// script hard-codes a 2048x7168 shadow atlas that would fight
-/// Engine::setShadowResolution, and copying sample scripts is how the
-/// patches-only law gets broken by the back door.
-void buildWorkspace(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
-                    const PlanarReflectionParams &p, const std::string &shadowNodeName,
-                    std::vector<std::string> &nodeDefsOut);
-void destroyWorkspace(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
-                      std::vector<std::string> &nodeDefs);
-
-/// A reflection plane derived from a node's own geometry.
-struct Plane {
-    Ogre::Vector3    centre;        ///< world space
-    Ogre::Vector2    halfSize;      ///< actor-local X/Y half extents
-    Ogre::Quaternion orientation;   ///< zAxis() IS the plane normal
-    Ogre::Vector3    localNormal;   ///< the mesh-local unit axis the normal came from
-    Ogre::Vector3    localCentre;   ///< the mesh-local AABB centre
-};
-
-/// Derives the plane from `item`'s local bounds and `node`'s world transform.
-/// Returns false (with `error` filled) when the mesh is not plate-like: the
-/// thinnest extent must be at most `kPlateRatio` of the next thinnest, or the
-/// 20-degree matching rule makes the result look broken rather than merely
-/// approximate.
-constexpr float kPlateRatio = 0.1f;
-bool derivePlane(Ogre::SceneNode *node, const Ogre::Item *item, Plane &out,
-                 std::string &error);
-/// The one mirror-relevant property of the datablock an item wears: a CULL_NONE
-/// reflector fills its own reflection with itself and is refused.
-bool isTwoSided(const Ogre::Item *item);
-
-/// Drives one Ogre::PlanarReflections from one view's workspace.
-///
-/// It must be a per-VIEW object even though PlanarReflections is per-SCENE:
-/// `update()` takes the camera being rendered, and it does not merely book-keep
-/// — it synchronously runs every active reflection workspace inside the
-/// callback. Matching on the view's own camera pointer is also what keeps the
-/// callback from firing for the reflection passes themselves. (Ogre's sample
-/// discriminates with the magic pass identifier 25001; we do not adopt magic
-/// numbers into our programmatic chain.)
-class WorkspaceListener final : public Ogre::CompositorWorkspaceListener {
-public:
-    /// Both may be re-pointed at any time: the scene's arm is rebuilt on every
-    /// parameter change and the view's camera is recreated on every setScene.
-    Ogre::PlanarReflections *mReflections = nullptr;
-    Ogre::Camera            *mCamera      = nullptr;
-
-    void workspacePreUpdate(Ogre::CompositorWorkspace *) override;
-    void passEarlyPreExecute(Ogre::CompositorPass *pass) override;
-};
-
-}   // namespace planar
+// THE OPAQUE PASS's identifier: the one scene pass of a view's chain that shades the picture
+// (chain::build stamps it), found by it in every chain shape (PhotonListener, OgrePhotonView.cpp).
+constexpr Ogre::uint32 kOpaquePassIdentifier = 25001u;
 
 // ---------------------------------------------------------------------------
 // Photometric (IES) light profiles and the area lights' LTC set — OgreLights.cpp.
@@ -3988,7 +3891,7 @@ public:
 // decision rather than an accident: LightProfiles::build() writes
 // HlmsPbs::setLightProfilesTexture AND Root::_setLightProfilesInvHeight — there
 // is exactly one of each per process, so a per-scene registry would have scenes
-// fighting over the binding (the owner shape the GI arms and the planar mirrors
+// fighting over the binding (the owner shape the GI arms
 // had before SceneGiBinding, which we do not want to repeat). The atlas costs a texture slot in EVERY pass once armed (mTexUnitSlotStart grows),
 // which is why it arms lazily on first use — the loadLtcMatrix precedent.
 namespace lightextras {
@@ -4123,12 +4026,6 @@ struct SceneGiBinding {
     FarCacheBinding far;
     Ogre::PhotonVoxelLighting          *vct = nullptr;
     Ogre::PhotonIrradianceField        *ifd = nullptr;
-    /// THE SCENE'S PLANAR MIRRORS (PHOTON-SCENE-SWITCH-2). Bound per pass like the
-    /// arms above (`cameraMatches` then gates on THIS scene's reflected cameras) AND
-    /// at HASH time per renderable — ScenePbs::calculateHashForPreCreate binds the
-    /// record of the renderable's own SceneManager, so a mirror's hash is decided
-    /// against the PlanarReflections that tracks it, never the last scene to arm.
-    Ogre::PlanarReflections            *planar = nullptr;
     /// `passBuf.envMapNumMipmaps` for this scene's passes (PHOTON-SCENE-SWITCH-2):
     /// the mip count of what the env-probe slot holds IN THIS SCENE — the bound
     /// grid's array, else the largest of the scene's bound reflection cubes (the
@@ -4153,13 +4050,9 @@ struct SceneGiBinding {
 const SceneGiBinding *sceneGiBindingOf(const Ogre::SceneManager *sm);
 /// (`bindSceneGi`, the per-pass call every PBS-family host makes, is declared in
 /// HlmsAtom.h beside tellEveryHlms.)
-/// An arm is about to be DELETED: any PBS-family host still holding it (the last
-/// pass of the last frame bound it) lets go now, so no read between frames — a
-/// getter, `resetIblSpecMipmap(0)` walking the bound PCC — meets a freed object. The
-/// Photon volumes are dropped from the listener's per-host pass state the same way.
-void forgetGiArms(Ogre::HlmsManager *manager, const Ogre::PhotonVoxelLighting *vct,
-                  const Ogre::PhotonIrradianceField *ifd,
-                  const Ogre::PlanarReflections *planar = nullptr);
+/// An arm is about to be DELETED: it is dropped from the listener's per-host pass state now, so no read between
+/// frames meets a freed object.
+void forgetGiArms(const Ogre::PhotonVoxelLighting *vct, const Ogre::PhotonIrradianceField *ifd);
 
 /// THE REGISTERED HLMS_PBS: upstream's HlmsPbs, plus the per-pass binding above.
 /// Our derived Hlms (the Terra pattern) and not a patch: the two overrides are
@@ -4252,10 +4145,7 @@ protected:
     Ogre::HlmsDatablock *createDatablockImpl(Ogre::IdString datablockName, const Ogre::HlmsMacroblock *macroblock,
                                              const Ogre::HlmsBlendblock *blendblock,
                                              const Ogre::HlmsParamVec &paramVec) override;
-    /// HASH TIME (PHOTON-SCENE-SWITCH-2): HlmsPbs reads the planar pointer here
-    /// per renderable, outside any pass (OgreHlmsPbs.cpp:1081-1084) — so the
-    /// renderable's OWN scene's PlanarReflections is bound for the call and the
-    /// pass's pointer put back after it.
+    /// HASH TIME: which of a blend's escapes the record can follow, as properties of the permutation (PHOTON-7 10-4 R4).
     void calculateHashForPreCreate(Ogre::Renderable *renderable, Ogre::PiecesMap *inOutPieces) override;
     /// A PANE's CASTER (PHOTON-7 10-4 R8; the one read's F12): `jah_pane_caster` = 1 a pane whose transmittance is its
     /// material's 1 - alpha - read per renderable from the material buffer (its vertex stage), ONE caster shader for
@@ -4693,9 +4583,6 @@ public:
     /// THE SETTLE's START (USAGE-STATS-1 stage 3, stamp A): this frame broke GI's rest (a view's gather restart or
     /// moved frame, the field's write); publishFrame moves the scene's settle start to it. One store, render thread.
     void noteGiRestBroken() const { mGiRestBroken = true; }
-    /// Called by the drain after applyNodeRecords: a planar reflector asked for on a DOCUMENT node is measured and
-    /// armed at the pose its record just landed (a refusal names itself in the error sink).
-    void armDeferredReflectors();
     void setNodeTransform(NodeId id, const Vec3 &pos, const Quat &rot, const Vec3 &scale) override;
     void setNodeVisible(NodeId id, bool visible) override;
     void setNodeVisibleUnder(NodeId id, bool visible, bool parentShown) override;
@@ -5276,42 +5163,13 @@ public:
     /// per frame. One second at the engine's fixed 1/60 s.
     static constexpr unsigned kCullTwinGraceFrames = 60u;
 
-    // ---- Planar reflections (PLANAR_REFLECTIONS_SPEC.md; impl OgrePlanar.cpp) ----
-    bool setPlanarReflections(const PlanarReflectionParams &p) override;
-    bool setNodePlanarReflector(NodeId id, bool on) override;
-    bool nodePlanarReflector(NodeId id) const;
-    int  activePlanarReflectors() const;
-    unsigned planarReflectorArms() const { return mPlanarArms; }
-    unsigned mPlanarArms = 0;   ///< armReflector's actors made (a diagnostic)
 
     // ---- Hardware ray tracing, per scene (impl OgreScene.cpp) ----
     bool rayTracingResolved() const override;
-    /// The scene's live PlanarReflections, or null when the budget is 0. Views
-    /// read this once a frame to decide whether to arm their listener.
-    Ogre::PlanarReflections *planarReflections() const { return mPlanar; }
-    /// Re-derives every actor's world plane from its node's CURRENT transform.
-    /// Actors are world-space objects that do NOT follow a SceneNode, so this
-    /// has to happen after the host has pushed transforms and before the frame
-    /// renders. Called once per frame by the engine, like applyPendingGi.
-    void applyPendingPlanar();
-    /// Shadow-atlas rebuild support, the OgreView::dropWorkspaceForShadowRebuild
-    /// shape: the reflective workspaces instantiate the half-resolution shadow
-    /// node, whose DEFINITION cannot be replaced while anything references it.
-    /// Returns true when the arm was actually dropped (caller re-adds).
-    bool dropPlanarForShadowRebuild();
-    /// THE LAMP-MAP CACHE'S REACH INTO THIS SCENE'S PRIVATE WORKSPACES
-    /// (ENGINE_CACHE_POLICY_SPEC P4/P5): the live workspaces that instantiate
-    /// the shadow node of `kind` — each planar budget slot (Reflect) and each
-    /// reflection probe whose captures are shadowed (Probe). A view's own node
-    /// belongs to the view (OgreView::shadowNodeInstance), so View appends
-    /// nothing here. Empty when the arm is off or unshadowed.
-    void shadowWorkspaces(ShadowNodeKind kind,
-                          std::vector<Ogre::CompositorWorkspace *> &out) const;
-    /// EVERY live workspace this scene privately owns — each planar mirror
-    /// slot's and each reflection probe's — whether or not it is shadowed. The
+    /// EVERY live workspace this scene privately owns (the cards' capture, photon_update). The
     /// render-loop monitor attaches its pass listener to these (a view's own
     /// workspace belongs to the view); `owners`, when given, receives a label
-    /// per workspace ("planar:0", "probe:7") for the capture's snapshot.
+    /// per workspace ("cards") for the capture's snapshot.
     void monitorWorkspaces(std::vector<Ogre::CompositorWorkspace *> &out,
                            std::vector<std::string> *owners = nullptr) const;
     /// The GI parameters as LAST APPLIED — what was asked for, beside what
@@ -5320,8 +5178,6 @@ public:
     /// SSAO-DOUBLE-1: the GI carries this scene's occlusion (giCarriesOcclusion on
     /// the mode last applied), so every view that draws it builds without SSAO.
     bool ssaoRefused() const { return giCarriesOcclusion(mPhoton.giParams().mode); }
-    /// The planar-reflection arm's parameters, same contract.
-    const PlanarReflectionParams &planarParams() const { return mPlanarParams; }
     /// Each light this scene holds, with its shadow-cache state filled in by
     /// the caller from ShadowStatus (which is process-wide).
     void collectLightInfo(std::vector<SnapshotLight> &out) const;
@@ -5349,7 +5205,7 @@ public:
     // Directional lights are not cached — PSSM follows the camera.
     //
     // The scene DETECTS; the engine APPLIES, to every shadow-node instance that
-    // draws the scene (views, planar slots, probes — ShadowNodeKind), in
+    // draws the scene (ShadowNodeKind), in
     // OgreEngine::applyShadowCacheDirties.
 
     /// One cacheable lamp: a visible, shadow-casting point or spot light.
@@ -5464,7 +5320,6 @@ public:
     /// cannot carry these — none of them moves anything — so the caster half
     /// adds its own counter on top of it (shadowEpoch below).
     void noteShadowScanInput() { ++mShadowScanWrites; mScanFullShadow = true; }
-    void recreatePlanarAfterShadowRebuild();
 
     Ogre::SceneManager *sceneManager() const;
     /// The head of the scene's voxel chain (cascade 0's PhotonVoxelLighting, which holds
@@ -5721,8 +5576,8 @@ private:
         /// still-world layer: its item carries kMovableBit instead of
         /// kVisibleBit and never kGiGeometryBit, so it leaves the probe
         /// captures, the voxel bounce, every GI gather and the probe-kind
-        /// shadow maps, while the view, the planar mirrors, SSR and the
-        /// view/reflect shadow maps keep drawing it every frame.
+        /// shadow maps, while the view, SSR and the
+        /// view's shadow maps keep drawing it every frame.
         bool                      movable = false;
         /// THE DRAGGED STILL, RIDING THE MOVER CHANNEL FOR THE LENGTH OF A
         /// GESTURE (MOVER-1, GiParams::dragMoverChannel — OFF by default).
@@ -6778,35 +6633,6 @@ private:
     /// The environment cube the last push saw (its identity, to notice a swap).
     Ogre::TextureGpu *mEnvCubeSeen = nullptr;
 
-    // ---- Planar-reflection internals (OgrePlanar.cpp) ----
-    /// Builds the PlanarReflections arm at mPlanarParams (private workspace
-    /// definition, cameras, RTTs) and re-adds every reflector's actor. Always
-    /// from scratch: the VCT lesson — Ogre caches by raw pointer inside these
-    /// objects, and setMaxActiveActors can only grow, never re-specify.
-    void rebuildPlanar();
-    /// Unbinds from HlmsPbs (when this scene owns the binding), deletes the
-    /// PlanarReflections and removes the private workspace definitions. Safe to
-    /// call twice; MUST run before the SceneManager dies (it owns the
-    /// reflection cameras and workspaces).
-    void teardownPlanar();
-    /// Registers `n` with the live arm: adds its actor and adds its item as a
-    /// PBS receiver. No-op when the arm is down. Returns false + mError when
-    /// the node's mesh is not plate-like, or when its material is TWO-SIDED
-    /// (which defeats the winding-based self-exclusion — OgrePlanar.cpp).
-    bool armReflector(NodeId id, Node &n);
-    /// Removes `n` from the live arm. MUST be called before the node's Item is
-    /// destroyed: PlanarReflections keeps raw Renderable pointers and its own
-    /// header says so in as many words.
-    void disarmReflector(NodeId id, Node &n);
-    /// A REFLECTOR WHOSE DATABLOCK'S CULL MAY HAVE MOVED (a node cull edit, its
-    /// material's own two-sidedness flipping): disarmed and armed again, because
-    /// armReflector returns early for a node that already has an actor and so
-    /// never re-checks the two-sided refusal. The FLAG stays: a mirror refused now
-    /// arms again the moment its datablock is one-sided again.
-    void rederiveReflector(NodeId id, Node &n);
-    /// disarmReflector for every reflector, keeping the flags — used when the
-    /// arm itself is being torn down and rebuilt.
-    void disarmAllReflectors();
 
     /// The scene node behind an id, or null. PUBLIC since P2b: a View that
     /// rides its camera on a node (setCameraNode) needs exactly this one lookup
@@ -6893,8 +6719,6 @@ private:
     SettleArbiter mSettle;
     void stepSettle(GiStatus &st);
     unsigned long long mGiSettleStart = 0, mGiSettles = 0, mGiSettleLast = 0, mGiSettleTotal = 0, mGiSettleMax = 0;
-    /// Planar reflectors asked for on DOCUMENT nodes this frame, armed at the drain once their poses landed.
-    std::vector<NodeId> mReflectorsToArm;
     /// The nodes riding a bone tag right now (attachToBone / releaseBoneTag): publishFrame's whole walk.
     std::vector<NodeId> mBoneRiderIds;
     /// A document node's graph class -> its Ogre node, its attachments and the helper nodes hanging off it.
@@ -7233,7 +7057,7 @@ private:
     /// first reason (AtomDrawStatus names them in order). `Stock` = an item in a
     /// queue the split never touches.
     enum class AtomRoute : uint8_t {
-        Atom, NotWorld, NotPbs, CustomPiece, Blended, CullFront, Planar, Pending, AlphaTested, Skinned, NoRow, Stock
+        Atom, NotWorld, NotPbs, CustomPiece, Blended, CullFront, Pending, AlphaTested, Skinned, NoRow, Stock
     };
     AtomRoute atomRouteFor(const Node &n, Ogre::uint32 flags) const;
     /// THE CASTER'S ROUTE (ENGINE-POLISH-ATOM-1 stage 2): the caster cut draws this item's caster — an Atom item, or
@@ -7648,19 +7472,6 @@ private:
     /// Live decals in THIS scene. The SceneManager-level atlas binding is
     /// driven off the count (see refreshDecalBindings).
     unsigned            mDecalCount = 0;
-    // Planar-reflection arm. mPlanar is null unless mPlanarParams.budget > 0.
-    // mReflectors is the DOCUMENT's set of reflector nodes and survives the arm
-    // going up and down; mActors only exists while the arm is up.
-    /// Ogre's own type since fork 618d95cca (was 0052) gave PlanarReflections the two
-    /// per-slot accessors the lamp-map cache and the frame monitor need
-    /// (getNumActiveActorSlots / getActiveActorWorkspace) — it used to be a
-    /// derived class of ours reaching into `mActiveActorData`.
-    Ogre::PlanarReflections *mPlanar = nullptr;
-    PlanarReflectionParams   mPlanarParams;
-    std::string              mPlanarWorkspaceDef;
-    std::vector<std::string> mPlanarNodeDefs;
-    std::set<NodeId>         mReflectors;
-    std::map<NodeId, Ogre::PlanarReflectionActor *> mActors;
     /// Abandoned particle definitions, keyed by ParticleTopology::key(). They
     /// cannot be destroyed (no such API on ParticleSystemManager2 — defs are
     /// freed only in its destructor, i.e. with the SceneManager), so a released
@@ -7845,15 +7656,7 @@ public:
     /// ...its body, for a caller that has already detached the workspace.
     void rebuildDetachedWorkspaceDef();
     static constexpr const char *kShadowNodeName = "JahshakaShadowNode";
-    /// The SECOND shadow node, at half the base resolution, used ONLY by the
-    /// planar-reflection pass. CompositorShadowNodes are per-workspace and are
-    /// constructed eagerly in CompositorPassScene's constructor, so every
-    /// reflection slot allocates its own atlas the moment the arm is built:
-    /// sharing kShadowNodeName would cost ~56 MB PER SLOT at the default 2048.
-    /// Half resolution makes that ~14 MB, and a shadow seen in a mirror is the
-    /// last place anyone measures shadow-map resolution.
-    static constexpr const char *kReflectShadowNodeName = "JahshakaReflectShadowNode";
-    /// The THIRD shadow node: REFLECTION-PROBE CAPTURES ONLY — the PCC probe
+    /// The SECOND shadow node: REFLECTION-PROBE CAPTURES ONLY — the PCC probe
     /// workspace (media/Hlms/Jahshaka/JahshakaPcc.compositor, the `Shadows`
     /// twin). The same PSSM + focused layout as the main atlas at a
     /// QUARTER of its resolution (probeShadowResolution(): 512 at the High
@@ -7885,11 +7688,10 @@ public:
     ///
     /// The cost that remains is shader-side: the probe passes get their own
     /// PBS variants (numShadowMapLights differs from the main view's), compiled
-    /// once and disk-cached, exactly like the reflect node's.
+    /// once and disk-cached.
     static constexpr const char *kProbeShadowNodeName = "JahshakaProbeShadowNode";
 
-    // ---- The workspace seam (POST_CHAIN_SPEC.md; the planar-reflection lane
-    //      depends on it) ---------------------------------------------------
+    // ---- The workspace seam (POST_CHAIN_SPEC.md) ---------------------------------------------------
     /// THE one place a CompositorWorkspace is created for this view. Six call
     /// sites used to do it inline (setScene, definition rebuild, shadow-atlas
     /// rebuild, RTT rebuild, window recreate, MSAA change); anything that must
@@ -8322,14 +8124,6 @@ public:
     /// which a resize changes without the host touching ViewPipDesc) and from
     /// setPip. Free when there is no inset.
     void applyPip();
-    /// Arms or disarms this view's planar-reflection compositor listener to
-    /// match the bound scene's current state, and re-points it at the current
-    /// camera and PlanarReflections instance. Cheap and idempotent; called once
-    /// a frame, because BOTH ends move (the scene rebuilds its arm on any
-    /// parameter change, the view recreates its camera on every setScene).
-    /// Registration itself rides addWorkspaceListener, so the listener survives
-    /// every workspace rebuild — that is the seam this feature was waiting for.
-    void syncPlanarListener();
     /// ATOM-3 stage 1: THE VIEW'S PIXEL-ERROR THRESHOLD ON ITS CAMERAS. The stock chain's
     /// world-error strategy multiplies its allowed error by the camera's own LOD factor
     /// (`_getLodBiasInverse`, OgreMesh.cpp), so the view camera (and the PIP's) carries
@@ -8340,8 +8134,9 @@ public:
     /// §4). Armed while the view is enabled and its chain has any effect, so
     /// the view pushes ITS OWN exposure / bloom threshold / AO projection to
     /// its own workspace's passes; disarmed otherwise, which is what makes a
-    /// view with no chain cost exactly nothing. Same idempotent once-a-frame
-    /// contract as syncPlanarListener, and registered through the same seam.
+    /// view with no chain cost exactly nothing. Idempotent, called once a frame (the
+    /// scene and the camera both move under it); registered through addWorkspaceListener,
+    /// so it survives every workspace rebuild.
     void syncGlobalsListener();
     /// Arms or disarms this view's RAY-TRACED REFLECTION listener (PHOTON_SPEC
     /// §7 R5). Armed while the view is enabled, has a scene and a camera, and
@@ -8568,10 +8363,7 @@ private:
     /// recreation (test_engine_recreate is where that shows up).
     std::vector<std::string>   mNodeDefs;
     std::vector<Ogre::CompositorWorkspaceListener *> mWorkspaceListeners;
-    /// Owned; registered through addWorkspaceListener while the bound scene has
-    /// planar reflections armed. Null until the first frame that needs it.
-    std::unique_ptr<planar::WorkspaceListener> mPlanarListener;
-    /// Owned; registered the same way while this view's chain has effects
+    /// Owned; registered through addWorkspaceListener while this view's chain has effects
     /// (CAMERA_LENS_SPEC §4). Null on a passthrough view — every thumbnail,
     /// preview and pixel suite, by construction.
     std::unique_ptr<chain::ViewGlobalsListener> mGlobalsListener;
@@ -9338,7 +9130,7 @@ public:
     bool mFreeFrame = false;
     /// INSIDE A FREE FRAME'S DRAIN (decision 56, worth-a-look 4): a node record stores prev/cur and leaves the Ogre
     /// node to the interpolation's one write (applySceneStream runs it right after the records, before the change set
-    /// and the reflector arm read a pose). Off everywhere else — a lockstep frame and a request's resolve write cur.
+    /// reads a pose). Off everywhere else — a lockstep frame and a request's resolve write cur.
     bool mDeferNodeWrites = false;
     /// THIS FRAME WAITED ON THE XR RUNTIME (decision 53): the render loop's pad is skipped after it — xrWaitFrame is the
     /// clock. And the VR frames begun off the render thread (the XR-thread spike's count: 0 is the law).
@@ -9411,8 +9203,8 @@ public:
     void applyShadowCache();
     /// Frame half two: AFTER updateSceneGraph, before the workspaces render.
     /// Each drawn scene detects what changed (collectShadowCacheFrame) and the
-    /// result is applied to EVERY shadow-node instance that draws it — views,
-    /// planar slots, probes: the fixed-light table and the dirty flags are per
+    /// result is applied to EVERY shadow-node instance that draws it — views
+    /// and probes: the fixed-light table and the dirty flags are per
     /// INSTANCE (SHADOW_TOOLING_SPEC.md F8). A node caches only while the
     /// lamps fit its maps (the v1 over-budget rule); otherwise it stays on
     /// Ogre's closest-first dynamic sort and shadowStatus says so.
@@ -9548,7 +9340,7 @@ public:
                          Scene *scene = nullptr) const override;
     /// Attaches (or removes) the monitor's pass listener on every live
     /// workspace this engine can reach — each view's through its seam, each
-    /// planar slot's and each reflection probe's directly. Run once a frame
+    /// scene's own directly. Run once a frame
     /// while the monitor is on, in the same place and for the same reason as
     /// the shadow counters' re-attach (applyShadowCacheDirties): workspaces are
     /// recreated by atlas rebuilds, GI rebuilds and probe placement, and a
@@ -9624,13 +9416,12 @@ private:
     /// Ogre's low-level material scripts (sky quad, DPSM shadow maps, depth utils).
     /// Staged from Samples/Media/2.0/scripts/materials/Common next to the Hlms data.
     void registerCommonMaterials();
-    /// Three shadow nodes for the process (view / planar-reflect half-res /
-    /// probe-capture quarter-res — kShadowNodeName and siblings); the view's:
+    /// Two shadow nodes for the process (view / probe-capture quarter-res —
+    /// kShadowNodeName and kProbeShadowNodeName); the view's:
     /// PSSM (3 splits) for the first directional
     /// light and `mShadowMapCount` focused maps for the closest point/spot
     /// lights, all in ONE atlas. Views opt in with setShadows(true). Also
-    /// creates the half-resolution twin the planar-reflection pass uses and
-    /// the quarter-resolution probe-capture node (kProbeShadowNodeName).
+    /// creates the quarter-resolution probe-capture node (kProbeShadowNodeName).
     void createShadowNode();
     /// The shared body (OgreShadow.cpp): one PSSM block + `focusedMaps` focused
     /// maps packed into one atlas derived from `baseResolution`, registered
@@ -9759,31 +9550,27 @@ private:
     unsigned        mShadowClearFlipFrames = 0;
     static constexpr unsigned kShadowClearFlipDebounceFrames = 3u;
     /// THE PASS COUNTERS' READINGS for the last rendered frame (P8), latched by
-    /// latchShadowCounters. View kind = the first enabled view with a shadow
-    /// node (the "one view speaks for the process" rule); reflect and probe
-    /// kinds = every planar slot and every shadowed probe of every scene.
-    /// `Lamp` = passes of focused (point/spot) maps; CachedMapRenders = the
+    /// latchShadowCounters: of the first enabled view with a shadow
+    /// node (the "one view speaks for the process" rule). CachedMapRenders = the
     /// view's passes spent re-rendering CACHED lamp maps — zero at rest, which
     /// is the whole point, measurably.
     unsigned        mShadowPassesLastFrame = 0;
     unsigned        mCachedMapRendersLastFrame = 0;
-    unsigned        mShadowKindPasses[kShadowNodeKinds] = { 0, 0, 0 };
-    unsigned        mShadowKindLampPasses[kShadowNodeKinds] = { 0, 0, 0 };
-    std::vector<unsigned> mShadowViewMapPasses;   ///< per map index, view kind
+    std::vector<unsigned> mShadowViewMapPasses;   ///< per map index
     /// What applyShadowCacheDirties did last frame, per kind: instances whose
     /// lamps are cached, instances left on the dynamic sort (over budget), and
     /// lamp maps it dirtied.
-    unsigned        mShadowCachedInstances[kShadowNodeKinds] = { 0, 0, 0 };
-    unsigned        mShadowUncachedInstances[kShadowNodeKinds] = { 0, 0, 0 };
-    unsigned        mShadowDirtiedMaps[kShadowNodeKinds] = { 0, 0, 0 };
-    /// The per-kind shadow-pass counters (defined in OgreShadow.cpp), RAW for
+    unsigned        mShadowCachedInstances[kShadowNodeKinds] = { 0, 0 };
+    unsigned        mShadowUncachedInstances[kShadowNodeKinds] = { 0, 0 };
+    unsigned        mShadowDirtiedMaps[kShadowNodeKinds] = { 0, 0 };
+    /// The shadow-pass counter (defined in OgreShadow.cpp), RAW for
     /// the LogBridge reason: a unique_ptr member would instantiate its deleter
     /// in ~OgreEngine (OgreEngine.cpp), where the type is incomplete. Created
     /// by applyShadowCache and destroyed by detachShadowCounter(), both in the
     /// TU where it is complete.
     class ShadowPassCounter;
-    ShadowPassCounter *mShadowCounters[kShadowNodeKinds] = { nullptr, nullptr, nullptr };
-    /// The view the VIEW counter rides, so it moves with the primary view
+    ShadowPassCounter *mShadowCounter = nullptr;
+    /// The view the counter rides, so it moves with the primary view
     /// instead of counting a dead workspace's passes.
     OgreView       *mShadowCounterView = nullptr;
     /// THE COUNTERS ARE OPT-IN, FOR EXACTLY A SUBSCRIBED SPAN (P8; U3 stage 3). A workspace listener costs a callback
@@ -9920,8 +9707,7 @@ private:
     /// instance): a still scene allocated and freed them at 60 Hz. Cleared and
     /// refilled instead, so a steady frame allocates nothing here.
     /// One shadow-node instance about to be updated, with the position of the
-    /// camera that will update it: a view's editor camera, a mirror slot's
-    /// reflected camera, a probe's capture camera (fixed at the probe centre).
+    /// camera that will update it: a view's editor camera, a probe's capture camera (fixed at the probe centre).
     /// `hasEye` is false when the workspace has no default camera.
     struct ShadowInstance {
         Ogre::CompositorShadowNode *node = nullptr;
@@ -9936,11 +9722,10 @@ private:
     std::vector<std::pair<float, size_t>>    mShadowNearScratch;
     std::vector<Ogre::Light *>               mShadowPlanScratch;
     std::vector<char>                        mShadowPlacedScratch;
-    std::vector<Ogre::CompositorWorkspace *> mShadowWsScratch;
     /// THE PROBE KIND'S CACHE-WORK RECORDS, COALESCED PER FRAME (clean-2 lane,
     /// 2026-09-13). A shadowed probe grid holds one shadow-node INSTANCE per
     /// probe, so one moving lamp used to write 35 identical "reason: light"
-    /// records into a capture's frame (1 view + 2 reflect + 32 probe), 32 of
+    /// records into a capture's frame (3 views' + 32 probes'), 32 of
     /// them for instances that will not render this frame at all. One record
     /// per lamp per frame instead, with `units` = the instances marked.
     struct ProbeMark { unsigned long long node = 0; WorkReason reason = WorkReason::None;

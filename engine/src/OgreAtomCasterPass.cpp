@@ -28,7 +28,7 @@
 // ONE LIST PER SCENE (OgreScene::casterCull), reused map after map: the uses are
 // serialised by the edges above, which the GPU pays anyway (every cut ends in a
 // compute -> indirect barrier), so a scene holds one stream however many maps its
-// views, mirrors and probes render — a list per map would be ~15 MB each at the first
+// views and probes render — a list per map would be ~15 MB each at the first
 // budget, up to 59 maps a node.
 //
 // THE PASS'S GATE (AtomPassGate, casterGate): a scene with no caster for the cut (kGpuAtomCaster) executes this pass as
@@ -363,7 +363,7 @@ VkPipeline pipelineFor(CasterPipelines &C, Ogre::VulkanRenderSystem *vkRs, const
 // with a column per use: one list serves `columns` maps a frame).
 //
 // THE WIDTH FOLLOWS THE FRAME (CASTER-USES-1). It was a fixed 64 columns, and a first
-// frame renders every map at once — a 59-map view node, a mirror's node and the probes'
+// frame renders every map at once — a 59-map view node and the probes'
 // — so the overflow went unrecorded until a later frame. The ring starts at kFirstUses
 // and DOUBLES the moment a frame asks for one more column than it has, copying the
 // columns this frame already wrote (the other slots belong to frames still in flight,
@@ -1216,7 +1216,7 @@ void recordCasterPass(AtomPassContext &ctx) {
     std::memcpy(frameViewProj, req.viewProj, sizeof(frameViewProj));
 
     // ---- (1') THE LIGHT'S OWN DEPTH (ENGINE-UPGRADE-U5 stage 4, the lead's decision 10) -------
-    // A SUN MAP of a view's or a mirror's node keeps a farthest-depth pyramid of itself (its
+    // A SUN MAP of a view's node keeps a farthest-depth pyramid of itself (its
     // rectangle of the atlas, built after its casters are drawn; LIGHT space, so the camera's
     // motion moves only the map's own bounds, which the history's matrix carries). The first cut
     // tests against the PREVIOUS frame's pyramid with the matrix THAT one was drawn with - a
@@ -1313,7 +1313,7 @@ void recordCasterPass(AtomPassContext &ctx) {
     endUse(ctx, ring, cull, frameNow, use);
     const Ogre::uint32 face = reorient ? std::min<Ogre::uint32>(sceneDef->getRtIndex(), 5u) : 0u;
     if (use != kNoUse && use < ring.tags[frameNow % std::max(ring.slots, 1u)].size()) {
-        const uint32_t kind = probeKind ? 2u : nodeName == Ogre::IdString(OgreView::kReflectShadowNodeName) ? 1u : 0u;
+        const uint32_t kind = probeKind ? 1u : 0u;
         ring.tags[frameNow % ring.slots][use] = (firstTests ? 1u << 24 : 0u) | (receiversOn ? 1u << 25 : 0u) |
                                                 (kind << 16) | ((face & 0xFFu) << 8) | (mapIdx & 0xFFu);
         if (use < ring.dilations[frameNow % ring.slots].size())

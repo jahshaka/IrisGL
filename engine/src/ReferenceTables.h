@@ -100,7 +100,7 @@ struct ReferenceSceneIn {
 ///   the shared TLAS the kernel traces, near copy level 0 with a rigged slot's skin cache (rq_tlas_write.comp);
 /// - the raster's LEVEL CHOICE (setLodBias, setPixelTolerance): an approximation of that level-0 geometry;
 /// - EVERY ESTIMATOR's SETTING (setGlobalIllumination, setGiTuning, setGatherTuning, setGiPlacementPin, setSunContact,
-///   the Atom and Photon switches, setPlanarReflections / setNodePlanarReflector, setShadowSettings, the shadow-map
+///   the Atom and Photon switches, setShadowSettings, the shadow-map
 ///   filter, resolution and budget, View::setShadows, setNodeMovable, setReflectionFogEnabled under refused fog): the
 ///   reference is the truth those estimate;
 /// - EDITOR FURNITURE (setNodeHelper, setNodeVrHelper, the VR proxy / ray / hand nodes, setGrid, setNodeDrawOrder's

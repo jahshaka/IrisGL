@@ -227,7 +227,7 @@ unsigned OgreScene::countLocalShadowCasters(std::vector<NodeId> *out) const {
 // ---------------------------------------------------------------------------
 // What this replaced, and why it could not stay: a light's map was either
 // DYNAMIC (re-rendered every frame — six cube faces plus a copy per point lamp,
-// in the view, in the planar mirror and on every face of every probe capture)
+// in the view and on every face of every probe capture)
 // or opt-in STATIC, dirtied by the host whenever ANY transform in the document
 // changed (the mirror watched a process-wide transform-write counter, so the
 // editor camera moving re-rendered every "static" map). Now every point/spot
@@ -310,16 +310,6 @@ bool cacheableLamp(const Ogre::Light *l) {
 
 }   // namespace
 
-void OgreScene::shadowWorkspaces(ShadowNodeKind kind,
-                                 std::vector<Ogre::CompositorWorkspace *> &out) const {
-    if (kind == ShadowNodeKind::Reflect) {
-        // Only while the reflect pass names the node at all (rebuildPlanar).
-        if (!mPlanar || !mPlanarParams.shadows) return;
-        for (size_t i = 0; i < mPlanar->getNumActiveActorSlots(); ++i)
-            if (Ogre::CompositorWorkspace *ws = mPlanar->getActiveActorWorkspace(i)) out.push_back(ws);
-    }
-}
-
 void OgreScene::monitorWorkspaces(std::vector<Ogre::CompositorWorkspace *> &out,
                                   std::vector<std::string> *owners) const {
     // SURFACE-CACHE phase 2: the card capture's workspace, so the monitor's
@@ -335,15 +325,6 @@ void OgreScene::monitorWorkspaces(std::vector<Ogre::CompositorWorkspace *> &out,
     if (Ogre::CompositorWorkspace *ws = mPhoton.updateWorkspace()) {
         out.push_back(ws);
         if (owners) owners->push_back("photon_update");
-    }
-    // UNCONDITIONAL, unlike shadowWorkspaces: the monitor wants every pass a
-    // planar mirror or a probe executes, not only the shadowed ones.
-    if (mPlanar) {
-        for (size_t i = 0; i < mPlanar->getNumActiveActorSlots(); ++i)
-            if (Ogre::CompositorWorkspace *ws = mPlanar->getActiveActorWorkspace(i)) {
-                out.push_back(ws);
-                if (owners) owners->push_back("planar:" + std::to_string(i));
-            }
     }
 }
 

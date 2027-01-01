@@ -87,16 +87,14 @@ enum class FrameFault { None, Throw, ThrowDeviceLost, VulkanOutOfDeviceMemory, V
 enum class GpuFault { None, DeviceLost, OutOfMemoryInFrame };
 
 /// Which part of the frame a compositor pass belonged to. The classifier reads
-/// the pass's parent NODE (the three shadow nodes are named constants) and the
+/// the pass's parent NODE (the two shadow nodes are named constants) and the
 /// workspace's owner, so it is exact rather than inferred from timings.
 enum class PassBucket {
     Other,          ///< anything unclassified — a warm-up workspace, a mipmap chain
     Main,           ///< the view's own camera scene pass
     Post,           ///< the view's post chain (quads, computes, resolves)
     ShadowView,     ///< the view's shadow node (kShadowNodeName)
-    ShadowReflect,  ///< a planar mirror's shadow node (kReflectShadowNodeName)
     ShadowProbe,    ///< a reflection probe's shadow node (kProbeShadowNodeName)
-    Planar,         ///< a planar-mirror reflection render
     ProbeFace       ///< a reflection-probe cube face
 };
 
@@ -183,7 +181,6 @@ enum class CacheKind {
     Probe,      ///< a reflection-probe capture (units = cube faces)
     ShadowMap,  ///< a shadow map render (units = passes; id = the light's NodeId)
     Gi,         ///< the GI volume: voxelize / IR trace / IFD converge
-    Planar,     ///< a planar reflector's render (view-dependent: always justified)
     Shader,     ///< a shader/PSO compile (detail = the permutation)
     Texture,    ///< a texture load (units = bytes/1024, detail = the name)
     Atmosphere, ///< one of the planet's atmosphere's tables (detail = the job)
@@ -222,7 +219,7 @@ enum class WorkReason {
     Removed,     ///< an object was removed
     Bounds,      ///< the volume/region bounds changed
     Resolution,  ///< resolution, quality or budget changed (an atlas rebuild)
-    Camera,      ///< the camera moved (planar reflections; a view-dependent cache)
+    Camera,      ///< the camera moved (a view-dependent cache)
     Permutation, ///< a shader permutation was seen for the first time
     Request      ///< the host asked for it directly
 };
@@ -231,7 +228,7 @@ enum class WorkReason {
 struct CacheWork {
     CacheKind  cache  = CacheKind::Probe;
     WorkReason reason = WorkReason::None;
-    /// Probe index, light NodeId, planar slot — 0 when the cache is global.
+    /// Probe index, light NodeId — 0 when the cache is global.
     unsigned long long id = 0;
     /// Free text the analysis reads: the permutation, the texture name, the
     /// shadow node kind, the GI phase.
@@ -362,9 +359,7 @@ struct MonitorRecord {
     /// a bundle without parsing the `vct.cascadeN` rows out of cacheWork.
     unsigned    cascadeRebuilds = 0;
     unsigned    shadowPasses = 0;       ///< the view's shadow node
-    unsigned    shadowPassesReflect = 0;///< planar mirrors' shadow nodes
     unsigned    shadowPassesProbe = 0;  ///< probes' shadow nodes
-    unsigned    planarRenders = 0;
     unsigned    shaderCompiles = 0;
     /// Program loads failed with a compile error, the process's running total at this frame's end
     /// (AsyncShaderStats::compileErrors): any value above 0 is a dead shader in the running app.
@@ -511,8 +506,8 @@ struct MonitorEvent {
 /// "zero cost when off" checkable from a test rather than believed.
 struct MonitorStatus {
     MonitorLevel level = MonitorLevel::Off;
-    /// Monitor listeners attached across EVERY live workspace (view, planar,
-    /// probe). MUST be 0 at Off.
+    /// Monitor listeners attached across EVERY live workspace (views' and
+    /// scenes' own). MUST be 0 at Off.
     unsigned attachedListeners = 0;
     unsigned ringCapacity = 0;       ///< 0 at Off: the ring is freed, not kept
     unsigned ringFrames = 0;         ///< records waiting to be drained

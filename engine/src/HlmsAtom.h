@@ -81,7 +81,7 @@ void tellEveryHlms(Ogre::HlmsManager *manager, bool force = false);
 
 /// THE SCENE BEING DRAWN IS THE SCENE THE SHADER READS (PHOTON-SCENE-SWITCH-1;
 /// OgreGi.cpp, SceneGiBinding in EnginePrivate.h): points `host` at the PCC (+ its two
-/// distances), planar mirrors and IBL chain length of the pass's own SceneManager —
+/// distances) and IBL chain length of the pass's own SceneManager —
 /// null arms (and a 1-level chain) for one that registered none. Every PBS-family
 /// host calls it at the head of its analyzeBarriers and preparePassHash, so it is
 /// NOT relayed by tellEveryHlms. The Photon volumes (voxel cascades, irradiance

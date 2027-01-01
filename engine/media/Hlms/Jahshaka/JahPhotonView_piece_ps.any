@@ -6,8 +6,8 @@
 // main() after DefaultBodyPS (and HlmsAtom's decode template after the same
 // body): the body is a PIECE, so pixelData — with envColourD and envColourS
 // holding every environment source's final answer (the voxel cones, the
-// irradiance field, the screen-probe gather, the SH ambient, the probes, the
-// planar mirror, SSR and the ray-traced reflection, all composited into them by
+// irradiance field, the screen-probe gather, the SH ambient, the probes,
+// SSR and the ray-traced reflection, all composited into them by
 // the lines above BRDF_EnvMap) — is still in scope. The picture's output is
 // replaced by upstream's own BRDF_EnvMap evaluated again from a zero colour with
 // the OTHER term zeroed:

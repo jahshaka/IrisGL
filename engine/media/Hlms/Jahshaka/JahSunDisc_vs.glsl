@@ -13,7 +13,7 @@
 // camera without being asked: the inverse view-projection and the world-space
 // camera position. One unprojection of the far plane per vertex, and the disc
 // is then correct in every view of the scene — the editor, the player, a
-// thumbnail, a planar reflection — with no per-camera work of ours and no
+// thumbnail — with no per-camera work of ours and no
 // upstream patch.
 //
 // THE IDENTITY-TRANSFORM TRAP that comes with it: Rectangle2D's constructor

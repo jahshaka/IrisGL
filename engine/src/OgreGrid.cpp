@@ -5,8 +5,8 @@
 // (14, kBlendedRenderQueue) and the particles (15), inside the opaque pass's [0, 210) so the overlay pass never sees it —
 // whose fragment program intersects the camera ray with the grid plane, draws
 // the lines analytically and writes the plane point's own depth (the .glsl has
-// the physics). Visibility kHelperBit: every probe capture, shadow node, planar
-// reflector, the Player and the Scene-grade screenshot exclude the helper
+// the physics). Visibility kHelperBit: every probe capture, shadow node,
+// the Player and the Scene-grade screenshot exclude the helper
 // channel already, so the grid is out of all of them by construction.
 //
 // Why a screen quad and not a plane mesh: a mesh has an extent and a triangle

@@ -2250,8 +2250,7 @@ void OgreView::updateGi() {
 // RenderQueue for exactly the length of its own update: the view's passes, its shadow
 // node and its PiP inset draw a placeholder for a permutation the background compiler is
 // still building; a capture, a probe or anything else with a workspace of its own stays
-// blocking because ITS workspace never asked. The planar mirrors are re-rendered every
-// frame and take the view's mode from their listener (OgrePlanar.cpp).
+// blocking because ITS workspace never asked.
 // EVERY FRAME IS PRESENTED (BUGS-7): a frame draws what exists — a waiting object
 // its placeholder, a draw with none yet (unlit) nothing for the frames its permutation takes,
 // a deferred compute its previous result — and what is pending fills in over the frames after.
@@ -2442,14 +2441,6 @@ void OgreView::excludeFromCapture(Ogre::CompositorWorkspaceListener *l) {
 }
 
 bool OgreView::capturesWith(const Ogre::CompositorWorkspaceListener *l) const {
-    // THE PLANAR MIRRORS RIDE IT TOO, and must: Ogre's PlanarReflections state is a
-    // frame's sequence (beginFrame clears it, the opaque pass's update sets it), and
-    // a capture that skipped it saw the view's post-update state in its decode passes
-    // — has_planar_reflections where the view's saw none — and compiled five HlmsAtom
-    // permutations of its own (measured, OgrePlanarReflections.cpp:420-472). With the
-    // listener the capture's passes see exactly the view's sequence; a scene with
-    // mirrors re-renders them once more on the capturing frame (same camera, no
-    // history in them).
     return l && std::find(mCaptureExcluded.begin(), mCaptureExcluded.end(), l) == mCaptureExcluded.end();
 }
 

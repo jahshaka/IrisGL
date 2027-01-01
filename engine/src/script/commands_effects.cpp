@@ -1,6 +1,5 @@
-// THE EFFECTS FAMILY (SCRIPT-IN-ENGINE-1 2c, builder Q): engine.decal.*, engine.particles.*, engine.billboards.* and
-// engine.planar.* - what a node carries besides its mesh (a projected decal, a simulated particle system, a billboard
-// set, a reflection plane) and the scene's planar reflections; their records in records_effects.h, fields_effects.cpp.
+// THE EFFECTS FAMILY (SCRIPT-IN-ENGINE-1 2c, builder Q): engine.decal.*, engine.particles.* and engine.billboards.* -
+// what a node carries besides its mesh (a projected decal, a simulated particle system, a billboard set); their records in records_effects.h, fields_effects.cpp.
 // Every command acts on a node THIS HOST MADE in a scene its owner handed in (Commands::mine), or on any node of a
 // scene it made. LEAST PRIVILEGE FOR PATHS (RULED 9): a particle system's records carry a PATH beside their other fields
 // (ParticleAffectorDesc::colourRampPath), so engine.particles.set is `changes` and REFUSES a path, and
@@ -224,35 +223,6 @@ void registerEffectsCommands(Host &host, const Commands &k)
               }
               // (past the set's capacity the engine answers false naming both - the caller's count: FAILED by its words)
               if (!s->setBillboards(NodeId(Call::idOf(c[1])), quads.data(), quads.size())) return c.fail(k.st->engine->lastError());
-              return Value(true);
-          });
-
-    // ---- THE PLANAR REFLECTIONS
-    r.add({"engine.planar.set", {Access::Changes, {scene, Record<PlanarReflectionParams>::table().param("params")}, Kind::Bool},
-           "The scene's planar reflections (Scene::setPlanarReflections): budget 0..8 active planes (0: off, nothing "
-           "paid), resolution 64..2048 px a power of two, mips, shadows, hdr, accurate lighting, maxDistance, "
-           "background. ENGINE-WIDE as well as the scene's (a host for an outside client refuses it): one scene per "
-           "process holds the reflections, and enabling them on one disables them on the last."},
-          [k](Call &c) -> Value {
-              PlanarReflectionParams p;
-              if (!recordOf(c, c[1], "params", p)) return Value();
-              if (p.resolution & (p.resolution - 1))
-                  return c.fail("params.resolution " + std::to_string(p.resolution) + " is not a power of two (the engine "
-                                "would round it down)");
-              if (!k.engineWide(c)) return Value();
-              Scene *s = k.scene(c, c[0]);
-              if (!s || !k.settable(c, s)) return Value();
-              if (!s->setPlanarReflections(p)) return c.refuse(k.st->engine->lastError());
-              return Value(true);
-          });
-    r.add({"engine.planar.setReflector",
-           {Access::Changes, {scene, node, object("reflector", {arg("on", Kind::Bool)})}, Kind::Bool},
-           "Makes (or un-makes) the node a reflection plane (Scene::setNodePlanarReflector): its mesh must be plate-like; "
-           "the plane is its thinnest local axis, the positive side reflects. Remembered while the budget is 0."},
-          [k](Call &c) -> Value {
-              Scene *s = k.scene(c, c[0]);
-              if (!s || !k.mine(c, s, MadeKind::Node, Call::idOf(c[1]), "change")) return Value();
-              if (!s->setNodePlanarReflector(NodeId(Call::idOf(c[1])), c[2]["on"].asBool())) return c.refuse(k.st->engine->lastError());
               return Value(true);
           });
 }

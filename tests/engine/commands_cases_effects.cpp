@@ -88,19 +88,14 @@ void casesEffects(Fixture &f)
 {
     // 1. THE TABLES: inOrder, and the default and a filled value round-trip (a decal's image handles: section 3)
     {
-        std::string w1, w2, w3, w4, w5;
+        std::string w1, w2, w3, w4;
         const bool ordered = Record<DecalDesc>::table().inOrder(w1) && Record<ParticleEmitterDesc>::table().inOrder(w2) &&
-                             Record<ParticleAffectorDesc>::table().inOrder(w3) && Record<ParticleSystemDesc>::table().inOrder(w4) &&
-                             Record<PlanarReflectionParams>::table().inOrder(w5);
-        check(ordered, "DecalDesc, ParticleEmitterDesc, ParticleAffectorDesc, ParticleSystemDesc and PlanarReflectionParams' "
-                       "tables name every field in declaration order" + (ordered ? std::string() : " - " + w1 + w2 + w3 + w4 + w5));
+                             Record<ParticleAffectorDesc>::table().inOrder(w3) && Record<ParticleSystemDesc>::table().inOrder(w4);
+        check(ordered, "DecalDesc, ParticleEmitterDesc, ParticleAffectorDesc and ParticleSystemDesc's "
+                       "tables name every field in declaration order" + (ordered ? std::string() : " - " + w1 + w2 + w3 + w4));
         DecalDesc dd;
         dd.width = 2; dd.height = 3; dd.depth = 4; dd.metalness = 0.5f; dd.roughness = 0.25f; dd.ignoreAlphaDiffuse = true;
-        PlanarReflectionParams pp;
-        pp.budget = 3; pp.resolution = 1024; pp.mipmaps = false; pp.shadows = true; pp.hdr = true;
-        pp.accurateLighting = false; pp.maxDistance = 5; pp.background = Colour(0.1f, 0.2f, 0.3f, 0.5f);
-        check(roundTrips(DecalDesc()) && roundTrips(dd) && roundTrips(ParticleSystemDesc()) && roundTrips(filledSystem()) &&
-                  roundTrips(PlanarReflectionParams()) && roundTrips(pp),
+        check(roundTrips(DecalDesc()) && roundTrips(dd) && roundTrips(ParticleSystemDesc()) && roundTrips(filledSystem()),
               "the effects' records round-trip their defaults and filled values (a particle system's emitters and "
               "affectors, every affector member off its default)");
     }
@@ -126,7 +121,6 @@ void casesEffects(Fixture &f)
         const auto emitterWith = [&](Value::Object e) { return system({{"emitters", Value(Value::Array{obj(std::move(e))})}}); };
         Value::Array seventeen(17, obj({}));
         const auto quads = [&](Value::Object o) { return call("engine.billboards.set", obj(std::move(o))); };
-        const auto planar = [&](Value::Object o) { return f.none.call("engine.planar.set", {scene, obj(std::move(o))}); };
         const struct { Result r; const char *text; } refused[] = {
             {decal({{"width", Value(0.0005)}}), "decal.width 0.0005 is outside >= 0.001 m"},
             {decal({{"height", Value(0.0)}}), "decal.height 0 is outside >= 0.001 m"},
@@ -174,11 +168,6 @@ void casesEffects(Fixture &f)
             {call("engine.billboards.create", obj({{"capacity", Value(8)}, {"layer", Value("hud")}})), "set.layer 'hud' is not one of"},
             {quads({{"positions", nums({0, 0, 0, 1})}}), "quads.positions holds 4 numbers, not a multiple of 3"},
             {quads({{"positions", nums({0, 0, 0})}, {"sizes", nums({-1})}}), "quads.sizes[0] -1 is outside >= 0 m"},
-            {planar({{"budget", Value(9)}}), "params.budget 9 is outside 0..8"},
-            {planar({{"resolution", Value(32)}}), "params.resolution 32 is outside 64..2048 px"},
-            {planar({{"resolution", Value(1000)}}), "params.resolution 1000 is not a power of two"},
-            {planar({{"maxDistance", Value(0.0)}}), "params.maxDistance 0 is outside >= 0.01 m"},
-            {call("engine.planar.setReflector", obj({})), "reflector.on is required"},
         };
         std::string missed;
         for (const auto &x : refused)
@@ -186,7 +175,7 @@ void casesEffects(Fixture &f)
         check(missed.empty(), "the effects commands refuse every declared domain by name (" +
                                   std::to_string(sizeof refused / sizeof refused[0]) + " cases)" + missed);
         // EVERY RANGE's EXACT ENDS that are no whole number PASS (the confirm's C2): a decal's 0.001 m, a time to live's
-        // 0.01 s, the hole's 0.999, the planar maxDistance's 0.01 m - the arguments pass and the call reaches the node's
+        // 0.01 s, the hole's 0.999 - the arguments pass and the call reaches the node's
         // existence (no engine here: "the node's scene is gone")
         const Result ends[] = {
             decal({{"width", Value(0.001)}, {"height", Value(0.001)}, {"depth", Value(0.001)}}),
@@ -194,18 +183,9 @@ void casesEffects(Fixture &f)
         };
         bool endsPass = true;
         for (const Result &r : ends) endsPass = endsPass && r.message.find("the node's scene is gone") != std::string::npos;
-        const Result planarEnd = planar({{"maxDistance", Value(0.01)}});
-        check(endsPass && planarEnd.message.find("the engine did not start") != std::string::npos,
+        check(endsPass,
               "every range's exact end that is no whole number passes its bound: decal extents 0.001, ttl 0.01, innerExtents "
-              "0.999, planar maxDistance 0.01 (" + ends[0].message + "; " + planarEnd.message + ")");
-        const Result ok = planar({{"budget", Value(2)}, {"resolution", Value(1024)}});
-        check(ok.status == Status::Failed && ok.message.find("the engine did not start") != std::string::npos,
-              "THE CONTROL: planar params inside every bound pass them (" + ok.message + ")");
-        // AN ENGINE-WIDE SETTER (one scene per process holds the reflections) is refused for an outside client
-        const Value outsideScene(f.outside.registry().hold("scene", std::shared_ptr<Scene>(real, [](Scene *) {})));
-        const Result outside = f.outside.call("engine.planar.set", {outsideScene, obj({{"budget", Value(1)}})});
-        check(failedWith(outside, "engine.planar.set: engine-wide: this host serves an outside client"),
-              "engine.planar.set is refused for an outside client (" + outside.message + ")");
+              "0.999 (" + ends[0].message + ")");
     }
     f.engine->destroyScene(real);
 
@@ -334,16 +314,6 @@ void casesEffects(Fixture &f)
           "engine.billboards.create and set act on the headless engine; 5 quads on a set of 4 FAIL by the engine's words (" +
               past.message + "), 4 are taken");
 
-    // the planar reflections: the scene's (budget 0 here: a budget above 0 makes render targets, which the NULL
-    // render system refuses - "Texture 'DepthBuffer_0': Invalid settings!", measured), and a reflector on a mesh that
-    // is no plate is the engine's refusal
-    const Result pl = h.call("engine.planar.set", {s, obj({{"budget", Value(0)}, {"resolution", Value(256)}})});
-    const Result refl = h.call("engine.planar.setReflector", {s, n, obj({{"on", Value(true)}})});
-    std::printf("Q: the headless engine's planar: set %s, setReflector %s\n", pl.message.c_str(), refl.message.c_str());
-    check(pl.value == Value(true) && refl.status == Status::Refused && refl.message.find("not flat enough") != std::string::npos,
-          "engine.planar.set at budget 0 acts on the headless engine (a budget's targets need a device: the train's "
-          "card case); setReflector reaches the engine, which REFUSES a mesh that is no plate (" + refl.message + ")");
-
     // THE OWNERSHIP LAW: in a scene its owner handed in, the owner's node is not the script's to carry an effect
     Scene *handed = f.engine->createScene("q-effects-handed");
     const NodeId ownerNode = handed->createNode();
@@ -353,11 +323,8 @@ void casesEffects(Fixture &f)
         makeEngineCommands(run, f.engine, "", false);
         const Value hs(run.registry().hold("scene", std::shared_ptr<Scene>(handed, [](Scene *) {})));
         const Result r = run.call("engine.particles.set", {hs, run.registry().name(kNode, ownerNode), sys});
-        const Result pr = run.call("engine.planar.set", {hs, obj({})});
-        check(failedWith(r, "node " + std::to_string(ownerNode) + " is not this host's to change") &&
-                  failedWith(pr, "its settings are not this host's to change"),
-              "in a handed-in scene the owner's node carries no effect of the script's, and the scene's planar "
-              "reflections are not its to set (" + r.message + ")");
+        check(failedWith(r, "node " + std::to_string(ownerNode) + " is not this host's to change"),
+              "in a handed-in scene the owner's node carries no effect of the script's (" + r.message + ")");
     }
     f.engine->destroyScene(handed);
     std::remove(tga);

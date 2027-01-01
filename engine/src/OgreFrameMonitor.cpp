@@ -28,6 +28,7 @@
 // arrive through the render loop's hand-over slot (RenderThread::noteHostStage — never written into the current
 // record from the host's thread), and finished records leave through the ring, the one locked structure.
 #include "EnginePrivate.h"
+#include "jahshaka/engine/Planar.h"
 #include "OwnTimeLaw.h"
 #include "photon/voxel/PhotonPassBinding.h"
 #include "photon/PhotonDispatch.h"
@@ -84,11 +85,10 @@ const char *passTypeName(Ogre::CompositorPassType t) {
     return i < sizeof(kPassTypeNames) / sizeof(kPassTypeNames[0]) ? kPassTypeNames[i] : "?";
 }
 
-/// The three shadow nodes, as IdStrings — hashed once, compared per pass.
+/// The two shadow nodes, as IdStrings — hashed once, compared per pass.
 const Ogre::IdString &shadowNodeId(ShadowNodeKind k) {
     static const Ogre::IdString ids[kShadowNodeKinds] = {
         Ogre::IdString(OgreView::kShadowNodeName),
-        Ogre::IdString(OgreView::kReflectShadowNodeName),
         Ogre::IdString(OgreView::kProbeShadowNodeName)
     };
     return ids[unsigned(k)];
@@ -264,7 +264,6 @@ void FrameMonitor::endFrame(unsigned scenesUpdated) {
         mCurrent.triangles += p.triangles;
         switch (p.bucket) {
         case PassBucket::ShadowView:    ++mCurrent.shadowPasses; break;
-        case PassBucket::ShadowReflect: ++mCurrent.shadowPassesReflect; break;
         case PassBucket::ShadowProbe:   ++mCurrent.shadowPassesProbe; break;
         default: break;
         }
@@ -835,8 +834,7 @@ Stage::~Stage() {
 // THE STACK IS TRIMMED TO A REMEMBERED DEPTH, NOT CLEARED.
 //
 // A workspace update can happen INSIDE an open pass — a reflection probe
-// captures from `allWorkspacesBeginUpdate` and a planar mirror renders its
-// workspaces synchronously from `passEarlyPreExecute`, and neither is nested
+// captures from `allWorkspacesBeginUpdate`, which is not nested
 // inside one of our pass records today. But clearing the whole stack on any
 // workspace boundary means the first nested update that IS destroys the outer
 // PassFrame: its record is lost, its parent's exclusive time and draw counts
@@ -895,13 +893,12 @@ void PassListener::passPreExecute(Ogre::CompositorPass *pass) {
         f.rec.readsGi = PhotonPassBinding::passReadsGi(def);
     }
     // THE BUCKET is read from the parent NODE, not inferred from timings: the
-    // three shadow nodes are named constants, so "this is a probe's shadow map
+    // two shadow nodes are named constants, so "this is a probe's shadow map
     // pass" is a fact and not a guess.
     f.rec.bucket = PassBucket::Other;
     if (node) {
         const Ogre::IdString id = node->getName();
         if (id == shadowNodeId(ShadowNodeKind::View))         f.rec.bucket = PassBucket::ShadowView;
-        else if (id == shadowNodeId(ShadowNodeKind::Reflect)) f.rec.bucket = PassBucket::ShadowReflect;
         else if (id == shadowNodeId(ShadowNodeKind::Probe))   f.rec.bucket = PassBucket::ShadowProbe;
         else f.rec.bucket = sceneKind ? PassBucket::Main : PassBucket::Post;
     }
@@ -1148,9 +1145,6 @@ void noteShaderCompiles(unsigned n) {
 void noteCascadeRebuild() {
     if (gMonitor && gMonitor->inFrame()) ++gMonitor->current().cascadeRebuilds;
 }
-void notePlanarRender(unsigned slots) {
-    if (gMonitor && gMonitor->inFrame()) gMonitor->current().planarRenders += slots;
-}
 
 }   // namespace monitor
 
@@ -1182,7 +1176,7 @@ void OgreEngine::setFrameMonitor(MonitorLevel level) {
         //
         // WHY NOT A REMEMBERED LIST (a use-after-free, found in review): it
         // was repopulated each frame from the DRAWN scenes only. Draw scene A
-        // on frame N (its planar slots and its probes take `&mListener`),
+        // on frame N (its private workspaces take `&mListener`),
         // switch the editor to scene B on N+1 (the list is now B's), stop the
         // capture — and A's workspaces still hold a pointer into a FrameMonitor
         // that is about to be destroyed, because it owns `mListener` by VALUE.
@@ -2051,8 +2045,7 @@ StreamingWork OgreEngine::streamingWork() const
 // Same shape and same reason as the shadow counters' re-attach: workspaces are
 // recreated by atlas rebuilds, GI rebuilds and probe placement, and a listener
 // list dies with its workspace. The view's listener rides the view's SEAM (so it
-// survives a rebuild between two frames); the scenes' private workspaces — each
-// planar mirror slot, each reflection probe — are attached directly and the
+// survives a rebuild between two frames); the scenes' private workspaces are attached directly and the
 // attached set is rebuilt from scratch, so a workspace that vanished is simply
 // not in it any more and is never dereferenced.
 void OgreEngine::syncMonitorListeners(const std::vector<OgreScene *> &drawn) {

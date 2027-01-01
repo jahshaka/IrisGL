@@ -191,7 +191,7 @@ int main(int argc, char **argv)
     // THROUGH OGRE'S OWN LOD (the stock strategy, OgreMesh.cpp): the visibility buffer draws a mesh with no cluster DAG
     // at its LEVEL 0 (the cut picks per cluster, and this mesh has none - measured: the same 0 / 0 / 866 px with level 1
     // made unaffordable), so the level this row is about is drawn only by the stock route - the route every item Atom
-    // does not take draws through (a blended, skinned, custom-piece or planar item).
+    // does not take draws through (a blended, skinned or custom-piece item).
     s->setAtomDrawEnabled(false);
     s->setAmbient(Colour(0.10f, 0.11f, 0.12f), Colour(0.08f, 0.08f, 0.08f));
     // the sun 35 degrees up, from behind the camera's right shoulder (the camera looks down -z)

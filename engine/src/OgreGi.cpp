@@ -61,30 +61,15 @@ void bindSceneGi(Ogre::HlmsPbs *host, const Ogre::SceneManager *sm) {
     // one view, the shadow node's casters in between) costs a few compares. The
     // Photon volumes are not HlmsPbs's (OWN-GI-1): the listener resolves them from
     // the same record (PhotonPassBinding).
-#ifdef OGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS
-    if (host->getPlanarReflections() != b->planar) host->setPlanarReflections(b->planar);
-#endif
     // resetIblSpecMipmap(n > 0) also turns HlmsPbs's automatic grow-only mode off:
     // the count is the scene's, set here and nowhere else.
     if (host->getMaxSpecIblMipmap() != b->iblMipmaps)
         host->resetIblSpecMipmap(Ogre::uint8(b->iblMipmaps));
 }
 
-void forgetGiArms(Ogre::HlmsManager *manager, const Ogre::PhotonVoxelLighting *vct,
-                  const Ogre::PhotonIrradianceField *ifd,
-                  const Ogre::PlanarReflections *planar) {
+void forgetGiArms(const Ogre::PhotonVoxelLighting *vct, const Ogre::PhotonIrradianceField *ifd) {
     PhotonPassBinding::forget(vct);
     PhotonPassBinding::forget(ifd);
-    if (!manager) return;
-    for (int t = Ogre::HLMS_LOW_LEVEL + 1; t < Ogre::HLMS_MAX; ++t) {
-        auto *host = dynamic_cast<Ogre::HlmsPbs *>(manager->getHlms(Ogre::HlmsTypes(t)));
-        if (!host) continue;
-#ifdef OGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS
-        if (planar && host->getPlanarReflections() == planar) host->setPlanarReflections(nullptr);
-#else
-        (void)planar;
-#endif
-    }
 }
 
 void ScenePbs::analyzeBarriers(Ogre::BarrierSolver &barrierSolver,
@@ -153,25 +138,7 @@ void ScenePbs::calculateHashForPreCreate(Ogre::Renderable *renderable, Ogre::Pie
             setProperty(kNoTid, kSrcAlpha, 1);
         }
     }
-#ifdef OGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS
-    // THE RENDERABLE'S OWN SCENE: an Item's SubItem -> its Item -> its
-    // SceneManager -> that scene's record. Anything else (a v1 renderable, an
-    // overlay quad) belongs to no scene's mirrors: no planar pointer at all.
-    const Ogre::SceneManager *sm = nullptr;
-    if (auto *sub = dynamic_cast<const Ogre::SubItem *>(renderable))
-        if (const Ogre::Item *item = sub->getParent()) sm = item->_getManager();
-    const SceneGiBinding *b = sm ? sceneGiBindingOf(sm) : nullptr;
-    Ogre::PlanarReflections *const passPlanar = getPlanarReflections();
-    Ogre::PlanarReflections *const own = b ? b->planar : nullptr;
-    if (own != passPlanar) setPlanarReflections(own);
     Ogre::HlmsPbs::calculateHashForPreCreate(renderable, inOutPieces);
-    // ...and the pass's pointer back: a hash can be asked for between two
-    // passes, and the next pass of the SAME scene must not re-derive its
-    // barriers from somebody else's mirrors.
-    if (own != passPlanar) setPlanarReflections(passPlanar);
-#else
-    Ogre::HlmsPbs::calculateHashForPreCreate(renderable, inOutPieces);
-#endif
 }
 
 void ScenePbs::calculateHashForPreCaster(Ogre::Renderable *renderable, Ogre::PiecesMap *inOutPieces,

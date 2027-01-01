@@ -18,7 +18,6 @@
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Particles.h"
 #include "jahshaka/engine/Pictures.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Shaders.h"
@@ -47,7 +46,6 @@ JAH_CARRIED(ParticleSystemDesc);
 JAH_CARRIED(ParticleEmitterDesc);
 JAH_CARRIED(ParticleAffectorDesc);
 JAH_CARRIED(BillboardInstance);
-JAH_CARRIED(PlanarReflectionParams);
 JAH_CARRIED(GiParams);
 JAH_CARRIED(GiPlacementPin);
 JAH_CARRIED(SunContactDesc);

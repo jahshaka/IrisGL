@@ -424,10 +424,6 @@ OgreScene::AtomRoute OgreScene::atomRouteFor(const Node &n, Ogre::uint32 flags) 
             (casterCull != Ogre::CULL_CLOCKWISE && casterCull != Ogre::CULL_NONE))
             return AtomRoute::CullFront;
     }
-    // A PLANAR MIRROR: PBS matches the RENDERABLE to its actor at hash time and binds
-    // that actor's reflection per draw (HlmsPbs::calculateHashForPreCreate / fillBuffersFor);
-    // a decode twin serves a bucket, not a renderable, so the mirror stays on PBS.
-    if (mPlanar && mPlanar->hasPlanarReflections(item->getSubItem(0))) return AtomRoute::Planar;
     // ITS TEXTURES STILL BAKING: no bucket yet (HlmsAtom::isBucketPending) — PBS
     // draws it for those frames. The bake re-hashes every renderable wearing the
     // datablock (updateDescriptorSets -> flushRenderables), which the PBS change log
@@ -564,7 +560,6 @@ AtomDrawStatus OgreScene::atomDrawStatus() {
         case AtomRoute::CustomPiece: ++st.customPiece; break;
         case AtomRoute::Blended: ++st.blended; break;
         case AtomRoute::CullFront: ++st.cullFront; break;
-        case AtomRoute::Planar: ++st.planar; break;
         case AtomRoute::AlphaTested: ++st.alphaTested; break;
         case AtomRoute::Skinned: ++st.skinned; break;
         case AtomRoute::NoRow: ++st.noRow; break;

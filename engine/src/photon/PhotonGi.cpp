@@ -6706,7 +6706,7 @@ void PhotonComponent::teardownIrradianceField() {
     if (mPhotonIfd == mIfd) mPhotonIfd = nullptr;
     JAH_TRY {
         mScene.bindGiIfd(nullptr);
-        forgetGiArms(mRoot->getHlmsManager(), nullptr, mIfd);
+        forgetGiArms(nullptr, mIfd);
         delete mIfd;
     } JAH_CATCH(mError, );
     mIfd = nullptr;
@@ -7090,7 +7090,7 @@ void PhotonComponent::teardownVct() {
     // last pass left them on lets go before the deletes below.
     mScene.bindGiVct(nullptr);
 
-    forgetGiArms(mRoot->getHlmsManager(), mVctLighting, nullptr);
+    forgetGiArms(mVctLighting, nullptr);
     // Reverse dependency order, all while the SceneManager is still alive:
     // PhotonVoxelLighting (reads the voxelizer's textures) -> PhotonVoxelizer (drops its MeshPtr refs).
     delete mVctLighting;  mVctLighting = nullptr;

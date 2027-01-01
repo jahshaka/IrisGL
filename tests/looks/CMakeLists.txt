@@ -2,7 +2,7 @@
 # COUNTED on the Debug tree (an LD_PRELOAD count of Ogre::Root::_updateAllRenderTargets per row; an _asan twin = its
 # twin's count; 0 = no engine frame): spikes/testing-speed-b1/frames.json, framecount/.
 # The looks stage (SPECS/POST_LOOKS_SPEC.md §4) — headless, framework-free,
-# links JahshakaEngine ONLY, exactly like tests/ssr and tests/planar beside it.
+# links JahshakaEngine ONLY, exactly like tests/ssr beside it.
 #
 # It pixel-proves two different kinds of claim and both matter: that each look
 # DOES something nameable at full amount, and that the whole stage is INVISIBLE

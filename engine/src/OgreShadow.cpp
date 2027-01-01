@@ -230,8 +230,8 @@ void OgreEngine::buildShadowNode(const char *name, unsigned baseResolution, unsi
         // 185). That exception aborted the pass after the solver had already
         // recorded the pass's colour target as a render target, so the NEXT
         // frame's barrier read COLOR_ATTACHMENT -> COLOR_ATTACHMENT over an image
-        // that was really SHADER_READ: a Vulkan validation error on the planar
-        // mirror's and the probes' targets (tests/shadow `cachekinds`). Upstream's
+        // that was really SHADER_READ: a Vulkan validation error on the
+        // probes' targets (tests/shadow `cachekinds`). Upstream's
         // own StaticShadowMaps sample declares its static atlas keep_content for
         // this reason. The whole-atlas-clear shape (nothing cached) keeps the
         // default, so a scene without point/spot casters builds exactly the
@@ -414,9 +414,8 @@ void OgreEngine::buildShadowNode(const char *name, unsigned baseResolution, unsi
     // What this node's maps draw: ONE definition shared with the lamp-map
     // cache's caster scan (shadowCasterChannels — R1/R2 widen it per kind).
     const ShadowNodeKind kind =
-        Ogre::IdString(name) == Ogre::IdString(OgreView::kReflectShadowNodeName) ? ShadowNodeKind::Reflect
-        : Ogre::IdString(name) == Ogre::IdString(OgreView::kProbeShadowNodeName) ? ShadowNodeKind::Probe
-                                                                                 : ShadowNodeKind::View;
+        Ogre::IdString(name) == Ogre::IdString(OgreView::kProbeShadowNodeName) ? ShadowNodeKind::Probe
+                                                                               : ShadowNodeKind::View;
     // THE STOCK CASTER'S CHANNEL (kStockCasterBit, ENGINE-POLISH-ATOM-1 stage 2): the scene passes draw the casters the
     // caster cut does not (an item whose caster the cut draws drops the pair); within the reserved bits (trap 6).
     const Ogre::uint32 casterMask = shadowPassMask(kind);
@@ -772,7 +771,7 @@ bool OgreEngine::rebuildShadowAtlas(unsigned resolution, unsigned focusedMaps, b
     mShadowPerMapClears = clears;
     if (!mHlmsRegistered) return false;   // first createShadowNode() picks it up
     // THE MONITOR'S ATLAS EVENT. An atlas change drops and recreates EVERY
-    // workspace that names a shadow node — the views', the planar mirrors' and
+    // workspace that names a shadow node — the views' and
     // the reflection probes', whose GI arm is rebuilt from scratch — so it is
     // both a hitch and the reason a listener list can vanish under the monitor.
     if (monitor::live())   // §4.1 is ABSOLUTE: build no string while off
@@ -784,22 +783,12 @@ bool OgreEngine::rebuildShadowAtlas(unsigned resolution, unsigned focusedMaps, b
         std::vector<OgreView *> rebuilt;
         for (auto &v : mViews)
             if (v->dropWorkspaceForShadowRebuild()) rebuilt.push_back(v.get());
-        // The planar-reflection arm instantiates the HALF-resolution shadow node
-        // in each of its private workspaces, so it holds the same kind of
-        // reference a view's workspace does and must be dropped for the same
-        // reason. Scenes whose reflections do not use shadows report false.
-        std::vector<OgreScene *> planarRebuilt;
-        for (auto &s : mScenes)
-            if (s->dropPlanarForShadowRebuild()) planarRebuilt.push_back(s.get());
         if (cm->hasShadowNodeDefinition(OgreView::kShadowNodeName))
             cm->removeShadowNodeDefinition(OgreView::kShadowNodeName);
-        if (cm->hasShadowNodeDefinition(OgreView::kReflectShadowNodeName))
-            cm->removeShadowNodeDefinition(OgreView::kReflectShadowNodeName);
         if (cm->hasShadowNodeDefinition(OgreView::kProbeShadowNodeName))
             cm->removeShadowNodeDefinition(OgreView::kProbeShadowNodeName);
         createShadowNode();
         for (OgreView *v : rebuilt) v->recreateWorkspaceAfterShadowRebuild();
-        for (OgreScene *s : planarRebuilt) s->recreatePlanarAfterShadowRebuild();
         ++mShadowAtlasRebuilds;                 // ShadowStatus::atlasRebuilds
         ok = true;
     } JAH_CATCH(mLastError, false);
@@ -966,7 +955,7 @@ void OgreEngine::deriveShadowMapCount() {
     logShadowAtlasGrowth(want, casters, "derived count");
     // ...AND THE CLEAR FLIP RIDES ALONG (the "first-lamp atlas hitch"). A
     // rebuild drops and recreates every workspace that names a shadow node —
-    // the views', the mirrors', and every reflection probe's, whose GI arm is
+    // the views' and every reflection probe's, whose GI arm is
     // built from scratch. A world opening with three or more casting lamps used
     // to pay that TWICE for one event: the growth here, and the clear-strategy
     // flip three frames later (applyShadowCache). Flipping inside a rebuild
@@ -1010,30 +999,7 @@ ShadowStatus OgreEngine::shadowStatus() const {
                                           : 16384u)));
         st.atlasWidth = plan.width;
         st.atlasHeight = plan.height;
-        // THE MIRRORS' AND PROBES' ATLASES ARE REAL VRAM TOO, and D3 made the
-        // mirror's grow with the lamp count: one half-resolution atlas per live
-        // planar slot, one quarter-resolution atlas per shadowed probe — the
-        // same definitions createShadowNode builds, counted per instance.
-        {
-            const unsigned maxDim = std::min(16384u, unsigned(mRoot->getRenderSystem()->getCapabilities()
-                                        ? mRoot->getRenderSystem()->getCapabilities()->getMaximumResolution2D()
-                                        : 16384u));
-            unsigned long long reflectSlots = 0, probeSlots = 0;
-            for (const auto &sc : mScenes) {
-                std::vector<Ogre::CompositorWorkspace *> ws;
-                sc->shadowWorkspaces(ShadowNodeKind::Reflect, ws);
-                reflectSlots += ws.size();
-                ws.clear();
-                sc->shadowWorkspaces(ShadowNodeKind::Probe, ws);
-                probeSlots += ws.size();
-            }
-            const unsigned probeRes = probeShadowResolution(mShadowResolution);
-            st.reflectAtlasBytes = reflectSlots *
-                planShadowAtlas(std::max(256u, mShadowResolution / 2u), mShadowMapCount, maxDim).bytes();
-            st.probeAtlasBytes = probeSlots *
-                planShadowAtlas(probeRes, std::min(mShadowMapCount, kProbeShadowMaxFocusedMaps), maxDim).bytes();
-        }
-        st.atlasBytes = plan.bytes() + st.reflectAtlasBytes;
+        st.atlasBytes = plan.bytes();
         st.focusedMaps = plan.focusedMaps;
         st.maps = st.pssmSplits + st.focusedMaps;
         st.lightSlots = 1u + st.focusedMaps;
@@ -1042,18 +1008,11 @@ ShadowStatus OgreEngine::shadowStatus() const {
         st.shadowPassesLastFrame = mShadowPassesLastFrame;
         st.cachedMapRendersLastFrame = mCachedMapRendersLastFrame;
         st.shaderLightMismatches = FogHlmsListener::lightCountMismatches();
-        st.reflectPassesLastFrame = mShadowKindPasses[unsigned(ShadowNodeKind::Reflect)];
-        st.probePassesLastFrame = mShadowKindPasses[unsigned(ShadowNodeKind::Probe)];
-        st.reflectLampPassesLastFrame = mShadowKindLampPasses[unsigned(ShadowNodeKind::Reflect)];
-        st.probeLampPassesLastFrame = mShadowKindLampPasses[unsigned(ShadowNodeKind::Probe)];
-        st.cachedInstances = mShadowCachedInstances[0] + mShadowCachedInstances[1] +
-                             mShadowCachedInstances[2];
-        st.uncachedInstances = mShadowUncachedInstances[0] + mShadowUncachedInstances[1] +
-                               mShadowUncachedInstances[2];
+        st.cachedInstances = mShadowCachedInstances[0] + mShadowCachedInstances[1];
+        st.uncachedInstances = mShadowUncachedInstances[0] + mShadowUncachedInstances[1];
         st.viewCached = mShadowCachedInstances[unsigned(ShadowNodeKind::View)] > 0u &&
                         mShadowUncachedInstances[unsigned(ShadowNodeKind::View)] == 0u;
-        st.mapsDirtiedLastFrame = mShadowDirtiedMaps[0] + mShadowDirtiedMaps[1] +
-                                  mShadowDirtiedMaps[2];
+        st.mapsDirtiedLastFrame = mShadowDirtiedMaps[0] + mShadowDirtiedMaps[1];
 
         // The demand, and who actually holds a map. The mapping is per WORKSPACE
         // (CompositorShadowNode is instance state), so it is read from the first
@@ -1123,11 +1082,10 @@ ShadowStatus OgreEngine::shadowStatus() const {
 // rather than per atlas — its clear too.
 //
 // PER INSTANCE, EVERY KIND (F8; P4/P5). The fixed-light table and the dirty
-// flags live in each CompositorShadowNode, i.e. per WORKSPACE: every view, every
-// planar budget slot and every shadowed reflection probe holds its own. They
+// flags live in each CompositorShadowNode, i.e. per WORKSPACE: every view and
+// every shadowed reflection probe holds its own. They
 // all get the same assignment, which is what makes a probe capture render a
-// dirty lamp map on its FIRST face and reuse it on the other five, and the
-// planar mirror reuse its lamp maps at rest. Marking is lazy by construction:
+// dirty lamp map on its FIRST face and reuse it on the other five. Marking is lazy by construction:
 // a probe that does not capture this frame keeps the dirty flag until it does.
 //
 // THE SLOT RULE (planCachedSlots). The second directionals' slots first (left
@@ -1142,14 +1100,12 @@ ShadowStatus OgreEngine::shadowStatus() const {
 // moves — caching some of them would freeze an arbitrary subset), and
 // shadowStatus() counts it in `uncachedInstances`.
 
-/// The shadow-pass counter, one per kind. Counts passes whose parent node IS
-/// that kind's shadow node, per shadow-map index, so "a cached map rendered
+/// The shadow-pass counter. Counts passes whose parent node IS the
+/// view's shadow node, per shadow-map index, so "a cached map rendered
 /// this frame" is a measurement and not an inference. Reset explicitly at the
-/// top of each frame (not in workspacePreUpdate: one counter rides many
-/// workspaces — every probe's, every planar slot's).
+/// top of each frame.
 class OgreEngine::ShadowPassCounter final : public Ogre::CompositorWorkspaceListener {
 public:
-    explicit ShadowPassCounter(const char *nodeName) : mNode(nodeName) {}
     void passPreExecute(Ogre::CompositorPass *pass) override {
         const Ogre::CompositorNode *node = pass->getParentNode();
         if (!node || node->getName() != mNode) return;
@@ -1166,59 +1122,26 @@ public:
     void reset() { mTotal = 0; for (unsigned &c : mPerMap) c = 0; }
     unsigned total() const { return mTotal; }
     unsigned perMap(unsigned idx) const { return idx < kMaxTrackedMaps ? mPerMap[idx] : 0u; }
-    /// Passes of the focused (point/spot) maps: every map index past the three
-    /// PSSM splits.
-    unsigned lamps() const {
-        unsigned n = 0;
-        for (unsigned i = 3u; i < kMaxTrackedMaps; ++i) n += mPerMap[i];
-        return n;
-    }
     static constexpr unsigned kMaxTrackedMaps = 3u + kMaxShadowMaps;
 
 private:
-    Ogre::IdString mNode;
+    Ogre::IdString mNode{ OgreView::kShadowNodeName };
     unsigned mTotal = 0;
     unsigned mPerMap[kMaxTrackedMaps] = { 0 };
 };
 
-namespace {
-const char *shadowNodeNameOf(ShadowNodeKind k) {
-    switch (k) {
-    case ShadowNodeKind::View:    return OgreView::kShadowNodeName;
-    case ShadowNodeKind::Reflect: return OgreView::kReflectShadowNodeName;
-    case ShadowNodeKind::Probe:   return OgreView::kProbeShadowNodeName;
-    }
-    return OgreView::kShadowNodeName;
-}
-
-void attachOnce(Ogre::CompositorWorkspace *ws, Ogre::CompositorWorkspaceListener *l) {
-    const Ogre::CompositorWorkspaceListenerVec &ls = ws->getListeners();
-    if (std::find(ls.begin(), ls.end(), l) == ls.end()) ws->addListener(l);
-}
-}   // namespace
-
 void OgreEngine::detachShadowCounter() {
-    // The VIEW counter rides a view (through its workspace seam); the other
-    // two ride the scenes' private workspaces directly. Only LIVE workspaces
-    // are touched — a workspace that died took its listener list with it, so
-    // no pointer to one is ever kept.
-    ShadowPassCounter *viewCounter = mShadowCounters[unsigned(ShadowNodeKind::View)];
-    if (mShadowCounterView && viewCounter) {
+    // The counter rides a view (through its workspace seam).
+    if (mShadowCounterView && mShadowCounter) {
         for (const auto &v : mViews)
-            if (v.get() == mShadowCounterView) v->removeWorkspaceListener(viewCounter);
+            if (v.get() == mShadowCounterView) v->removeWorkspaceListener(mShadowCounter);
     }
     mShadowCounterView = nullptr;
-    for (unsigned k = 1u; k < kShadowNodeKinds; ++k) {
-        if (!mShadowCounters[k]) continue;
-        std::vector<Ogre::CompositorWorkspace *> ws;
-        for (const auto &sc : mScenes) sc->shadowWorkspaces(ShadowNodeKind(k), ws);
-        for (Ogre::CompositorWorkspace *w : ws) w->removeListener(mShadowCounters[k]);
-    }
-    for (ShadowPassCounter *&c : mShadowCounters) { delete c; c = nullptr; }
+    delete mShadowCounter;
+    mShadowCounter = nullptr;
     // P8: a detached counter reads NOTHING — never the last number it saw.
     mShadowPassesLastFrame = 0;
     mCachedMapRendersLastFrame = 0;
-    for (unsigned k = 0; k < kShadowNodeKinds; ++k) mShadowKindPasses[k] = mShadowKindLampPasses[k] = 0;
     mShadowViewMapPasses.clear();
 }
 
@@ -1229,8 +1152,7 @@ void OgreEngine::noteViewDestroyed(OgreView *view) {
     // shadow_resolution_rebuilds_the_atlas, which destroys views while the
     // counter is attached.
     if (!view || view != mShadowCounterView) return;
-    if (ShadowPassCounter *c = mShadowCounters[unsigned(ShadowNodeKind::View)])
-        view->removeWorkspaceListener(c);
+    if (mShadowCounter) view->removeWorkspaceListener(mShadowCounter);
     mShadowCounterView = nullptr;
 }
 
@@ -1329,7 +1251,7 @@ void OgreEngine::applyShadowCache() {
         //
         // It never flips BACK within the session (the map count's D4 rule).
         // A rebuild drops every workspace that names a shadow node — the
-        // views', the mirrors' and the reflection probes', whose GI arm is
+        // views' and the reflection probes', whose GI arm is
         // rebuilt from scratch — so a two-way switch would turn a script
         // toggling a scene's only lamp into a multi-second hitch per toggle.
         // The quads over an idle atlas cost next to nothing by comparison.
@@ -1381,17 +1303,9 @@ void OgreEngine::applyShadowCache() {
                     shadowed = true;
                     if (v->framesPresented() > 0u) shown = true;
                 }
-                std::vector<Ogre::CompositorWorkspace *> &ws = mShadowWsScratch;
-                ws.clear();
-                s->shadowWorkspaces(ShadowNodeKind::Reflect, ws);
-                s->shadowWorkspaces(ShadowNodeKind::Probe, ws);
-                if (shadowed || !ws.empty()) {
+                if (shadowed) {
                     anyLamp = true;
-                    // A scene whose only shadow-node instances are a mirror's
-                    // or a probe's has no view counter to wait on; it is not
-                    // in a first bind either, since those arms are built after
-                    // the view is up.
-                    if (shown || !shadowed) presenting = true;
+                    if (shown) presenting = true;
                     break;
                 }
             }
@@ -1410,8 +1324,8 @@ void OgreEngine::applyShadowCache() {
                 // the atlas HAPPENED to have, and deriveShadowMapCount then
                 // rebuilt AGAIN, three frames later, when it noticed that the
                 // same lamps wanted a bigger one. A rebuild drops and recreates
-                // every workspace that names a shadow node — the views', the
-                // mirrors', and every reflection probe's, whose GI arm is built
+                // every workspace that names a shadow node — the views'
+                // and every reflection probe's, whose GI arm is built
                 // from scratch — so a world opening with three or more casting
                 // lamps paid that twice, in two separate frames, for one event.
                 // The flip now carries the demand the derivation is about to
@@ -1471,7 +1385,7 @@ void OgreEngine::applyShadowCache() {
         if (!shadowLeased()) {
             mShadowLeaseUntil = 0;
             mShadowCountersArmed = false;
-            if (mShadowCounters[0] || mShadowCounters[1] || mShadowCounters[2]) detachShadowCounter();
+            if (mShadowCounter) detachShadowCounter();
         }
     } JAH_CATCH(mLastError, );
 }
@@ -1490,13 +1404,6 @@ void OgreEngine::releaseShadowLamp(OgreScene *scene, Ogre::Light *light) {
         for (auto &v : mViews)
             if (v->ogreScene() == scene)
                 if (Ogre::CompositorShadowNode *n = v->shadowNodeInstance()) nodes.push_back(n);
-        for (unsigned k = 1u; k < kShadowNodeKinds; ++k) {
-            std::vector<Ogre::CompositorWorkspace *> ws;
-            scene->shadowWorkspaces(ShadowNodeKind(k), ws);
-            for (Ogre::CompositorWorkspace *w : ws)
-                if (Ogre::CompositorShadowNode *n = w->findShadowNode(shadowNodeNameOf(ShadowNodeKind(k))))
-                    nodes.push_back(n);
-        }
         for (Ogre::CompositorShadowNode *n : nodes) {
             const Ogre::LightClosestArray &held = n->getShadowCastingLights();
             for (size_t slot = 1; slot < held.size(); ++slot)
@@ -1660,43 +1567,32 @@ void OgreEngine::applyShadowCacheDirties(const std::vector<OgreScene *> &drawn) 
     if (!mHlmsRegistered || mHeadless) return;
     JAH_TRY {
         // ---- the counters, armed for THIS frame (P8) ----------------------
-        // Here and not at the top of the frame: applyPendingGi / applyPendingPlanar
-        // may have rebuilt a probe or planar workspace since, and the counters
+        // Here and not at the top of the frame: applyPendingGi
+        // may have rebuilt a workspace since, and the counters
         // must ride the workspaces that are about to render.
         // The frame about to render is MEASURED exactly when this arms it. A
         // reader that asks before any such frame gets countersMeasured = false
         // and reports "not measured" instead of a zero (SKY-SMALL).
         mShadowCountersArmed = shadowLeased();
         if (mShadowCountersArmed) {
-            for (unsigned k = 0; k < kShadowNodeKinds; ++k) {
-                if (!mShadowCounters[k])
-                    mShadowCounters[k] = new ShadowPassCounter(shadowNodeNameOf(ShadowNodeKind(k)));
-                mShadowCounters[k]->reset();
-            }
-            // The VIEW counter rides the first enabled view that has a shadow
+            if (!mShadowCounter) mShadowCounter = new ShadowPassCounter();
+            mShadowCounter->reset();
+            // The counter rides the first enabled view that has a shadow
             // node — the "one view speaks for the process" rule the HUD and the
             // post chain's recompile globals use — through the view's workspace
             // seam, so an atlas rebuild re-attaches it by itself.
             OgreView *counterView = nullptr;
             for (auto &v : mViews)
                 if (v->isEnabled() && v->ogreScene() && v->shadowNodeInstance()) { counterView = v.get(); break; }
-            ShadowPassCounter *viewCounter = mShadowCounters[unsigned(ShadowNodeKind::View)];
             if (counterView != mShadowCounterView) {
                 // Only ever detach from a view still in mViews: a raw view
                 // pointer held across frames is the shape of the use-after-free
                 // ASan caught here once.
                 for (auto &v : mViews)
-                    if (v.get() == mShadowCounterView) v->removeWorkspaceListener(viewCounter);
+                    if (v.get() == mShadowCounterView) v->removeWorkspaceListener(mShadowCounter);
                 mShadowCounterView = counterView;
             }
-            if (mShadowCounterView) mShadowCounterView->addWorkspaceListener(viewCounter);
-            for (OgreScene *s : drawn)
-                for (unsigned k = 1u; k < kShadowNodeKinds; ++k) {
-                    std::vector<Ogre::CompositorWorkspace *> &ws = mShadowWsScratch;
-                    ws.clear();
-                    s->shadowWorkspaces(ShadowNodeKind(k), ws);
-                    for (Ogre::CompositorWorkspace *w : ws) attachOnce(w, mShadowCounters[k]);
-                }
+            if (mShadowCounterView) mShadowCounterView->addWorkspaceListener(mShadowCounter);
         }
 
         // ---- detection per scene, application per instance ----------------
@@ -1714,23 +1610,6 @@ void OgreEngine::applyShadowCacheDirties(const std::vector<OgreScene *> &drawn) 
                                               c ? c->getDerivedPosition() : Ogre::Vector3::ZERO,
                                               c != nullptr });
                     }
-            for (unsigned k = 1u; k < kShadowNodeKinds; ++k) {
-                std::vector<Ogre::CompositorWorkspace *> &ws = mShadowWsScratch;
-                ws.clear();
-                s->shadowWorkspaces(ShadowNodeKind(k), ws);
-                for (Ogre::CompositorWorkspace *w : ws)
-                    if (Ogre::CompositorShadowNode *n = w->findShadowNode(shadowNodeNameOf(ShadowNodeKind(k)))) {
-                        // The workspace's own camera IS the eye this instance's
-                        // maps will be chosen for: a mirror slot's reflected
-                        // camera, and — the case this matters for — a probe's
-                        // capture camera, which CubemapProbe parks at the probe
-                        // centre and never moves (OgreCubemapProbe.cpp:562).
-                        Ogre::Camera *c = w->getDefaultCamera();
-                        instances.push_back({ n, ShadowNodeKind(k),
-                                              c ? c->getDerivedPosition() : Ogre::Vector3::ZERO,
-                                              c != nullptr });
-                    }
-            }
             // THE FRAME'S ONE ITEM WALK: the GI movement records and — when
             // this scene has shadow nodes to cache into and lamps to cache — the
             // caster changes, in one pass on the bounds updateSceneGraph just
@@ -1758,8 +1637,8 @@ void OgreEngine::applyShadowCacheDirties(const std::vector<OgreScene *> &drawn) 
                 // rather than caching nothing (keepNearestLamps' note). Only the
                 // probe kind: its camera is parked at the probe centre, so the
                 // choice is stable and re-rendering it costs nothing to churn.
-                // A VIEW and a MIRROR keep the v1 rule (ENGINE_CACHE_POLICY_SPEC
-                // P2, tests/shadow T4) — their cameras follow the user, Ogre's
+                // A VIEW keeps the v1 rule (ENGINE_CACHE_POLICY_SPEC
+                // P2, tests/shadow T4) — its camera follows the user, Ogre's
                 // per-frame closest-first choice IS the right picture there, and
                 // `viewCached` false / `uncachedInstances` is how the status
                 // says so.
@@ -1772,7 +1651,7 @@ void OgreEngine::applyShadowCacheDirties(const std::vector<OgreScene *> &drawn) 
                 else if (!want.empty()) ++mShadowUncachedInstances[k];
                 const size_t fixed = cache ? want.size() : 0u;
                 const std::vector<Ogre::Light *> &dirty = f.dirty[k];
-                static const char *kKindNames[kShadowNodeKinds] = { "view", "reflect", "probe" };
+                static const char *kKindNames[kShadowNodeKinds] = { "view", "probe" };
                 // THE MONITOR'S REASON LOOKUP (§4.7): why this lamp's map is
                 // dirty, straight from the detection pass that decided it.
                 const auto reasonFor = [&](const Ogre::Light *l) -> WorkReason {
@@ -1905,8 +1784,8 @@ void OgreEngine::applyShadowCacheDirties(const std::vector<OgreScene *> &drawn) 
 
 // THE MONITOR'S SHADOW-MAP RECORDS (§4.7), with the PROBE kind coalesced.
 //
-// A view has one shadow-node instance and a planar mirror one per slot, so
-// their records are already one per map render. A shadowed probe GRID has one
+// A view has one shadow-node instance, so
+// its records are already one per map render. A shadowed probe GRID has one
 // instance PER PROBE — 32 in the Grand Showroom — and the cache marks a moving
 // lamp's map dirty on every one of them, so one lamp wrote 35 identical records
 // into the frame and 32 of those instances render nothing this frame (the
@@ -1932,16 +1811,15 @@ void OgreEngine::flushShadowProbeMarks() {
 }
 
 void OgreEngine::latchShadowCounters() {
-    ShadowPassCounter *vc = mShadowCounters[unsigned(ShadowNodeKind::View)];
+    ShadowPassCounter *vc = mShadowCounter;
     if (!vc) {
         mShadowPassesLastFrame = 0;
         mCachedMapRendersLastFrame = 0;
-        for (unsigned k = 0; k < kShadowNodeKinds; ++k) mShadowKindPasses[k] = mShadowKindLampPasses[k] = 0;
         mShadowViewMapPasses.clear();
         return;
     }
     JAH_TRY {
-        // The view kind reports the COUNTED view's node — and nothing at all
+        // What is reported is the COUNTED view's node — and nothing at all
         // when no enabled view has one (shadows switched off): P8's "reset on
         // detach", which used to keep reading the last frame it had counted.
         Ogre::CompositorShadowNode *node = mShadowCounterView ? mShadowCounterView->shadowNodeInstance()
@@ -1960,12 +1838,6 @@ void OgreEngine::latchShadowCounters() {
             mShadowPassesLastFrame = 0;
             mCachedMapRendersLastFrame = 0;
         }
-        mShadowKindPasses[0] = mShadowPassesLastFrame;
-        mShadowKindLampPasses[0] = node ? vc->lamps() : 0u;
-        for (unsigned k = 1u; k < kShadowNodeKinds; ++k) {
-            mShadowKindPasses[k] = mShadowCounters[k] ? mShadowCounters[k]->total() : 0u;
-            mShadowKindLampPasses[k] = mShadowCounters[k] ? mShadowCounters[k]->lamps() : 0u;
-        }
     } JAH_CATCH(mLastError, );
 }
 
@@ -1981,26 +1853,16 @@ bool OgreScene::shadowMapDigests(std::vector<ShadowMapDigest> &out)
     JAH_HOST_CALL("Scene::shadowMapDigests");
     out.clear();
     JAH_TRY {
-        // THE VIEW'S NODE first, then every mirror's (kind 1: a mirror's sun maps ride the same cull).
-        std::vector<std::pair<Ogre::CompositorShadowNode *, unsigned>> nodes;
+        Ogre::CompositorShadowNode *sn = nullptr;
         for (OgreView *v : mEngine ? mEngine->viewsOf(this) : std::vector<OgreView *>()) {
             Ogre::CompositorWorkspace *ws = v ? v->workspace() : nullptr;
-            Ogre::CompositorShadowNode *sn =
-                ws ? ws->findShadowNode(Ogre::IdString(OgreView::kShadowNodeName)) : nullptr;
-            if (sn && sn->getDefinedTexture(Ogre::IdString("atlas0"))) { nodes.push_back({ sn, 0u }); break; }
+            sn = ws ? ws->findShadowNode(Ogre::IdString(OgreView::kShadowNodeName)) : nullptr;
+            if (sn && sn->getDefinedTexture(Ogre::IdString("atlas0"))) break;
+            sn = nullptr;
         }
-        if (nodes.empty()) return false;
+        if (!sn) return false;
         {
-            std::vector<Ogre::CompositorWorkspace *> mirrors;
-            shadowWorkspaces(ShadowNodeKind::Reflect, mirrors);
-            for (Ogre::CompositorWorkspace *w : mirrors)
-                if (Ogre::CompositorShadowNode *n = w ? w->findShadowNode(Ogre::IdString(OgreView::kReflectShadowNodeName)) : nullptr)
-                    nodes.push_back({ n, 1u });
-        }
-        for (const auto &nk : nodes) {
-            Ogre::CompositorShadowNode *sn = nk.first;
             Ogre::TextureGpu *atlas = sn->getDefinedTexture(Ogre::IdString("atlas0"));
-            if (!atlas) continue;
             Ogre::Image2 img;
             img.convertFromTexture(atlas, 0u, 0u);
             const Ogre::TextureBox box = img.getData(0u);
@@ -2017,7 +1879,6 @@ bool OgreScene::shadowMapDigests(std::vector<ShadowMapDigest> &out)
                 if (!l || l->getType() != Ogre::Light::LT_DIRECTIONAL) continue;
                 const Ogre::ShadowTextureDefinition *td = def->getShadowTextureDefinition(i);
                 ShadowMapDigest d;
-                d.kind = nk.second;
                 d.map = unsigned(i);
                 d.x = unsigned(td->uvOffset.x * Ogre::Real(tw) + Ogre::Real(0.5));
                 d.y = unsigned(td->uvOffset.y * Ogre::Real(th) + Ogre::Real(0.5));

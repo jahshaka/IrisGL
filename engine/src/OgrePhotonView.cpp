@@ -107,7 +107,7 @@ void toPhotonChannel(Ogre::MovableObject *mo) {
 // executes: the photon passes' execution bits (exactly the stage the scene's view
 // needs; Off runs none) and the overlay's texture on the quad's material (a
 // process singleton, so pushed per view — the Atom view's rule). Around the
-// OPAQUE pass (planar::kPlanarUpdatePassIdentifier, the pass that shades the
+// OPAQUE pass (kOpaquePassIdentifier, the pass that shades the
 // picture in every chain shape): the isolation property, pass-scoped.
 // ---------------------------------------------------------------------------
 class PhotonListener final : public Ogre::CompositorWorkspaceListener {
@@ -173,7 +173,7 @@ public:
                                   def->mPrePassMode != Ogre::PrePassCreate;
         // ...and the blended pass, which writes its term over theirs (a view with a post chain: ChainDesc::photonTerm)
         const bool blended = def->mIdentifier == kBlendedPassIdentifier && mView && mView->chainPhotonTerm();
-        if (def->mIdentifier != planar::kPlanarUpdatePassIdentifier && !opaqueDecode && !blended) return;
+        if (def->mIdentifier != kOpaquePassIdentifier && !opaqueDecode && !blended) return;
         OgreScene *scene = mView ? mView->ogreScene() : nullptr;
         if (!scene || !scene->sceneManager()) return;
         mArmed = scene->sceneManager();

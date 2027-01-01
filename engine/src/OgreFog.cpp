@@ -739,8 +739,8 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     // It used to be gated on `anyCached` alone — true for every node in a
     // scene with a cached lamp, which since E2 made caching automatic is every
     // scene with a point or spot lamp. So the six property reads below, each a
-    // LINEAR SCAN of the merged property vector, ran for the view pass, all six
-    // probe faces and every planar arm, every frame — exactly what the comment
+    // LINEAR SCAN of the merged property vector, ran for the view pass and all six
+    // probe faces, every frame — exactly what the comment
     // beside them said must not happen.
     if (sAssignmentChanged.empty()) return;
     if (std::find(sAssignmentChanged.begin(), sAssignmentChanged.end(), shadowNode) ==

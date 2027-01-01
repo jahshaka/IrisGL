@@ -11,7 +11,6 @@
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Pictures.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Skeleton.h"
 #include "jahshaka/engine/Sky.h"
@@ -4042,7 +4041,7 @@ void fog_height_layer() {
 
 /// THE workspace seam. Six call sites used to create a workspace inline; they
 /// are now one function, and workspaceGeneration() counts it. This pins both
-/// halves of the contract the planar-reflection lane depends on: every
+/// halves of the contract a workspace listener depends on: every
 /// structural change goes through the seam exactly once, and a push of a value
 /// that has not changed goes through it zero times.
 void workspace_seam_counts_every_rebuild() {
@@ -5709,8 +5708,7 @@ struct MonitorRig {
         s->setLight(lamp, d);
         s->setNodeTransform(lamp, Vec3(2, 3, 2), Quat(), Vec3(1, 1, 1));
         // PITCHED DOWN ~35 degrees: with the identity orientation the camera
-        // looked horizontally from y=4 and never saw the ground at all, so a
-        // planar reflector on it never became an active actor.
+        // looked horizontally from y=4 and never saw the ground at all.
         CameraDesc c;
         c.position = Vec3(0, 4, 5);
         c.orientation = Quat(-0.3007058f, 0.0f, 0.0f, 0.9537170f);
@@ -5873,7 +5871,6 @@ void monitor_passes_sum_to_the_frame() {
     for (const FramePass &p : r.passes) {
         const bool sceneKind = p.pass == "scene" || p.bucket == PassBucket::Main ||
                                p.bucket == PassBucket::ShadowView ||
-                               p.bucket == PassBucket::ShadowReflect ||
                                p.bucket == PassBucket::ShadowProbe ||
                                p.bucket == PassBucket::ProbeFace;
         if (p.bucket == PassBucket::Main && p.shadowMs >= 0.0f) mainHasSplit = true;
@@ -6174,11 +6171,11 @@ void monitor_snapshot_names_the_graph() {
 
 void monitor_detaches_from_a_scene_it_stopped_drawing() {
     // THE USE-AFTER-FREE THE REVIEW FOUND. The listener is attached to a
-    // scene's PRIVATE workspaces (planar slots, probe captures) while that
+    // scene's PRIVATE workspaces (the cards' capture, photon_update) while that
     // scene is DRAWN, and the old detach walked only what was drawn at the
     // moment the capture stopped. Disable the view that draws scene A — which
     // is exactly what a page switch does, and a disabled view KEEPS its
-    // workspace and its scene's arms — stop the capture, and A's planar
+    // workspace and its scene's arms — stop the capture, and A's own
     // workspace still held `&mListener`, a member of the FrameMonitor that was
     // just destroyed. Re-enable the view and the next frame executes that
     // workspace through freed memory.
@@ -6190,15 +6187,12 @@ void monitor_detaches_from_a_scene_it_stopped_drawing() {
     MonitorRig rigA;
     const bool builtA = rigA.build(fx, "mon-swap-a");
     REQUIRE(builtA);
-    // Scene A gets a planar reflector, so it owns a private workspace of its
+    // Scene A lights itself by GI, so it owns private workspaces of its
     // own — the kind the old detach could not reach.
-    PlanarReflectionParams planar;
-    planar.budget = 1;
-    rigA.s->setPlanarReflections(planar);
-    rigA.s->setNodePlanarReflector(rigA.ground, true);
+    GiParams gi;
+    gi.mode = GiMode::Vct;
+    rigA.s->setGlobalIllumination(gi);
     render(fx.e, 3);
-    CHECK_MSG(rigA.s->published().activePlanarReflectors > 0,
-              "the rig's mirror must actually render, or this case guards nothing");
 
     // A SECOND view on its own scene, so the frame still has something to draw
     // while A's view is disabled.
@@ -6210,9 +6204,9 @@ void monitor_detaches_from_a_scene_it_stopped_drawing() {
     viewB->setScene(sceneB);
 
     fx.e->setFrameMonitor(MonitorLevel::Review);
-    render(fx.e, 3);                       // A is drawn: its mirror takes the listener
+    render(fx.e, 3);                       // A is drawn: its own workspaces take the listener
     CHECK_MSG(fx.e->published().monitor.attachedListeners >= 3u,
-              "the view, the second view and the mirror all carry it: %u",
+              "the view, the second view and scene A's own workspace all carry it: %u",
               fx.e->published().monitor.attachedListeners);
 
     // THE PAGE SWITCH: A's view is disabled, so A stops being drawn. Its
@@ -6223,7 +6217,7 @@ void monitor_detaches_from_a_scene_it_stopped_drawing() {
     render(fx.e, 1);   // the snapshot's monitor status, a frame after the stop (U3 stage 2b)
     CHECK(fx.e->published().monitor.attachedListeners == 0u);
 
-    // ...and back. With the defect, this frame executed A's mirror workspace
+    // ...and back. With the defect, this frame executed A's own workspace
     // through a destroyed listener.
     // DRAIN FIRST. `lastError()` is a PEEK — the sink is never cleared on
     // success, so an earlier case's deliberate refusal (unlit_refuses_rigged_meshes)
@@ -6236,7 +6230,6 @@ void monitor_detaches_from_a_scene_it_stopped_drawing() {
         const std::string err = fx.e->takeLastError();
         CHECK_MSG(err.empty(), "rendering the re-enabled view after a stop: %s", err.c_str());
     }
-    CHECK_MSG(rigA.s->published().activePlanarReflectors > 0, "the mirror still renders afterwards");
 
     // On and off again over the same switch must also be clean.
     fx.e->setFrameMonitor(MonitorLevel::Review);
