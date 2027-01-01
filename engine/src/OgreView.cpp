@@ -1,6 +1,7 @@
 // OgreView: a render target (window or RTT) plus the compositor workspace and
 // camera that draw a scene into it.
 #include "EnginePrivate.h"
+#include "photon/Converged.h"
 #include "HlmsAtom.h"
 #include "ReflectChainRules.h"
 #include "RenderScaleLaw.h"   // the render scale's clamp (UPSCALER-U1)
@@ -1397,6 +1398,7 @@ void OgreView::smaaSmoothGates(bool open[2], float resetRects[64], int preset) {
         }
     }
     if (eyes == 1u) open[1] = open[0];
+    noteSmoothed(open[0] || open[1]);
     scene->noteSmoothedAa(open[0] || open[1]);   // THE SCREEN's REPORT to the arbiter (OgreScene::stepSettle, stage 3)
 }
 
@@ -1732,6 +1734,44 @@ ViewFrames OgreView::published() const {
     const ViewFrames *row = mEngine->published().view(mIdentityId);
     return row ? *row : ViewFrames();
 }   // what draws (the host's wish and the session's cover)
+
+void OgreView::publishConverged(ViewFrames &f) {
+    const bool smooths = std::exchange(mSmoothsAa, false);
+    if (!mScene) { f.converged = ConvergedStatus(); return; }
+    const PublishedFrame &frame = mScene->published();
+    const bool complete = !frame.completeness.incomplete;
+    if (!mScene->photonModule().on()) {
+        f.converged = ConvergedStatus();
+        f.converged.converged = complete && frame.gi.giAtRest;
+        f.converged.owed = complete ? (frame.gi.giAtRest ? 0u : 2u) : 1u;
+        f.converged.bound = 2000u;
+        return;
+    }
+    ConvergedInputs in;
+    in.complete = complete;
+    if (!rayTierPhotonStill(mEngine, mReflectListener.get(), in.still, in.gatherCap, in.reflectCap)) {
+        // (no screen part: a change is the camera's or a listed one)
+        const unsigned long long input = mScene->photon().lastInputCloseSerial();
+        const bool same = input == mConvergedInput && std::memcmp(&mConvergedPose[0], &cameraRecord().eye[0].pose, sizeof(CameraPose)) == 0 &&
+                          std::memcmp(&mConvergedPose[1], &cameraRecord().eye[1].pose, sizeof(CameraPose)) == 0;
+        mConvergedInput = input;
+        for (int i = 0; i < 2; ++i) mConvergedPose[i] = cameraRecord().eye[i].pose;
+        mConvergedStill = same ? mConvergedStill + 1u : 0u;
+        in.still = mConvergedStill;
+    }
+    in.smoothFrames = smooths ? smaaConvergeFrames() : 0u;
+    in.cards = frame.gi.cards.cardsResident;
+    in.cardVisits = frame.gi.cards.bounceSinceLeast;
+    in.cardRound = frame.gi.cards.bounceRound;
+    in.directRound = frame.gi.cards.directRound;
+    in.reflectance = frame.gi.cards.bounce.reflectance;
+    in.probes = frame.gi.gather.farInUse;
+    in.probeVisits = frame.gi.gather.farVisitsLeast;
+    in.probeRound = frame.gi.gather.farRound;
+    if (in.probes && !in.cards) in.reflectance = 0.0f;   // (no card: no light comes back)
+    in.visitsAsked = unsigned(std::max(0.0, mEngine->armRegistry().value(ArmId::ConvergedVisits)));
+    f.converged = convergedOf(in);
+}
 
 void OgreView::publishChain(ViewFrames &f) {
     const unsigned gen = workspaceGeneration(), w = width(), h = height();

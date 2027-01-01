@@ -71,6 +71,7 @@ public:
     /// the newest finished dispatch's rays, trace calls and directions refused; its means' relative standard error (-1: none).
     struct FarStatus {
         uint32_t probes = 0u, inUse = 0u, unplaced = 0u, least = 0u, atCap = 0u, rays = 0u, calls = 0u, refused = 0u;
+        uint32_t round = 0u;   ///< the frames a round of the visits takes
         unsigned long long visits = 0ull;
         float se = -1.0f;
     };
@@ -89,6 +90,8 @@ public:
         bool ran = false;
     };
     Status status(const detail::OgreScene *scene) const;
+    /// One view's frames since an input moved, and what its parts ask of them (0: no reflection); false: it never ran.
+    bool stillOf(const void *key, unsigned &still, unsigned &gatherCap, unsigned &reflectCap) const;
 
 private:
     static constexpr unsigned kRing = cards::kCountRing, kMaxViews = 8u;
@@ -145,6 +148,10 @@ private:
         unsigned long long countOf[kRing] = {};   ///< the cache's frame a count is of
         unsigned age[kRing] = {};                 ///< the frames it has waited
         std::vector<CardCallCount> landed;
+        float areas[kRing] = {};          ///< the visited cards' area, added up: what its reflectance is a share of
+        unsigned visitsOf[kRing] = {};
+        double reflectSum = 0.0, reflectArea = 0.0;   ///< ...over a round so far
+        unsigned reflectVisits = 0u, cards = 0u;   ///< (the cards a round visits)
         CardCacheStatus::BounceCounts sum;
     };
     /// A scene's far cache: the atlas and the index every reader binds, the marks every ray job writes, the job's own ring.

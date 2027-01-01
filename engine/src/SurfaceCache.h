@@ -505,7 +505,9 @@ struct CardBounceTrace {
     const float *visits = nullptr;
     unsigned count = 0u, maxCount = 0u, maxSamples = 0u, side = 0u;
     unsigned long long frame = 0ull;   ///< the cache's frame: its count's (CardCallCount)
-    Ogre::TextureGpu *open = nullptr, *indirect = nullptr, *moments = nullptr;
+    Ogre::TextureGpu *open = nullptr, *indirect = nullptr, *moments = nullptr, *albedo = nullptr;
+    float area = 0.0f;     ///< the visited cards', square metres
+    unsigned cards = 0u;   ///< those a whole round visits
 };
 /// THE FAR CACHE's FRAME (PhotonGather::recordFar): the eyes its lattice stands about.
 struct FarTrace {
@@ -967,7 +969,7 @@ private:
     unsigned mAreaLights = 0u;   ///< the scene's, as a visit is charged for them (cards::callsARay)
     unsigned long long largestVisit() const;   ///< the charge of the largest resident card's visit (0: no card)
     unsigned mBounceAtCap = 0u;   ///< frames every resident card has had a whole cap of visits since the last change
-    unsigned leastBounceVisits() const;
+    unsigned leastBounceVisits() const, leastSinceChange() const;
     std::vector<float> mVisitCpu;
     void bounceCards();
     bool ensureGatherLayer();
@@ -1098,7 +1100,7 @@ private:
     /// The bounce's marks of each slot's six faces, the newest and the one before, its clock, and a round of visits in frames.
     std::vector<unsigned long long> mBounceMarks, mBouncePrev;
     unsigned long long mBounceNewest = 0ull;
-    unsigned mBounceRound = 1u;
+    unsigned mBounceRound = 1u, mDirectRound = 1u;
     unsigned bounceWindow() const { return mDemandWindow + 2u * mBounceRound; }
 public:
     void setFixedDirections(bool on) { mFixedDirections = on; }   ///< the arm "cards.fixedDirections"
@@ -1203,8 +1205,9 @@ private:
     unsigned mRelitLastFrame = 0u, mRelitTexelsLastFrame = 0u;
     unsigned long long mRelights = 0ull, mFirstRelights = 0ull;   ///< ...of them, the first of a card that arrived
     static constexpr unsigned kSinceNew = ~0u - 1u;
-    /// A count that moves with every change of the light the cards hold, none for a card's arrival.
-    unsigned long long lightChanges() const { return mBounceMet + (mRelights - mFirstRelights) + mEvicted; }
+    /// A count that moves with every change of the light the cards hold, none for a card that arrives or leaves for room: its hits are
+    /// shaded from the surface's material before and after, by the same light (a mesh that goes is a scene change, and meets the cards).
+    unsigned long long lightChanges() const { return mBounceMet + (mRelights - mFirstRelights); }
     unsigned long long mInvalidRadiance = 0ull;
     float mLightMs = 0.0f;
     /// The batch's pass definitions (ours), for the per-card viewport.

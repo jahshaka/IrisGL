@@ -333,6 +333,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, farUnplaced),
         JAH_FIELD(GatherStatus, farRays),
         JAH_FIELD(GatherStatus, farCalls),
+        JAH_FIELD(GatherStatus, farRound),
         JAH_FIELD(GatherStatus, farVisits),
         JAH_FIELD(GatherStatus, farSe),
         JAH_FIELD(GatherStatus, probesX),
@@ -474,6 +475,9 @@ const Table<CardCacheStatus> &Record<CardCacheStatus>::table()
         JAH_FIELD(CardCacheStatus, bounceVisitsLeast),
         JAH_FIELD(CardCacheStatus, bounceFramesAtCap),
         JAH_FIELD(CardCacheStatus, bounceWaitMost),
+        JAH_FIELD(CardCacheStatus, bounceRound),
+        JAH_FIELD(CardCacheStatus, directRound),
+        JAH_FIELD(CardCacheStatus, bounceSinceLeast),
         JAH_FIELD(CardCacheStatus, traceBudget),
         JAH_FIELD(CardCacheStatus, traceCharge),
         JAH_FIELD(CardCacheStatus, traceChargeMax),
@@ -584,6 +588,7 @@ const Table<CardCacheStatus::BounceCounts> &Record<CardCacheStatus::BounceCounts
         JAH_FIELD(CardCacheStatus::BounceCounts, covered),
         JAH_FIELD(CardCacheStatus::BounceCounts, refused),
         JAH_FIELD(CardCacheStatus::BounceCounts, se),
+        JAH_FIELD(CardCacheStatus::BounceCounts, reflectance),
     });
     return t;
 }
@@ -1032,6 +1037,21 @@ const Table<ViewFrames::ChainTarget> &Record<ViewFrames::ChainTarget>::table()
     return t;
 }
 
+const Table<ConvergedStatus> &Record<ConvergedStatus>::table()
+{
+    static const Table<ConvergedStatus> t({
+        JAH_FIELD(ConvergedStatus, converged),
+        JAH_FIELD(ConvergedStatus, owed),
+        JAH_FIELD(ConvergedStatus, still),
+        JAH_FIELD(ConvergedStatus, visitsLeast),
+        JAH_FIELD(ConvergedStatus, visitsAsked),
+        JAH_FIELD(ConvergedStatus, staleShare),
+        JAH_FIELD(ConvergedStatus, reflectance),
+        JAH_FIELD(ConvergedStatus, bound),
+    });
+    return t;
+}
+
 const Table<ViewFrames> &Record<ViewFrames>::table()
 {
     static const Table<ViewFrames> t({
@@ -1051,6 +1071,7 @@ const Table<ViewFrames> &Record<ViewFrames>::table()
         JAH_FIELD(ViewFrames, postFx),
         JAH_FIELD(ViewFrames, routeGather),
         JAH_FIELD(ViewFrames, routeReflect),
+        JAH_FIELD(ViewFrames, converged),
     });
     return t;
 }

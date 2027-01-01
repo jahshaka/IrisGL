@@ -740,12 +740,15 @@ std::string Session::statusJson()
     const RenderStats &rs = mEngine->published().render;
     const AtomDrawStatus st = mScene->atomDrawStatus();
     const GiStatus gi = mScene->published().gi;
+    const ConvergedStatus conv = mView->published().converged;
     const iris::Vec3 p = mCamera.position(), t = mCamera.target();
     std::ostringstream o;
     o.precision(9);
     o << "{\"lab\":{\"frame\":" << mFrames << ",\"ms\":" << msSinceStart() << ",\"file\":" << jstr(mJlab.file)
       << ",\"tier\":\"" << tierName(mTier) << "\",\"view\":\"" << atomViewNames()[size_t(mAtomView)]
-      << "\",\"viewPaints\":" << (mAtomView == 0 || mScene->published().atomViewPaintable ? "true" : "false")
+      << "\",\"converged\":{\"converged\":" << (conv.converged ? "true" : "false") << ",\"owed\":" << conv.owed << ",\"bound\":" << conv.bound
+      << ",\"visitsAsked\":" << conv.visitsAsked << ",\"visitsLeast\":" << conv.visitsLeast << ",\"staleShare\":" << conv.staleShare
+      << ",\"reflectance\":" << conv.reflectance << "},\"viewPaints\":" << (mAtomView == 0 || mScene->published().atomViewPaintable ? "true" : "false")
       << ",\"incomplete\":" << mScene->published().completeness.terms
       << ",\"gi\":" << (mGi ? "true" : "false") << ",\"occlusion\":" << (mOcclusion ? "true" : "false")
       << ",\"draw\":" << (mDraw ? "true" : "false") << ",\"sceneTriangles\":" << mSceneTriangles
@@ -809,7 +812,7 @@ std::string Session::statusJson()
       << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts
       << ",\"farProbes\":" << gi.gather.farProbes << ",\"farInUse\":" << gi.gather.farInUse << ",\"farUnplaced\":" << gi.gather.farUnplaced
       << ",\"farRays\":" << gi.gather.farRays << ",\"farVisitsLeast\":" << gi.gather.farVisitsLeast << ",\"farFramesAtCap\":" << gi.gather.farFramesAtCap << ",\"farCalls\":" << gi.gather.farCalls << ",\"farVisits\":" << gi.gather.farVisits
-      << ",\"farSe\":" << gi.gather.farSe;
+      << ",\"farSe\":" << gi.gather.farSe << ",\"farRound\":" << gi.gather.farRound;
     {
         // ...and THE FAST UPDATE's instrument (PHOTON-7 stage 8B, B5): the most probes of the retained frames' records (the
         // last 32 retired) with a moving ray, and with their own amount past one half
@@ -858,7 +861,8 @@ std::string Session::statusJson()
       << ",\"bounceHits\":" << gi.cards.bounce.hits << ",\"bounceNoCard\":" << gi.cards.bounce.noCard
       << ",\"bounceSe\":" << gi.cards.bounce.se << ",\"bounceRestarts\":" << gi.cards.bounceRestarts
       << ",\"bounceWork\":" << gi.cards.bounceWork << ",\"bounceVisitsLeast\":" << gi.cards.bounceVisitsLeast
-      << ",\"bounceFramesAtCap\":" << gi.cards.bounceFramesAtCap << ",\"bounceWaitMost\":" << gi.cards.bounceWaitMost;
+      << ",\"bounceFramesAtCap\":" << gi.cards.bounceFramesAtCap << ",\"bounceWaitMost\":" << gi.cards.bounceWaitMost
+      << ",\"bounceRound\":" << gi.cards.bounceRound << ",\"directRound\":" << gi.cards.directRound << ",\"bounceSinceLeast\":" << gi.cards.bounceSinceLeast;
     const auto &calls = gi.cards.traceCalls;   // (what the GPU counted of the cards' charge)
     o << ",\"callFrames\":" << calls.frames << ",\"callFramesOver\":" << calls.over << ",\"callsMost\":" << calls.callsMost
       << ",\"lampCalls\":" << calls.lampCalls << ",\"openCalls\":" << calls.openCalls << ",\"openTexels\":" << calls.openTexels
@@ -1120,6 +1124,24 @@ bool Session::exec(const Command &c)
         else
             labFail("LAB REFUSED rest: the GI not at rest%s after %d frames (the cap)\n", held ? " and held" : "", n);
         ok = rest;
+    } else if (c.verb == "converged") {
+        const double t0 = msSinceStart();
+        int n = 0;
+        unsigned cap = a0.empty() ? 0u : unsigned(std::max(1, std::atoi(a0.c_str())));
+        ConvergedStatus st;
+        // (the published bound moves while the scene arrives: the largest it has said; while it says none, 600 frames)
+        do {
+            frame();
+            ++n;
+            st = mView->published().converged;
+            if (a0.empty()) cap = std::max(cap, st.bound);
+        } while (!mQuit && !st.converged && unsigned(n) < (a0.empty() && !st.bound ? std::max(cap, 600u) : cap));
+        ok = st.converged;
+        if (ok)
+            std::printf("LAB CONVERGED after %d frames (%.0f ms): bound %u, %u of %u visits, the old light %.5f, the reflectance %.4f\n", n,
+                        msSinceStart() - t0, st.bound, st.visitsLeast, st.visitsAsked, double(st.staleShare), double(st.reflectance));
+        else
+            labFail("LAB REFUSED converged: owed %u after %d frames (the cap), %u of %u visits, still %u\n", st.owed, n, st.visitsLeast, st.visitsAsked, st.still);
     } else if (c.verb == "until") {
         // ONE PUBLISHED FIELD (LAB-UNTIL): read from the `status` verb's own line every frame, never a second reader
         UntilWait w;

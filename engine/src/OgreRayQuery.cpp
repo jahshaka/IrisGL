@@ -68,6 +68,7 @@
 #include "ReadbackDecode.h"
 #include "ReflectChainRules.h"
 #include "EnginePrivate.h"
+#include "photon/Converged.h"
 #include "RayPredicate.h"   // the device's facts the ray tier needs (deviceRayQuery)
 #include "HitListLaw.h"   // the reflection rest's record allowance (URGENT #157)
 #include "PortalCodec.h"  // the side-share word's facing (REFLECT-ESTIMATOR-1 0a)
@@ -533,6 +534,7 @@ public:
         const SceneAs *sa = asOf(scene);
         return sa && sa->skinPosedFrame == vaoFrame ? &sa->skinPosedSlots : nullptr;
     }
+    const PhotonGather *photonGather() const { return mPhotonGather; }
     /// A texture a VIEW owns and this tier's sets may still name (the photon
     /// view's overlay, PHOTON-VIEW-1): destroyed through the retire window.
     void retireViewTexture(Ogre::TextureGpu *&t) { retireTexture(t); }
@@ -11213,6 +11215,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.farCalls = f.calls;
         out.farVisits = f.visits;
         out.farSe = f.se;
+        out.farRound = f.round;
         if (scene->photonModule().on()) out.ownSurfaceRestarts = s.restarts;
     }
 }
@@ -11951,6 +11954,11 @@ void RayQueryTier::areaVisStatsInto(const OgreScene *scene, AreaVisStatus &st) c
         st.reason.clear();
     }
     if (!st.running && mAreaFailed) st.reason = mAreaFailReason;
+}
+
+bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key, unsigned &still, unsigned &gatherCap, unsigned &reflectCap) {
+    const PhotonGather *g = engine && engine->mRayTier ? engine->mRayTier->photonGather() : nullptr;
+    return g && key && g->stillOf(key, still, gatherCap, reflectCap);
 }
 
 void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, AreaVisStatus &st) {
@@ -15920,7 +15928,7 @@ void OgreScene::stepSettle(GiStatus &st) {
         }
     }
     // 3 THE SCREEN's OWN FILTER: a smoothed SMAA that draws with an eye's gate open converges on its own clock, at most
-    // SettleArbiter::smaaConvergeFrames() frames after the last change under it (derived there from its shader's law).
+    // smaaConvergeFrames() frames after the last change under it (derived there from its shader's law).
     // Everything under it is still from the frame stage 3 is first read (the reflection held, the gather held, the
     // stores at rest), so the count runs from there, over the frames it drew open; a frame it drew shut took this
     // frame's decision whole (the count starts again). No smoothed view drawing open within the frames in flight: no
@@ -15929,7 +15937,7 @@ void OgreScene::stepSettle(GiStatus &st) {
                             uint32_t(mDrawSerial - mSettle.screenOpenDraw) <= ScreenProbeGather::kReaderStaleFrames;
     mSettle.screenFrames = stage < 3u || mSettle.screenShut ? 0u : mSettle.screenFrames + (mSettle.screenDrew ? 1u : 0u);
     mSettle.screenDrew = mSettle.screenShut = false;
-    if (stage == 3u && (!screenLive || mSettle.screenFrames >= SettleArbiter::smaaConvergeFrames()))
+    if (stage == 3u && (!screenLive || mSettle.screenFrames >= smaaConvergeFrames()))
         stage = SettleArbiter::kHeld;
     mSettle.stage = stage;
     st.settleStage = stage;

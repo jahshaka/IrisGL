@@ -13,7 +13,10 @@
 layout( std430, ogre_U1 ) readonly restrict buffer Visits { PhotonCardVisit visits[]; };
 layout( std430, ogre_U2 ) readonly restrict buffer Samples { vec4 samples[]; };
 /// The visit's texels of two visits or more: their relative standard errors added up (1/1024ths), and how many.
-layout( std430, ogre_U3 ) restrict buffer Errors { uint errorSum; uint errorCount; };
+/// ...and its covered texels' diffuse reflectance (the largest channel; the layer holds it over pi) and area, each by the texel's share of the frame's area
+/// (1/2^24ths): what the cards return of the light that falls on them.
+layout( std430, ogre_U3 ) restrict buffer Errors { uint errorSum; uint errorCount; uint reflectSum; uint areaSum; };
+vulkan_layout( ogre_t0 ) uniform texture2D cardAlbedo;
 layout( vulkan( ogre_u4 ) vk_comma @insertpiece( uav4_pf_type ) )
 uniform restrict image2D cardIndirect;
 layout( vulkan( ogre_u5 ) vk_comma @insertpiece( uav5_pf_type ) )
@@ -41,6 +44,9 @@ void main()
 	float n = 0.0, spread = 0.0;
 	if( s.w > 0.5 && finite3( s.xyz ) )
 	{
+		const vec3 albedo = texelFetch( cardAlbedo, at, 0 ).xyz;
+		atomicAdd( reflectSum, uint( clamp( 3.14159265 * max( albedo.x, max( albedo.y, albedo.z ) ), 0.0, 1.0 ) * v.axisD.w * 16777216.0 + 0.5 ) );
+		atomicAdd( areaSum, uint( v.axisD.w * 16777216.0 + 0.5 ) );
 		if( v.visit.z < 0.5 )
 		{
 			const vec4 was = imageLoad( cardIndirect, at );

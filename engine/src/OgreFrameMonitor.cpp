@@ -1690,6 +1690,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::PhotonAreaBits, 0.0, 0.0, 1.0,
       "THE NEW PHOTON's AREA VISIBILITY, ALONE: 1 = the pixel's area lights are shadowed by a bit a stratum (both eyes, nothing "
       "averaged) in place of the two sums over time. 0 = the sums, and no area shadow in a view of two eyes." },
+    { ArmId::ConvergedVisits, 0.0, 0.0, 65536.0,
+      "THE VISITS A CONVERGED VIEW ASKS of every card and far probe since the last change (a test's control, gi.converged_bound): a count "
+      "in place of the derived one. 0 = the derived count." },
     { ArmId::AreaVisReadback, 0.0, 0.0, 1.0,
       "THE PIXEL'S AREA LIGHT VISIBILITY READ BACK (PHOTON-7 stage 7, 7-A; a test door, gi.card_lamp_shadow's pixel arms): "
       "1 = every frame the ray tier copies its jahAreaVis (RG32_UINT: x the forward LTC light i's diffuse visible share in "

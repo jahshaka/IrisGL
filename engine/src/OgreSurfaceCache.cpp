@@ -3094,7 +3094,7 @@ void SurfaceCache::relightCards() {
 // no region is listed for it. A card whose own direct light waits is visited too: a visit reads the light of others.
 void SurfaceCache::bounceCards() {
     if (!mDirectOnly || !mMoverHooks.bounce || !mIndirect || !mOpen) return;
-    // THE LAST CHANGE of any card (met by a scene change, relit, gone): a mean's samples until now read other light, so what a
+    // THE LAST CHANGE of any card (met by a scene change, relit): a mean's samples until now read other light, so what a
     // reader waits for is counted from here, for every card.
     if (const unsigned long long changes = lightChanges(); changes != mBounceChanges) {
         mBounceChanges = changes;
@@ -3126,7 +3126,15 @@ void SurfaceCache::bounceCards() {
         round += cards::chargeOf(k, mAreaStrata);
     }
     mBounceWork = round;
-    mBounceRound = unsigned(round / std::max(mTraceBudget, 1u)) + 1u;
+    // (a frame ends at the first visit that does not fit: it holds more than the budget less the largest)
+    mBounceRound = unsigned(round / (mTraceBudget > largestVisit() ? mTraceBudget - largestVisit() : 1ull)) + 1u;
+    mBounceRound = std::min(mBounceRound, std::max(unsigned(due.size()), 1u));
+    // THE DIRECT ROUND: every card's lamps, its sun (still and movers') and area lights as its last relight met them. A frame ends at the
+    // first card that does not fit, so two frames running hold more than one budget: at most twice the quotient, and one.
+    unsigned long long direct = 0ull;
+    for (const CardRec &c : mCards) direct += cards::directCharge((unsigned long long)c.size * c.size, c.lampCount + 2u, c.areaLampCount, mAreaStrata);
+    mDirectRound = unsigned(2ull * direct / std::max<uint64_t>(cards::directBudget(mTraceBudget, largestVisit()), 1u)) + 1u;
+    const unsigned owed = unsigned(due.size());
     cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget - mCallPay, mCharge, mTraceBudget, largestVisit()),
                                       mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
@@ -3142,6 +3150,8 @@ void SurfaceCache::bounceCards() {
     }
     mVisitCpu.assign(f.served.size() * 24u, 0.0f);
     CardBounceTrace job;
+    const auto areaOf = [](const CardRec &c) { return std::max(4.0f * c.halfU * c.halfV, 1e-8f); };
+    for (const cards::Card &k : f.served) job.area += areaOf(mCards[k.index]);
     unsigned at = 0u;
     for (size_t i = 0; i < f.served.size(); ++i) {
         CardRec &c = mCards[f.served[i].index];
@@ -3151,7 +3161,7 @@ void SurfaceCache::bounceCards() {
                               cam.x, cam.y, cam.z, c.openValid ? 1.0f : 0.0f,
                               c.u.x, c.u.y, c.u.z, std::max(2.0f * c.halfU, 1e-4f),
                               c.v.x, c.v.y, c.v.z, std::max(2.0f * c.halfV, 1e-4f),
-                              c.d.x, c.d.y, c.d.z, 0.0f,
+                              c.d.x, c.d.y, c.d.z, areaOf(c) / (job.area * float(c.size) * float(c.size)),
                               float(at), float(c.bounceDraw), c.bounceVisits ? 0.0f : c.bounceHeld ? 1.0f : 2.0f, mFixedDirections ? 1.0f : 0.0f };
         std::memcpy(&mVisitCpu[i * 24u], v, sizeof(v));
         at += c.size * c.size;
@@ -3165,6 +3175,8 @@ void SurfaceCache::bounceCards() {
     job.open = mOpen;
     job.indirect = mIndirect;
     job.moments = mBounceMoments;
+    job.albedo = mAtlas[unsigned(CardLayer::Albedo)];
+    job.cards = owed;
     if (!mMoverHooks.bounce(job)) return;
     for (const cards::Card &k : f.served) {
         CardRec &c = mCards[k.index];
@@ -3197,6 +3209,14 @@ unsigned SurfaceCache::leastBounceVisits() const {
     unsigned least = ~0u;
     for (const CardRec &c : mCards)
         if (c.size) least = std::min(least, c.bounceSince == kSinceNew || !c.lastRelit ? 0u : c.bounceVisits < cards::kCapVisits ? std::min(c.bounceVisits, c.bounceSince) : c.bounceSince);
+    return least == ~0u ? 0u : least;
+}
+
+// ...and since it, whatever its own count: a card not lit yet is not read, one that arrived holds no sample older than itself.
+unsigned SurfaceCache::leastSinceChange() const {
+    unsigned least = ~0u;
+    for (const CardRec &c : mCards)
+        if (c.size && c.lastRelit && c.bounceSince != kSinceNew) least = std::min(least, c.bounceSince);
     return least == ~0u ? 0u : least;
 }
 
@@ -5134,6 +5154,9 @@ void SurfaceCache::fillStatus(CardCacheStatus &out) const {
     out.bounceVisitsLeast = leastBounceVisits();
     out.bounceFramesAtCap = mBounceAtCap;
     out.bounceWork = mBounceWork;
+    out.bounceRound = mBounceRound;
+    out.directRound = mDirectRound;
+    out.bounceSinceLeast = leastSinceChange();
     out.bounceWaitMost = mostBounceWait();
     out.traceBudget = mDirectOnly ? mTraceBudget : 0u;
     out.traceCharge = mCharge;

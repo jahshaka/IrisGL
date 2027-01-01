@@ -17,6 +17,7 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Overlay.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/RayQuery.h"
 #include "jahshaka/engine/Shaders.h"
@@ -283,6 +284,7 @@ struct ViewFrames {
     /// verb): the screen-probe gather and the ray reflection. The fixtures' door (inspect::ViewEcho::routes) answers
     /// the same two on the same frame (engine.published_routes holds them equal).
     bool               routeGather = false, routeReflect = false;
+    ConvergedStatus    converged;
 };
 
 /// WHAT THE ENGINE PUBLISHED FOR THE FRAME IT LAST CLOSED (ENGINE-UPGRADE-U3 stage 1; Engine::published()): the

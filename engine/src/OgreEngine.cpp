@@ -3684,6 +3684,7 @@ void OgreEngine::fillPublished(PublishedEngineFrame &out) const {
                 f.routeGather = r.probeGather;
                 f.routeReflect = r.rayReflect;
             }
+            v->publishConverged(f);
             out.views.push_back(std::move(f));
         }
     out.deviceLost = deviceLost();

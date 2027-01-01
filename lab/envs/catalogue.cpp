@@ -11,6 +11,7 @@ Env atomOcclusion();
 Env atomSmall();
 Env atomFlat();
 Env photonRoom();
+Env photonRoomLight();
 Env photonCourt();
 Env photonGlass();
 Env photonSealed();
@@ -33,7 +34,7 @@ Env decodeEmitter();
 const std::vector<Env> &catalogue()
 {
     static const std::vector<Env> c = { atomStreet(), atomArcade(), atomForest(), atomOcclusion(),
-                                        atomSmall(),  atomFlat(),   photonRoom(), photonCourt(),
+                                        atomSmall(),  atomFlat(),   photonRoom(), photonRoomLight(), photonCourt(),
                                         photonGlass(), photonPane(), photonSealed(), photonRamp(), photonShells(), photonRoof(), photonRough(),
                                         photonRoughNm(), photonFirefly(), photonGlint(),
                                         photonArea(), photonContact(), photonFurnace(), photonSeam(), flatMirror(),

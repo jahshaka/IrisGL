@@ -505,6 +505,15 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
     return s;
 }
 
+bool PhotonGather::stillOf(const void *key, unsigned &still, unsigned &gatherCap, unsigned &reflectCap) const {
+    const auto it = mViews.find(key);
+    if (it == mViews.end() || !it->second.frame) return false;
+    still = it->second.still;
+    gatherCap = kCapFrames;
+    reflectCap = it->second.tracedAt ? kReflectFrames : 0u;
+    return true;
+}
+
 void PhotonGather::bind(const void *key) const {
     const auto it = mViews.find(key);
     if (it == mViews.end() || !it->second.frame) return;
@@ -857,7 +866,17 @@ void PhotonGather::land(Cards &c, unsigned ring) {
     ++c.sum.dispatches;
     const uint32_t *e = static_cast<const uint32_t *>(c.errorTickets[ring]->map());
     c.sum.se = e[1] ? float(e[0]) / 1024.0f / float(e[1]) : -1.0f;
+    // THE REFLECTANCE OF A ROUND: every resident card is visited once in it, so the sum over as many visits is theirs
+    const double scale = double(c.areas[ring]) / double(1u << 24);
+    c.reflectSum += double(e[2]) * scale;
+    c.reflectArea += double(e[3]) * scale;
+    c.reflectVisits += c.visitsOf[ring];
     c.errorTickets[ring]->unmap();
+    if (c.reflectVisits >= c.cards && c.reflectArea > 0.0) {
+        c.sum.reflectance = float(c.reflectSum / c.reflectArea);
+        c.reflectSum = c.reflectArea = 0.0;
+        c.reflectVisits = 0u;
+    }
     c.landed.push_back(CardCallCount{ c.countOf[ring], r.calls });
     c.pending[ring] = false;
 }
@@ -909,7 +928,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     if (!c.visits) {
         c.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
         c.samples = vao->createUavBuffer(job.maxSamples, 16u, 0, nullptr, false);
-        c.errors = vao->createUavBuffer(2u, sizeof(uint32_t), 0, nullptr, false);
+        c.errors = vao->createUavBuffer(4u, sizeof(uint32_t), 0, nullptr, false);
         c.visits = vao->createUavBuffer(job.maxCount * 6u, 16u, 0, nullptr, false);
     }
     if (!fit(c.params[ring], sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) ||
@@ -918,7 +937,7 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     if (!c.sets[ring] && !makeSet(c.sets[ring], err)) return false;
     using Access = Ogre::ResourceAccess::ResourceAccess;
     const auto runFold = [&](const JobRun &run) {
-        run(fold, "photon.cards.fold", {},
+        run(fold, "photon.cards.fold", { job.albedo },
             { slotOf(c.view, Access::Read), slotOf(c.visits, Access::Read), slotOf(c.samples, Access::Read),
               slotOf(c.errors, Access::ReadWrite) },
             { job.indirect, job.moments }, job.side, job.side, job.count);
@@ -1004,13 +1023,16 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0, nullptr, 0,
                          nullptr);
+    c.cards = job.cards;
     c.pending[ring] = true;
     c.countOf[ring] = job.frame;
     c.age[ring] = 0u;
     ++c.frame;
     detail::photonFillBuffer(c.errors, 0u);
     runFold(JobRun{ hc, rs, scene, job.count, nullptr, Access::ReadWrite });
-    c.errorTickets[ring] = c.errors->readRequest(0u, 2u, /*accurateTracking=*/false);
+    c.areas[ring] = job.area;
+    c.visitsOf[ring] = job.count;
+    c.errorTickets[ring] = c.errors->readRequest(0u, 4u, /*accurateTracking=*/false);
     return true;
 }
 
@@ -1216,6 +1238,7 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     // THE FRAME's RECORDS: the visits first, then the entries to clear, what does not fit the next frame's
     const std::vector<uint32_t> places = f.pool->visit(eyes, int(job.eyeCount), job.visits, f.frame);
     f.sum.inUse = f.pool->inUse();
+    f.sum.round = job.visits ? (f.sum.inUse + job.visits - 1u) / job.visits : 0u;
     f.sum.least = f.pool->leastSince(f.frame);
     f.sum.atCap = f.sum.least >= far::kCapVisits ? f.sum.atCap + 1u : 0u;
     std::vector<FarVisit> records;   // (a restart's first visit: kFirstRays of them in a row, a set of 64 rays each)

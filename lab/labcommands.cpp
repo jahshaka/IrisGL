@@ -43,6 +43,10 @@ const std::vector<VerbDoc> &verbs()
           "converged); `held` also reads the gather's and the reflection's own held flags (the state the stillness door's "
           "`freeze` requires, implied by giAtRest on a mono view); at least one "
           "frame; prints LAB REST after n frames; past the cap (default 1200) the run is REFUSED - a cap, never a wait" },
+        { "converged", "converged [maxFrames]", 0, 1,
+          "render until THE VIEW HAS CONVERGED (ViewFrames::converged: the picture holds what the scene is, its old light under a code); at "
+          "least one frame; prints LAB CONVERGED after n frames. THE CAP is the view's published bound unless one is given; past it the run "
+          "is REFUSED - a cap, never a wait" },
         { "until", "until <status key> >=|== <number> <bound frames>", 4, 4,
           "render until ONE field of the status (the `status` verb's own JSON line, a dotted key: reflect.restFrames, "
           "gi.gather.restFrames) satisfies the comparison - a wait on one published term where `rest`'s whole predicate "
@@ -365,7 +369,7 @@ bool parse(const std::string &lineIn, Command &out, std::string &error)
         };
         if (out.verb == "frames" && !number(0, 0, true)) return false;
         if (out.verb == "settle" && !number(0, 1, true)) return false;
-        if (out.verb == "rest" && !number(0, 1, true)) return false;
+        if ((out.verb == "rest" || out.verb == "converged") && !number(0, 1, true)) return false;
         if (out.verb == "rest" && out.args.size() > 1 && out.args[1] != "held") {
             error = "'" + line + "': '" + out.args[1] + "' is not 'held' (" + v_usage(out.verb) + ")";
             return false;

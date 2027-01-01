@@ -81,6 +81,7 @@ public:
             });
         }
         mUnplaced = 0u;
+        const uint32_t theirs = leastSince(frame);   // (a probe that arrives holds no sample older than itself: no old light)
         if (wanted.size() > mFree.size()) makeRoom(wanted.size() - mFree.size(), frame, cleared);
         for (const Wanted &w : wanted) {
             if (mFree.empty()) { mPlaceOf[w.entry] = -1; ++mUnplaced; continue; }
@@ -90,6 +91,7 @@ public:
             mProbes[p].cell = w.cell;
             mProbes[p].level = w.level;
             mProbes[p].lastRead = frame;
+            mProbes[p].since = theirs;
             mPlaceOf[w.entry] = int(p);
         }
     }

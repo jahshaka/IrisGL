@@ -10,6 +10,21 @@
 namespace jahshaka {
 namespace engine {
 
+/// A VIEW HAS CONVERGED (ViewFrames::converged): a statement for a shot and for a test; it stops no work. True when its frame was
+/// complete; its gather and its reflection are at their caps since the last change of the scene or of the view; every resident card
+/// and every far probe the rays read has had `visitsAsked` visits since the last change of the light, which leaves at most
+/// 1 / 255 of a bounce old; and a smoothed SMAA has drawn its own count of frames since.
+struct ConvergedStatus {
+    bool converged = false;
+    /// What is still owed: bit 0 the frame, 1 the gather, 2 the reflection, 3 the cards, 4 the far probes, 5 the SMAA.
+    unsigned owed = 1u;
+    unsigned still = 0u;             ///< the view's frames since the last change
+    unsigned visitsLeast = 0u, visitsAsked = 0u;
+    float    staleShare = 1.0f;      ///< the old light left in the bounce, at most
+    float    reflectance = -1.0f;    ///< the light a bounce returns: the cards' mean diffuse, by area (-1: not read yet)
+    unsigned bound = 0u;             ///< the frames from a change of the scene by which it is due (0: not known yet)
+};
+
 struct PhotonDispatchStatus {
     /// Photon compute dispatches made inside the GI region, ever.
     unsigned long long inRegion = 0;

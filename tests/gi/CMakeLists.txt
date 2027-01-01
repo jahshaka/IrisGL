@@ -1584,6 +1584,19 @@ if(TARGET jahlab)
           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
       set_tests_properties(gi.card_follow_bound.${_case} PROPERTIES TIMEOUT 60 LABELS "measure;engine")
     endforeach()
+    # gi.converged_bound - A VIEW SAYS `converged` WHEN ITS PICTURE HOLDS WHAT THE SCENE IS, and in time (converged_bound.sh says the
+    # laws). One session a part.
+    set(_frames_control 2000)
+    set(_frames_bound 3000)
+    set(_frames_arrived 4500)
+    set(_frames_arrived_light 7000)
+    foreach(_part control bound arrived arrived_light)
+      jah_gpu_row(gi.converged_bound.${_part} CLASS engine FRAMES ${_frames_${_part}}
+          COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/converged_bound.sh $<TARGET_FILE:jahlab>
+                  ${CMAKE_CURRENT_BINARY_DIR}/work/converged_bound.${_part} ${_part}
+          WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(gi.converged_bound.${_part} PROPERTIES TIMEOUT 60 LABELS "engine")
+    endforeach()
     # gi.relight_frame_budget.count - THE CARDS' WORK IS BOUNDED ON EVERY FRAME (relight_frame_budget.sh says the laws): the GPU's
     # count of its trace calls against the charge, the charge against the budget. One session.
     jah_gpu_row(gi.relight_frame_budget.count CLASS engine FRAMES 900

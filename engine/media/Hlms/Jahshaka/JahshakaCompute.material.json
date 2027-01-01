@@ -293,6 +293,7 @@
 			"pieces" : ["CrossPlatformSettings_piece_all", "UavCrossPlatform_piece_all", "JahPhotonGather_piece_all.any", "JahPhotonCards_piece_all.any"],
 			"inform_shader_of_texture_size" : false,
 			"inform_shader_of_texture_data_change" : true,
+			"textures" : [ {} ],
 			"uav_units" : 6
 		},
 

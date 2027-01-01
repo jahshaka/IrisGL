@@ -65,6 +65,15 @@ constexpr float kRho = 0.5f;
 
 // ---- photon-room ---------------------------------------------------------------------------------------------------
 
+// photon-room-light: the same room of linear albedo 0.5 (the picked colour 0.7354: sRGB's 188 / 255): half of a bounce's light comes back.
+Built buildRoomLight(unsigned seed, bool bake)
+{
+    Builder b("photon-room-light", seed, bake);
+    const iris::MeshPtr unit = unitBox(b);
+    roomShell(b, unit, b.material(0.7354f, 0.7354f, 0.7354f, 1.0f));
+    return b.finish();
+}
+
 Built buildRoom(unsigned seed, bool bake)
 {
     Builder b("photon-room", seed, bake);
@@ -496,6 +505,12 @@ std::string describeRoom()
 
 }   // namespace
 
+Env photonRoomLight()
+{
+    return Env{ "photon-room-light", [] { return std::string("photon-room-light: photon-room with matte walls of linear albedo 0.5: the old light of a "
+                                                            "change leaves it in 352 visits of a card, photon-room's 224 (gi.converged_bound)."); },
+                buildRoomLight, stopRoom, [](const Built &, const Optics &) { return std::vector<Prediction>(); }, 500.0f, false };
+}
 Env photonRoom() { return Env{ "photon-room", describeRoom, buildRoom, stopRoom, expectRoom, 500.0f, false }; }
 Env photonGlass() { return Env{ "photon-glass", describeGlass, buildGlass, stopGlass, expectGlass, 500.0f, false }; }
 Env photonSealed() { return Env{ "photon-sealed", describeSealed, buildSealed, stopGlass, expectGlass, 500.0f, false }; }

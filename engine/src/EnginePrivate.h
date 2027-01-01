@@ -2025,6 +2025,8 @@ void areaVisAdvance(AreaVisState &st, const CameraImageF &eye);
 /// The ray tier's views' part of a scene's area visibility status (OgreRayQuery.cpp; nothing where the tier is compiled
 /// out) - OgreScene::areaVisStatus's whole.
 void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, AreaVisStatus &st);
+/// THE NEW PHOTON's SCREEN PARTS of a view, for `converged`: the frames since an input moved and its parts' caps; false: none ran.
+bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key, unsigned &still, unsigned &gatherCap, unsigned &reflectCap);
 
 // ---------------------------------------------------------------------------
 // THE RENDER-LOOP MONITOR — engine half (SPECS/RENDER_LOOP_MONITOR_SPEC.md;
@@ -2150,6 +2152,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GatherFilterOff, "gather.filterOff") /* the probe-space filter off (the measuring arm, decision 20) */ \
     X(GatherIrradianceReadback, "gather.irradianceReadback") /* the gather's E/pi copied to the host (world.gatherIrradiance) */ \
     X(PhotonAreaBits, "photon.areaBits") /* 1 = the area lights' visibility a bit a stratum (photon/direct/PhotonDirect.h); a scratch arm, until photon.module takes it */ \
+    X(ConvergedVisits, "converged.visits") /* the visits `converged` asks of a card and a far probe in place of n* (a test's control) */ \
     X(AreaVisReadback, "area.visReadback") /* the pixel's area light visibility copied to the host (ScenePublished::areaVis, a test door; 7-A) */ \
     X(GlassEscapeOff, "rq.glassEscapeOff") /* the blended passes' escapes lit by the environment, no record (a test door, gi.glass_escape) */ \
     X(GatherRoughQuadrature, "gather.roughQuadrature") /* the rough specular's quadrature door: 1 the filtered map kept beside the levels, 2 the lobe by brute force over it (7-3) */ \
@@ -6872,17 +6875,6 @@ private:
     /// direction - the stores, the gather, the reflection, the screen - each stage read only while every lower one rests.
     struct SettleArbiter {
         static constexpr unsigned kHeld = 4u;
-        /// THE SMOOTHED SMAA's OWN BOUND, DERIVED FROM ITS LAW (JahSmaaSmooth_ps.glsl): a weight's UNORM16 history H moves
-        /// toward this frame's target C by ceil(|C - H| / 16) codes a frame, never past it. The distance d -> d - ceil(d /
-        /// 16) does not grow with d, so the worst start is the whole range, d = 65,535 codes; the frames that walk it to 0
-        /// are this count (139; the shader's comment bounds it loosely by 16 ln 65535 + 16 = 194). From the first frame
-        /// whose input stays unchanged, the weights equal C - and the blend draws plain SMAA's picture exactly - after at
-        /// most this many frames, and never move again. A frame with the gate shut takes C at once (sooner, never later).
-        static constexpr unsigned smaaConvergeFrames() {
-            unsigned d = 65535u, n = 0u;
-            while (d) { d -= (d + 15u) / 16u; ++n; }
-            return n;
-        }
         unsigned stage = kHeld;
         /// the frames a smoothed SMAA drew open while every stage below the screen rested (0 when one does not)
         unsigned screenFrames = 0u;
@@ -8000,6 +7992,9 @@ public:
     /// THE CHAIN's SIZES FOR THE SNAPSHOT (UPSCALER-U1): ViewFrames::renderWidth / renderHeight / targets, read off the
     /// built node's own textures; re-read only when the workspace, its generation or the target's size moved.
     void publishChain(ViewFrames &f);
+    /// ...and whether the picture has converged (photon/Converged.h); on the old Photon, its arbiter's word.
+    void publishConverged(ViewFrames &f);
+    void noteSmoothed(bool open) { mSmoothsAa = open; }   ///< this frame drew a smoothed SMAA open
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8579,6 +8574,11 @@ private:
     /// Defined in OgreRayQuery.cpp, which is why it is held through a pointer
     /// the rest of the engine never dereferences.
     std::unique_ptr<ReflectPassListener> mReflectListener;
+    /// publishConverged's: the last frame's smoothed SMAA, and for a view with no gather what it last saw and since when.
+    bool mSmoothsAa = false;
+    CameraPose mConvergedPose[2];
+    unsigned long long mConvergedInput = 0ull;
+    unsigned mConvergedStill = 0u;
     /// ATOM S3-DRAW: the shape the definition was built with, the listener that
     /// arms the screen decode, and the view's cull buffers.
     bool mChainAtomDraw = false;

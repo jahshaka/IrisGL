@@ -74,6 +74,7 @@ struct GatherStatus {
     /// `farVisitsLeast`: the fewest visits since the last change of the light of a probe the rays still read; `farFramesAtCap` the
     /// frames that has been a whole mean's.
     unsigned farProbes = 0u, farInUse = 0u, farVisitsLeast = 0u, farFramesAtCap = 0u, farUnplaced = 0u, farRays = 0u, farCalls = 0u;
+    unsigned farRound = 0u;   ///< the frames a round of the visits of those read takes
     unsigned long long farVisits = 0ull;
     float farSe = -1.0f;
     /// The uniform grid, in probes.
