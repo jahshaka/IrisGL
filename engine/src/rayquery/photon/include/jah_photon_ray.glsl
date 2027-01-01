@@ -7,7 +7,7 @@
 #ifndef JAH_PHOTON_RAY_GLSL
 #define JAH_PHOTON_RAY_GLSL
 #define JAH_RQ_COUNT_TRACES
-#include "jah_ray_origin.glsl"
+#include "jah_ray_origin.glsl"	// (the arm rays.originNew at 0, and nothing else of this module)
 #include "jah_half_round.glsl"
 
 layout( set = 0, binding = 0 ) uniform JahTlas tlas;
@@ -64,6 +64,7 @@ layout( set = 0, binding = 41 ) uniform sampler2D farAtlasTex;
 #define JAH_PHOTON_FAR_READ
 #include "photon/include/jah_photon_far.glsl"
 #include "jah_rq_panes.glsl"
+#include "photon/include/jah_ray_origin_line.glsl"
 #include "photon/include/jah_photon_hit.glsl"
 
 vec4 jahCardLobe( float v, float r )
@@ -97,6 +98,17 @@ bool refusedByArm( vec3 dir, vec2 u )
 /// surface's back.
 vec4 photonMet = vec4( 0.0 );
 
+/// THE ARM rays.originNew AT 0 (pv.reach.w): a ray leaves a surface from a start lifted along its normal.
+const uint kArmOriginLifted = 8u;
+
+/// Where a ray along `dir` leaves the surface point P (jah_ray_origin_line.glsl).
+JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointError, float drawn )
+{
+	if( ( uint( pv.reach.w ) & kArmOriginLifted ) != 0u )
+		return jahRayStartAt( jahRayOrigin( P, N, carried, pointError + drawn ) );
+	return jahRayLineStart( P, N, dir, carried, pointError, drawn, 0x0Fu );
+}
+
 /// The radiance arriving along `dir`, `at` its distance, or kPhotonNoSample less it. `share` the ray's share of the sphere: the cone its
 /// hit's lobe is read at; `u` the hit's two uniforms. THE SKY IS READ AT THE RAY's OWN DIRECTION, no wider: the rays are spread
 /// over their share by their draws, and a wider read would bring the sky through a wall beside an opening. HELD AT WHAT A HALF
@@ -105,8 +117,9 @@ vec4 photonMet = vec4( 0.0 );
 /// query's end either leg asks the far copies. So a ray's trace calls are at most FarLattice.h's callsARay.
 /// A PANE IS CROSSED, never hit (photonPanes): what stands behind it comes weighted by what it passes, its own light beside.
 /// A flat mirror keeps the ray's cone: the second hit's lobe is read at the first's.
-vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
+vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 {
+	vec3 origin = start.origin;
 	const float cone = photonRayCone( share );
 	vec3 light = vec3( 0.0 ), carried = vec3( 1.0 );
 	at = -1.0;
@@ -129,7 +142,8 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 			const float end = part == 0 ? pv.reach.x : pv.reach.z;
 			JahRq rq;
 			JahPanes panes = jahPanesNone();
-			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), part == 0 ? 0x0Fu : 0x10u, origin, part == 0 ? 0.0 : pv.reach.y, dir, end );
+			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), part == 0 ? 0x0Fu : 0x10u, origin,
+						 part == 1 ? pv.reach.y : leg == 0 ? start.tMin : 0.0, dir, end );
 			JAH_RQ_PROCEED_PANES( rq, panes, cut )
 			if( part == 1 )
 				atomicAdd( count.far, 1u );
@@ -176,9 +190,9 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 				bool ok = false;
 				const vec3 P = origin + dir * reached, facing = dot( wound, dir ) > 0.0 ? -wound : wound;
 				if( leg == 0 )
-					photonMet = vec4( facing, max( reached, 1e-6 ) );
+					photonMet = vec4( facing, max( reached - start.back, 1e-6 ) );
 				photonFarMark( P );
-				from = jahRayOrigin( P, facing, reached, far ? JAH_HIT_FAR_LIFT : 0.0 );
+				from = jahHitOrigin( P, facing, reached, far ? JAH_HIT_FAR_LIFT : 0.0 );
 				if( !far )
 					got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, false, next, ok );
 				if( !ok )
@@ -193,14 +207,16 @@ vec3 photonRay( vec3 origin, vec3 dir, float share, vec2 u, out float at )
 			got = jahEnvCone( dir, 0.0 );
 			atomicAdd( count.sky, 1u );
 		}
+		// (the distance from the surface point; what is past the near query keeps the sky's own)
+		const float away = hit ? max( reached - start.back, 0.0 ) : reached;
 		if( !sampled )
 		{
 			atomicAdd( count.refused, 1u );
-			at = kPhotonNoSample - ( leg == 0 ? reached : at );
+			at = kPhotonNoSample - ( leg == 0 ? away : at );
 			return vec3( 0.0 );
 		}
 		light += carried * got;
-		at = leg == 0 ? reached : at;
+		at = leg == 0 ? away : at;
 		if( !any( greaterThan( next.weight, vec3( 0.0 ) ) ) )
 			break;
 		carried *= next.weight;

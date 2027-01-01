@@ -61,9 +61,9 @@ struct GatherStatus {
     /// of this scene carries the prepass the probes read their surface from.
     bool running = false;
     unsigned stride = 0u, octRes = 0u, raysPerProbe = 0u;
-    /// THE NEW MODULE's RAYS (the arm photon.module; 0 with it off): the last finished frame's rays that hit, and those of
+    /// THE NEW MODULE's RAYS (the arm photon.module; 0 with it off): the last finished frame's rays, those that hit, and those of
     /// them that returned no light: that met no valid card; that met the back of a one-sided surface. ...and the hits' shadow rays.
-    unsigned photonHits = 0u, photonHitsNoCard = 0u, photonHitsBack = 0u, photonShadowRays = 0u, photonHitsRefused = 0u;
+    unsigned photonRays = 0u, photonHits = 0u, photonHitsNoCard = 0u, photonHitsBack = 0u, photonShadowRays = 0u, photonHitsRefused = 0u;
     /// ...its diffuse mean's frames at the cap (0 inside a cap after an input moved: the view, a mover, a light, a card), the pixels
     /// its last finished frame left BLACK (newly seen, no probe on their surface), those lit by the far cache at their own point, its error relative to the light (-1: none yet).
     unsigned photonFramesAtCap = 0u, photonUnlit = 0u, photonFarPixels = 0u;

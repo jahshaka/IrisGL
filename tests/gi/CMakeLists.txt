@@ -880,6 +880,25 @@ jah_gpu_row(gi.uncarded_calls CLASS engine FRAMES 76 COMMAND test_gi_uncarded_ca
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.uncarded_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.origin_on_line - a ray leaves a two-sided sheet on its own line and meets the strips 5 mm above it, in both eyes (photon.module;
+# test_gi_origin_on_line.cpp says the law).
+add_executable(test_gi_origin_on_line test_gi_origin_on_line.cpp)
+set_target_properties(test_gi_origin_on_line PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_origin_on_line PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_origin_on_line PRIVATE JahshakaEngine)
+target_include_directories(test_gi_origin_on_line PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_gi_origin_on_line JahshakaEngineMedia)
+jah_gpu_row(gi.origin_on_line CLASS engine FRAMES 156 COMMAND test_gi_origin_on_line
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.origin_on_line PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.far_shut_box - no light enters a shut box the far cache's coarse probes hardly see (photon.module; test_gi_far_shut_box.cpp says the law).
 add_executable(test_gi_far_shut_box test_gi_far_shut_box.cpp)
 set_target_properties(test_gi_far_shut_box PROPERTIES

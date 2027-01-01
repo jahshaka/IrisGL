@@ -41,12 +41,12 @@ void main()
 		const PhotonEye e = photonEye( eye );
 		const vec3 P = probe.posW.xyz;
 		const float carried = max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 );
-		const vec3 origin = jahViewRayOrigin( P, probe.geomW.xyz, carried, probe.geomW.w,
-											  JahViewDrawn( pv.proj.w, e.pos.xyz, e.rayDown.xyz, pv.size.y, e.pos.w > 0.5 ) );
+		const JahRayStart start = photonStart( P, probe.geomW.xyz, dir, carried, probe.geomW.w,
+											   jahViewDrawnBound( pv.proj.w, P, e.pos.xyz, e.rayDown.xyz, pv.size.y, e.pos.w > 0.5 ) );
 		const uint lane = index * 64u + uint( texel.y * kProbeSide + texel.x );
 		float at;
 		// (one ray's share of the sphere, 1 / 64: a half angle of 0.2507, a roughness of 0.4413)
-		const vec3 light = photonRay( origin, dir, 1.0 / float( kProbeSide * kProbeSide ),
+		const vec3 light = photonRay( start, dir, 1.0 / float( kProbeSide * kProbeSide ),
 									  photonSample( lane + 0x2545f491u, uint( pv.grid.z ) ), at );
 		answer = vec4( light, at );
 	}

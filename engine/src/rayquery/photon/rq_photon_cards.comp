@@ -68,7 +68,7 @@ void main()
 		const vec3 N = dot( shaded, v.axisD.xyz ) > 0.99985 ? v.axisD.xyz : shaded;
 		gnVisit = v;
 		const vec3 G = jahGeometricNormal( t, ivec2( size ), depth, pointAt( v, vec2( t ) + 0.5, depth ), shaded, v.axisD.xyz );
-		const vec3 origin = jahRayOrigin( pointAt( v, vec2( t ) + 0.5 + open.yz, depth ), G, depth, v.rect.w );
+		const vec3 P = pointAt( v, vec2( t ) + 0.5 + open.yz, depth );
 		const mat3 basis = jahConeBasisWorld( N );
 		const bool fixedSet = v.visit.w > 0.5;
 		const uint done = fixedSet ? uint( v.visit.y ) % 8u : uint( v.visit.y );
@@ -89,7 +89,7 @@ void main()
 			if( dot( dir, G ) > 0.0 )
 			{
 				float away;
-				sum += photonRay( origin, dir, share, photonSample( key + j, done ), away );
+				sum += photonRay( photonStart( P, G, dir, depth, v.rect.w, 0.0 ), dir, share, photonSample( key + j, done ), away );
 				taken -= away <= kPhotonNoSample ? 1u : 0u;
 			}
 		}

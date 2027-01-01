@@ -1808,7 +1808,8 @@ public:
     bool gatherMaterials(MaterialTableAt &out) override {
         if (!mTexTableSet || mMatSlots.published() < 0) return false;
         out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)),
-                float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0)) };
+                float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0) +
+                      (arm(ArmId::RaysOriginNew, true) ? 0 : 8)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
@@ -11194,6 +11195,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         const PhotonGather::Status s = mPhotonGather->status(scene);
         out.photonHits = s.rays.hits;
         out.photonHitsNoCard = s.rays.noCard;
+        out.photonRays = s.rays.traced;
         out.photonHitsBack = s.rays.back;
         out.photonHitsRefused = s.rays.refused;
         out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;

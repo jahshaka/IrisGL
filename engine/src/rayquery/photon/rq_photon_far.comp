@@ -34,7 +34,7 @@ void main()
 	key = photonHash( key ^ floatBitsToUint( v.at.z ) ) + lane;
 	const vec3 dir = photonDirOf( ( vec2( t ) + ( v.job.z > 0.5 ? vec2( 0.5 ) : photonSample( key, draw ) ) ) / 8.0 );
 	float at;
-	const vec3 light = photonRay( v.at.xyz, dir, 1.0 / 64.0, photonSample( key ^ 0x2545f491u, draw ), at );
+	const vec3 light = photonRay( jahRayStartAt( v.at.xyz ), dir, 1.0 / 64.0, photonSample( key ^ 0x2545f491u, draw ), at );
 	const uint to = ( gl_WorkGroupID.z * 64u + lane ) * 2u;
 	samples[to] = vec4( light, at <= kPhotonNoSample ? -1.0 : 1.0 );
 	samples[to + 1u] = photonMet.w == 0.0 ? vec4( -dir, kFarOpen )

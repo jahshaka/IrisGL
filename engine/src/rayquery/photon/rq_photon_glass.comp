@@ -81,7 +81,7 @@ void main()
 	photonPixel = vec2( eye.w, eyeDist );
 	const vec2 u = fract( vec2( px.xy ) * 0.7548776662 + vec2( px.yx ) * 0.5698402910 );
 	float at;
-	vec3 light = photonRay( origin, dir, alpha * alpha / ( 1.0 + alpha * alpha ), u, at );
+	vec3 light = photonRay( jahRayStartAt( origin ), dir, alpha * alpha / ( 1.0 + alpha * alpha ), u, at );
 	const bool sky = at >= photonSkyDistance();
 	if( at <= kPhotonNoSample )
 	{

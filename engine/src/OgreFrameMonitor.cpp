@@ -1852,6 +1852,10 @@ constexpr ArmDef kArms[] = {
       "A TEST ARM (jah_photon_hit.glsl): 1 = no card answers a hit of the new Photon's rays; each is shaded from its material, one "
       "lamp's direct light and the far cache's. reference.photon.photon-room.indirect_d_uncarded is judged under it. Read "
       "each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::RaysOriginNew, 1.0, 0.0, 1.0,
+      "WHERE THE NEW PHOTON's RAYS LEAVE A SURFACE (jah_ray_origin_line.glsl): 1 = shipped, on the ray's own true line, where it "
+      "crosses the surface; 0 = from a start lifted along the surface's normal by the drawn surface's bound, so a sheet nearer than "
+      "that is passed unseen: gi.origin_on_line must read red under it. Read each frame. Heard with photon.module 1." },
     { ArmId::FarOff, 0.0, 0.0, 1.0,
       "THE FAR CACHE's DEFECT ARM (jah_photon_far.glsl): 1 = every read of it is 0, so a hit no card answers loses every "
       "bounce after the first. Read each frame. 0 = shipped. Heard with photon.module 1." },
