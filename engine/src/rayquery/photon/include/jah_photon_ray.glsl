@@ -147,8 +147,11 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 			const float end = part == 0 ? pv.reach.x : pv.reach.z;
 			JahRq rq;
 			JahPanes panes = jahPanesNone();
+			// (held at the query's end: a grazing ray of a far point may leave its own surface past the near query's end, and a query
+			// that starts past its end is undefined)
+			const float leaves = leg == 0 ? start.tMin : 0.0;
 			JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_NONE ), part == 0 ? 0x0Fu : 0x10u, origin,
-						 part == 1 ? pv.reach.y : leg == 0 ? start.tMin : 0.0, dir, end );
+						 min( part == 1 ? max( pv.reach.y, leaves ) : leaves, end ), dir, end );
 			JAH_RQ_PROCEED_PANES( rq, panes, cut )
 			if( part == 1 )
 				atomicAdd( count.far, 1u );
