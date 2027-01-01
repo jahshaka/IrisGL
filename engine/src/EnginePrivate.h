@@ -2183,6 +2183,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(RaysOriginNew, "rays.originNew") /* 1 = the new Photon's rays leave a surface on their own true line, 0 = from a start lifted along its normal (jah_ray_origin_line.glsl; a comparison's other half) */ \
     X(HitAreaFloored, "hit.areaFloored") /* 1 = the new Photon asks an area light's lobe from the light's side at every hit, at the glint floor: a defect arm (jah_photon_hit.glsl) */ \
     X(HitLegsShared, "hit.legsShared") /* 1 = a continued ray's second leg draws with the first's numbers: a defect arm (jah_photon_ray.glsl) */ \
+    X(LobeMainDirection, "lobe.mainDirection") /* 1 = the new Photon's rough lobe reads its main direction alone: a defect arm (JahPhotonIntegrate_cs.glsl) */ \
     X(FarOff, "far.off") /* 1 = every read of the far cache is 0: the uncarded gate row's defect arm */ \
     X(FarDistanceOff, "far.distanceOff") /* 1 = a read of the far cache asks no probe's plane, so light passes a wall: gi.far_no_leak's defect arm */ \
     X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
@@ -3785,6 +3786,7 @@ public:
     /// Every field's default is what a lookup used to answer for a manager that had none.
     struct SceneBinds {
         SkyEnvState      skyEnv;
+        bool             photonModule = false;      ///< the new Photon answers: the material's own cube takes no share (JahProbeGather_piece_ps.any)
         ProbeGatherBind  probeGather;              ///< GATHER-0, 7-3 (the pass's copies: PassBinds::probeGather, roughSpec)
         SunContactBind   sunContact;               ///< PHOTON-RAYS-1 (the pass's copy: PassBinds::sunVis)
         Ogre::TextureGpu *areaVis = nullptr;       ///< PHOTON-7 7-A (the pass's copy: PassBinds::areaVis)
@@ -7151,7 +7153,7 @@ public:
     void bindGiIfd(Ogre::PhotonIrradianceField *ifd);
     void bindGiFar(const FarCacheBinding &far) { mGiBinding.far = far; }
     /// The arm's value taken; the old module's passes bind no far cache.
-    void latchPhotonModule() { mPhotonModule.latch(mEngine); if (!mPhotonModule.on()) bindGiFar(FarCacheBinding()); }
+    void latchPhotonModule() { mPhotonModule.latch(mEngine); passRecord().photonModule = mPhotonModule.on(); if (!mPhotonModule.on()) bindGiFar(FarCacheBinding()); }
     bool demoteDragMover(NodeId id);
     bool sceneLoading() const { return mSceneLoading; }
     FramePace framePace() const { return mFramePace; }

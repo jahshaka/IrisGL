@@ -1,4 +1,5 @@
 // PHOTON R1 — THE HARDWARE RAY-QUERY TIER.
+// JAH_ESTIMATE( pixel.specular, reflection ) covers src/rayquery/include/jah_reflect_draw.glsl - its draw, and the new gather's rough lobe's
 //
 // WHAT THIS IS. A ray-traceable copy of the scene, kept current every frame:
 // one bottom-level acceleration structure (BLAS) per unique mesh, built from
@@ -1810,7 +1811,7 @@ public:
         out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)),
                 float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0) +
                       (arm(ArmId::RaysOriginNew, true) ? 0 : 8) + (arm(ArmId::HitAreaFloored, false) ? 16 : 0) +
-                      (arm(ArmId::HitLegsShared, false) ? 32 : 0)) };
+                      (arm(ArmId::HitLegsShared, false) ? 32 : 0) + (arm(ArmId::LobeMainDirection, false) ? 64 : 0)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
@@ -11202,6 +11203,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
+        out.photonRoughSe = s.roughSe;
         out.photonUnlit = s.unlit;
         out.photonFarPixels = s.farPixels;
         out.photonRan = s.ran;

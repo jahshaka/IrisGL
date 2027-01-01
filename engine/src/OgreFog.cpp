@@ -543,6 +543,7 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
             static_cast<const Ogre::CompositorPassSceneDef *>(def)->mPrePassMode == Ogre::PrePassUse)
             hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_screen_gi_pass", 1);
     }
+    if (hlms && !casterPass && rec && rec->photonModule) hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_photon_module", 1);
     if (rec && rec->probeGather.irradiance) {
         Ogre::TextureGpu *gather = rec->probeGather.irradiance;
         if (gather) {
@@ -571,6 +572,9 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
                     pb.roughSpec = rec->probeGather.roughSpec;
                     // JAH_ESTIMATE( pixel.specular, rough_spec ) read by the same piece
                     hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_rough_spec", 1);
+                    // (the new gather's two lobes, a word each)
+                    if (pb.roughSpec->getPixelFormat() == Ogre::PFG_RG32_UINT)
+                        hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_rough_lobes", 1);
                 }
                 // ...AND THE MEASURED SKY VISIBILITY (PHOTON-7 10-4 R11), the same point sampler: the fog's in-scatter
                 if (rec->probeGather.skyVis) {

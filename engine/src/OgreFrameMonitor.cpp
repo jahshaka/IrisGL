@@ -1863,6 +1863,10 @@ constexpr ArmDef kArms[] = {
     { ArmId::HitLegsShared, 0.0, 0.0, 1.0,
       "THE CONTINUED RAY's DEFECT ARM (jah_photon_ray.glsl): 1 = its second leg draws with the first leg's numbers, so the two "
       "draws move together: gi.card_scene.sends (legs). Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::LobeMainDirection, 0.0, 0.0, 1.0,
+      "THE ROUGH LOBE's DEFECT ARM (JahPhotonIntegrate_cs.glsl): 1 = the lobe is read from the probes along its main direction alone, "
+      "not by draws of it: reference.photon.photon-room.indirect_s must read red under it. Read each frame. 0 = shipped. Heard with "
+      "photon.module 1." },
     { ArmId::FarOff, 0.0, 0.0, 1.0,
       "THE FAR CACHE's DEFECT ARM (jah_photon_far.glsl): 1 = every read of it is 0, so a hit no card answers loses every "
       "bounce after the first. Read each frame. 0 = shipped. Heard with photon.module 1." },

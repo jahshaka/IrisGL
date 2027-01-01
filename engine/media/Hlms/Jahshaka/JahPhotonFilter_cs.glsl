@@ -17,6 +17,10 @@ layout( std430, ogre_U2 ) writeonly restrict buffer ProbeSh { vec4 probeSh[]; };
 /// The frame's errors: the probes' relative errors added up (1/4096ths), the probes that have one.
 layout( std430, ogre_U3 ) restrict buffer Errors { uint errorSum; uint errorCount; };
 vulkan_layout( ogre_t0 ) uniform texture2D probeAtlas;
+/// THE DIRECTIONAL LIGHT, a probe's 8 x 8 map as the atlas lays it: the mean radiance of the directions' rays that LEFT the surface,
+/// 1 in w; 0 in w where none did. (A direction the surface cuts is the mean of its upper part: the rays under it are no light of a
+/// lobe, which has none there.)
+layout( ogre_u4, rgba16f ) uniform restrict writeonly image2D directionalOut;
 layout( local_size_x = @value( threads_per_group_x ),
 		local_size_y = @value( threads_per_group_y ),
 		local_size_z = @value( threads_per_group_z ) ) in;
@@ -49,6 +53,7 @@ void main()
 			vec4 t@n = vec4( 0.0 );@end
 			vec4 tCosine = vec4( 0.0 );
 			float A = 0.0, A2 = 0.0, As = 0.0, As2 = 0.0;
+			vec4 above = vec4( 0.0 );
 			for( int k = 0; k < 9; ++k )
 			{
 				const ivec2 at = cell + ivec2( k % 3 - 1, k / 3 - 1 );
@@ -76,6 +81,8 @@ void main()
 					a *= clamp( 2.0 - err / kConeHalf, 0.0, 1.0 );
 				}
 				const vec4 v = s.w >= 0.0 ? vec4( s.xyz, s.w >= photonSkyDistance() ? 1.0 : 0.0 ) : vec4( 0.0 );
+				if( s.w >= 0.0 )
+					above += vec4( s.xyz, 1.0 ) * a;
 				const mat3 y = photonSh9( dir );
 				@foreach( 9, n )
 				t@n += v * ( a * photonY@n( y ) );@end
@@ -87,6 +94,7 @@ void main()
 				As += a * lum;
 				As2 += a * lum * lum;
 			}
+			imageStore( directionalOut, photonAtlasCorner( cell, eye ) + texel, above.w > 0.0 ? vec4( above.xyz / above.w, 1.0 ) : vec4( 0.0 ) );
 			if( A <= 0.0 )
 				continue;
 			@foreach( 9, n )

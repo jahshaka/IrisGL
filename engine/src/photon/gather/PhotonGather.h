@@ -84,7 +84,7 @@ public:
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         unsigned framesAtCap = 0u;
-        float se = -1.0f;
+        float se = -1.0f, roughSe = -1.0f;   ///< (the rough lobe's: the root of the pixels' mean square)
         bool ran = false;
     };
     Status status(const detail::OgreScene *scene) const;
@@ -107,12 +107,13 @@ private:
         /// What the ray pass and the Ogre jobs share is Ogre's (the solver orders both kinds of pass): the view's
         /// parameters, the probes, the atlas.
         Ogre::UavBufferPacked *view = nullptr, *probes = nullptr, *sh = nullptr, *errors = nullptr;
-        Ogre::TextureGpu *atlas = nullptr;
-        /// The outputs (8 + 1 bytes a pixel an eye) and the history's two halves (12 each).
-        Ogre::TextureGpu *irradiance = nullptr, *skyVis = nullptr, *mean[2] = {}, *surface[2] = {};
+        /// ...and the filter's directional light, the atlas's size.
+        Ogre::TextureGpu *atlas = nullptr, *directional = nullptr;
+        /// The outputs (8 + 1 + 8 bytes a pixel an eye) and the history's two halves (16 each).
+        Ogre::TextureGpu *irradiance = nullptr, *skyVis = nullptr, *mean[2] = {}, *surface[2] = {}, *rough[2] = {};
         Ogre::SceneManager *sceneMgr = nullptr;
         Ogre::AsyncTicketPtr errorTickets[kRing];
-        float se = -1.0f;
+        float se = -1.0f, roughSe = -1.0f;
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         float eyes[2][5][4] = {};          ///< the last recorded frame's

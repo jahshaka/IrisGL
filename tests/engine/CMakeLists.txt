@@ -1519,6 +1519,21 @@ set_tests_properties(engine.probe_anchor_law PROPERTIES TIMEOUT 60 LABELS "engin
 jah_no_display(engine.probe_anchor_law)
 jah_builds(test_probe_anchor_law ROWS engine.probe_anchor_law)
 
+# engine.reflect_share_closure - WHO ANSWERS A LOBE (the laws in test_reflect_share_closure.cpp): the shaders' header jah_reflect_share.glsl
+# COMPILED into the row, the lobe's constant read from the fork's own text, as the shaders read it.
+set(_lobe_text "${JAH_IRISGL_DIR}/thirdparty/ogre-next/Samples/Media/Hlms/Pbs/Any/JahSpecularAlbedo_piece_all.any")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_lobe_text}")
+file(STRINGS "${_lobe_text}" _lobe_line REGEX "^const float kJahSphereLobeK = [0-9.]+;$")
+string(REGEX REPLACE ".*= ([0-9.]+).*" "\\1" _lobe_k "${_lobe_line}")
+add_executable(test_reflect_share_closure test_reflect_share_closure.cpp)
+set_target_properties(test_reflect_share_closure PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_reflect_share_closure PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include)
+target_compile_definitions(test_reflect_share_closure PRIVATE JAH_SPHERE_LOBE_K=${_lobe_k})
+add_test(NAME engine.reflect_share_closure COMMAND test_reflect_share_closure)
+set_tests_properties(engine.reflect_share_closure PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.reflect_share_closure)
+jah_builds(test_reflect_share_closure ROWS engine.reflect_share_closure)
+
 # engine.hit_list_reattach — THE HIT LIST IS THE VIEW's, NEVER ITS PAST SCENE's (HISTORY-1 stage 2; the law and the path in
 # test_engine_hit_list_reattach.cpp): a list grown by scene A's overflow and baked by one definition rebuild; A detached;
 # B, A's shape, attached: B's first read-back reads the view's creation records.

@@ -75,7 +75,10 @@ endforeach()
 # irradiance map is read between its 6 x 6 directions, and about +z the four beside it stand 27 degrees off it, 2.2 % of the bias in
 # this room (a CPU sum over the room); then it gates (red once: far.off, the pane's far light left out).
 # THE SPECULAR ROWS (indirect_s), each a print until the rebuilt specular's own step makes it gate:
-#   photon-room, photon-court  roughness 1: no reflection ray, the rough lobe alone
+#   photon-room, photon-court  roughness 1: no reflection ray, the rough lobe alone. photon-room: bias -0.46 % against 1.10, structure 0.81 %
+#                              against 1, both inside; OUTSIDE 1.27 % against 0.70 (the wall's middle reads 1.2 % low: a probe's map has 8 x 8
+#                              directions), so a print until that is inside. photon-court: bias +1.56 % against 1.20, structure 2.0 to 2.7 %
+#                              (the canopy's leaves are finer than a probe's cell). (Red once: lobe.mainDirection, bias -7.5 %, structure 38 %)
 #   photon-rough               metal strips at 0.45 to 0.75: the ray's band into the lobe's. Its indirect_d never gates (it holds what
 #                              the strips throw on the walls, a caustic)
 #   flat-mirror                BOTH EYES (the lines .left / .right), judged on the region without the polished torus; the torus's

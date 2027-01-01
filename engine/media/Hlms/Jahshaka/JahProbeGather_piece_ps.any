@@ -65,8 +65,19 @@
 		// prefiltered maps, handed over to E/pi by the roughness (rq_probe_integrate.comp), at its GATE's share (w: 0
 		// where the view's traced reflection owns the lobe). The pass binds no cone (7-5); the material's cube takes
 		// the gate's complement below; the fork's SSR composite after both hands the reflection's confidence over.
+		@property( jah_rough_lobes )
+			// THE NEW GATHER's LOBE IN ITS TWO PARTS (JahPhotonIntegrate_cs.glsl): the one light which, times F0 A + B below, is
+			// F0 A x the first + B x the second.
+			uvec2 jahLobeWords = OGRE_LoadScreen2D( jahRoughSpec, iFragCoord, 0 ).xy;
+			float jahLobeA, jahLobeB;
+			jahSpecularAlbedo( float( pixelData.NdotV ), float( @insertpiece( jahLobePerceptualRoughness ) ), jahLobeA, jahLobeB );
+			float3 jahLobeF0A = float3( pixelData.F0 ) * jahLobeA;
+			pixelData.envColourS += midf3_c( ( jahRgbSharedOf( jahLobeWords.x ) * jahLobeF0A + jahRgbSharedOf( jahLobeWords.y ) * jahLobeB ) /
+											 max( jahLobeF0A + jahLobeB, float3( 1e-6, 1e-6, 1e-6 ) ) );
+		@else
 		float4 jahRoughSpecTexel = OGRE_LoadScreen2D( jahRoughSpec, iFragCoord, 0 ).xyzw;
 		pixelData.envColourS += midf3_c( jahRoughSpecTexel.xyz ) * midf_c( jahRoughSpecTexel.w );
+		@end
 	@end
 @end
 @end
@@ -77,8 +88,14 @@
 // gate's complement: the share the traced reflection owns, whose own warm-up hands over to the cube as before. Its hook
 // (jahGlobalEnvVisibility, empty wherever no GI piece defines it; the cone's own definition needs the cone, which this
 // pass does not bind) under the same six terms as the read above.
-@property( jah_rough_spec && jah_probe_gather && hlms_screen_pos_int && needs_env_brdf && !hlms_prepass && !hlms_shadowcaster && !irradiance_volumes )
+@property( jah_rough_spec && !jah_photon_module && jah_probe_gather && hlms_screen_pos_int && needs_env_brdf && !hlms_prepass && !hlms_shadowcaster && !irradiance_volumes )
 	@piece( jahGlobalEnvVisibility )* midf_c( 1.0f - jahRoughSpecTexel.w )@end
+@end
+
+// UNDER THE NEW PHOTON (the scene's jah_photon_module) THE MATERIAL's CUBE TAKES NOTHING, EVER: the probes' lobe is whole (w 1), a share no
+// answer stands for is black, and a sealed room never shows the sky. (A pass that reads the far cache says so itself.)
+@property( jah_photon_module && !jah_far_cache && !vct_num_probes && !hlms_prepass && !hlms_shadowcaster )
+	@piece( jahGlobalEnvVisibility )* midf_c( 0.0f )@end
 @end
 
 // THE AMBIENT IS NOT A SECOND DIFFUSE (PHOTON-7 stage 7, 7-5; PREFLIGHT_7 E8). Upstream's ambient (DoAmbientLighting: the
