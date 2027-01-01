@@ -33,7 +33,7 @@ The Vulkan RenderSystem with `OGRE_VULKAN_WINDOW_NULL=ON` (the surfaceless `wind
 selected at run time — every offscreen test uses it) and the NULL RenderSystem (headless) — nothing else: GL3Plus
 and Ogre's tools (OgreMeshTool, OgreCmgenToCubemap) are OFF on every platform since D6-FORK-TOOLING, and the
 install is pruned to the build's own install manifest (a deleted header or library does not linger),
-ParticleFX + ParticleFX2, and the Components HlmsPbs, HlmsUnlit, SceneFormat, PlanarReflections, Atmosphere,
+ParticleFX + ParticleFX2, and the Components HlmsPbs, HlmsUnlit, SceneFormat, Atmosphere,
 MeshLodGenerator, Property, Overlay. The install is self-contained: `INSTALL_RPATH=$ORIGIN:$ORIGIN/..`, stale
 libraries pruned, and a self-check that every installed `.so` resolves with no `LD_LIBRARY_PATH`.
 

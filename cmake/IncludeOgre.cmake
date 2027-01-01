@@ -84,7 +84,6 @@ target_include_directories(OgreNext INTERFACE
     ${OGRE_NEXT_PREFIX}/include/OGRE-Next/Hlms/Unlit
     # Atmosphere component: its headers include each other by bare name.
     ${OGRE_NEXT_PREFIX}/include/OGRE-Next/Atmosphere
-    ${OGRE_NEXT_PREFIX}/include/OGRE-Next/PlanarReflections
     # Overlay component (STATS_OVERLAY_SPEC D1): the engine-drawn stats readout
     # and loading cover. Its headers include each other by bare name too.
     ${OGRE_NEXT_PREFIX}/include/OGRE-Next/Overlay)
@@ -103,7 +102,7 @@ target_include_directories(OgreNext INTERFACE
 # install. build-ogre.sh greps its configure for the target for the same reason.
 # Failing loudly here is the second half of that guard.
 foreach(_lib OgreNextMain OgreNextHlmsPbs OgreNextHlmsUnlit OgreNextAtmosphere
-             OgreNextPlanarReflections OgreNextOverlay)
+             OgreNextOverlay)
     # Never trust a cached hit: a changed OGRE_NEXT_PREFIX must re-resolve.
     unset(OGRE_NEXT_${_lib}_LIB CACHE)
     find_library(OGRE_NEXT_${_lib}_LIB NAMES ${_lib}
@@ -111,8 +110,7 @@ foreach(_lib OgreNextMain OgreNextHlmsPbs OgreNextHlmsUnlit OgreNextAtmosphere
     if(NOT OGRE_NEXT_${_lib}_LIB)
         message(FATAL_ERROR
             "Ogre-Next library ${_lib} not found in ${OGRE_NEXT_PREFIX}/lib.\n"
-            "If this is OgreNextPlanarReflections (or any component that used to build), "
-            "your engine install predates the current component pin: RE-RUN "
+            "If this is a component that used to build, your engine install predates the current component pin: RE-RUN "
             "irisgl/scripts/build-ogre.sh. That script is the single source of truth for "
             "which Ogre components exist; the install is not reproducible without it.")
     endif()

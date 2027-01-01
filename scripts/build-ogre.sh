@@ -85,10 +85,9 @@ else
     # ones those libraries name in turn. libOgreNextHlmsPbs has always NEEDED
     # libOgreNextMain and could never resolve it on its own — it only ever
     # worked because Jahshaka links Main directly too, so it was already in the
-    # loaded set by SONAME. That accident broke the moment HlmsPbs gained a
-    # NEEDED on libOgreNextPlanarReflections (the component pin below): every
-    # already-built binary that did not also link the new library failed at
-    # startup with "cannot open shared object file". $ORIGIN removes the whole
+    # loaded set by SONAME. That accident breaks the moment one component gains a
+    # NEEDED on another that Jahshaka does not link (seen once: every already-built
+    # binary failed at startup with "cannot open shared object file"). $ORIGIN removes the whole
     # class of problem instead of the one instance of it.
     #
     # $ORIGIN/.. is for lib/OGRE-Next/*.so (RenderSystem_Vulkan and friends),
@@ -153,7 +152,7 @@ echo "Ogre source: $(git -C "$SRC" rev-parse --short HEAD) (fork jahshaka, desce
 # the component OFF and produce a different install (the exact machine-dependence
 # this explicit pin exists to prevent). Runtime: libOgreNextOverlay NEEDS
 # libfreetype.so.6 (DebugFont is type=truetype, rasterised at load).
-# PLANAR_REFLECTIONS is ours (mirrors / glossy floors); note it is #ifdef-ed
+# PLANAR_REFLECTIONS is OFF: a mirror's picture is the traced reflection's. It is #ifdef-ed
 # INSIDE OgreHlmsPbs.h, so it changes HlmsPbs's member layout -- consumers MUST
 # recompile after a flip. generateAbiCookie() does not hash component defines,
 # so nothing catches a stale consumer at runtime; we rely on CMake's -MD depfiles
@@ -318,7 +317,7 @@ cmake -S "$SRC" -B "$SRC/build" -G Ninja \
   -DOGRE_VULKAN_WINDOW_NULL=ON \
   -DOGRE_BUILD_COMPONENT_HLMS_PBS=ON -DOGRE_BUILD_COMPONENT_HLMS_UNLIT=ON \
   -DOGRE_BUILD_COMPONENT_SCENE_FORMAT=ON \
-  -DOGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS=ON \
+  -DOGRE_BUILD_COMPONENT_PLANAR_REFLECTIONS=OFF \
   -DOGRE_BUILD_COMPONENT_ATMOSPHERE=ON -DOGRE_BUILD_COMPONENT_MESHLODGENERATOR=ON \
   -DOGRE_BUILD_COMPONENT_PROPERTY=ON -DOGRE_BUILD_COMPONENT_OVERLAY=ON \
   -DOGRE_BUILD_COMPONENT_PAGING=OFF -DOGRE_BUILD_COMPONENT_VOLUME=OFF \
@@ -339,14 +338,6 @@ if grep -q "RenderSystem_GL3Plus" "$SRC/build/build.ninja"; then
     echo "off. Delete $SRC/build and re-run this script." >&2
     exit 1
 fi
-
-# Same class of silent-drop guard for the PlanarReflections component: it is
-# OFF by default upstream, and without it HlmsPbs compiles a different layout
-# and OgrePlanarReflections.cpp will not build.
-grep -q "OgreNextPlanarReflections" "$SRC/build/build.ninja" || {
-    echo "PlanarReflections component was NOT configured — the explicit component pin above did not take." >&2
-    exit 1
-}
 
 # Overlay is a cmake_dependent_option on FREETYPE_FOUND: -DOVERLAY=ON on a box
 # without freetype dev headers is SILENTLY forced OFF at configure. Fail loudly
