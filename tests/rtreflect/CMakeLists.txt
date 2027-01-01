@@ -98,6 +98,28 @@ set_tests_properties(rtreflect.emitters PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=
                      TIMEOUT 60 LABELS "engine")
 set_tests_properties(rtreflect.emitters PROPERTIES JAHSHAKA_TEST_FRAMES 57)
 
+# rtreflect.screen_source_moves - where the hit moves, the eye's last picture is read where the hit was: a sliding sheet of light in a
+# mirror, its node moved or its skin posed, both eyes, within 1/8 px of the rays alone. Red once: the arm reflect.motion at 0.
+add_executable(test_screen_source_moves test_screen_source_moves.cpp)
+set_target_properties(test_screen_source_moves PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_screen_source_moves PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_screen_source_moves PRIVATE JahshakaEngine)
+target_include_directories(test_screen_source_moves PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+add_dependencies(test_screen_source_moves JahshakaEngineMedia)
+jah_gpu_row(rtreflect.screen_source_moves.mover CLASS engine FRAMES 160 COMMAND test_screen_source_moves mover
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(rtreflect.screen_source_moves.posed CLASS engine FRAMES 160 COMMAND test_screen_source_moves posed
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(rtreflect.screen_source_moves.mover rtreflect.screen_source_moves.posed PROPERTIES
+                     ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # rtreflect.sphere_glint — A LAMP HAS A SIZE (PHOTON-7 stage 11, the sphere-light glint): a polished metal floor under one
 # point lamp, the pixel's direct specular alone; the glint's half-maximum disc at R 0.1 m within 0.8-2.0 x the lamp's
 # angular radius through the mirror, R 0.1 against R 0.05 1.5-2.5 x, a point (R 0.001) under half R 0.05's.
@@ -465,6 +487,17 @@ if(TARGET jahlab)
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/decode_emitter.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/decode_emitter
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(rtreflect.decode_emitter PROPERTIES TIMEOUT 60 LABELS "engine")
+    # rtreflect.screen_source_unbiased (screen_source.sh): the reflection with the eye's last picture asked and with the rays alone are one
+    # picture, pixel by pixel and in the mean, both eyes. Red once: the arm reflect.screenEverywhere. flat-mirror GATES. mirror-hold is a
+    # `measure` print (the lead's ruling 40): on its floor the picture holds the gather's diffuse light and the ray the cards' bounce, and the two
+    # part by more than the law allows (-0.54 % in the mean), the path-traced light between them.
+    jah_gpu_row(rtreflect.screen_source_unbiased.mirror-hold CLASS engine FRAMES 2000
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/screen_source.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/screen_source_mirror-hold mirror-hold measure
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    jah_gpu_row(rtreflect.screen_source_unbiased.flat-mirror CLASS engine FRAMES 2000
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/screen_source.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/screen_source_flat-mirror flat-mirror
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(rtreflect.screen_source_unbiased.mirror-hold rtreflect.screen_source_unbiased.flat-mirror PROPERTIES TIMEOUT 60 LABELS "engine")
     # rtreflect.flat_mirror (FLAT-MIRROR-1 stage 2; the lead's rulings spikes/flat-mirror-1/RULINGS.md 1 and 3) - A FLAT
     # MIRROR's IMAGE IS THE MIRRORED CAMERA's PICTURE: jahlab's flat-mirror at 480x270, the real view against the camera
     # reflected about the panel's plane, flipped in x (flat_mirror.sh says the derivations, flat_mirror.py the laws).

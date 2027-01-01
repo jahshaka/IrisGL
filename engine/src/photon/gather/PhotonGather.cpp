@@ -54,8 +54,8 @@ constexpr unsigned kViewCounts = 9u;   ///< JahPhotonIntegrate_cs.glsl's Counts,
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kNormals = 44u, kDepth = 45u, kRough = 46u, kTraced = 47u, kTracedState = 48u, kLastTraced = 49u, kLastState = 50u, kLastSurface = 51u, kBindings = 52u;
-static_assert(kBindings == kHitSetBindings + 19u, "the hit set and the five jobs' nineteen");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kNormals = 44u, kDepth = 45u, kRough = 46u, kTraced = 47u, kTracedState = 48u, kLastTraced = 49u, kLastState = 50u, kLastSurface = 51u, kLastPicture = 52u, kLastDepth = 53u, kBindings = 54u;
+static_assert(kBindings == kHitSetBindings + 21u, "the hit set and the five jobs' twenty-one");
 constexpr uint32_t kRgbNone = 0xF8000000u;   ///< jah_rgb_shared.glsl kJahRgbNone
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
@@ -204,7 +204,7 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     own(kAir, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-    for (const unsigned at : { kNormals, kDepth, kRough, kLastTraced, kLastState, kLastSurface }) own(at, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    for (const unsigned at : { kNormals, kDepth, kRough, kLastTraced, kLastState, kLastSurface, kLastPicture, kLastDepth }) own(at, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kTraced, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     own(kTracedState, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     for (unsigned i = 0; i < kBindings; ++i) {
@@ -712,11 +712,15 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
                           state = mHost.gatherView(v.tracedState[half], detail::RayViewKind::LayerStorage),
                           lastMean = mHost.gatherView(v.tracedMean[half ^ 1u], detail::RayViewKind::LayerSampled),
                           lastState = mHost.gatherView(v.tracedState[half ^ 1u], detail::RayViewKind::LayerSampled),
-                          lastSurface = mHost.gatherView(v.surface[half ^ 1u], detail::RayViewKind::LayerSampled);
-        if (!mHost.gatherInputsMade("photon reflect", { normals, depth, rough, mean, state, lastMean, lastState, lastSurface, in.reflectAirView })) return true;
+                          lastSurface = mHost.gatherView(v.surface[half ^ 1u], detail::RayViewKind::LayerSampled),
+                          lastPicture = in.lastPicture ? mHost.gatherView(in.lastPicture, detail::RayViewKind::LayerSampled) : lastSurface,
+                          lastDepth = in.lastPicture ? mHost.gatherView(in.lastDepth, detail::RayViewKind::LayerSampled) : lastSurface;
+        if (!mHost.gatherInputsMade("photon reflect", { normals, depth, rough, mean, state, lastMean, lastState, lastSurface, lastPicture, lastDepth, in.reflectAirView })) return true;
         GlassJob::Block media;
         media.list[0] = float(in.reflect);
         media.list[1] = v.tracedAt && v.tracedAt == v.frame && v.tracedSide == in.reflect ? 1.0f : 0.0f;   // (the last frame traced too)
+        media.list[2] = in.lastPicture ? in.reflectScreen : 0.0f;
+        media.list[3] = in.reflectStill ? 1.0f : 0.0f;
         std::memcpy(media.fog, in.reflectFog, sizeof(media.fog));
         std::memcpy(v.reflectMedia[ring].mapped, &media, sizeof(media));
         w[kProbes].descriptorCount = w[kAtlas].descriptorCount = 0u;
@@ -724,16 +728,17 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         const VkDescriptorBufferInfo counts = { v.reflectCounts[ring].buffer, 0u, VK_WHOLE_SIZE }, block = { v.reflectMedia[ring].buffer, 0u, VK_WHOLE_SIZE };
         const VkSampler point = mHost.gatherPointSampler();
         const VkImageLayout read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        const VkDescriptorImageInfo images[9] = { { mHost.gatherLinearSampler(), in.reflectAirView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        const VkDescriptorImageInfo images[11] = { { mHost.gatherLinearSampler(), in.reflectAirView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, normals, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, rough, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { VK_NULL_HANDLE, mean, VK_IMAGE_LAYOUT_GENERAL },
                                                   { VK_NULL_HANDLE, state, VK_IMAGE_LAYOUT_GENERAL },
-                                                  { point, lastMean, read }, { point, lastState, read }, { point, lastSurface, read } };
+                                                  { point, lastMean, read }, { point, lastState, read }, { point, lastSurface, read },
+                                                  { point, lastPicture, read }, { point, lastDepth, read } };
         bindInto(w, v.reflectSets[ring], kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &counts, nullptr);
         bindInto(w, v.reflectSets[ring], kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block, nullptr);
-        for (unsigned k = 0; k < 9u; ++k)
+        for (unsigned k = 0; k < 11u; ++k)
             bindInto(w, v.reflectSets[ring], kAir + k, kAir + k == kTraced || kAir + k == kTracedState ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &images[k]);
         updateSet(mHost.gatherDevice(), w);
     }
@@ -757,7 +762,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         if (in.reflect)
             for (Ogre::TextureGpu *t : { v.tracedMean[half], v.tracedState[half] })
                 solver.resolveTransition(trans, t, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
-        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.reflectAir, v.tracedMean[half ^ 1u], v.tracedState[half ^ 1u], v.surface[half ^ 1u] })
+        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.reflectAir, v.tracedMean[half ^ 1u], v.tracedState[half ^ 1u], v.surface[half ^ 1u], in.lastPicture, in.lastDepth })
             if (reflect && t) solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         rs->executeResourceTransition(trans);
     }

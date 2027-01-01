@@ -125,6 +125,9 @@ JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointErr
 /// THE REFLECTION's JOB (JAH_PHOTON_REFLECT): `share` is its lobe's, alpha^2 / ( 1 + alpha^2 ); the first hit is photonReflectedRadiance's and
 /// the ray is continued for the share of that hit's lobe a ray answers. ITS WORST CASE (W) is 14 trace calls: two legs of a near and a far
 /// query, five shadow rays at the first hit and three at the second, and the near and far query toward an emitter.
+#ifdef JAH_PHOTON_REFLECT
+vec4 photonScreen( uint slot, uint geometry, uint primitive, vec2 bary, vec3 P, vec3 facing, bool far, float stays );	// (jah_reflect_screen.glsl)
+#endif
 vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 {
 	vec3 origin = start.origin;
@@ -224,6 +227,13 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 					sampled = photonReflectedRadiance( slot, geometry, primitive, bary, o2w, dir, reached, P, from, facing, far, passed, u, next, ok, alpha, got );
 					const float a2 = alpha * alpha + passed;
 					cone = photonRayCone( a2 / ( 1.0 + a2 ) );
+					if( sampled && !photonEmitAlone )
+					{
+						const vec4 shown = photonScreen( slot, geometry, primitive, bary, P, facing, far, photonScreenStays );
+						got = mix( got, shown.xyz, shown.w );
+						next.weight *= 1.0 - shown.w;
+						photonHitExact = mix( photonHitExact, 1.0, shown.w );
+					}
 					if( !ok )
 						atomicAdd( count.noCard, 1u );
 					ok = true;

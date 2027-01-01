@@ -699,7 +699,7 @@ bool ChainDesc::anyEffect() const {
            distortion || hzb || !looks.empty() || hdrReadback || renderScale < 1.0f;
 }
 
-bool ChainDesc::screenSources() const { return reflectScreenSources(ssr, stereo); }   // (ReflectChainRules.h says the law)
+bool ChainDesc::screenSources() const { return reflectScreenSources(ssr); }   // (ReflectChainRules.h says the law)
 
 namespace {
 const char *reflectChainImageName(ReflectChainImage i) {
@@ -1965,10 +1965,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
     // the whole reflection STAGE: the prepass, its two G-buffers and the texture HlmsPbs composites
     // (`jahSsrReflection`), which the rays write.
     //
-    // A STEREO CHAIN HAS NO SCREEN SOURCE, whatever a host asked for, and it is structural rather than a default: the
-    // copies are not per layer, and every term of a screen-space trace (the neighbourhood it
-    // walks, the colour history it reprojects) belongs to one picture. The rays are traced in the WORLD from the eye
-    // that owns the pixel, so they are the stereo answer — see PostFxDesc::ssr.
+    // ITS SCREEN SOURCES ARE AN EYE A LAYER in a stereo chain (applyStereo), as its picture is: each eye reads its own.
     const bool screen = desc.screenSources();
     // ...AND THE STAGE IS ONLY WORTH BUILDING FOR THE RAYS: the prepass is a second full scene traversal, and a
     // reflection texture nothing writes is a cost with no picture at the end of it.
@@ -2229,7 +2226,7 @@ void build(Ogre::CompositorManager2 *cm, const std::string &workspaceDef,
         // with screen sources (the split off) declares it 1x1: its reader
         // binds a texture it reads as "the camera path" everywhere, clamping its fetch.
         if (screen) {
-            const bool velocityJob = desc.rayReflect && desc.atomDraw;
+            const bool velocityJob = desc.rayReflect && desc.atomDraw && !desc.stereo;   // (the old trace's, mono)
             auto *td = velocityJob ? addTex(n, kSsrVelocity, Ogre::PFG_RGBA16_FLOAT)
                                    : addTex(n, kSsrVelocity, Ogre::PFG_RGBA16_FLOAT, 1u, 1u);
             td->textureFlags = Ogre::TextureFlags::RenderToTexture;

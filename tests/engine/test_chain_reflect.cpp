@@ -1,8 +1,7 @@
 // engine.chain_reflect_sources / engine.reflect_chain_shape — THE REFLECTION CHAIN's RULES, as pure functions
 // (PHOTON-7-9A; irisgl/engine/src/ReflectChainRules.h). No device, no Ogre. One executable, one row per law (its argument):
-//   sources  THE HYBRID IS THE ONE SHAPE: a mono chain with the SSR row on reads the screen (first, then the rays); a
-//            STEREO chain reads no screen (VR's one explicit
-//            difference); the SSR row off reads nothing. The screen trace reads the last LINEAR stage (the refractives'
+//   sources  THE HYBRID IS THE ONE SHAPE: a chain with the SSR row on reads the screen (first, then the rays), mono and
+//            stereo alike (an eye its own layer); the SSR row off reads nothing. The screen trace reads the last LINEAR stage (the refractives'
 //            copy, else the composite), never the distortion's warp nor the AO apply; the composed picture (the stop's
 //            displayed pixel) is the LAST stage that runs, in build's order refraction -> distortion -> AO; the stop reads
 //            it only where nothing writes the scene target before the filter - a LETTERBOXED chain declines it (its
@@ -19,16 +18,11 @@ static void check(bool ok, const char *what) { std::printf("%s: %s\n", ok ? "ok"
 
 static int sources()
 {
-    // every SSR row, both shapes: 3 x 2
-    int combos = 0, wrong = 0;
+    // every SSR row; the eyes are no part of the rule: a stereo chain's sources are its two layers (the shape's law below)
+    int wrong = 0;
     for (int ssr = 0; ssr <= 2; ++ssr)
-        for (int st = 0; st < 2; ++st) {
-            ++combos;
-            const bool stereo = st != 0;
-            if (reflectScreenSources(ssr, stereo) != (ssr > 0 && !stereo)) ++wrong;
-        }
-    std::printf("the source rules over %d combinations: %d wrong\n", combos, wrong);
-    check(combos == 6 && wrong == 0, "screen sources = the SSR row on AND mono");
+        if (reflectScreenSources(ssr) != (ssr > 0)) ++wrong;
+    check(wrong == 0, "screen sources = the SSR row on");
     // the screen trace's source and the composed picture over the 8 combinations of the three linear-or-not stages
     int bad = 0;
     for (int m = 0; m < 8; ++m) {

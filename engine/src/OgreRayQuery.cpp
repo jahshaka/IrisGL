@@ -8480,8 +8480,7 @@ void RayQueryTier::recordReflect(const ReflectPassListener *key, OgreView *view,
     // THE SCREEN TRACE'S INPUTS (the hybrid: the screen first, then the rays - PHOTON-7-9A's one shape): the previous
     // picture IN PLACE (ChainDesc::screenTraceSource: the last linear stage before the camera-side passes, kept across
     // frames - no copy; the same texture as the composed scene where neither AO nor distortion runs), the depth it was
-    // drawn at and the object motion - a mono chain's (ChainDesc::screenSources: a stereo chain's copies are not per
-    // layer, and its rays answer alone).
+    // drawn at and the object motion - a mono chain's (the new Photon's trace reads both eyes' own: recordGather).
     Ogre::TextureGpu *prevColourTex = nullptr, *prevDepthTex = nullptr, *velocityTex = nullptr;
     if (chainD.screenSources() && !view->stereo()) {
         try {
@@ -11522,6 +11521,16 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
             in.reflect = cd.ssr >= 2 ? 1u : 2u;
             scene->fogAlong(in.reflectFog, in.reflectAir);
             in.reflectAirView = in.reflectAir ? textureView(in.reflectAir, RayViewKind::Sampled) : mDummyVolume.view;
+            // THE SCREEN FIRST (ReflectChainRules.h): the view's own last picture, an eye a layer
+            if (cd.screenSources()) {
+                in.lastPicture = node->getDefinedTexture(Ogre::IdString(cd.screenTraceSource()));
+                in.lastDepth = node->getDefinedTexture(Ogre::IdString(chain::ssrHistoryDepthTextureName()));
+                for (const Ogre::TextureGpu *t : { in.lastPicture, in.lastDepth })
+                    if (t->getWidth() != in.width || t->getHeight() != in.height) in.lastPicture = nullptr;
+                if (!in.lastPicture) in.lastDepth = nullptr;
+            }
+            in.reflectScreen = arm(ArmId::ReflectScreenOff, false) ? 0.0f : arm(ArmId::ReflectScreenEverywhere, false) ? 2.0f : 1.0f;
+            in.reflectStill = !arm(ArmId::ReflectMotion, true);
         }
     }
     // ITS PIPELINES ARE AN AHEAD BUILD (kAheadGather, COLD-BOOT-1 stage 4): in flight in a scene that compiles in the

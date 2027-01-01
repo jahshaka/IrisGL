@@ -703,8 +703,8 @@ if(JAHSHAKA_ASAN)   # (the option: declared above test_engine)
 endif()
 
 # engine.chain_reflect_sources / engine.reflect_chain_shape — THE REFLECTION CHAIN's RULES as pure functions (PHOTON-7-9A;
-# irisgl/engine/src/ReflectChainRules.h, test_chain_reflect.cpp says the laws): the hybrid's screen sources (mono and the
-# SSR row on; a stereo chain none - VR's one explicit difference), the raster march, the screen trace's source and the
+# irisgl/engine/src/ReflectChainRules.h, test_chain_reflect.cpp says the laws): the hybrid's screen sources (the
+# SSR row on, mono and stereo alike), the raster march, the screen trace's source and the
 # composed picture over every combination; and the stereo shape a recording must find (a mismatch is refused and
 # counted, never a silent frame). The header only: no device, no Ogre - CPU code rows, one per law.
 add_executable(test_chain_reflect test_chain_reflect.cpp)

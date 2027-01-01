@@ -9,6 +9,8 @@
 // SMALL BRIGHT THINGS are met by the lobe's draw and by one direction drawn toward them (jah_photon_emitters.glsl), a second ray that asks the first
 // surface's emission alone. The two share that emission by the balance heuristic, each by its density for the direction it went; all other
 // light is the lobe's ray's. A mirror's ray is no draw and keeps it whole.
+// THE SCREEN FIRST (jah_reflect_screen.glsl): where the eye's own last picture shows the hit, the picture gives the part of its light that
+// leaves alike toward every side, the ray's shading the rest.
 // ONE RAY A BLOCK of glass.list.x pixels across, at its first pixel; the filter (JahPhotonReflect_cs.glsl) answers the others.
 // ITS MEAN (jah_reflect_memory.glsl) is kept here: the history is found through last frame's camera of the same eye and accepted by its
 // distance off the pixel's plane, never clamped to its neighbours and never tonemapped: both move a mean.
@@ -49,6 +51,7 @@ int gnEye = 0;
 #define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
 #define JAH_GN_WORLD( q, raw ) photonWorldAt( photonEye( gnEye ), ( vec2( q ) + 0.5 ) / pv.size.xy, photonViewDistance( photonEye( gnEye ), raw ) )
 #include "jah_geometric_normal.glsl"
+#include "photon/include/jah_reflect_screen.glsl"
 
 vec3 normalAt( ivec2 q ) { return photonWorldNormal( texelFetch( gBufNormals, ivec3( q, gnEye ), 0 ).xyz ); }
 /// The lobe's width, as the packing holds it.

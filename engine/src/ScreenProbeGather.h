@@ -524,6 +524,11 @@ struct GatherInputs {
     float reflectFog[8][4] = {};
     Ogre::TextureGpu *reflectAir = nullptr;
     VkImageView reflectAirView = VK_NULL_HANDLE;
+    /// ...and the view's last picture with the depth it was drawn at, both null where the chain keeps none (ChainDesc::screenSources); 1 asks it,
+    /// 2 with no vouch (reflect.screenEverywhere), 0 not (reflect.screenOff); `reflectStill`: the arm reflect.motion at 0.
+    Ogre::TextureGpu *lastPicture = nullptr, *lastDepth = nullptr;
+    float reflectScreen = 1.0f;
+    bool reflectStill = false;
 
     /// THE TIER TABLE'S GATHER ROW for this scene (GiParams.h `GiGatherFacts`,
     /// through `giQualityFacts` — the quality dial and the document's Epic

@@ -496,6 +496,9 @@ bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary
 /// The share of a first hit's emission this ray answers for (the light sampling's has the rest), and whether that is all it is asked.
 float photonEmitShare = 1.0;
 bool photonEmitAlone = false;
+/// The part of its reflectance that sends light alike toward every side and that no lobe has traced: what the eye's last picture is good for
+/// (jah_reflect_screen.glsl).
+float photonScreenStays = 0.0;
 /// What of the last reflection's hit was worked out and not drawn (jah_reflect_memory.glsl).
 float photonHitExact = 1.0;
 /// The lamps of a reflection's hit that are shaded whole, beside the one drawn among the others.
@@ -539,6 +542,7 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	light = vec3( 0.0 );
 	bounced = false;
 	alpha = 1.0;
+	photonScreenStays = 0.0;
 	const uvec2 a = JAH_HIT_TABLE;
 	PhotonSurface hit;
 	// (its maps at the eye's own footprint: the lobe is spread by its draws, and a wider read would spread it twice)
@@ -548,6 +552,7 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	if( photonEmitAlone || ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u )
 	{
 		bounced = true;
+		photonScreenStays = photonEmitAlone || photonEmitShare < 1.0 ? 0.0 : 1.0;
 		return true;
 	}
 	PhotonLit s = photonLit( hit, P, from, facing, -dir, 0.0 );
@@ -579,6 +584,10 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	const float traced = dot( s.N, s.V ) > 0.0 ? jahReflectShare( s.r ) : 0.0;
 	light += around * ( s.kD * s.sentV + s.es * ( 1.0 - traced ) );
 	s.area = 1.0 - traced;
+	const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
+	const float seen = dot( lum, s.es ), alike = dot( lum, s.kD * s.sentV );
+	// (an emitter the light sampling shares is whole in a picture: it would count twice)
+	photonScreenStays = photonEmitShare < 1.0 && dot( lum, hit.m.emissive ) > 0.0 ? 0.0 : ( 1.0 - traced ) * ( 1.0 - seen / max( seen + alike, 1e-4 ) );
 	if( traced > 0.0 )
 	{
 		// (the gain in the lobe's two parts, over A and B of 1: F0 x the first + its weight x the second is the draw's reflected light)
@@ -612,7 +621,6 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 			drawn = q;
 	}
 	light += photonKeptSeen( first, from ) + photonKeptSeen( second, from ) + photonKeptSeen( third, from ) + photonKeptSeen( fourth, from );
-	const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
 	const float ray = alpha > kMirrorPackAlpha ? traced * dot( lum, s.es ) : 0.0;
 	photonHitExact = jahReflectHitExact( ray, dot( lum, s.es + s.kD ) - ray, min( byDraw + rest, lamps ), lamps );
 	if( drawn.y > 0.0 )

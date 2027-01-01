@@ -6,7 +6,7 @@
 #define JAH_PHOTON_MEDIA_GLSL
 layout( std140, set = 0, binding = 42 ) uniform Glass
 {
-	vec4 list;		// the capacity, the fixed point's scale, the eyes (the glass job's); the pixels a ray stands for, across (the reflection's)
+	vec4 list;		// the capacity, the fixed point's scale, the eyes (the glass job's); (the reflection's: the pixels a ray stands for, across, the last frame traced too, the last picture is asked, 1, or asked with no vouch, 2, the arm reflect.motion at 0)
 	vec4 size;		// one eye's width and height
 	vec4 eye[2];	// each eye's place and the angle one of its rows spans
 	vec4 fog[8];	// OgreScene::fogAlong

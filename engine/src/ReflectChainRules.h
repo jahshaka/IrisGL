@@ -6,11 +6,10 @@
 
 namespace jahshaka::engine::detail {
 
-/// THE SCREEN SOURCES. THE HYBRID IS THE ONE SHAPE (PHOTON-7-9A's amendment, the owner's ruling): a MONO chain with the
-/// SSR row on reads the screen first - this view's previous picture, where it vouches for the hit - then the rays. A
-/// STEREO chain reads no screen: its sources are not per layer - VR's one explicit difference here (VR on par: no
-/// other).
-constexpr bool reflectScreenSources(int ssr, bool stereo) { return ssr > 0 && !stereo; }
+/// THE SCREEN SOURCES. THE HYBRID IS THE ONE SHAPE (PHOTON-7-9A's amendment, the owner's ruling): a chain with the SSR row on keeps its last
+/// picture and the depth it was drawn at, an eye a layer, and the reflection asks it where it vouches for the hit, the rays for the rest. MONO
+/// AND STEREO ALIKE: an eye reads its own layer (jah_reflect_screen.glsl).
+constexpr bool reflectScreenSources(int ssr) { return ssr > 0; }
 
 /// The chain's images the two reads below name (OgreChain.cpp's chain::kRt0 / kRefractOut / kDistorted / kAoApplied).
 enum class ReflectChainImage { Rt0, RefractOut, Distorted, AoApplied };
