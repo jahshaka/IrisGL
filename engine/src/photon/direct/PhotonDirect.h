@@ -1,6 +1,6 @@
 // PhotonDirect.h - THE NEW PHOTON's DIRECT LIGHT ON THE SCREEN (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P5): what a pixel
-// sees of the sun at its contacts, by one ray an eye. The ray tier finds the view's inputs and registers the answers for the pass
-// (RayQueryTier::recordSunContact); the jobs and what they keep are here.
+// sees of the sun at its contacts, by one ray an eye, and of the area lights, by a bit a stratum. The ray tier finds the view's inputs and registers the answers for the pass
+// (RayQueryTier::recordSunContact, recordAreaBits); the jobs and what they keep are here.
 #pragma once
 
 #include "ScreenProbeGather.h"
@@ -32,11 +32,20 @@ public:
     /// The sun's visibility into `out` (R8, a layer an eye), left readable by nobody: the caller orders its reader. False: nothing was
     /// dispatched, by `why`.
     bool recordSun(const void *key, const Screen &in, const Sun &sun, Ogre::TextureGpu *out, std::string &why);
+    /// The forward area lights in HlmsPbs's order (EnginePrivate.h forwardLtcLights), the strata a side, the casters' mask, the prepass'
+    /// roughness.
+    struct Area { const std::vector<const Ogre::Light *> *lights = nullptr; unsigned strata = 8u, mask = 0u; Ogre::TextureGpu *roughness = nullptr; };
+    /// The area lights' visible shares into `out` (RG32_UINT at the target's size, a layer an eye: the diffuse and the specular share of
+    /// light i in byte i).
+    bool recordArea(const void *key, const Screen &in, const Area &area, Ogre::TextureGpu *out, std::string &why);
+    /// What a view's store takes, in bytes.
+    unsigned long long areaBytes(const void *key) const;
+    void forgetArea(const void *key);
     void forget(const void *key);
     void close();
 
 private:
-    static constexpr unsigned kRing = 3u, kMaxViews = 8u, kBindings = 8u;
+    static constexpr unsigned kRing = 3u, kMaxViews = 8u, kBindings = 15u;
     struct Buffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -46,20 +55,38 @@ private:
     /// One job of one view: what the card may still read of its last frames.
     struct Work {
         uint32_t frame = 0u;
-        Buffer params[kRing], rowOfSlot[kRing];
+        Buffer params[kRing], rowOfSlot[kRing], area[kRing];
         VkDescriptorSet sets[kRing] = {};
     };
-    bool make(std::string &err);
+    /// ...and what the area visibility keeps of a view (jah_area_bits.glsl): the bits, the surfaces, this frame's shares.
+    struct AreaWork : Work {
+        Ogre::TextureGpu *bits[2] = {}, *surface[2] = {}, *share = nullptr;
+        unsigned now = 0u;
+        bool holds = false;
+        float last[2][5][4] = {};
+        const detail::OgreScene *scene = nullptr;
+        std::vector<const Ogre::Light *> lights;
+        std::vector<float> placed;      ///< the lights' places and the material edits: a change asks every stratum again
+        unsigned long long closeSeen = 0ull;
+    };
+    enum Job { kSunJob = 0, kAreaBitsJob, kAreaResolveJob, kJobs };
+    bool make(Job job, std::string &err);
+    /// The ring's next set with the block and the prepass in it; `extra`: the job's own bindings (their infos stand until it returns).
+    bool bind(Work &w, const Screen &in, const Sun &sun, const float (*last)[5][4], std::vector<VkWriteDescriptorSet> extra,
+              const std::vector<Ogre::TextureGpu *> &written, const std::vector<Ogre::TextureGpu *> &read, std::string &why);
+    void dispatch(VkCommandBuffer cmd, const Work &w, Job job, unsigned x, unsigned y, unsigned layers);
+    void dropImages(AreaWork &w);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string &err);
     void drop(Work &w);
     GatherHost &mHost;
     std::map<const void *, Work> mSun;
+    std::map<const void *, AreaWork> mArea;
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkShaderModule mModule = VK_NULL_HANDLE;
-    VkPipeline mPipeline = VK_NULL_HANDLE;
-    std::string mFailed;   ///< why the jobs cannot be made on this device; asked once
+    VkShaderModule mModule[kJobs] = {};
+    VkPipeline mPipeline[kJobs] = {};
+    std::string mFailed;   ///< why a job cannot be made on this device; asked once
 };
 
 }}   // namespace jahshaka::engine

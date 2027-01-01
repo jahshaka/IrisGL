@@ -30,7 +30,7 @@
 @property( jah_area_vis && hlms_screen_pos_int && !hlms_prepass && !hlms_shadowcaster && !atom_hit_mode )
 @piece( custom_ps_areaLtcVisibility )
 	{
-		const uvec2 jahAreaVisWords = texelFetch( jahAreaVis, ivec2( iFragCoord.xy ), 0 ).xy;
+		const uvec2 jahAreaVisWords = OGRE_LoadScreen2D( jahAreaVis, iFragCoord.xy, 0 ).xy;
 		const int jahAreaLight = min( i, 3 );
 		ltcDiffuse *= midf_c( unpackUnorm4x8( jahAreaVisWords.x )[jahAreaLight] );
 		ltcSpecular *= midf_c( unpackUnorm4x8( jahAreaVisWords.y )[jahAreaLight] );

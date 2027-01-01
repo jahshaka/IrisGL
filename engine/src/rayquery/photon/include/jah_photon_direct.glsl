@@ -1,7 +1,7 @@
 // JAH_NOT_ESTIMATE( not an estimator of light: what the sun contact's and the area visibility's jobs share: the eyes and a pixel's surface )
 // jah_photon_direct.glsl - THE DIRECT LIGHT's TWO SCREEN JOBS (rq_photon_sun_contact.comp, rq_photon_area_bits.comp): their one block, the
 // tables their rays read and the surface a ray leaves. The C++ mirror is PhotonDirect.cpp's. An eye is a layer of every screen image, a
-// slice of the dispatch. A job binds its own from 7.
+// slice of the dispatch. A job's answer is 7, its own 8 and on.
 #ifndef JAH_PHOTON_DIRECT_GLSL
 #define JAH_PHOTON_DIRECT_GLSL
 #include "jah_rq_finite.glsl"

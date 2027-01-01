@@ -1931,7 +1931,7 @@ public:
 
 /// THE CAMERA'S IMAGE as every screen job reads it (rq_photon_sun_contact.comp's five numbers): the eye (w 1 perspective, 0
 /// orthographic), the image ray at the target's top-left, its steps across and down the whole target, and the view axis
-/// - the ray tier's one text (RayQueryTier::eyeBasis; OgreAreaVis.cpp).
+/// - the ray tier's one text (RayQueryTier::eyeBasis; CameraImage.cpp).
 struct CameraImageF {
     float camPos[4] = { 0, 0, 0, 1 };
     float rayTL[4] = { 0, 0, 0, 0 };
@@ -2149,6 +2149,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(GatherJitter, "gather.jitter") /* the probes' jitter: 0 shipped (the grid's one offset a frame), 1 off (the centre) */ \
     X(GatherFilterOff, "gather.filterOff") /* the probe-space filter off (the measuring arm, decision 20) */ \
     X(GatherIrradianceReadback, "gather.irradianceReadback") /* the gather's E/pi copied to the host (world.gatherIrradiance) */ \
+    X(PhotonAreaBits, "photon.areaBits") /* 1 = the area lights' visibility a bit a stratum (photon/direct/PhotonDirect.h); a scratch arm, until photon.module takes it */ \
     X(AreaVisReadback, "area.visReadback") /* the pixel's area light visibility copied to the host (ScenePublished::areaVis, a test door; 7-A) */ \
     X(GlassEscapeOff, "rq.glassEscapeOff") /* the blended passes' escapes lit by the environment, no record (a test door, gi.glass_escape) */ \
     X(GatherRoughQuadrature, "gather.roughQuadrature") /* the rough specular's quadrature door: 1 the filtered map kept beside the levels, 2 the lobe by brute force over it (7-3) */ \

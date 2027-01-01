@@ -1969,6 +1969,8 @@ private:
         /// rest means - raw images at the trace's size.
         ReflectImage histS[2], histU[2], histS2[2], histU2[2], histG[2], restS, restU, restS2, restU2;
         bool imagesNeedClear = false;
+        bool bits = false;    ///< the new module's (PhotonDirect::recordArea), by the arm photon.areaBits
+        unsigned eyes = 1u;   ///< the product's layers
         /// The product the pixel reads (an Ogre texture: it reaches HlmsPbs through the listener).
         Ogre::TextureGpu *vis = nullptr;
         unsigned w = 0, h = 0, fullW = 0, fullH = 0, divisor = 2;
@@ -1995,6 +1997,11 @@ private:
     };
     bool makeAreaVisPipelines(std::string &err);
     void dropAreaVis(AreaVisView &av);
+    /// The new module's answer into the view's product; the reason there is none.
+    bool recordAreaBits(const ReflectPassListener *key, AreaVisView &av, OgreView *view, Ogre::CompositorPass *pass, const std::vector<const Ogre::Light *> &lights,
+                        std::string &why);
+    /// The product written: the readback of the arm area.visReadback, and the pass' registration owed.
+    void areaVisWritten(AreaVisView &av, Clock::time_point cpuStart);
     std::unordered_map<const ReflectPassListener *, AreaVisView> mAreaVis;
     VkDescriptorSetLayout mAreaSetLayout = VK_NULL_HANDLE, mAreaResolveSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout      mAreaPipeLayout = VK_NULL_HANDLE, mAreaResolvePipeLayout = VK_NULL_HANDLE;
@@ -11884,6 +11891,7 @@ void RayQueryTier::forgetAreaVis(const ReflectPassListener *key) {
     if (it == mAreaVis.end()) return;
     dropAreaVis(it->second);
     mAreaVis.erase(it);
+    mDirect.forgetArea(key);
 }
 
 void RayQueryTier::finishAreaVis(const ReflectPassListener *key) {
@@ -11977,7 +11985,20 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
         decline("the scene's top-level structure is empty");
         return;
     }
-    // MONO ONLY (the sun contact's rule): a two-eye target is never traced as one image - its area lights unshadowed.
+    const bool bits = arm(ArmId::PhotonAreaBits, false);
+    if (bits != av.bits) {
+        dropAreaVis(av);
+        mDirect.forgetArea(key);
+        av.st = AreaVisState();
+        av.bits = bits;
+    }
+    if (bits) {
+        std::string why;
+        if (!recordAreaBits(key, av, view, pass, lights, why)) { decline(why.c_str()); return; }
+        areaVisWritten(av, cpuStart);
+        return;
+    }
+    // MONO ONLY: a two-eye target is never traced as one image - its area lights unshadowed.
     if (view->stereo()) { decline("a stereo view (mono only: a leftover)"); return; }
     if (mAreaFailed) { decline("the area visibility pipelines are unavailable on this device"); return; }
     if (!mAreaPipeline) {
@@ -12071,7 +12092,6 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
     areaVisFrame(av.st, pp, lights, cam, view->chainDesc(), w, h, fullW, fullH, n, scene->photon(), scene->historyId(),
                  av.imagesNeedClear, drawnFootprintsOf(scene, view->chainDesc().lodHysteresis), pointSnapKnob(),
                  float(kAreaVisMask), eye);
-    const bool readback = arm(ArmId::AreaVisReadback, false);
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     if (!av.st.held) {
         const unsigned ring = av.st.frame % kReflectRing;
@@ -12261,23 +12281,64 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
         areaVisAdvance(av.st, eye);
         av.rays = (unsigned long long)w * h * av.st.lights;
     }
+    areaVisWritten(av, cpuStart);
+}
+
+bool RayQueryTier::recordAreaBits(const ReflectPassListener *key, AreaVisView &av, OgreView *view, Ogre::CompositorPass *pass,
+                                  const std::vector<const Ogre::Light *> &lights, std::string &why) {
+    PhotonDirect::Screen in;
+    if (const char *reason = directScreenOf(av.scene, view, pass, in)) { why = reason; return false; }
+    PhotonDirect::Area area;
+    area.lights = &lights;
+    area.strata = std::max(giQualityFacts(av.scene->giParams().quality).cardAreaStrata, 1u);
+    area.mask = kAreaVisMask;
+    try { area.roughness = pass->getParentNode()->getDefinedTexture(Ogre::IdString("jahSsrShadowRough")); } catch (Ogre::Exception &) {}
+    if (!area.roughness) { why = "the chain carries no prepass"; return false; }
+    if (!av.vis || av.fullW != in.width || av.fullH != in.height || av.eyes != in.eyes) {
+        dropAreaVis(av);
+        static unsigned sSerial = 0u;
+        Ogre::TextureGpu *t = mRs->getTextureGpuManager()->createTexture("JahPhotonAreaVis/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
+            Ogre::TextureFlags::Uav, in.eyes > 1u ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
+        t->setResolution(in.width, in.height, in.eyes);
+        t->setPixelFormat(Ogre::PFG_RG32_UINT);
+        t->setNumMipmaps(1u);
+        t->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+        av.vis = t;
+        av.w = (in.width + 1u) / 2u;
+        av.h = (in.height + 1u) / 2u;
+        av.fullW = in.width;
+        av.fullH = in.height;
+        av.eyes = in.eyes;
+    }
+    if (!mDirect.recordArea(key, in, area, av.vis, why)) return false;
+    av.st.lights = unsigned(lights.size());
+    av.st.strata = area.strata;
+    av.rays = (unsigned long long)av.w * av.h * in.eyes * lights.size();
+    av.vramBytes = mDirect.areaBytes(key) + 8ull * in.width * in.height * in.eyes;
+    return true;
+}
+
+void RayQueryTier::areaVisWritten(AreaVisView &av, Clock::time_point cpuStart) {
+    const unsigned fullW = av.fullW, fullH = av.fullH;
+    const size_t bytes = size_t(fullW) * fullH * av.eyes * 8u;
+    std::string err;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
     // ---- THE READBACK (a test door): the product into this frame's host slot, the slot written a ring ago decoded
-    if (readback) {
+    if (arm(ArmId::AreaVisReadback, false)) {
         const uint32_t nowF = frameNow();
         const unsigned slot = nowF % kAreaVisReadbacks;
         const unsigned old = (nowF + 1u) % kAreaVisReadbacks;   // written kAreaVisReadbacks - 1 frames ago: retired
         if (av.readbackLive[old] && av.readback[old].mapped) {
             av.visHost.assign(static_cast<const unsigned char *>(av.readback[old].mapped),
-                              static_cast<const unsigned char *>(av.readback[old].mapped) + size_t(fullW) * fullH * 8u);
+                              static_cast<const unsigned char *>(av.readback[old].mapped) + bytes);
             av.visHostW = fullW;
             av.visHostH = fullH;
         }
         if (!av.readback[slot].buffer &&
-            !makeBuffer(VkDeviceSize(fullW) * fullH * 8u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false,
+            !makeBuffer(VkDeviceSize(bytes), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, false,
                         av.readback[slot], err))
             av.readback[slot] = RawBuffer();
-        if (!cmd) cmd = frameCmd();
-        if (cmd && av.readback[slot].buffer) {
+        if (av.readback[slot].buffer) {
             {
                 Ogre::BarrierSolver &solver = mRs->getBarrierSolver();
                 Ogre::ResourceTransitionArray trans;
@@ -12294,7 +12355,7 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
                                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toCopy, 0, nullptr, 0, nullptr);
             VkBufferImageCopy region{};
             region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            region.imageSubresource.layerCount = 1;
+            region.imageSubresource.layerCount = av.eyes;
             region.imageExtent = { fullW, fullH, 1u };
             vkCmdCopyImageToBuffer(cmd, static_cast<Ogre::VulkanTextureGpu *>(av.vis)->getFinalTextureName(),
                                    VK_IMAGE_LAYOUT_GENERAL, av.readback[slot].buffer, 1, &region);

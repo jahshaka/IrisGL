@@ -507,6 +507,25 @@ jah_gpu_row(gi.area_follow CLASS engine COMMAND test_gi_area_follow
 set_tests_properties(gi.area_follow PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.area_follow PROPERTIES JAHSHAKA_TEST_FRAMES 420)
 
+# gi.area_bits_still - THE AREA LIGHTS' VISIBILITY IS STILL IN BOTH EYES: a bit a stratum, nothing averaged (test_gi_area_bits.cpp says the
+# law). A fixture.
+add_executable(test_gi_area_bits test_gi_area_bits.cpp)
+set_target_properties(test_gi_area_bits PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_gi_area_bits PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+target_link_libraries(test_gi_area_bits PRIVATE JahshakaEngine)
+add_dependencies(test_gi_area_bits JahshakaEngineMedia)
+jah_gpu_row(gi.area_bits_still CLASS engine COMMAND test_gi_area_bits
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.area_bits_still PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+set_tests_properties(gi.area_bits_still PROPERTIES JAHSHAKA_TEST_FRAMES 313)
+
 # gi.soft_mover_ghost / gi.mover_bus_sky (PHOTON-7 stage 8A, A1; ONE_PICTURE B2) — A MOVER IS GI GEOMETRY, by region:
 # a door opened in play leaves no closed-door voxel or bounce (the store at rest is a fresh build's - geometry bit for
 # bit, light within a code), and a bus 10 m away occludes the floor's sky share (the store took it where it stopped,

@@ -73,6 +73,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreSurfaceCache.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/GpuUploadDelta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreAreaVis.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/CameraImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreCameraRecord.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneLightList.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ReferenceTables.cpp
@@ -444,7 +445,7 @@ if(JAH_RAY_QUERY_OK)
     endif()
     set(_jah_area_rays ${CMAKE_MATCH_1})
     foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv" "reflect;krq_photonReflectSpv"
-                          "sun_contact;krq_photonSunContactSpv")
+                          "sun_contact;krq_photonSunContactSpv" "area_bits;krq_photonAreaBitsSpv" "area_resolve;krq_photonAreaResolveSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
         set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
@@ -727,6 +728,8 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/atom_caster_masked_frag_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_rays_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_sun_contact_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_area_bits_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_area_resolve_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_area_vis_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_area_vis_resolve_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_hit_composite_spv.h"

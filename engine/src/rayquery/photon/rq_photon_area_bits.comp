@@ -1,0 +1,160 @@
+#version 460
+// JAH_ESTIMATE( pixel.area_visibility, area_bits ) the strata's rays and their weighted share
+// rq_photon_area_bits.comp - THE AREA LIGHTS' VISIBILITY ON THE SCREEN, JOB 1 OF 2: a trace texel an eye (a block of pixels; its first is the
+// surface its rays leave). It finds what the same surface kept last frame through its own eye's last camera, traces the strata it owes
+// this frame for each light and writes the share of each that reaches it (jah_area_bits.glsl has the law). The strata are the cards'
+// own (jah_area_strata.glsl); a ray leaves on its own true line (jah_ray_origin_line.glsl).
+// TWO SHARES: by the form factor for the analytic light's diffuse half, by the GGX lobe at the pixel's view and roughness for its specular
+// half, each weight taken at its stratum's centre. Panes between pass their transmittance, as a fixed draw of the same bit.
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_direct.glsl"
+#include "photon/include/jah_photon_area.glsl"
+// (this frame's surface and shares: the first pass writes them, the second reads them)
+layout( rg32ui, set = 0, binding = 13 ) uniform writeonly uimage2DArray surfaceNow;	// the view distance's bits; areaTexelWord
+layout( rg32ui, set = 0, binding = 14 ) uniform writeonly uimage2DArray shareNow;		// the diffuse and the specular share, light i in byte i
+#include "photon/include/jah_area_bits.glsl"
+#include "jah_area_strata.glsl"
+
+/// A changed box across the light's rays at P: the segment to the light's centre, widened to its half diagonal, against the box's sphere.
+bool areaReached( vec3 P, AreaLight l )
+{
+	const vec3 d = l.corner.xyz + 0.5 * ( l.eu.xyz + l.ev.xyz ) - P;
+	const float len2 = dot( d, d ), half_ = 0.5 * length( l.eu.xyz + l.ev.xyz );
+	const int boxes = min( int( pa.boxes.x ), kAreaBoxes );
+	for( int b = 0; b < kAreaBoxes; ++b )
+	{
+		if( b >= boxes )
+			break;
+		const vec3 lo = pa.box[2 * b].xyz, hi = pa.box[2 * b + 1].xyz, q = 0.5 * ( lo + hi );
+		const float u = len2 > 0.0 ? clamp( dot( q - P, d ) / len2, 0.0, 1.0 ) : 0.0;
+		if( length( q - ( P + d * u ) ) <= 0.5 * length( hi - lo ) + half_ * u )
+			return true;
+	}
+	return false;
+}
+
+/// Stratum k's ray: does it reach the light?
+bool areaStratumSeen( DirectSurface s, AreaLight l, uint n, uint k, uint key )
+{
+	const float xu = ( float( k % n ) + float( jahAreaPcg( key + 2u * k ) ) * 2.3283064e-10 ) / float( n );
+	const float xv = ( float( k / n ) + float( jahAreaPcg( key + 2u * k + 1u ) ) * 2.3283064e-10 ) / float( n );
+	const vec3 to = l.corner.xyz + l.eu.xyz * xu + l.ev.xyz * xv - s.P;
+	const float len = length( to );
+	const vec3 w = to / max( len, 1e-6 );
+	if( !( dot( s.G, w ) > 0.0 ) || ( l.corner.w == 0.0 && dot( l.emit.xyz, w ) >= 0.0 ) )
+		return false;
+	const JahRayStart start = directStart( s, w );
+	const float reach = start.back + len - kAreaLampEnd;
+	if( !( reach > start.tMin ) )
+		return true;
+	JahRq rqa;
+	float T = 1.0;
+	JAH_RQ_INIT( rqa, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), uint( pd.knobs.y ), start.origin, start.tMin, w, reach );
+	JAH_RQ_PROCEED_TRANSMIT( rqa, T )
+	return jahRqType( rqa, true ) != JAH_RQ_HIT_TRIANGLE && T > float( jahAreaPcg( key ^ ( k + 977u ) ) ) * 2.3283064e-10;
+}
+
+/// The two weights of a stratum, at its centre.
+vec2 areaWeights( DirectSurface s, AreaLight l, uint n, uint k, float a2 )
+{
+	const vec3 to = l.corner.xyz + l.eu.xyz * ( ( float( k % n ) + 0.5 ) / float( n ) ) + l.ev.xyz * ( ( float( k / n ) + 0.5 ) / float( n ) ) - s.P;
+	const float r2 = max( dot( to, to ), 1e-12 );
+	const vec3 w = to * inversesqrt( r2 );
+	const float NoL = dot( s.N, w ), cl = l.corner.w != 0.0 ? abs( dot( l.emit.xyz, w ) ) : -dot( l.emit.xyz, w );
+	if( !( NoL > 0.0 && cl > 0.0 ) )
+		return vec2( 0.0 );
+	const float NoV = max( dot( s.N, s.V ), 1e-4 ), NoH = max( dot( s.N, normalize( s.V + w ) ), 0.0 );
+	const float dd = NoH * NoH * ( a2 - 1.0 ) + 1.0;
+	const float G2 = 2.0 * NoL * NoV / ( NoV * sqrt( a2 + ( 1.0 - a2 ) * NoL * NoL ) + NoL * sqrt( a2 + ( 1.0 - a2 ) * NoV * NoV ) );
+	return vec2( NoL, a2 / ( dd * dd ) * G2 ) * ( cl / r2 );
+}
+
+void main()
+{
+	const ivec3 at = ivec3( gl_GlobalInvocationID );
+	const ivec2 res = imageSize( surfaceNow ).xy;
+	if( any( greaterThanEqual( at.xy, res ) ) )
+		return;
+	gnEye = at.z;
+	const int lights = min( int( pa.info.x ), kAreaLights );
+	DirectSurface s;
+	if( !directSurface( areaPixelOf( at.xy ), s ) )
+	{
+		imageStore( surfaceNow, at, uvec4( 0u ) );
+		imageStore( shareNow, at, uvec4( 0u ) );
+		return;
+	}
+	const uint n = clamp( uint( pa.info.y ), 1u, kAreaStrataMax ), strata = n * n;
+	const uint key = jahAreaStrataKey( s.P );
+
+	// ---- WHAT THE SURFACE KEPT
+	AreaTexel t = areaTexelNew( jahAreaPcg( key ^ 0x9E3779B9u ) );
+	ivec2 was = ivec2( -1 );
+	vec2 uv;
+	if( pa.info.z > 0.5 && photonProject( directLastEye( at.z ), s.P, uv ) && all( greaterThanEqual( uv, vec2( 0.0 ) ) ) && all( lessThan( uv, vec2( 1.0 ) ) ) )
+	{
+		const ivec2 c = min( ivec2( uv * pd.size.xy / pd.size.w ), res - 1 );
+		const uvec2 g = imageLoad( surfaceLast, ivec3( c, at.z ) ).xy;
+		const float d = uintBitsToFloat( g.x );
+		if( d > 0.0 && areaSameSurface( areaPointOf( directLastEye( at.z ), c, d ), areaNormalOf( g.y ), s.P, s.N, s.dist ) > 0.5 )
+		{
+			was = c;
+			t = areaTexelOf( g.y );
+		}
+	}
+	bool reached = pa.info.w > 0.5;
+	for( int i = 0; i < kAreaLights; ++i )
+	{
+		if( i >= lights || reached )
+			break;
+		reached = areaReached( s.P, pa.light[i] );
+	}
+	if( reached )
+		areaTexelReached( t, strata );
+	const uint count = areaTexelCount( t, strata );
+	AreaTexel after = t;
+	areaTexelAdvance( after, count, strata );
+	const uvec2 valid = areaValid( after, n );
+
+	// ---- THE LIGHTS
+	const float alpha = max( texelFetch( gBufShadowRoughness, ivec3( areaPixelOf( at.xy ), at.z ), 0 ).y * 0.999 + 0.001, 0.01 );
+	vec4 diffuse = vec4( 0.0 ), specular = vec4( 0.0 );
+	for( int i = 0; i < kAreaLights; ++i )
+	{
+		if( i >= lights )
+			break;
+		const AreaLight l = pa.light[i];
+		uvec2 bits = was.x >= 0 ? imageLoad( bitsLast, ivec3( was, at.z * lights + i ) ).xy : uvec2( 0u );
+		// (past its range it lights nothing here: no ray, no share)
+		const vec3 centre = l.corner.xyz + 0.5 * ( l.eu.xyz + l.ev.xyz ) - s.P;
+		const bool inRange = dot( centre, centre ) <= l.eu.w * l.eu.w;
+		for( uint j = 0u; j < kAreaBitsAFrame; ++j )
+		{
+			if( j >= count )
+				break;
+			const uint k = areaStratumOf( ( t.at + j ) % strata, t.start, n );
+			bits = areaBitPut( bits, k, inRange && areaStratumSeen( s, l, n, k, jahAreaPcg( key ^ uint( i ) ) ) );
+		}
+		imageStore( bitsNow, ivec3( at.xy, at.z * lights + i ), uvec4( bits, 0u, 0u ) );
+		vec2 seen = vec2( 0.0 ), all_ = vec2( 0.0 );
+		for( uint k = 0u; k < kAreaStrataMax * kAreaStrataMax; ++k )
+		{
+			if( k >= strata || !inRange )
+				break;
+			if( !areaBitSet( valid, k ) )
+				continue;
+			const vec2 w = areaWeights( s, l, n, k, alpha * alpha );
+			all_ += w;
+			seen += areaBitSet( bits, k ) ? w : vec2( 0.0 );
+		}
+		diffuse[i] = all_.x > 0.0 ? seen.x / all_.x : 0.0;
+		specular[i] = all_.y > 0.0 ? seen.y / all_.y : 0.0;
+	}
+	imageStore( surfaceNow, at, uvec4( floatBitsToUint( s.dist ), areaTexelWord( areaNormalBits( s.N ), after ), 0u, 0u ) );
+	imageStore( shareNow, at, uvec4( packUnorm4x8( diffuse ), packUnorm4x8( specular ), 0u, 0u ) );
+}

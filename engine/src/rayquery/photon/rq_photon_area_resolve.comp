@@ -1,0 +1,56 @@
+#version 460
+// JAH_ESTIMATE( pixel.area_visibility, area_bits ) its resolve: the shares of the texels around a pixel
+// rq_photon_area_resolve.comp - THE AREA LIGHTS' VISIBILITY ON THE SCREEN, JOB 2 OF 2: a pixel an eye takes the shares of the 3 x 3 trace texels
+// around it, by a tent over the trace grid and by how well each lies on the pixel's own surface. No texel on its surface: 0, never
+// "unshadowed". Read by the lit pass (Hlms/Jahshaka/JahAreaVis_piece_ps.any).
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_direct.glsl"
+#include "photon/include/jah_photon_area.glsl"
+// (this frame's surface and shares: the first pass writes them, the second reads them)
+layout( rg32ui, set = 0, binding = 13 ) uniform readonly uimage2DArray surfaceNow;	// the view distance's bits; areaTexelWord
+layout( rg32ui, set = 0, binding = 14 ) uniform readonly uimage2DArray shareNow;		// the diffuse and the specular share, light i in byte i
+#include "photon/include/jah_area_bits.glsl"
+layout( rg32ui, set = 0, binding = 7 ) uniform writeonly uimage2DArray areaVis;
+
+void main()
+{
+	const ivec3 at = ivec3( gl_GlobalInvocationID );
+	if( any( greaterThanEqual( at.xy, ivec2( pd.size.xy ) ) ) )
+		return;
+	gnEye = at.z;
+	DirectSurface s;
+	if( !directSurface( at.xy, s ) )
+	{
+		imageStore( areaVis, at, uvec4( 0xFFFFFFFFu ) );
+		return;
+	}
+	const ivec2 res = imageSize( surfaceNow ).xy;
+	// (a texel's rays leave its block's first pixel)
+	const vec2 g = vec2( at.xy ) / pd.size.w;
+	const ivec2 c = ivec2( floor( g + 0.5 ) );
+	vec4 diffuse = vec4( 0.0 ), specular = vec4( 0.0 );
+	float sum = 0.0;
+	for( int k = 0; k < 9; ++k )
+	{
+		const ivec2 t = c + ivec2( k % 3, k / 3 ) - 1;
+		if( any( lessThan( t, ivec2( 0 ) ) ) || any( greaterThanEqual( t, res ) ) )
+			continue;
+		const uvec2 kept = imageLoad( surfaceNow, ivec3( t, at.z ) ).xy;
+		const float d = uintBitsToFloat( kept.x );
+		if( !( d > 0.0 ) )
+			continue;
+		const vec2 o = max( 1.5 - abs( vec2( t ) - g ), 0.0 );
+		const float w = o.x * o.y * areaSameSurface( areaPointOf( directEye( at.z ), t, d ), areaNormalOf( kept.y ), s.P, s.N, s.dist );
+		const uvec2 share = imageLoad( shareNow, ivec3( t, at.z ) ).xy;
+		diffuse += w * unpackUnorm4x8( share.x );
+		specular += w * unpackUnorm4x8( share.y );
+		sum += w;
+	}
+	const float inv = sum > 0.0 ? 1.0 / sum : 0.0;
+	imageStore( areaVis, at, uvec4( packUnorm4x8( diffuse * inv ), packUnorm4x8( specular * inv ), 0u, 0u ) );
+}

@@ -136,6 +136,7 @@ static void sourceOrder(const std::vector<const char *> &paths)
         { "recordMotion", "a reading job", { "mReflects[key]", nullptr } },
         { "recordAreaVis", "a history job", { "areaVisFrame(", nullptr } },
         { "recordSun", "the sun contact (a reading job)", { "mSun[key]", nullptr }, "mSun[key]" },
+        { "recordArea", "the area visibility (a history job)", { "w.area[w.frame", nullptr }, "w.area[w.frame" },
         { "recordHitComposite", "a history job", { "hv.params[ring].mapped", nullptr } },
         { "traceGlassEscape", "a reading job", { "ev.frame % kReflectRing", nullptr } },
         { "prepareHitList", "a reading job", { "createUavBuffer(", "vkCmdFillBuffer(" } },
@@ -156,7 +157,7 @@ static void sourceOrder(const std::vector<const char *> &paths)
     for (const Def &d : defs) {
         const bool views = hasCall(d.body, "textureView") || hasCall(d.body, "gatherView") ||
                            d.body.find("hitSet.write(") != std::string::npos;
-        const bool records = d.body.find("vkCmd") != std::string::npos;
+        const bool records = d.body.find("vkCmd") != std::string::npos || hasCall(d.body, "dispatch");   // (PhotonDirect's own)
         if (!views || !records) continue;
         ++derived;
         const Job *j = nullptr;

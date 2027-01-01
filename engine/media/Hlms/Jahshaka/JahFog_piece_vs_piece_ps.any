@@ -259,6 +259,8 @@
 			layout( ogre_s@value(jahEnvCube) ) uniform sampler jahEnvSampler;
 		@end
 	@end
+	#define JAH_UINT_OF2( t ) u##t
+	#define JAH_UINT_OF( t ) JAH_UINT_OF2( t )
 	// The DECLARATION's guard must be the READ's guard exactly (fix round,
 	// D2): a texture declared where the piece does not read it is a dead
 	// uniform, but a piece that reads one that was not declared is a compile
@@ -273,8 +275,6 @@
 		vulkan_layout( ogre_t@value(jahProbeIrradiance) ) uniform OGRE_ScreenTexture2D jahProbeIrradiance;
 		@property( jah_rough_spec )
 			@property( jah_rough_lobes )
-				#define JAH_UINT_OF2( t ) u##t
-				#define JAH_UINT_OF( t ) JAH_UINT_OF2( t )
 				vulkan_layout( ogre_t@value(jahRoughSpec) ) uniform JAH_UINT_OF( OGRE_ScreenTexture2D ) jahRoughSpec;
 				@property( jah_traced_spec )
 					vulkan_layout( ogre_t@value(jahTracedSpec) ) uniform JAH_UINT_OF( OGRE_ScreenTexture2D ) jahTracedSpec;
@@ -329,9 +329,9 @@
 	// THE AREA LIGHTS' VISIBILITY (PHOTON-7 stage 7, 7-A): RG32_UINT at the target's size, x the diffuse-weighted
 	// visible share of the pass's forward LTC light i in byte i, y the specular-weighted; read by
 	// JahAreaVis_piece_ps.any with a texel fetch (no sampler), under this guard and one more term (never in the hit
-	// decode). Mono views only.
+	// decode). An eye a layer.
 	@property( jah_area_vis && hlms_screen_pos_int && !hlms_prepass && !hlms_shadowcaster )
-		vulkan_layout( ogre_t@value(jahAreaVis) ) uniform utexture2D jahAreaVis;
+		vulkan_layout( ogre_t@value(jahAreaVis) ) uniform JAH_UINT_OF( OGRE_ScreenTexture2D ) jahAreaVis;
 	@end
 	// THE PLANET'S ATMOSPHERE'S AERIAL-PERSPECTIVE VOLUME (SKY-ATMOSPHERE-1),
 	// ONE pass texture (OgreFog.cpp: the pass-texture budget per family):

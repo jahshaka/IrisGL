@@ -1687,6 +1687,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::GatherIrradianceReadback, 0.0, 0.0, 1.0,
       "THE GATHER'S E/PI TO THE HOST (an instrument): GatherTuning::readback for every scene - the verb "
       "world.gatherIrradiance reads it. One image copy a frame while on." },
+    { ArmId::PhotonAreaBits, 0.0, 0.0, 1.0,
+      "THE NEW PHOTON's AREA VISIBILITY, ALONE: 1 = the pixel's area lights are shadowed by a bit a stratum (both eyes, nothing "
+      "averaged) in place of the two sums over time. 0 = the sums, and no area shadow in a view of two eyes." },
     { ArmId::AreaVisReadback, 0.0, 0.0, 1.0,
       "THE PIXEL'S AREA LIGHT VISIBILITY READ BACK (PHOTON-7 stage 7, 7-A; a test door, gi.card_lamp_shadow's pixel arms): "
       "1 = every frame the ray tier copies its jahAreaVis (RG32_UINT: x the forward LTC light i's diffuse visible share in "
