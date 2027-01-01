@@ -459,6 +459,12 @@ if(TARGET jahlab)
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/mirror_edge.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/mirror_edge_true true
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(rtreflect.mirror_edge_subpixel rtreflect.mirror_edge_true PROPERTIES TIMEOUT 60 LABELS "engine")
+    # rtreflect.decode_emitter (decode_emitter.sh): a pure emitter seen in a mirror of F0 1 is the emitter's light, once, by a mirror's ray and by a
+    # lobe's two estimators. Red once: the arm reflect.emitterTwice.
+    jah_gpu_row(rtreflect.decode_emitter CLASS engine FRAMES 300
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/decode_emitter.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/decode_emitter
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(rtreflect.decode_emitter PROPERTIES TIMEOUT 60 LABELS "engine")
     # rtreflect.flat_mirror (FLAT-MIRROR-1 stage 2; the lead's rulings spikes/flat-mirror-1/RULINGS.md 1 and 3) - A FLAT
     # MIRROR's IMAGE IS THE MIRRORED CAMERA's PICTURE: jahlab's flat-mirror at 480x270, the real view against the camera
     # reflected about the panel's plane, flipped in x (flat_mirror.sh says the derivations, flat_mirror.py the laws).

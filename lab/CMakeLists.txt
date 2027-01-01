@@ -33,6 +33,7 @@ add_executable(jahlab
     envs/photon_seam.cpp
     envs/photon_shells.cpp
     envs/flat_mirror.cpp
+    envs/decode_emitter.cpp
     envs/mirror_hold.cpp
     ${JAH_IRISGL_DIR}/mirror/scenemirror.cpp)
 set_target_properties(jahlab PROPERTIES

@@ -6,6 +6,9 @@
 // ray's own direction, the media along it between. The light is kept in HlmsPbs's TWO PARTS, as the probes' lobe is
 // (JahPhotonIntegrate_cs.glsl): the pass joins the two answers part by part.
 // A RAY THAT IS NO SAMPLE is answered by the far cache along it (no mean hides it here).
+// SMALL BRIGHT THINGS are met by the lobe's draw and by one direction drawn toward them (jah_photon_emitters.glsl), a second ray that asks the first
+// surface's emission alone. The two share that emission by the balance heuristic, each by its density for the direction it went; all other
+// light is the lobe's ray's. A mirror's ray is no draw and keeps it whole.
 // ONE RAY A BLOCK of glass.list.x pixels across, at its first pixel; the filter (JahPhotonReflect_cs.glsl) answers the others.
 // ITS MEAN (jah_reflect_memory.glsl) is kept here: the history is found through last frame's camera of the same eye and accepted by its
 // distance off the pixel's plane, never clamped to its neighbours and never tonemapped: both move a mean.
@@ -21,6 +24,7 @@ layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 #define JAH_CARD_DEMAND 0
 #define JAH_PHOTON_REFLECT
 #include "photon/include/jah_photon_ray.glsl"
+#include "photon/include/jah_photon_emitters.glsl"
 #include "photon/include/jah_photon_media.glsl"
 #include "photon/include/jah_rgb_shared.glsl"
 #include "photon/include/jah_photon_interp.glsl"
@@ -38,6 +42,8 @@ layout( set = 0, binding = 51 ) uniform sampler2DArray lastSurface;	// (the inte
 
 /// THE ARM reflect.raw (pv.reach.w): one frame's ray as it came, no memory and no filter.
 const uint kArmReflectRaw = 128u;
+/// THE ARM reflect.emitterTwice: an emitter's light is whole in the lobe's ray and in the light sampling: a judge row's defect.
+const uint kArmEmitterTwice = 256u;
 
 int gnEye = 0;
 #define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
@@ -77,30 +83,55 @@ void main()
 		const uint key = photonHash( uint( px.y * res.x + px.x ) * 2u + uint( gnEye ) + 0x6a09e667u ), frame = uint( pv.grid.z );
 		vec2 gain;
 		const vec3 L = jahReflectLobeDraw( N, G, Vn, alpha, ab, photonSample( key, frame ), gain );
-		vec3 light = vec3( 0.0 );
+		mat2x3 mean = mat2x3( 0.0 );
 		float thrown = 0.0;
 		photonHitExact = 1.0;
-		if( max( gain.x, gain.y ) > 0.0 )
+		const float err = jahDepthPointError( raw, dist, pv.proj.y, perspective, perspective ? ( P - e.pos.xyz ) / dist : e.fwd.xyz, e.fwd.xyz, G,
+											  pixel * ( perspective ? dist : 1.0 ), pv.proj.z ),
+					drawn = jahViewDrawnBound( pv.proj.w, P, e.pos.xyz, e.rayDown.xyz, pv.size.y, perspective );
+		PhotonEmitterPick pick = PhotonEmitterPick( N, 0.0, 0.0 );
+		vec2 toward = vec2( 0.0 );
+		photonEmitShare = 1.0;
+		if( alpha > kMirrorPackAlpha )
 		{
-			const float err = jahDepthPointError( raw, dist, pv.proj.y, perspective, perspective ? ( P - e.pos.xyz ) / dist : e.fwd.xyz, e.fwd.xyz, G,
-												  pixel * ( perspective ? dist : 1.0 ), pv.proj.z );
-			const JahRayStart start = photonStart( P, G, L, max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 ), err,
-												   jahViewDrawnBound( pv.proj.w, P, e.pos.xyz, e.rayDown.xyz, pv.size.y, perspective ) );
+			pick = photonEmitterPick( P, G, reflect( -Vn, N ), alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
+			if( pick.pdf > 0.0 )
+			{
+				const bool twice = ( uint( pv.reach.w ) & kArmEmitterTwice ) != 0u;
+				const float q = jahReflectFoldedPdf( N, G, Vn, L, alpha );
+				photonEmitShare = twice ? 1.0 : q / max( q + pick.beside, 1e-9 );
+				float there;
+				toward = dot( pick.way, G ) > 0.0 ? jahReflectLobeAt( N, G, Vn, pick.way, alpha, ab, there ) : vec2( 0.0 );
+				toward = max( toward.x, toward.y ) > 0.0 ? toward / ( ( twice ? 0.0 : there ) + pick.pdf ) : vec2( 0.0 );
+			}
+		}
+		// (a loop of two, for one call of the ray)
+		for( int k = 0; k < 2; ++k )
+		{
+			const vec3 way = k == 0 ? L : pick.way;
+			const vec2 weight = k == 0 ? gain : toward;
+			if( !( max( weight.x, weight.y ) > 0.0 ) )
+				continue;
+			photonEmitAlone = k == 1;
+			photonEmitShare = k == 1 ? 1.0 : photonEmitShare;
 			photonPixel = perspective ? vec2( pixel, dist ) : vec2( 0.0 );
+			const JahRayStart start = photonStart( P, G, way, max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 ), err, drawn );
 			float at;
-			light = photonRay( start, L, alpha * alpha / ( 1.0 + alpha * alpha ), photonSample( key + 0x2545f491u, frame ), at );
+			vec3 light = photonRay( start, way, alpha * alpha / ( 1.0 + alpha * alpha ), photonSample( key + 0x2545f491u, frame ), at );
 			if( at <= kPhotonNoSample )
 			{
 				bool answered;
 				at = kPhotonNoSample - at;
-				light = photonFarReadOf( P, P + G * ( 0.001 * dist ), L, L, true, answered ).xyz;
+				light = k == 1 ? vec3( 0.0 ) : photonFarReadOf( P, P + G * ( 0.001 * dist ), way, way, true, answered ).xyz;
 			}
-			thrown = at;
-			light = at >= photonSkyDistance() ? jahFogAlongSky( light, P.y, L, dist ) : jahFogAlong( light, P.y, L, at, dist );
-			light = finite3( light ) ? max( light, vec3( 0.0 ) ) : vec3( 0.0 );
+			thrown = k == 0 ? at : thrown;
+			light = at >= photonSkyDistance() ? jahFogAlongSky( light, P.y, way, dist ) : jahFogAlong( light, P.y, way, at, dist );
+			if( k == 1 )	// (the light along the way, less the air's own: the lobe's ray has that)
+				light -= at >= photonSkyDistance() ? light : jahFogAlong( vec3( 0.0 ), P.y, way, at, dist );
+			mean += outerProduct( finite3( light ) ? max( light, vec3( 0.0 ) ) : vec3( 0.0 ), weight );
 		}
 		// THE MEAN
-		mat2x3 mean = outerProduct( light, gain ), was = mat2x3( 0.0 );
+		mat2x3 was = mat2x3( 0.0 );
 		const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
 		const bool raw1 = ( uint( pv.reach.w ) & kArmReflectRaw ) != 0u;
 		const float mirror = alpha <= kMirrorPackAlpha ? 1.0 : 0.0, N12 = raw1 ? 1.0 : jahReflectMemory( mirror, photonHitExact ), y = dot( lum * mean, ab );
@@ -137,7 +168,7 @@ void main()
 			n = jahReflectFrames( n / W, 1.0, N12 );
 			var = jahReflectVarFold( spread * spread * kept * kept / ( W * W ), y, kept, 1.0 / n );
 			mean = was + ( mean - was ) / n;
-			reach = mix( wasReach / W, reach, 1.0 / n );
+			reach = thrown > 0.0 ? mix( wasReach / W, reach, 1.0 / n ) : wasReach / W;	// (a draw under the surface has no length)
 		}
 		else
 			n = 1.0;

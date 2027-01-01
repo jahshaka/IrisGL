@@ -2183,6 +2183,7 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(RaysOriginNew, "rays.originNew") /* 1 = the new Photon's rays leave a surface on their own true line, 0 = from a start lifted along its normal (jah_ray_origin_line.glsl; a comparison's other half) */ \
     X(HitAreaFloored, "hit.areaFloored") /* 1 = the new Photon asks an area light's lobe from the light's side at every hit, at the glint floor: a defect arm (jah_photon_hit.glsl) */ \
     X(HitLegsShared, "hit.legsShared") /* 1 = a continued ray's second leg draws with the first's numbers: a defect arm (jah_photon_ray.glsl) */ \
+    X(ReflectEmitterTwice, "reflect.emitterTwice") /* 1 = an emitter's light is counted by the new Photon's reflection ray and by its light sampling both: a defect arm (rq_photon_reflect.comp) */ \
     X(ReflectRaw, "reflect.raw") /* 1 = the new Photon's reflection shows one frame's rays, no memory and no filter: a measure's arm (rq_photon_reflect.comp) */ \
     X(LobeMainDirection, "lobe.mainDirection") /* 1 = the new Photon's rough lobe reads its main direction alone: a defect arm (JahPhotonIntegrate_cs.glsl) */ \
     X(FarOff, "far.off") /* 1 = every read of the far cache is 0: the uncarded gate row's defect arm */ \

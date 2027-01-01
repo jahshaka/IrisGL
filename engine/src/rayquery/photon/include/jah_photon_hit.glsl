@@ -485,6 +485,9 @@ bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary
 #include "photon/include/jah_reflect_lobe.glsl"
 #include "photon/include/jah_reflect_memory.glsl"
 
+/// The share of a first hit's emission this ray answers for (the light sampling's has the rest), and whether that is all it is asked.
+float photonEmitShare = 1.0;
+bool photonEmitAlone = false;
 /// What of the last reflection's hit was worked out and not drawn (jah_reflect_memory.glsl).
 float photonHitExact = 1.0;
 /// The lamps of a reflection's hit that are shaded whole, beside the one drawn among the others.
@@ -517,9 +520,12 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	// (its maps at the eye's own footprint: the lobe is spread by its draws, and a wider read would spread it twice)
 	if( ( a.x | a.y ) == 0u || !photonSurface( slot, geometry, primitive, bary, o2w, dir, t, 0.0, facing, hit ) )
 		return false;
-	light = hit.m.emissive;
-	if( ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u )
+	light = hit.m.emissive * photonEmitShare;
+	if( photonEmitAlone || ( JAH_HIT_INSTANCE( slot, 9u ).x >> 31u ) != 0u )
+	{
+		bounced = true;
 		return true;
+	}
 	PhotonLit s = photonLit( hit, P, from, facing, -dir, 0.0 );
 	alpha = s.r * s.r;
 	vec3 around;

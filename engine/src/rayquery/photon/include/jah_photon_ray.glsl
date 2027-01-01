@@ -123,8 +123,8 @@ JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointErr
 /// Each leg draws its own numbers: a product of two draws made of one number is biased where they move together.
 /// A flat mirror keeps the ray's cone: the second hit's lobe is read at the first's.
 /// THE REFLECTION's JOB (JAH_PHOTON_REFLECT): `share` is its lobe's, alpha^2 / ( 1 + alpha^2 ); the first hit is photonReflectedRadiance's and
-/// the ray is continued for the share of that hit's lobe a ray answers. ITS WORST CASE (W) is 12 trace calls: two legs of a near and a far
-/// query, five shadow rays at the first hit and three at the second.
+/// the ray is continued for the share of that hit's lobe a ray answers. ITS WORST CASE (W) is 14 trace calls: two legs of a near and a far
+/// query, five shadow rays at the first hit and three at the second, and the near and far query toward an emitter.
 vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 {
 	vec3 origin = start.origin;
@@ -179,7 +179,11 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 			{
 				float through;
 				jahPanesBetween( panes, part == 0 ? 0.0 : pv.reach.x, hit ? reached : end );
-				light += carried * photonPanes( panes, origin, dir, cone, through );
+				const vec3 shown = photonPanes( panes, origin, dir, cone, through );
+#ifdef JAH_PHOTON_REFLECT
+				if( !photonEmitAlone )
+#endif
+				light += carried * shown;
 				carried *= through;
 			}
 		}
@@ -236,6 +240,9 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 		}
 		else if( !cut )
 		{
+#ifdef JAH_PHOTON_REFLECT
+			if( !photonEmitAlone )
+#endif
 			got = jahEnvCone( dir, 0.0 );
 			atomicAdd( count.sky, 1u );
 		}

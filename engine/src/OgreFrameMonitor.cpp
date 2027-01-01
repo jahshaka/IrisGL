@@ -1863,6 +1863,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::HitLegsShared, 0.0, 0.0, 1.0,
       "THE CONTINUED RAY's DEFECT ARM (jah_photon_ray.glsl): 1 = its second leg draws with the first leg's numbers, so the two "
       "draws move together: gi.card_scene.sends (legs). Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::ReflectEmitterTwice, 0.0, 0.0, 1.0,
+      "THE TRACED REFLECTION's DEFECT ARM (rq_photon_reflect.comp): 1 = an emitter's light is counted by the lobe's ray and by the light sampling "
+      "both: rtreflect.decode_emitter must read red under it" },
     { ArmId::ReflectRaw, 0.0, 0.0, 1.0,
       "THE TRACED REFLECTION's MEASURE ARM (rq_photon_reflect.comp): 1 = each frame shows its own rays, no memory and no filter" },
     { ArmId::LobeMainDirection, 0.0, 0.0, 1.0,
