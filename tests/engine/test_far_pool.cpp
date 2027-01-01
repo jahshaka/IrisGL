@@ -2,11 +2,13 @@
 //   marks   - a point's mark at every level that holds it (jah_photon_far.glsl photonFarMark's own arithmetic, here in double) gives it
 //             the eight probes about it at each, and makes no other: 400 points about 6 heads, the marks taken with the head moved on.
 //   follow  - a head that walks 300 m leaves no probe outside a box, and each entry that lost its probe is cleared once.
-//   full    - more cells than places: every place is held, what found none is counted, and no probe the newest marks read has left;
-//             what the older marks alone read leaves first.
+//   full    - more cells than places: every place is held, what found none is counted, and no cell without a place ranks before a probe
+//             that has one (the coarser level, then the nearer the head). The same marks again move nothing; marks that take a random
+//             half of those cells each frame (a ray's are random) leave every probe in use its visit a round; what is unread past
+//             kKeepFrames leaves first.
 //   visits  - never-visited probes first, the nearest to an eye before the others; then every probe in use is visited once in each
 //             roundOf frames; one unread past kKeepFrames is not visited, and holds its place.
-// Red once: the marks read against the newest head in place of their own.
+// Red once: the marks read against the newest head in place of their own; the probe read longest ago leaving first (full's three).
 #include "photon/far/FarPool.h"
 
 #include <array>
@@ -178,14 +180,49 @@ int main()
         const uint32_t two = pool.held();
         CHECK(first > 2500u && two > first && two <= kPoolProbes && pool.unplaced() == 0u && cleared.empty(), "full: %u and %u probes, none left", first, two);
         pool.take(both.data(), head, 3u, cleared);
-        unsigned old = 0u;
-        for (const Probe &p : pool.probes()) old += p.level >= 0 && p.lastRead < 3u ? 1u : 0u;
-        CHECK(pool.held() == kPoolProbes && pool.unplaced() > 0u && old == 0u, "full: every place held, %u cells with none, %u held by older marks", pool.unplaced(), old);
+        // (a cell: a level and its distance from the head; the worst that stands against the best that does not)
+        using Rank = std::pair<int, double>;   // (the smaller first: the level turned over, the distance)
+        const auto rankOf = [&](const Cell &c, int l) {
+            const double x = probeAt(c.x, l), y = probeAt(c.y, l), z = probeAt(c.z, l);
+            return Rank(-l, std::sqrt(x * x + y * y + z * z));
+        };
+        Rank worst(-99, 0.0), best(99, 0.0);
+        for (const Probe &p : pool.probes()) if (p.level >= 0) worst = std::max(worst, rankOf(p.cell, p.level));
+        for (int l = 0; l < kLevels; ++l)
+            for (int x = -18; x < 18; ++x)
+                for (int z = -18; z < 18; ++z)
+                    for (const double y : { -6.5, 0.5, 6.5, 12.5 }) {
+                        const Point p = { x + 0.5, y, z + 0.5 };
+                        if (!(levelShare(p, head, l) > 0.0)) continue;
+                        const Cell c = cellOf(p, l);
+                        for (int k = 0; k < 8; ++k) {
+                            const Cell q = { c.x + (k & 1), c.y + (k >> 1 & 1), c.z + (k >> 2) };
+                            if (pool.placeAt(q, l) < 0) best = std::min(best, rankOf(q, l));
+                        }
+                    }
+        CHECK(pool.held() == kPoolProbes && pool.unplaced() > 0u && !(best < worst), "full: every place held, %u cells with none, the first of them level %d at %.2f m, the last that stands level %d at %.2f m",
+              pool.unplaced(), -best.first, best.second, -worst.first, worst.second);
+        // the same marks, then a random half of them a frame: who stands, and how long a probe in use waits
         cleared.clear();
-        pool.take(low.data(), head, 4u, cleared);
+        for (uint64_t f = 4u; f < 12u; ++f) pool.take(both.data(), head, f, cleared);
+        CHECK(cleared.empty(), "full: the same marks again, %zu entries cleared", cleared.size());
+        const uint32_t round = roundOf(kPoolProbes, 256u);
+        uint64_t longest = 0u, f = 12u;
+        for (; f < 12u + 6u * round; ++f) {
+            Bits half = both;
+            for (uint32_t &w : half) w &= rng();
+            pool.take(half.data(), head, f, cleared);
+            for (uint32_t p : pool.visit(&head, 1, 256u, f)) pool.visited(p, f);
+            if (f < 12u + 2u * round) continue;   // (the first round serves those never visited)
+            for (const Probe &p : pool.probes())
+                if (p.level >= 0 && p.lastRead + kKeepFrames >= f) longest = std::max(longest, f - p.lastVisit);
+        }
+        CHECK(longest <= round, "full: under a random half of the marks a frame, no probe in use waited over a round: %u frames (%u)", unsigned(longest), round);
+        f += kKeepFrames;
+        pool.take(low.data(), head, f, cleared);
         unsigned lost = 0u;
-        for (const Probe &p : pool.probes()) lost += p.level >= 0 && p.lastRead == 4u ? 0u : 1u;
-        CHECK(pool.unplaced() == 0u && lost == kPoolProbes - first, "full: the low slab's %u probes all stand again", first);
+        for (const Probe &p : pool.probes()) lost += p.level >= 0 && p.lastRead == f ? 0u : 1u;
+        CHECK(pool.unplaced() == 0u && lost == kPoolProbes - first, "full: unread past %u frames, they leave for the low slab's %u probes", unsigned(kKeepFrames), first);
     }
 
     // visits

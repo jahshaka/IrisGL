@@ -4,8 +4,10 @@
 //
 // A MARK is the lowest of a point's eight probes at one level, a bit at the index's own place (indexOf), written against the head of
 // the frame it was made in. A ray marks every level that holds its point, so a probe's coarser parents are read whenever it is.
-// THE POOL FULL: the probe read longest ago leaves, then the farthest; one read by the newest marks never does, and a cell that
-// finds no place is counted. A probe whose cell the box left behind leaves with it: its entry is another cell's now.
+// THE POOL FULL: a probe not read inside kKeepFrames leaves first; one in use only for a cell that ranks before it in A FIXED ORDER
+// (the coarser level, then the nearer the head), so who stays is the scene's and the head's, never the frame's marks', and a probe in
+// use is visited once a round. A cell that finds no place is counted: a coarser level answers for it. A probe whose cell the box left
+// behind leaves with it: its entry is another cell's now.
 // A VISIT goes to a probe read inside kKeepFrames alone, in FarLattice.h's order; one not read keeps what it holds.
 #ifndef JAH_PHOTON_FAR_POOL_H
 #define JAH_PHOTON_FAR_POOL_H
@@ -82,7 +84,7 @@ public:
         }
         mUnplaced = 0u;
         const uint32_t theirs = leastSince(frame);   // (a probe that arrives holds no sample older than itself: no old light)
-        if (wanted.size() > mFree.size()) makeRoom(wanted.size() - mFree.size(), frame, cleared);
+        if (wanted.size() > mFree.size()) makeRoom(wanted, frame, cleared);
         for (const Wanted &w : wanted) {
             if (mFree.empty()) { mPlaceOf[w.entry] = -1; ++mUnplaced; continue; }
             const uint32_t p = mFree.back();
@@ -176,17 +178,26 @@ private:
         mProbes[p] = Probe();
         mFree.push_back(p);
     }
-    void makeRoom(size_t n, uint64_t frame, std::vector<uint32_t> &cleared) {
-        std::vector<uint32_t> old;
-        for (uint32_t p = 0u; p < kPoolProbes; ++p)
-            if (mProbes[p].level >= 0 && mProbes[p].lastRead < frame) old.push_back(p);
-        std::sort(old.begin(), old.end(), [this](uint32_t a, uint32_t b) {
-            const Probe &x = mProbes[a], &y = mProbes[b];
-            if (x.lastRead != y.lastRead) return x.lastRead < y.lastRead;
-            const double dx = away(x.cell, x.level, mHead), dy = away(y.cell, y.level, mHead);
-            return dx != dy ? dx > dy : a < b;
+    /// `wanted` in the fixed order, the first of it first. What leaves: the unread, then the last of the order, each for a cell before it.
+    void makeRoom(const std::vector<Wanted> &wanted, uint64_t frame, std::vector<uint32_t> &cleared) {
+        struct Held { uint32_t place = 0u; bool used = false; int level = 0; double away = 0.0; };
+        std::vector<Held> held;
+        for (uint32_t p = 0u; p < kPoolProbes; ++p) {
+            const Probe &q = mProbes[p];
+            if (q.level >= 0) held.push_back({ p, q.lastRead + kKeepFrames >= frame, q.level, away(q.cell, q.level, mHead) });
+        }
+        std::sort(held.begin(), held.end(), [](const Held &a, const Held &b) {
+            if (a.used != b.used) return !a.used;
+            if (a.level != b.level) return a.level < b.level;
+            return a.away != b.away ? a.away > b.away : a.place < b.place;
         });
-        for (size_t i = 0; i < std::min(n, old.size()); ++i) release(old[i], cleared);
+        size_t i = mFree.size();
+        for (const Held &h : held) {
+            if (i >= wanted.size()) return;
+            const Wanted &w = wanted[i++];
+            if (h.used && !(w.level > h.level || (w.level == h.level && w.away < h.away))) return;
+            release(h.place, cleared);
+        }
     }
 
     int mLevels = 0;
