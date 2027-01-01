@@ -384,7 +384,7 @@ bool OgreEngine::adoptScene(std::unique_ptr<OgreScene> adopted, unsigned workerT
         // ForwardClustered); without it only directional lights reach the shader.
         // 16x8 grid, 24 slices, 2..50 units depth range.
         //
-        // CUBEMAP PROBES PER CELL: kCubemapProbeSlotsDefault (EnginePrivate.h). No
+        // CUBEMAP PROBES PER CELL: kCubemapProbeSlotsDefault (ForwardPlus.h). No
         // tier builds a reflection-probe grid (OLDWAYS-O4/O5), so nothing grows it;
         // it stays at its value because changing it moves the Forward+ Hlms
         // property offsets (a recompile).
@@ -413,8 +413,7 @@ bool OgreEngine::adoptScene(std::unique_ptr<OgreScene> adopted, unsigned workerT
         // run after this build is that, not a defect. Rendered pixels must come
         // back identical — CPU fill and shader read use the same offsets — which
         // is what the full pixel sweep gates.
-        sm->setForwardClustered(true, 16, 8, 24, 96, kDecalsPerCell,
-                                kCubemapProbeSlotsDefault, 2.0f, 50.0f);
+        setForwardClusters(sm, ForwardPlusRange().nearEnd, ForwardPlusRange().farEnd);
         // Shadow maps cover nothing until these are set (Ogre's samples set both).
         sm->setShadowDirectionalLightExtrusionDistance(500.0f);
         sm->setShadowFarDistance(500.0f);

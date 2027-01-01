@@ -3,7 +3,7 @@
 // (RayQueryTier::recordSunContact, recordAreaBits); the jobs and what they keep are here.
 #pragma once
 
-#include "ScreenProbeGather.h"
+#include "photon/PhotonHost.h"
 
 #include <map>
 #include <string>

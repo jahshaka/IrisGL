@@ -114,11 +114,6 @@ struct GiEyePose {
     unsigned long long view = 0ull;
 };
 
-/// Forward+'s per-cell cubemap-probe slots (setForwardClustered's objsPerCell argument). No probe grid is built
-/// (OLDWAYS-O4/O5), so nothing fills them; the count stays Ogre's sample's 8 because changing it moves the Forward+
-/// Hlms property offsets (a recompile of those shaders).
-constexpr Ogre::uint32 kCubemapProbeSlotsDefault = 8u;
-
 class AtomPassProvider;
 /// The ray passes' recorders (OgreRayQuery.cpp: photon_trace, photon_resolve).
 void registerPhotonRayPasses(AtomPassProvider *provider);
@@ -853,14 +848,6 @@ public:
     void noteGiCamera(const Ogre::Vector3 &camPos, bool driverStereo, bool still, const GiEyePose *eyes,
                       unsigned eyeCount);
     void recordFrame(const FrameWork &w);
-    /// Re-derives the Forward+ clustered depth-slice range from this camera and
-    /// the scene's own extent (LIGHTING_FIX fix 8 / F-F1). Rate-limited AND
-    /// hysteretic — `setForwardClustered` recreates the grid buffers, so it must
-    /// never run per frame.
-    void updateForwardPlusRanges(const Ogre::Camera *cam);
-    /// How many lights this scene holds that Forward+ has to fit into its
-    /// per-cell budget, and the budget itself (F-F2). See RenderStats.
-    void forwardPlusLightCensus(unsigned &lights, unsigned &budget) const;
     /// Records why the GI caches were last staled and counts the event (mLastStaleReason, mStaleSerial: giStatus
     /// and the monitor's rows read them). Nothing renders here. (Its probe-grid half went with the grid, OLDWAYS-O5.)
     void staleProbeGrid(GiStaleReason why);
@@ -1061,9 +1048,6 @@ private:
     /// update() at all".
     static Ogre::uint32 ifdProbesPerFrame(const Ogre::PhotonIrradianceFieldSettings &settings,
                                           int updateBudget, Ogre::uint32 totalProbes);
-    /// Re-applies Forward+ clustering with the CURRENT budgets and the given
-    /// depth-slice range: the one place its arguments are written.
-    void applyForwardClustered(float minDistance, float maxDistance);
     /// P7 hooks: does any item that probes (probeSeesItem) or the voxelizer
     /// (kGiGeometryBit) can see use this material?
     bool materialSeenByGi(MaterialId id, bool &voxelized) const;
@@ -1502,12 +1486,6 @@ private:
     /// rebuilds — that is the whole point of the refresh verb). Equal corners =
     /// nothing built.
     Ogre::Aabb mGiLitVolume    = Ogre::Aabb(Ogre::Vector3::ZERO, Ogre::Vector3::ZERO);
-    /// The Forward+ depth-slice range currently in force, and the frame counter
-    /// that rate-limits re-deriving it (fix 8). Seeded with the values
-    /// createScene passes to setForwardClustered.
-    float      mFwdPlusMin = 2.0f;
-    float      mFwdPlusMax = 50.0f;
-    unsigned   mFwdPlusTick = 0;
     /// How many material pushes have CROSSED the reflection-probe gate
     /// (fork 36162ff37+16d8e29d4 (was 0028)'s HlmsPbsDatablock::hasZeroSpecularResponse) on this
     /// scene. A crossing flushes every renderable wearing the datablock so the
@@ -1601,11 +1579,6 @@ private:
     /// either computes both — over `mItemNodes`, never the node map.
     void computeGiGeometrySignature() const;
     unsigned long long giGeometryKey() const;   ///< the scheduler's geometry term, cached on the epoch
-    /// ...and the same for the Forward+ slice walk's scene bounds, which runs
-    /// one frame in thirty and read every item's updated AABB to do it.
-    Ogre::Aabb         mFwdPlusBounds;
-    bool               mFwdPlusBoundsValid = false;
-    unsigned long long mFwdPlusBoundsEpoch = 0;
     /// THE ONE WRITER'S BOOKS (PHOTON-WRITER-1). Each cascade keeps its own
     /// latch (VctCascade::injectedFrame); the injections a latch refused (GiStatus::chainInjectionRefusals — 0 is the invariant);
     /// and the injections spent in the current writer frame and the most any one

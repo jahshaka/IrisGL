@@ -7,7 +7,7 @@
 
 #include "photon/cards/CardSchedule.h"
 #include "photon/far/FarPool.h"
-#include "ScreenProbeGather.h"
+#include "photon/PhotonHost.h"
 #include "SurfaceCache.h"
 
 #include <OgrePrerequisites.h>
@@ -33,9 +33,11 @@ public:
     /// writes nothing and moves no state of the view. False: put off, one of its Ogre jobs still builds in the background.
     /// `unweighted`: the arm gather.interpUnweighted.
     bool record(const void *key, const GatherInputs &in, bool unweighted);
-    /// The view's irradiance and sky visibility registered for the pass that shades with them, over the old gather's
-    /// registration, whose rough specular stays (the reflection is not this module's yet).
-    void bind(const void *key) const;
+    /// THE VIEW's LIGHT REGISTERED for the pass that shades with it, when it was made for a target of this size; again for the
+    /// frame's capture; and taken away when the pass ends (a view that goes takes its own with it).
+    void bind(const void *key, unsigned w, unsigned h);
+    void bindAgain(const void *key) const;
+    void release(const void *key) const;
     /// THE CARDS' BOUNCE, once a frame for the scene and for both eyes: the visits' rays, then their fold into the Indirect
     /// layer and its moments. False: nothing was dispatched and no visit is made (no view of the scene has recorded yet - its
     /// far plane ends the rays - or an input or a pipeline is missing); its fold still building is told to the scene.
@@ -105,7 +107,7 @@ private:
         NodeId sceneId = 0u;   ///< OgreScene::historyId: a scene's address can come back, its id never does
         detail::MovingSequence moving;   ///< the rays' sequence (MovingSample.h, the one rule)
         unsigned w = 0u, h = 0u, layers = 0u, stride = 0u, gridW = 0u, gridH = 0u;
-        uint32_t frame = 0u;
+        uint32_t frame = 0u, boundFrame = ~0u;   ///< ...and the host's frame its light was last registered in
         Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
         VkDescriptorSet sets[kRing] = {};
         /// THE REFLECTION's: its job's own set, counts and media, and the traced light (8 bytes a pixel an eye), held while the view traces one.
@@ -197,6 +199,7 @@ private:
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
+    static void unbind(const View &v);
     void dropReflect(View &v);
     /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change
     /// (a mover, an edit, a lamp, a card a scene change relit) - a list the view missed counts. Not the voxel store's own

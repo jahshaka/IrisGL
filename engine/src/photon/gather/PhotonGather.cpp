@@ -353,6 +353,7 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
 }
 
 void PhotonGather::drop(View &v) {
+    unbind(v);   // (the listener holds the textures this view is about to retire)
     const auto retire = [this](Buffer &b) {
         if (b.buffer) mHost.gatherRetireBuffer(b.buffer, b.memory);
     };
@@ -514,17 +515,33 @@ bool PhotonGather::stillOf(const void *key, unsigned &still, unsigned &gatherCap
     return true;
 }
 
-void PhotonGather::bind(const void *key) const {
+void PhotonGather::bind(const void *key, unsigned w, unsigned h) {
     const auto it = mViews.find(key);
-    if (it == mViews.end() || !it->second.frame) return;
+    if (it == mViews.end() || !it->second.frame || it->second.w != w || it->second.h != h) return;
+    it->second.boundFrame = mHost.gatherFrameNow();
+    bindAgain(key);
+}
+
+void PhotonGather::bindAgain(const void *key) const {
+    const auto it = mViews.find(key);
+    if (it == mViews.end() || !it->second.frame || it->second.boundFrame != mHost.gatherFrameNow()) return;
     const View &v = it->second;
-    detail::FogHlmsListener::ProbeGatherBind b = detail::FogHlmsListener::probeGather(v.sceneMgr);
-    if (b.irradiance && (b.irradiance->getWidth() != v.w || b.irradiance->getHeight() != v.h)) return;
+    detail::FogHlmsListener::ProbeGatherBind b;
     b.irradiance = v.irradiance;
     b.skyVis = v.skyVis;
     b.roughSpec = v.rough[(v.frame & 1u) ^ 1u];   // (the half the last frame wrote)
     b.traced = v.traced;
     detail::FogHlmsListener::setProbeGather(v.sceneMgr, b);
+}
+
+void PhotonGather::release(const void *key) const {
+    const auto it = mViews.find(key);
+    if (it != mViews.end()) unbind(it->second);
+}
+
+void PhotonGather::unbind(const View &v) {
+    if (v.sceneMgr && v.irradiance && detail::FogHlmsListener::probeGather(v.sceneMgr).irradiance == v.irradiance)
+        detail::FogHlmsListener::setProbeGather(v.sceneMgr, detail::FogHlmsListener::ProbeGatherBind());
 }
 
 bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned long long key, unsigned long long close) {

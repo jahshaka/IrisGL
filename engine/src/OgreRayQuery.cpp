@@ -1697,7 +1697,7 @@ public:
     /// The table's address a job hands its shader (0: none).
     uint64_t alphaTableOf(const OgreScene *scene) const;
 private:
-    /// THE HIT SET (ScreenProbeGather.h HitSetSources; PHOTON-7 stage 10, 10-2a): the ONE collection of everything a
+    /// THE HIT SET (photon/PhotonHost.h HitSetSources; PHOTON-7 stage 10, 10-2a): the ONE collection of everything a
     /// job's hit read binds - the TLAS, the cascades (innermost first, by name), the one environment, the surface
     /// cache, the GPU scene's rows (flushed here), the hit table and surface, the alpha table. The
     /// hit list is the job's own (`out.hit`, left as it is).
@@ -11167,6 +11167,7 @@ void RayQueryTier::readReflectError(ReflectView &rv, VkCommandBuffer cmd, bool b
 
 void RayQueryTier::releaseGatherBinding(const ReflectPassListener *key) {
     if (mGather) mGather->releaseBinding(key);
+    if (mPhotonGather) mPhotonGather->release(key);
     // (P3: the ahead registration ends with the pass the real one would have ended with)
     const auto it = mAheadGatherSm.find(key);
     if (it != mAheadGatherSm.end()) {
@@ -11693,7 +11694,8 @@ void RayQueryTier::bindCapturePass(const ReflectPassListener *key, OgreView *vie
             }
         }
     }
-    if (mGather && mGather->rebindThisFrame(key) && mPhotonGather) mPhotonGather->bind(key);
+    if (mGather) mGather->rebindThisFrame(key);
+    if (mPhotonGather) mPhotonGather->bindAgain(key);   // (over the old gather's)
     auto it = mSunContacts.find(key);
     if (it != mSunContacts.end() && it->second.vis && it->second.sceneMgr &&
         it->second.boundFrame == frameNow())
@@ -14596,8 +14598,8 @@ void RayQueryTier::resolveRayJobs(const ReflectPassListener *key, OgreView *view
         // chain's flag, and a pass with no diffuse product would draw no indirect light for the frame
         const Ogre::TextureGpu *t = next->getAnyTargetTexture();
         if (view->chainDesc().probeGather && t) mGather->holdLast(key, t->getWidth(), t->getHeight(), t->getNumSlices());
-        if (mPhotonGather) mPhotonGather->bind(key);
     }
+    if (const Ogre::TextureGpu *t = mPhotonGather ? next->getAnyTargetTexture() : nullptr) mPhotonGather->bind(key, t->getWidth(), t->getHeight());
     // THE AHEAD REGISTRATION (P3): the gather owed in this view registers its stand-ins where it would have registered
     // itself - pass-scoped as the real registration (suspended, resumed and released with it); the ahead pass reads it
     if ((routesOwed(key) & (1u << unsigned(kAheadGather))) && view->ogreScene() &&

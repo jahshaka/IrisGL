@@ -49,6 +49,7 @@
 #include "BuildSets.h"   // the notice's "n of m" a set (SHADER-SYSTEM-1 stage 7.4a)
 #include "MovingSample.h"   // the moving sample index's one rule (TEST-STREAMLINE-1 3c)
 #include "SceneClock.h"     // a scene's clock, a pure value type (ONE-FRAME-1)
+#include "ForwardPlus.h"
 #include "GpuCull.h"
 #include "GpuSceneSubstrate.h"   // the tables' one writer (GpuScene.h inside it)
 #include "photon/PhotonComponent.h"
@@ -6637,8 +6638,11 @@ public:
     unsigned long long completionSerial() const { return mCompleteness.completionSerial; }
     unsigned long long incompleteFrames() const { return mCompleteness.incompleteFrames; }
     bool boxesCurrent() const { return mBoxesCurrent; }
-    void updateForwardPlusRanges(const Ogre::Camera *cam) { return mPhoton.updateForwardPlusRanges(cam); }
-    void forwardPlusLightCensus(unsigned &lights, unsigned &budget) const { return mPhoton.forwardPlusLightCensus(lights, budget); }
+    /// Re-derives the Forward+ depth-slice range from this camera and the scene's own extent. Rate-limited AND hysteretic: a
+    /// new range makes the grid's buffers again, so it must never run per frame (ForwardPlus.cpp).
+    void updateForwardPlusRanges(const Ogre::Camera *cam);
+    /// How many lights this scene holds that Forward+ has to fit into its per-cell budget, and the budget (RenderStats).
+    void forwardPlusLightCensus(unsigned &lights, unsigned &budget) const;
 private:
 
     using GiBuildStage = PhotonComponent::GiBuildStage;
@@ -7182,6 +7186,7 @@ public:
     unsigned long long textureUploadSerial() const { return mTextureUploadSerial; }
     unsigned long long cloudGiSerial() const { return mCloudGiSerial; }
 private:
+    ForwardPlusRange mForwardPlus;
     PhotonComponent mPhoton{ *this, mRoot, mSceneMgr, mEngine, mError };
     PhotonModule mPhotonModule;
     /// THE SCENE'S TWO GI SEAMS: every structural edit (an attach, a detach, a material or
