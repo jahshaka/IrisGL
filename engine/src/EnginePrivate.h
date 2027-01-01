@@ -1929,7 +1929,7 @@ public:
 };
 }   // namespace chain
 
-/// THE CAMERA'S IMAGE as every screen job reads it (rq_sun_contact.comp's five numbers): the eye (w 1 perspective, 0
+/// THE CAMERA'S IMAGE as every screen job reads it (rq_photon_sun_contact.comp's five numbers): the eye (w 1 perspective, 0
 /// orthographic), the image ray at the target's top-left, its steps across and down the whole target, and the view axis
 /// - the ray tier's one text (RayQueryTier::eyeBasis; OgreAreaVis.cpp).
 struct CameraImageF {

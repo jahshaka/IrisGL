@@ -1,6 +1,6 @@
 // JAH_NOT_ESTIMATE( the sun ray: a helper of sun_contact and hit_direct, tagged there )
 // THE SUN RAY — ONE TEXT, TWO CALLERS (PHOTON-HIT-SHADE-1; RAYS-1's contact ray,
-// factored out of rq_sun_contact.comp).
+// factored out of the sun contact's job).
 //
 // Is the sun visible from `origin`? One inline query towards it against the
 // scene's TLAS, geometry only — an alpha-tested caster's candidates tested
@@ -14,8 +14,8 @@
 // a step). A caller with no fade band passes hardEnd == range.
 //
 // The callers:
-//   * rq_sun_contact.comp — one ray per screen texel from the prepass' surface,
-//     lifted by two pixel footprints, out to the contact range with its fade;
+//   * photon/rq_photon_sun_contact.comp — one ray per screen texel from the prepass' surface,
+//     on its own true line, out to the contact range with its fade;
 //   * the ray jobs' HIT RECORD (jah_rq_hit_record.glsl) — one ray from a hit the
 //     visibility-buffer decode will shade, whose answer REPLACES the shadow map's
 //     for the sun at that hit (a hit may lie anywhere, on screen or not, and the
@@ -31,11 +31,15 @@
 #include "jah_rq.glsl"
 #include "jah_rq_alpha.glsl"
 
+/// Where along the ray it begins, a caller's own (jah_ray_origin_line.glsl); the two ends are counted from `origin` too.
+#ifndef JAH_SUN_RAY_FROM
+#define JAH_SUN_RAY_FROM 0.0
+#endif
 float jahSunRay( vec3 origin, vec3 toSun, uint mask, float hardEnd, float range )
 {
 	JahRq rq;
 	JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ),
-						   mask, origin, 0.0, toSun, hardEnd );
+						   mask, origin, JAH_SUN_RAY_FROM, toSun, hardEnd );
 	// THROUGH THE PANES (PHOTON-7 10-4 R8): a pane is crossed, its T multiplied (an opaque hit still answers 0; with none
 	// the traversal ran whole, so every pane on the way was met - the product has no cap)
 	float vis = 1.0;

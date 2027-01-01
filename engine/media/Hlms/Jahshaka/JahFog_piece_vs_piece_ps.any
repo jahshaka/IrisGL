@@ -324,7 +324,7 @@
 	// its slot (the view's PrePassUse pass alone); read by
 	// JahSunContact_piece_ps.any with a texel fetch, so no sampler is declared.
 	@property( jah_sun_contact )
-		vulkan_layout( ogre_t@value(jahSunVis) ) uniform texture2D jahSunVis;
+		vulkan_layout( ogre_t@value(jahSunVis) ) uniform OGRE_ScreenTexture2D jahSunVis;
 	@end
 	// THE AREA LIGHTS' VISIBILITY (PHOTON-7 stage 7, 7-A): RG32_UINT at the target's size, x the diffuse-weighted
 	// visible share of the pass's forward LTC light i in byte i, y the specular-weighted; read by

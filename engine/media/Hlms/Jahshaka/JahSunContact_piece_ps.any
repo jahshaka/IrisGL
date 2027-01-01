@@ -7,7 +7,7 @@
 // WHAT IT DOES. The ray tier traced one hardware ray per pixel (or per 2x2
 // block) from the surface the prepass drew towards the sun, out to the contact
 // range, and wrote jahSunVis: 1 where nothing was in the way, 0 where
-// something was (rq_sun_contact.comp). Here that answer is folded into the
+// something was (rq_photon_sun_contact.comp), an eye a layer. Here that answer is folded into the
 // FIRST directional light's shadow term — the sun's, the one the shadow map
 // was rendered for — as
 //
@@ -58,5 +58,5 @@
 //                               rule sits beside the read it protects.
 @property( jah_sun_contact && hlms_use_prepass && hlms_screen_pos_int && hlms_lights_directional && hlms_num_shadow_map_lights && receive_shadows && !hlms_alphablend && !hlms_shadowcaster && !hlms_prepass )
 	@undefpiece( DarkenWithShadowFirstLight )
-	@piece( DarkenWithShadowFirstLight )* ( min( fShadow, midf_c( OGRE_Load2D( jahSunVis, iFragCoord / @value( jah_sun_contact ), 0 ).x ) ) @insertpiece( JahCloudSunFactor ) )@end
+	@piece( DarkenWithShadowFirstLight )* ( min( fShadow, midf_c( OGRE_LoadScreen2D( jahSunVis, iFragCoord / @value( jah_sun_contact ), 0 ).x ) ) @insertpiece( JahCloudSunFactor ) )@end
 @end

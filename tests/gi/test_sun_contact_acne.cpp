@@ -22,6 +22,11 @@
 // red is also the proof that level 1 is what the view drew: level 0 is the traced surface, which a lift of
 // centimetres clears.
 // Frames: 1 + 4 x 16 = 65.
+//
+// `eyes`, gi.sun_contact_eyes: THE CONTACT IN A VIEW OF TWO EYES. A post on a floor, its foot's band of light closed by the ray. An eye
+// reads its own layer, its own camera's: with the two eyes' places exchanged, the picture of each is the other's before, within a code.
+// THE CONTROL, without which the law says nothing: the contact darkens the foot in both eyes, and the two places differ in the picture.
+// Frames: 3 x 16 = 48.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/GiGather.h"
 #include "jahshaka/engine/GiParams.h"
@@ -34,6 +39,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 using namespace jahshaka::engine;
@@ -101,13 +107,77 @@ static MeshData sphereMesh(float &bound1)
 /// the silhouette (the mean over a pixel there mixes the sun's terminator, which no lift changes).
 struct Disk { float cx, cy, r; };
 
-int main()
+static int eyes(Engine *e)
+{
+    constexpr unsigned kSide = 256u;
+    View *view = e->createStereoView("suneyes", kSide, kSide, Colour(0.45f, 0.55f, 0.70f), OffscreenContract::Live);
+    Scene *s = e->createScene("suneyes");
+    if (!view || !s || !enginetest::requireRays(e, "the contact job is a ray job")) { std::printf("FAIL: the stereo view\n"); return 1; }
+    view->setScene(s);
+    view->setShadows(true);
+    PostFxDesc fx;
+    fx.allowOffscreen = true;
+    view->setPostFx(fx);
+    s->setAmbient(Colour(0.10f, 0.11f, 0.12f), Colour(0.08f, 0.08f, 0.08f));
+    const NodeId sun = enginetest::addDirectionalLight(s, Vec3(-0.35f, -0.70f, -0.62f), 6.0f);
+    LightDesc l;
+    l.type = LightType::Directional;
+    l.colour = Colour(1.f, 1.f, 1.f);
+    l.intensity = 6.0f / kPi;
+    l.castShadows = true;
+    CHECK(sun && s->setLight(sun, l), "the sun casts shadows");
+    const NodeId floor = enginetest::addTestCube(s, Colour(0.5f, 0.5f, 0.5f), 0.0f, 1.0f);
+    enginetest::setNodeScale(s, floor, Vec3(40.0f, 0.2f, 40.0f));
+    enginetest::setNodePosition(s, floor, Vec3(0.0f, -0.1f, 0.0f));
+    const NodeId post = enginetest::addTestCube(s, Colour(0.6f, 0.6f, 0.6f), 0.0f, 1.0f);
+    enginetest::setNodeScale(s, post, Vec3(0.06f, 0.5f, 0.06f));
+    enginetest::setNodePosition(s, post, Vec3(0.0f, 0.25f, 0.0f));
+    const auto shoot = [&](bool contact, float left, Image &img) {
+        EyePair pair;
+        pair.headPosition = Vec3(0.0f, 0.3f, 0.7f);
+        pair.eye[0].position = Vec3(left, 0.0f, 0.0f);
+        pair.eye[1].position = Vec3(-left, 0.0f, 0.0f);
+        SunContactDesc sc;
+        sc.enabled = contact;
+        sc.resolution = SunContactResolution::Full;
+        s->setSunContact(sc);
+        const bool set = view->setEyePair(pair);
+        enginetest::frames(e, 16);
+        return set && view->readPixels(img) && img.width == 2u * kSide;
+    };
+    Image off, on, swapped;
+    if (!shoot(false, -0.032f, off) || !shoot(true, -0.032f, on)) { std::printf("FAIL: the pair is read\n"); return 1; }
+    const SunContactStatus st = s->published().sunContact;
+    CHECK(st.on && st.running, "the contact job ran in two eyes (on %d, running %d%s%s)", int(st.on), int(st.running),
+          st.reason.empty() ? "" : ": ", st.reason.c_str());
+    enginetest::declareRoutes(view, s, enginetest::Routes(), "gi.sun_contact_eyes");   // (no world light: the sun and its ray alone)
+    if (!shoot(true, 0.032f, swapped)) { std::printf("FAIL: the exchanged pair is read\n"); return 1; }
+    int darker[2] = {}, worst = 0, apart = 0;
+    for (unsigned eye = 0; eye < 2u; ++eye)
+        for (unsigned y = 0; y < kSide; ++y)
+            for (unsigned x = 0; x < kSide; ++x) {
+                const size_t at = (size_t(y) * on.width + eye * kSide + x) * 4u + 1u;
+                const size_t other = (size_t(y) * on.width + (1u - eye) * kSide + x) * 4u + 1u;
+                darker[eye] += int(on.rgba[at]) + 4 < int(off.rgba[at]);
+                worst = std::max(worst, std::abs(int(on.rgba[at]) - int(swapped.rgba[other])));
+                apart = std::max(apart, std::abs(int(on.rgba[at]) - int(on.rgba[other])));
+            }
+    std::printf("LAW sun_contact_eyes.exchanged %d <= 1 codes\n", worst);
+    CHECK(worst <= 1, "an eye's picture is its place's, whichever layer it is (%d codes)", worst);
+    CHECK(darker[0] > 0 && darker[1] > 0, "THE CONTROL: the contact closes the foot's band in each eye (%d, %d px)", darker[0], darker[1]);
+    CHECK(apart > 8, "THE CONTROL: the two places differ (%d codes)", apart);
+    std::printf("%s\n", failures ? "gi.sun_contact_eyes: FAIL" : "gi.sun_contact_eyes: PASS");
+    return failures ? 1 : 0;
+}
+
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-sun-contact-acne-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    if (argc > 1 && std::string(argv[1]) == "eyes") return eyes(e);
     View *view = e->createOffscreenView("sunacne", kW, kH, Colour(0.45f, 0.55f, 0.70f), jahshaka::engine::OffscreenContract::Live);
     Scene *s = e->createScene("sunacne");
     if (!view || !s) { std::printf("FAIL: view/scene: %s\n", e->lastError().c_str()); return 1; }
@@ -175,6 +245,7 @@ int main()
     Image off, on, half, noCut;
     CHECK(shoot(false, off), "the picture with the contact job off");
     CHECK(shoot(true, on), "the picture with the contact job on");
+    enginetest::declareRoutes(view, s, enginetest::Routes(), "gi.sun_contact_acne");
     const SunContactStatus st = s->published().sunContact;
     CHECK(st.on && st.running, "the contact job ran (on %d, running %d%s%s)", int(st.on), int(st.running),
           st.reason.empty() ? "" : ": ", st.reason.c_str());

@@ -283,6 +283,10 @@ jah_gpu_row(gi.sun_contact_acne CLASS engine COMMAND test_sun_contact_acne
 set_tests_properties(gi.sun_contact_acne PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.sun_contact_acne PROPERTIES JAHSHAKA_TEST_FRAMES 65)
+# gi.sun_contact_eyes - the contact in a view of two eyes: an eye reads its own layer, its own camera's.
+jah_gpu_row(gi.sun_contact_eyes CLASS engine FRAMES 48 COMMAND test_sun_contact_acne eyes
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.sun_contact_eyes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.tiers_one_reflection — ONE REFLECTION AT EVERY TIER (OLDWAYS-O4; it re-states gi.probe_court, whose subject - which
 # probes of Ogre's cubemap grid a placement keeps - no tier has any more): at each tier's technique (VCT) with the SSR

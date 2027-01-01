@@ -27,7 +27,7 @@ struct JahAreaVisLight
 #endif
 JAH_AREA_VIS_PARAMS_BLOCK AreaVisParams
 {
-	/// THE CAMERA'S IMAGE (rq_sun_contact.comp's five numbers: camPos.w 1 perspective / 0 orthographic; the image ray
+	/// THE CAMERA'S IMAGE (rq_photon_sun_contact.comp's five numbers: camPos.w 1 perspective / 0 orthographic; the image ray
 	/// rayTL + rayRight u + rayDown v over the whole target, its component along fwd 1), and the previous frame's.
 	vec4 camPos;
 	vec4 rayTL;
@@ -69,7 +69,7 @@ JAH_AREA_VIS_PARAMS_BLOCK AreaVisParams
 	vec4 regionBox[2 * kAreaVisRegions];
 } p;
 
-/// The view distance a depth texel stands for (reverse-Z safe, both projections) - rq_sun_contact.comp's.
+/// The view distance a depth texel stands for (reverse-Z safe, both projections) - rq_photon_sun_contact.comp's.
 float jahAreaViewDistance( float rawDepth )
 {
 	if( p.camPos.w < 0.5 )

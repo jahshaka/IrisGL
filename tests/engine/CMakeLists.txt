@@ -1792,7 +1792,8 @@ set_target_properties(test_ray_input_guard PROPERTIES CXX_STANDARD 17 AUTOMOC OF
 target_include_directories(test_ray_input_guard PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 add_test(NAME engine.ray_input_guard
          COMMAND test_ray_input_guard "${JAH_IRISGL_DIR}/engine/src/OgreRayQuery.cpp"
-                 "${JAH_IRISGL_DIR}/engine/src/OgreScreenProbeGather.cpp")
+                 "${JAH_IRISGL_DIR}/engine/src/OgreScreenProbeGather.cpp"
+                 "${JAH_IRISGL_DIR}/engine/src/photon/direct/PhotonDirect.cpp")
 set_tests_properties(engine.ray_input_guard PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.ray_input_guard)
 

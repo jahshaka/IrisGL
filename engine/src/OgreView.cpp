@@ -309,10 +309,9 @@ ChainDesc OgreView::chainDesc() const {
     // document's SSR row — GiQualityFacts::reflectTrace, SceneMirror.)
     d.rayReflect     = d.ssr > 0 && mScene && mScene->rayTracingResolved();
     // HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1): the same shape and the same
-    // three terms as the gather's line above — the scene's resolved row, below
-    // the offscreen early-out, and never in a stereo view (the job declines a
-    // two-eye target: never in VR, by the design's own column).
-    d.sunContact     = mScene && mScene->sunContactWanted() && !mStereo;
+    // terms as the gather's line above — the scene's resolved row, below
+    // the offscreen early-out — in one eye or two.
+    d.sunContact     = mScene && mScene->sunContactWanted();
     d.refractions    = mPostFx.refractions;
     // DISTORTION (POST_LOOKS_SPEC §5.3), below the offscreen early-out with the
     // rest: a distortion object is invisible in the passthrough shape anyway (it

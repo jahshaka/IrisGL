@@ -1,0 +1,40 @@
+#version 460
+// JAH_ESTIMATE( pixel.sun_visibility, sun_contact ) one ray a pixel towards the sun
+// rq_photon_sun_contact.comp - THE SUN's HARD CONTACT SHADOWS: one ray a texel an eye from the surface the prepass drew toward the sun, on its
+// own true line (jah_ray_origin_line.glsl), to the contact's range, against the shadow casters' near copies. The pass folds the answer
+// into the sun's shadow as min( map, ray ) (Hlms/Jahshaka/JahSunContact_piece_ps.any): the map keeps every shadow it has, and the ray
+// closes the band of light the map's depth bias leaves under the edge of what stands on the ground.
+// ONE FIXED RAY, NO SEQUENCE AND NO HISTORY: a still view writes the same bytes every frame, and two eyes ask one world.
+// Over the last knobs.x of the range the ray's answer hands over to the map's (jah_rq_sun_ray.glsl). A texel the ray cannot answer for
+// is 1: the map's picture.
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_direct.glsl"
+float gSunFrom = 0.0;
+#define JAH_SUN_RAY_FROM gSunFrom
+#include "jah_rq_sun_ray.glsl"
+layout( r8, set = 0, binding = 7 ) uniform writeonly image2DArray sunVis;
+
+void main()
+{
+	const ivec3 at = ivec3( gl_GlobalInvocationID );
+	if( any( greaterThanEqual( at.xy, imageSize( sunVis ).xy ) ) )
+		return;
+	gnEye = at.z;
+	const vec3 L = pd.sun.xyz;
+	float vis = 1.0;
+	DirectSurface s;
+	// (the block's first pixel: a surface the prepass drew, never a mean of two. A face turned from the sun is dark by its own cosine)
+	if( directSurface( min( at.xy * int( pd.size.w ), ivec2( pd.size.xy ) - 1 ), s ) && dot( s.N, L ) > 0.0 && dot( s.G, L ) > 0.0 )
+	{
+		const JahRayStart start = directStart( s, L );
+		gSunFrom = start.tMin;
+		vis = jahSunRay( start.origin, L, uint( pd.knobs.y ), max( start.back + pd.sun.w * ( 1.0 - pd.knobs.x ), start.tMin ),
+						 max( start.back + pd.sun.w, start.tMin ) );
+	}
+	imageStore( sunVis, at, vec4( vis ) );
+}

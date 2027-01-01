@@ -5,7 +5,8 @@
 // INPUT: RayQueryTier::textureView hands the cache image 0 for a texture that is not resident; the cache answers a null
 // view and caches and registers nothing, and the job that binds it refuses - before the guard it was viewed on the
 // manager's blank image and traced as the input.
-// AND THE ORDER IN THE SOURCE (argv[1] = irisgl/engine/src/OgreRayQuery.cpp, argv[2] = OgreScreenProbeGather.cpp; stage 2
+// AND THE ORDER IN THE SOURCE (argv[1] = irisgl/engine/src/OgreRayQuery.cpp, argv[2] = OgreScreenProbeGather.cpp,
+// argv[3] = photon/direct/PhotonDirect.cpp; stage 2
 // item 6b; the job list DERIVED from the source since the final read's item 5): every ray job of the
 // tier calls the guard BEFORE the state its frame advances, looks up no view of a texture after that state moved, and
 // a job that writes the hit set checks the hit set's inputs (hitSetInputsMade) before it too - a job that refused after
@@ -116,10 +117,10 @@ static size_t firstCall(const std::string &body, const std::string &fn)
 // A RAY JOB, DERIVED FROM THE SOURCE (the final read's item 5): a definition of RayQueryTier or ScreenProbeGather that looks
 // up a texture view (textureView, gatherView, a hit set's write) AND records a command (vkCmd...). Each must be in the
 // table with its advance: a job the table does not name (a 12th) is a FAIL until it is guarded and named.
-static void sourceOrder(const char *tierPath, const char *gatherPath)
+static void sourceOrder(const std::vector<const char *> &paths)
 {
     std::string code;
-    for (const char *path : { tierPath, gatherPath }) {
+    for (const char *path : paths) {
         std::ifstream f(path);
         std::stringstream ss;
         ss << f.rdbuf();
@@ -134,7 +135,7 @@ static void sourceOrder(const char *tierPath, const char *gatherPath)
         { "recordReflect", "a history job", { "rv.ringFrame++", nullptr } },
         { "recordMotion", "a reading job", { "mReflects[key]", nullptr } },
         { "recordAreaVis", "a history job", { "areaVisFrame(", nullptr } },
-        { "recordSunContact", "a reading job", { "sv.params[ring]", nullptr } },
+        { "recordSun", "the sun contact (a reading job)", { "mSun[key]", nullptr }, "mSun[key]" },
         { "recordHitComposite", "a history job", { "hv.params[ring].mapped", nullptr } },
         { "traceGlassEscape", "a reading job", { "ev.frame % kReflectRing", nullptr } },
         { "prepareHitList", "a reading job", { "createUavBuffer(", "vkCmdFillBuffer(" } },
@@ -149,7 +150,8 @@ static void sourceOrder(const char *tierPath, const char *gatherPath)
         { "record", "the probe gather (a history job)", { "rebindScene(", nullptr }, "v.frame % kRing" },
     };
     std::vector<Def> defs = definitions(code, "RayQueryTier");
-    for (Def &d : definitions(code, "ScreenProbeGather")) defs.push_back(d);
+    for (const char *cls : { "ScreenProbeGather", "PhotonDirect" })
+        for (Def &d : definitions(code, cls)) defs.push_back(d);
     int derived = 0;
     for (const Def &d : defs) {
         const bool views = hasCall(d.body, "textureView") || hasCall(d.body, "gatherView") ||
@@ -264,8 +266,8 @@ int main(int argc, char **argv)
         check(again != 0u && g.admit("probe gather", { vSky, again }, &say) && say.empty(),
               "4. resident again: the view is made and the job is admitted");
     }
-    check(argc > 2, "5. the tier's and the gather's sources are given (argv[1], argv[2])");
-    if (argc > 2) sourceOrder(argv[1], argv[2]);
+    check(argc > 3, "5. the tier's, the gather's and the direct light's sources are given (argv[1] to argv[3])");
+    if (argc > 3) sourceOrder({ argv[1], argv[2], argv[3] });
     if (gFail) std::printf("engine.ray_input_guard: FAILED (%d)\n", gFail);
     else std::printf("engine.ray_input_guard: PASSED\n");
     return gFail ? 1 : 0;

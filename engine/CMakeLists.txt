@@ -50,6 +50,7 @@ set(JAHSHAKA_ENGINE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/PhotonGather.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/direct/PhotonDirect.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/PhotonGi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/AtomComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/OgreGpuCull.cpp
@@ -100,6 +101,7 @@ set(JAHSHAKA_ENGINE_SOURCES "${JAHSHAKA_ENGINE_SOURCES}" PARENT_SCOPE)
 file(GLOB JAHSHAKA_ENGINE_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/atom/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/voxel/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/gather/*.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/direct/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/cards/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/photon/far/*.h)
 list(SORT JAHSHAKA_ENGINE_PRIVATE_HEADERS)
 # THE ENGINE'S SCRIPT HOST (SCRIPT-IN-ENGINE-1; include/jahshaka/engine/Script.h): the value and the registry, the host,
@@ -441,7 +443,8 @@ if(JAH_RAY_QUERY_OK)
         message(FATAL_ERROR "FarLattice.h names no kAreaRaysAHit")
     endif()
     set(_jah_area_rays ${CMAKE_MATCH_1})
-    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv" "reflect;krq_photonReflectSpv")
+    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv" "reflect;krq_photonReflectSpv"
+                          "sun_contact;krq_photonSunContactSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
         set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
@@ -453,7 +456,7 @@ if(JAH_RAY_QUERY_OK)
                     --vn ${_jah_photon_var} -o "${_jah_photon_out}" "${_jah_photon_src}"
             DEPENDS "${_jah_photon_src}" "${JAH_RQ_FORK_BRDF}" "${JAH_RQ_SPEC_ALBEDO}"
             DEPFILE "${_jah_photon_out}.d"
-            COMMENT "Compiling the new gather's ${_jah_photon_job} job at SPIR-V 1.4"
+            COMMENT "Compiling the new Photon's ${_jah_photon_job} job at SPIR-V 1.4"
             VERBATIM)
     endforeach()
     add_custom_command(
@@ -536,18 +539,6 @@ if(JAH_RAY_QUERY_OK)
             COMMENT "Compiling the screen-probe gather's resume (${_jah_resume_job}) at SPIR-V 1.4"
             VERBATIM)
     endforeach()
-    # HARD SUN CONTACT SHADOWS (PHOTON-RAYS-1, RY-R3): one ray per pixel towards
-    # the sun from the prepass' surface, geometry only — rq_rays.comp's shape.
-    add_custom_command(
-        OUTPUT "${JAH_RQ_GEN_DIR}/rq_sun_contact_spv.h"
-        COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_sun_contact_spv.h.d" --target-env spirv1.4 -S comp -x
-                "-I${JAH_RQ_INCLUDE}"
-                --vn krq_sunContactSpv -o "${JAH_RQ_GEN_DIR}/rq_sun_contact_spv.h"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_sun_contact.comp"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_sun_contact.comp"
-        DEPFILE "${JAH_RQ_GEN_DIR}/rq_sun_contact_spv.h.d"
-        COMMENT "Compiling the sun contact shadow job at SPIR-V 1.4"
-        VERBATIM)
     # THE PIXEL'S AREA LIGHT VISIBILITY (PHOTON-7 stage 7, 7-A): the trace (one stratum of each forward LTC light a
     # texel a frame, the two ratio sums' temporal means) and the resolve (the joint-bilateral upsample and the ratio).
     add_custom_command(
@@ -735,7 +726,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/atom_caster_point_masked_frag_spv.h"
         "${JAH_RQ_GEN_DIR}/atom_caster_masked_frag_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_rays_spv.h"
-        "${JAH_RQ_GEN_DIR}/rq_sun_contact_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_sun_contact_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_area_vis_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_area_vis_resolve_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_hit_composite_spv.h"
@@ -1191,6 +1182,7 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_cards.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_far.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_eye.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_rgb_shared.glsl"
@@ -1275,7 +1267,8 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonGather -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonGather_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl
-            -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl
+            -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_eye.glsl
+            -DIN2=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_gather.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonProbes
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonProbes_piece_all.any

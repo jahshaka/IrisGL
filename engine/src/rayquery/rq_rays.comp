@@ -7,7 +7,7 @@
 // It is deliberately GEOMETRY ONLY — no material, no shading, no light. This
 // is the record-driven form (the tool/test trace, OgreScene::traceRays); the
 // frame's consumers each ask the same question in their own job:
-// rq_sun_contact.comp (R3, one ray towards the sun per pixel), the gather's
+// rq_photon_sun_contact.comp (R3, one ray towards the sun per pixel), the gather's
 // trace and rq_reflect.comp (R5). Radiance AT the hit is a separate question
 // with its own answer (the cascade's lit voxels) and is not this shader's
 // business.

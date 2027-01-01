@@ -119,7 +119,6 @@
 #include "rayquery/rq_photon_hit_law_spv.h"   // the material table read at a hit (gi.hit_reads_table)
 #include "rayquery/rq_reference_spv.h"
 #include "ReferenceTables.h"   // the reference's batch (PHOTON-REBUILD S0 a3: RayQueryTier::referenceBatch)
-#include "rayquery/rq_sun_contact_spv.h"
 #include "rayquery/rq_area_vis_spv.h"
 #include "rayquery/rq_area_vis_resolve_spv.h"
 #include "rayquery/rq_hit_composite_spv.h"
@@ -135,6 +134,7 @@
 // the TLAS) and the one that is friends with the scene it reads.
 #include "HlmsAtom.h"
 #include "ScreenProbeGather.h"
+#include "photon/direct/PhotonDirect.h"
 #include "photon/gather/PhotonGather.h"
 #include "SkinCache.h"
 #include "SurfaceCache.h"
@@ -1893,7 +1893,7 @@ private:
     // One more compute dispatch on the same frame command buffer and the same
     // hook as the reflection trace and the gather — after the prepass, before
     // the PrePassUse pass that shades with its answer. One ray per texel from
-    // the prepass' surface towards the sun (rq_sun_contact.comp); the answer is
+    // the prepass' surface towards the sun (rq_photon_sun_contact.comp); the answer is
     // an Ogre R8 texture the PBS pass reads through the Hlms listener's fourth
     // extra slot (OgreFog.cpp kExtraPassSlots, JahSunContact_piece_ps.any).
 public:
@@ -1917,14 +1917,11 @@ public:
 
 private:
     struct SunContactView {
-        VkDescriptorSet sets[kReflectRing] = {};
-        RawBuffer       params[kReflectRing];
         /// The visibility texture the pixel reads (an Ogre texture: it reaches
         /// the PBS pass through the listener, so it must be one the Hlms can
         /// bind), at the job's own resolution.
         Ogre::TextureGpu *vis = nullptr;
-        unsigned w = 0, h = 0, fullW = 0, fullH = 0, divisor = 1;
-        unsigned frame = 0;
+        unsigned w = 0, h = 0, fullW = 0, fullH = 0, divisor = 1, eyes = 1;
         const Ogre::SceneManager *sceneMgr = nullptr;
         /// What the last record did, for the status.
         OgreScene *scene = nullptr;
@@ -1943,7 +1940,9 @@ private:
         /// The frame those rays were registered in (a capture re-registers them).
         uint32_t boundFrame = 0xFFFFFFFFu;
     };
-    bool makeSunContactPipeline(std::string &err);
+    /// One view's frame as the direct light's jobs read it (PhotonDirect::Screen), the chain's two textures included; the reason it cannot be.
+    const char *directScreenOf(const OgreScene *scene, OgreView *view, Ogre::CompositorPass *pass, PhotonDirect::Screen &out);
+    PhotonDirect mDirect{ *this };
     void dropSunContact(SunContactView &sv);
     std::unordered_map<const ReflectPassListener *, SunContactView> mSunContacts;
 
@@ -2014,11 +2013,6 @@ private:
     std::unordered_map<const ReflectPassListener *, SuspendedBindings> mSuspended;
     /// P3: the manager each view's ahead gather registration was made on (releaseGatherBinding takes it away there)
     std::unordered_map<const ReflectPassListener *, const Ogre::SceneManager *> mAheadGatherSm;
-    VkDescriptorSetLayout mSunSetLayout = VK_NULL_HANDLE;
-    VkPipelineLayout      mSunPipeLayout = VK_NULL_HANDLE;
-    VkPipeline            mSunPipeline = VK_NULL_HANDLE;
-    VkShaderModule        mSunModule = VK_NULL_HANDLE;
-    VkDescriptorPool      mSunPool = VK_NULL_HANDLE;
     /// Its own point sampler: the reflection's are made with the reflection
     /// pipeline, which a view with the SSR row off never builds.
     VkSampler             mSunSampler = VK_NULL_HANDLE;
@@ -3539,15 +3533,11 @@ void RayQueryTier::close() {
     dropBuffer(mTierCounters);
     // THE SUN CONTACT's views (PHOTON-RAYS-1): each takes its registration
     // away first (the listener holds a raw texture pointer) and retires its
-    // texture into the bin that is emptied below. The sets are DROPPED, not
-    // retired — the pool is destroyed below and frees them (the gather's
-    // close() rule, and its reason).
-    for (auto &kv : mSunContacts) {
-        for (unsigned i = 0; i < kReflectRing; ++i) kv.second.sets[i] = VK_NULL_HANDLE;
-        dropSunContact(kv.second);
-    }
+    // texture into the bin that is emptied below.
+    for (auto &kv : mSunContacts) dropSunContact(kv.second);
     mSunContacts.clear();   // each one's registration went with it (dropSunContact)
-    // THE AREA VISIBILITY's views (PHOTON-7 7-A): the sun contact's rule, word for word.
+    // THE AREA VISIBILITY's views (PHOTON-7 7-A): the sun contact's rule; the sets are DROPPED, not retired: their pool
+    // is destroyed below and frees them.
     for (auto &kv : mAreaVis) {
         for (unsigned i = 0; i < kReflectRing; ++i) kv.second.traceSets[i] = kv.second.resolveSets[i] = VK_NULL_HANDLE;
         dropAreaVis(kv.second);
@@ -3567,6 +3557,7 @@ void RayQueryTier::close() {
         if (r.set && r.setPool) { vkFreeDescriptorSets(mVk, r.setPool, 1, &r.set); r.set = VK_NULL_HANDLE; }
     if (mGather) { mGather->close(); delete mGather; mGather = nullptr; }
     if (mPhotonGather) { mPhotonGather->close(); delete mPhotonGather; mPhotonGather = nullptr; }
+    mDirect.close();
     // (`mDummyArray` — SURFACE-CACHE-0's 1x1x6 stand-in for the card spike's
     // five bindings — went with the spike at SURFACE-CACHE-1b; nothing in the
     // gather or the reflect job binds a 2D ARRAY.)
@@ -3620,11 +3611,6 @@ void RayQueryTier::close() {
     if (mCompSetLayout) vkDestroyDescriptorSetLayout(mVk, mCompSetLayout, nullptr);
     mCompPool = VK_NULL_HANDLE; mCompPipeline = VK_NULL_HANDLE; mCompModule = VK_NULL_HANDLE;
     mCompPipeLayout = VK_NULL_HANDLE; mCompSetLayout = VK_NULL_HANDLE;
-    if (mSunPool) vkDestroyDescriptorPool(mVk, mSunPool, nullptr);
-    if (mSunPipeline) vkDestroyPipeline(mVk, mSunPipeline, nullptr);
-    if (mSunModule) vkDestroyShaderModule(mVk, mSunModule, nullptr);
-    if (mSunPipeLayout) vkDestroyPipelineLayout(mVk, mSunPipeLayout, nullptr);
-    if (mSunSetLayout) vkDestroyDescriptorSetLayout(mVk, mSunSetLayout, nullptr);
     if (mSunSampler) vkDestroySampler(mVk, mSunSampler, nullptr);
     if (mAreaPool) vkDestroyDescriptorPool(mVk, mAreaPool, nullptr);
     for (VkPipeline pl : { mAreaPipeline, mAreaResolvePipeline })
@@ -3640,8 +3626,6 @@ void RayQueryTier::close() {
     mAreaModule = mAreaResolveModule = VK_NULL_HANDLE;
     mAreaPipeLayout = mAreaResolvePipeLayout = VK_NULL_HANDLE;
     mAreaSetLayout = mAreaResolveSetLayout = VK_NULL_HANDLE;
-    mSunPool = VK_NULL_HANDLE; mSunPipeline = VK_NULL_HANDLE; mSunModule = VK_NULL_HANDLE;
-    mSunPipeLayout = VK_NULL_HANDLE; mSunSetLayout = VK_NULL_HANDLE;
     mSunSampler = VK_NULL_HANDLE;
     // THE CARD MOVERS' state: sets dropped with the pool (the sun contact's rule).
     for (auto *views : { &mCardMovers, &mCardStill, &mCardLamps }) {
@@ -11576,27 +11560,8 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
 // history, nothing to reproject.
 namespace {
 
-/// The parameter block, std140, mirroring rq_sun_contact.comp's `Params`
-/// member for member (every member a vec4, laid out identically to C).
-struct SunContactParams {
-    float camPos[4] = {};
-    float rayTL[4] = {};
-    float rayRight[4] = {};
-    float rayDown[4] = {};
-    float fwd[4] = {};
-    float projParams[4] = {};
-    float viewAxisX[4] = {};
-    float viewAxisY[4] = {};
-    float viewAxisZ[4] = {};
-    float toSun[4] = {};
-    float resolution[4] = {};
-    float knobs[4] = {};
-    /// THE ALPHA TABLE (REFLECT-MOVERS-2): xy = its device address, bit-copied.
-    float alpha[4] = {};
-};
-constexpr unsigned kSunContactBindings = 5u;
 /// THE FADE BAND: the last 20 % of the range hands the ray's answer over to the
-/// map (the design's 10-20 %; the SSR rim's shape) — rq_sun_contact.comp.
+/// map (the design's 10-20 %; the SSR rim's shape) — rq_photon_sun_contact.comp.
 /// Measured on the side edge of a 5 cm board's shadow at 15 m (gi.sun_contact,
 /// the adjacent 5 cm step across the range's end): 15.1 codes with no fade,
 /// 7.6 at 10 %, 5.4 at 15 %, 3.3-4.7 at 20 % (the map's own edge: 1.1-1.3).
@@ -11616,81 +11581,10 @@ bool sunContactFormatStores(VkPhysicalDevice pd) {
 
 }   // namespace
 
-bool RayQueryTier::makeSunContactPipeline(std::string &err) {
-    if (!mDev || !mDev->mPhysicalDevice || !sunContactFormatStores(mDev->mPhysicalDevice)) {
-        err = "the device cannot store to R8_UNORM (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)";
-        return false;
-    }
-    VkDescriptorSetLayoutBinding b[kSunContactBindings] = {};
-    const VkDescriptorType types[kSunContactBindings] = {
-        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,   // 0 tlas
-        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,               // 1 params
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 2 gBufNormals
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,       // 3 sceneDepth
-        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,                // 4 sunVis
-    };
-    for (unsigned i = 0; i < kSunContactBindings; ++i) {
-        b[i].binding = i;
-        b[i].descriptorType = types[i];
-        b[i].descriptorCount = 1;
-        b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    }
-    // THE LAYOUT AND ITS POOL LINE IN ONE CALL (VkDescriptorPools.h).
-    DescriptorPoolPlan plan;
-    if (!plan.makeLayout(mVk, b, kSunContactBindings, kMaxTimedScenes * kReflectRing, mSunSetLayout, err, "rayquery/sun-contact")) return false;
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &mSunSetLayout;
-    if (vkCreatePipelineLayout(mVk, &pli, nullptr, &mSunPipeLayout) != VK_SUCCESS) {
-        err = "vkCreatePipelineLayout failed";
-        return false;
-    }
-    VkShaderModuleCreateInfo smi{};
-    smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    smi.codeSize = sizeof(krq_sunContactSpv);
-    smi.pCode = krq_sunContactSpv;
-    if (vkCreateShaderModule(mVk, &smi, nullptr, &mSunModule) != VK_SUCCESS) {
-        err = "vkCreateShaderModule failed (the build-time SPIR-V is not loadable)";
-        return false;
-    }
-    VkComputePipelineCreateInfo cpi{};
-    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cpi.stage.module = mSunModule;
-    cpi.stage.pName = "main";
-    cpi.layout = mSunPipeLayout;
-    if (createComputePipeline(cpi, &mSunPipeline, "sun contact") != VK_SUCCESS) {
-        err = "vkCreateComputePipelines failed";
-        return false;
-    }
-    // The pool its layout planned: kMaxTimedScenes views' worth of rings, the reflection's ceiling.
-    if (!plan.create(mVk, "rayquery/sun-contact", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, mSunPool, err))
-        return false;
-    // POINT: the depth and the normal are read at exactly one texel.
-    VkSamplerCreateInfo si{};
-    si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    si.maxLod = VK_LOD_CLAMP_NONE;
-    if (vkCreateSampler(mVk, &si, nullptr, &mSunSampler) != VK_SUCCESS) {
-        err = "vkCreateSampler failed";
-        return false;
-    }
-    return true;
-}
-
 void RayQueryTier::dropSunContact(SunContactView &sv) {
     // THE REGISTRATION FIRST: the listener holds a raw pointer to the texture
     // that is about to be retired (GATHER-0's D1, the same rule).
     if (sv.sceneMgr) FogHlmsListener::setSunContact(sv.sceneMgr, nullptr, 1u);
-    for (unsigned i = 0; i < kReflectRing; ++i) {
-        retireSet(sv.sets[i], mSunPool);
-        sv.sets[i] = VK_NULL_HANDLE;
-        retire(sv.params[i]);
-    }
     retireTexture(sv.vis);
 }
 
@@ -11699,6 +11593,7 @@ void RayQueryTier::forgetSunContact(const ReflectPassListener *key) {
     if (it == mSunContacts.end()) return;
     dropSunContact(it->second);
     mSunContacts.erase(it);
+    mDirect.forget(key);
     monitor::forgetGpuOwner(key);
 }
 
@@ -12421,6 +12316,53 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
     av.cpuMs = float(msSince(cpuStart));
 }
 
+const char *RayQueryTier::directScreenOf(const OgreScene *scene, OgreView *view, Ogre::CompositorPass *pass, PhotonDirect::Screen &out) {
+    const SceneAs *sa = asOf(scene);
+    if (!sa || !sa->tlas || !sa->live || !sa->instanceCount) return "the scene has no ray structures yet";
+    const Ogre::CompositorNode *node = pass->getParentNode();
+    if (!node) return "the pass stands in no node";
+    try {
+        out.normals = node->getDefinedTexture(Ogre::IdString("jahGBufNormals"));
+        out.depth = node->getDefinedTexture(Ogre::IdString("jahDepth"));
+    } catch (Ogre::Exception &) { return "the chain carries no prepass"; }
+    if (!out.normals || !out.depth || !out.depth->getWidth() || !out.depth->getHeight()) return "the chain carries no prepass";
+    const CameraRecord &record = view->cameraRecord();
+    const bool stereo = view->stereo();
+    if (stereo && record.eyes < 2u) return "a stereo view with no located eyes";
+    if (stereo != (out.depth->getNumSlices() == 2u)) return "the prepass has not a layer an eye";
+    out.scene = scene;
+    out.width = out.depth->getWidth();
+    out.height = out.depth->getHeight();
+    out.eyes = stereo ? 2u : 1u;
+    const Ogre::Camera *cam = view->camera();
+    const bool ortho = cam->getProjectionType() == Ogre::PT_ORTHOGRAPHIC;
+    const Ogre::Quaternion q = cam->getDerivedOrientation();
+    for (unsigned e = 0; e < out.eyes; ++e) {
+        EyeBasisF b;
+        if (stereo) b = eyeBasis(ortho, record.eye[e]);
+        else {
+            Ogre::Real l = 0, r = 0, t = 0, d = 0;
+            cam->getFrustumExtents(l, r, t, d, ortho ? Ogre::FET_PROJ_PLANE_POS : Ogre::FET_TAN_HALF_ANGLES);
+            b = eyeBasis(ortho, cam->getDerivedPosition(), q, float(l), float(r), float(t), float(d));
+        }
+        expandEyeToTarget(b, view->chainDesc(), out.width, out.height);
+        const float *from[5] = { b.camPos, b.rayTL, b.rayRight, b.rayDown, b.fwd };
+        for (int k = 0; k < 5; ++k) std::memcpy(out.eye[e][k], from[k], sizeof(out.eye[e][k]));
+    }
+    put3(out.viewAxis[0], q * Ogre::Vector3::UNIT_X, 0.0f);
+    put3(out.viewAxis[1], q * Ogre::Vector3::UNIT_Y, 0.0f);
+    put3(out.viewAxis[2], -(q * Ogre::Vector3::NEGATIVE_UNIT_Z), 0.0f);   // (view space looks down -Z)
+    const Ogre::Vector2 ab = cam->getProjectionParamsAB();
+    out.proj[0] = float(ab.x);
+    out.proj[1] = float(ab.y);
+    out.proj[2] = pointSnapKnob();
+    out.proj[3] = drawnFootprintsOf(scene, view->chainDesc().lodHysteresis);
+    out.tlas = sa->tlas;
+    out.geomRowOfSlot = &sa->geomRowOfSlot;
+    out.alphaTable = alphaTableOf(scene);
+    return nullptr;
+}
+
 void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *view,
                                     Ogre::CompositorPass *pass) {
     if (!isOpen() || !view || !pass) return;
@@ -12446,30 +12388,11 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
     /// status, because a row that silently does nothing is the worst outcome.
     const auto decline = [&sv](const char *why) { sv.reason = why; };
 
-    SceneAs *saP = asOf(scene);
-    if (!saP) { decline("the scene has no ray structures yet"); return; }
-    SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) {
-        decline("the scene's top-level structure is empty");
+    if (mSunFailed || !mDev || !mDev->mPhysicalDevice || !sunContactFormatStores(mDev->mPhysicalDevice)) {
+        mSunFailed = true;
+        mSunFailReason = "sun contact off: the device cannot store to R8_UNORM";
+        decline("the contact pipeline is unavailable on this device");
         return;
-    }
-    // NEVER IN VR (the design's VR column): the chain already declines the row
-    // for a stereo view (`ChainDesc::sunContact`); this is the job's own copy of
-    // the rule, so a two-eye target is never traced as one image.
-    if (view->stereo()) { decline("a stereo view (never in VR)"); return; }
-    if (mSunFailed) { decline("the contact pipeline is unavailable on this device"); return; }
-    if (!mSunPipeline) {
-        std::string err;
-        if (!makeSunContactPipeline(err)) {
-            mSunFailed = true;
-            mSunFailReason = "sun contact off: " + err;
-            Ogre::LogManager::getSingleton().logMessage(
-                "Jahshaka: " + mSunFailReason + " (the shadow map renders alone)");
-            decline("the contact pipeline is unavailable on this device");
-            return;
-        }
-        Ogre::LogManager::getSingleton().logMessage(
-            "Jahshaka: sun contact shadows ON (PHOTON R3) — one ray per texel towards the sun");
     }
 
     // ---- THE SUN: the pass' first directional SHADOW CASTER ----------------
@@ -12502,25 +12425,9 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
     if (toSun.squaredLength() < 1e-12f) { decline("no directional shadow caster in the pass"); return; }
     toSun.normalise();
 
-    // ---- THE CHAIN'S TEXTURES (the gather's two, by the same names) --------
-    Ogre::TextureGpu *normalTex = nullptr, *depthTex = nullptr;
-    const Ogre::CompositorNode *node = pass->getParentNode();
-    if (!node) return;
-    try {
-        normalTex = node->getDefinedTexture(Ogre::IdString("jahGBufNormals"));
-        depthTex = node->getDefinedTexture(Ogre::IdString("jahDepth"));
-    } catch (Ogre::Exception &) { decline("the chain carries no prepass"); return; }
-    if (!normalTex || !depthTex) { decline("the chain carries no prepass"); return; }
-    const unsigned fullW = depthTex->getWidth(), fullH = depthTex->getHeight();
-    if (!fullW || !fullH) return;
-    // THE GUARD ON ITS INPUTS (RayInputGuard.h, GATHER-HANG-1 stage 2): the prepass's two, before the texture's
-    // re-make (which drops the registration), the parameters' ring and the frame move - a refusal is a decline, counted
-    const VkImageView normalsView = textureView(normalTex, RayViewKind::Sampled);
-    const VkImageView depthView = textureView(depthTex, RayViewKind::Sampled);
-    if (!inputsMade("the sun contact", { normalsView, depthView })) {
-        decline("an input view could not be made (a texture not resident)");
-        return;
-    }
+    PhotonDirect::Screen in;
+    if (const char *why = directScreenOf(scene, view, pass, in)) { decline(why); return; }
+    const unsigned fullW = in.width, fullH = in.height;
 
     // ---- THE RESOLUTION: the row, or the tier's (half at Low and Medium) ----
     const SunContactDesc &row = scene->sunContact();
@@ -12535,7 +12442,7 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
     const unsigned w = (fullW + divisor - 1u) / divisor, h = (fullH + divisor - 1u) / divisor;
 
     // ---- THE TEXTURE, resident for good and remade only on a resize --------
-    if (!sv.vis || sv.w != w || sv.h != h) {
+    if (!sv.vis || sv.w != w || sv.h != h || sv.eyes != in.eyes) {
         FogHlmsListener::setSunContact(sv.sceneMgr, nullptr, 1u);
         retireTexture(sv.vis);
         // `Uav` and nothing else — the gather's irradiance target's reasoning:
@@ -12544,170 +12451,31 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
         Ogre::TextureGpuManager *tm = mRs->getTextureGpuManager();
         static unsigned sSerial = 0u;
         Ogre::TextureGpu *t = tm->createTexture("JahSunContact/" + std::to_string(++sSerial),
-                                                Ogre::GpuPageOutStrategy::Discard,
-                                                Ogre::TextureFlags::Uav, Ogre::TextureTypes::Type2D);
-        t->setResolution(w, h, 1u);
+                                                Ogre::GpuPageOutStrategy::Discard, Ogre::TextureFlags::Uav,
+                                                in.eyes > 1u ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
+        t->setResolution(w, h, in.eyes);
         t->setPixelFormat(Ogre::PFG_R8_UNORM);
         t->setNumMipmaps(1u);
         t->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
         sv.vis = t;
         sv.w = w;
         sv.h = h;
-    }
-    // ...and its product's (an Ogre texture it made), before the ring and the frame move
-    const VkImageView visView = textureView(sv.vis, RayViewKind::Storage);
-    if (!inputsMade("the sun contact (its product)", { visView })) {
-        decline("an image view could not be made");
-        return;
+        sv.eyes = in.eyes;
     }
     sv.fullW = fullW;
     sv.fullH = fullH;
     sv.divisor = divisor;
-
-
-    std::string err;
-    const unsigned ring = sv.frame % kReflectRing;
-    if (!sv.params[ring].buffer &&
-        !makeBuffer(sizeof(SunContactParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, false,
-                    sv.params[ring], err)) {
-        decline("the parameter buffer could not be made");
-        return;
-    }
-    if (!sv.sets[ring]) {
-        VkDescriptorSetAllocateInfo dai{};
-        dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dai.descriptorPool = mSunPool;
-        dai.descriptorSetCount = 1;
-        dai.pSetLayouts = &mSunSetLayout;
-        if (vkAllocateDescriptorSets(mVk, &dai, &sv.sets[ring]) != VK_SUCCESS) {
-            sv.sets[ring] = VK_NULL_HANDLE;
-            decline("no descriptor set");
-            return;
-        }
-    }
-
-    // ---- THE PARAMETERS: the ray tier's eye basis, letterbox folded in -----
-    SunContactParams pp{};
-    const bool ortho = cam->getProjectionType() == Ogre::PT_ORTHOGRAPHIC;
-    const Ogre::Quaternion q = cam->getDerivedOrientation();
-    Ogre::Real fl = 0, fr = 0, ft = 0, fb = 0;
-    cam->getFrustumExtents(fl, fr, ft, fb,
-                           ortho ? Ogre::FET_PROJ_PLANE_POS : Ogre::FET_TAN_HALF_ANGLES);
-    EyeBasisF eye = eyeBasis(ortho, cam->getDerivedPosition(), q, float(fl), float(fr),
-                             float(ft), float(fb));
-    expandEyeToTarget(eye, view->chainDesc(), fullW, fullH);
-    memcpy(pp.camPos, eye.camPos, sizeof(pp.camPos));
-    memcpy(pp.rayTL, eye.rayTL, sizeof(pp.rayTL));
-    memcpy(pp.rayRight, eye.rayRight, sizeof(pp.rayRight));
-    memcpy(pp.rayDown, eye.rayDown, sizeof(pp.rayDown));
-    memcpy(pp.fwd, eye.fwd, sizeof(pp.fwd));
-    const Ogre::Vector2 projAB = cam->getProjectionParamsAB();
-    pp.projParams[0] = projAB.x;
-    pp.projParams[1] = projAB.y;
-    pp.projParams[2] = cam->getFarClipDistance();
-    pp.projParams[3] = kSunContactFadeFraction;
-    put3(pp.viewAxisX, q * Ogre::Vector3::UNIT_X, 0.0f);
-    put3(pp.viewAxisY, q * Ogre::Vector3::UNIT_Y, 0.0f);
-    put3(pp.viewAxisZ, -(q * Ogre::Vector3::NEGATIVE_UNIT_Z), 0.0f);   // view space looks down -Z
+    PhotonDirect::Sun sun;
     const float range = std::min(std::max(row.range, kSunContactMinRange), kSunContactMaxRange);
-    put3(pp.toSun, toSun, range);
-    pp.resolution[0] = float(w);
-    pp.resolution[1] = float(h);
-    pp.resolution[2] = float(fullW);
-    pp.resolution[3] = float(fullH);
-    // THE ORIGIN LAW's drawn term (PHOTON-7 stage 6; READ_A W1, READ_B F3 - the one law, Types.h): the view's pixel
-    // tolerance x the LOD bias over this view's switch band, x the bake's drift ratio, in sample footprints;
-    // rq_sun_contact.comp turns it into metres at the point's Euclidean distance (jah_ray_origin.glsl), adds the
-    // point's float bound and lifts along the GEOMETRIC normal. The "+1 footprint" that stood here as the margin for a
-    // convex caster's sign (ledger section 1093 F2) is the drift ratio's now: at Epic's 1 px the term is 2.2 footprints
-    // on axis, and a start exactly on level 0 is the float bound's. Full resolution whatever the divisor: the error is
-    // the view's, in the view's pixels, not this job's texels.
-    pp.knobs[0] = drawnFootprintsOf(scene, view->chainDesc().lodHysteresis);
-    pp.knobs[1] = pointSnapKnob();   // the ray origin's depth-rebuilt point term (READ_B F5 (b))
-    // THE MASK: the shadow CASTERS' near copies (kRayMaskCaster) — a subset of
-    // the near field, which is the one field a ray this short lives in (A5b §4:
-    // one field per ray; the far copies are the coarse levels past the near
-    // length). An object whose shadows are off must cast no contact shadow
-    // either.
-    pp.knobs[2] = float(kRayMaskCaster);
-    pp.knobs[3] = float(divisor);
-    {
-        const uint64_t a = alphaTableOf(scene);
-        const uint32_t lo = uint32_t(a & 0xFFFFFFFFu), hi = uint32_t(a >> 32u);
-        std::memcpy(&pp.alpha[0], &lo, sizeof(lo));
-        std::memcpy(&pp.alpha[1], &hi, sizeof(hi));
-    }
-    memcpy(sv.params[ring].mapped, &pp, sizeof(pp));
+    put3(sun.toward, toSun, range);
+    sun.fade = kSunContactFadeFraction;
+    // (the shadow CASTERS' near copies: an object whose shadows are off casts no contact shadow either)
+    sun.mask = kRayMaskCaster;
+    sun.side = divisor;
+    std::string why;
+    if (!mDirect.recordSun(key, in, sun, sv.vis, why)) { decline(why.c_str()); return; }
     sv.range = range;
     sv.toSun[0] = toSun.x; sv.toSun[1] = toSun.y; sv.toSun[2] = toSun.z;
-
-    // ---- THE DESCRIPTOR SET, rewritten every frame (the views out of the tier's cache, made with the guard)
-    VkWriteDescriptorSetAccelerationStructureKHR asWrite{};
-    asWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-    asWrite.accelerationStructureCount = 1;
-    asWrite.pAccelerationStructures = &sa.tlas;
-    VkDescriptorBufferInfo ub{};
-    ub.buffer = sv.params[ring].buffer;
-    ub.range = sizeof(SunContactParams);
-    VkDescriptorImageInfo normals{}, depth{}, store{};
-    normals.sampler = mSunSampler;
-    normals.imageView = normalsView;
-    normals.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    depth.sampler = mSunSampler;
-    depth.imageView = depthView;
-    depth.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    store.imageView = visView;
-    store.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    VkWriteDescriptorSet wds[kSunContactBindings] = {};
-    for (unsigned i = 0; i < kSunContactBindings; ++i) {
-        wds[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        wds[i].dstSet = sv.sets[ring];
-        wds[i].dstBinding = i;
-        wds[i].descriptorCount = 1;
-    }
-    wds[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-    wds[0].pNext = &asWrite;
-    wds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    wds[1].pBufferInfo = &ub;
-    wds[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    wds[2].pImageInfo = &normals;
-    wds[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    wds[3].pImageInfo = &depth;
-    wds[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    wds[4].pImageInfo = &store;
-    vkUpdateDescriptorSets(mVk, kSunContactBindings, wds, 0, nullptr);
-
-    // ---- THE LAYOUTS, THROUGH OGRE'S OWN SOLVER, before the command buffer
-    // is taken (executeResourceTransition closes every encoder and may roll the
-    // queue over — the reflection's recorded reason).
-    {
-        const Ogre::uint8 computeStage = 1u << Ogre::GPT_COMPUTE_PROGRAM;
-        Ogre::BarrierSolver &solver = mRs->getBarrierSolver();
-        Ogre::ResourceTransitionArray trans;
-        solver.resolveTransition(trans, sv.vis, Ogre::ResourceLayout::Uav,
-                                 Ogre::ResourceAccess::Write, computeStage);
-        for (Ogre::TextureGpu *t : { normalTex, depthTex })
-            solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture,
-                                     Ogre::ResourceAccess::Read, computeStage);
-        mRs->executeResourceTransition(trans);
-    }
-
-    // ---- THE DISPATCH -------------------------------------------------------
-    VkCommandBuffer cmd = frameCmd();
-    if (!cmd) { decline("no command buffer"); return; }
-    {
-        // The frame monitor's row beside the gather's (`sun.contact`): free
-        // while the monitor is off, a GPU-timed row in a capture. `Camera`,
-        // not `None`: a view-dependent answer re-made every frame because the
-        // thing it describes is the picture.
-        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "sun.contact", mRs, key);
-        work.setUnits(w * h / 1000u);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mSunPipeline);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mSunPipeLayout, 0, 1,
-                                &sv.sets[ring], 0, nullptr);
-        JAH_GPU_CHECKPOINT(cmd);   // THE GPU CHECKPOINTS (GpuCheckpoints.h)
-        vkCmdDispatch(cmd, (w + 7u) / 8u, (h + 7u) / 8u, 1u);
-    }
 
     // THE REGISTRATION IS THE SECOND HALF'S (finishSunContact, in front of the
     // opaque pass that reads it — PHOTON-HIT-SHADE-1 split the ray jobs around
@@ -12715,9 +12483,8 @@ void RayQueryTier::recordSunContact(const ReflectPassListener *key, OgreView *vi
     sv.finishPending = true;
     sv.ran = true;
     sv.reason.clear();
-    sv.rays = (unsigned long long)w * h;
+    sv.rays = (unsigned long long)w * h * in.eyes;
     sv.cpuMs = float(msSince(cpuStart));
-    ++sv.frame;
 }
 
 // ---------------------------------------------------------------------------
