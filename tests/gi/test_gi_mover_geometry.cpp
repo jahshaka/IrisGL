@@ -128,7 +128,7 @@ int main(int argc, char **argv)
         for (; n < cap && quiet < 8; ++n) {
             run(1);
             const GiStatus g = scene->published().gi;
-            quiet = (g.giAtRest && !g.chainOwed && !g.feedbackOwed) ? quiet + 1 : 0;
+            quiet = (view->published().converged.converged && !g.chainOwed && !g.feedbackOwed) ? quiet + 1 : 0;
         }
         return quiet >= 8 ? n : -1;
     };

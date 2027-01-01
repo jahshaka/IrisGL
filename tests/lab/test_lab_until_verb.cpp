@@ -23,7 +23,7 @@ static void check(bool ok, const std::string &what) { std::printf("%s: %s\n", ok
 static std::string statusLine(double restFrames)
 {
     return "{\"lab\":{\"frame\":7,\"file\":\"a \\\"quoted\\\" {name}, [x]\",\"camera\":{\"position\":[1,2,3]}},"
-           "\"gi\":{\"atRest\":false,\"gather\":{\"running\":true,\"restFrames\":0},\"cascades\":[{\"res\":64},{\"res\":32}]},"
+           "\"gi\":{\"settled\":false,\"gather\":{\"running\":true,\"restFrames\":0},\"cascades\":[{\"res\":64},{\"res\":32}]},"
            "\"probe\":null,\"reflect\":{\"restFrames\":" + std::to_string((long long)restFrames) +
            ",\"held\":false,\"restFramesMax\":999,\"portalTable\":[[0,1,2,3]]}}";
 }

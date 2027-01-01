@@ -79,10 +79,6 @@ const std::vector<VerbDoc> &verbs()
           "float readback is turned on and two frames drawn first). Run it in `photon diffuse` to hold the card's "
           "indirect half against the drawn indirect diffuse; the line ends with the texel's open fraction f (the still "
           "mode's open word) and its albedo (kD x pi)" },
-        { "sideshares", "sideshares file", 1, 1,
-          "cascade 0's surface voxels as the ray tier's sides' gather last left them (PHOTON-7 11-2 (6), the openings' "
-          "instrument): one line a written voxel - its cell, its world centre, the largest half's escape share and the "
-          "halves' coverage-weighted mean (Scene::giVoxelSideShares) - to <file>" },
         { "gatherhits", "gatherhits x y frames file", 4, 4,
           "THE GATHER's RAYS AT A PIXEL (REFLECT-ESTIMATOR-1 T5, the probes' radiance against the reflection's): the "
           "screen-probe gather's per-ray records (the arm gather.hitsReadback, GatherStatus::rays) of the probe cell holding "

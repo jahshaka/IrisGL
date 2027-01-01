@@ -789,7 +789,7 @@ std::string Session::statusJson()
       << ",\"gpuCountLagFrames\":" << rs.gpuCountLagFrames << "}";
     // ...and the field's state (PHOTON-7 stage 5, 5-4: the marks, the restarts and refinements owed, the follows) and
     // the surface cache's counters - an agent's per-frame `status file` reads them
-    o << ",\"gi\":{\"atRest\":" << (gi.giAtRest ? "true" : "false") << ",\"settleStage\":" << gi.settleStage
+    o << ",\"gi\":{\"settleStage\":" << gi.settleStage
       << ",\"ifdOwedRestarts\":" << gi.ifdOwedRestarts
       << ",\"ifdOwedRefines\":" << gi.ifdOwedRefines << ",\"ifdWorking\":" << (gi.ifdWorking ? "true" : "false")
       << ",\"ifdMarkedByMoves\":" << gi.ifdMarkedByMoves << ",\"ifdMarkedByRegion\":" << gi.ifdMarkedByRegion
@@ -1330,35 +1330,6 @@ bool Session::exec(const Command &c)
                         "the mirror, %u misses, %u with no card) | a/c %+.2f %%, b/c %+.2f %%, a/b %+.2f %%\n",
                         T[0], T[1], T[2], Nw[0], Nw[1], Nw[2], r, alb, gA, gCheck, gB, gC, n, mirror, misses, noCard,
                         gC > 0 ? 100.0 * (gA / gC - 1.0) : 0.0, gC > 0 ? 100.0 * (gB / gC - 1.0) : 0.0, gB > 0 ? 100.0 * (gA / gB - 1.0) : 0.0);
-        }
-    } else if (c.verb == "sideshares") {
-        GiVoxelVolume vol;
-        GiVoxelSideShares sh;
-        ok = mScene->giVoxelLight(0, vol) && vol.available && mScene->giVoxelSideShares(sh) && sh.available &&
-             sh.width == vol.width && sh.height == vol.height && sh.depth == vol.depth;
-        if (!ok) {
-            labFail("LAB FAILED sideshares: no cascade-0 volume or shares (or their grids differ)\n");
-        } else if (FILE *f = std::fopen(verbFile(a0).c_str(), "w")) {
-            std::fprintf(f, "# x y z  cx cy cz  most mean  (cell %.4f %.4f %.4f)\n", vol.cell[0],
-                         vol.cell[1], vol.cell[2]);
-            unsigned n = 0u;
-            for (int z = 0; z < vol.depth; ++z)
-                for (int y = 0; y < vol.height; ++y)
-                    for (int x = 0; x < vol.width; ++x) {
-                        const size_t i = (size_t(z) * vol.height + y) * vol.width + x;
-                        const uint32_t w = sh.words[i];
-                        if (!(w & (1u << 16u))) continue;
-                        std::fprintf(f, "%d %d %d %.3f %.3f %.3f %.3f %.3f\n", x, y, z,
-                                     vol.origin[0] + (x + 0.5f) * vol.cell[0], vol.origin[1] + (y + 0.5f) * vol.cell[1],
-                                     vol.origin[2] + (z + 0.5f) * vol.cell[2], float(w & 255u) / 255.0f,
-                                     float((w >> 8u) & 255u) / 255.0f);
-                        ++n;
-                    }
-            std::fclose(f);
-            std::printf("LAB SIDESHARES %u voxels -> %s (grid %dx%dx%d)\n", n, verbFile(a0).c_str(), vol.width, vol.height, vol.depth);
-        } else {
-            ok = false;
-            labFail("LAB FAILED sideshares: cannot write %s\n", a0.c_str());
         }
     } else if (c.verb == "gatherhits") {
         const int px = std::atoi(c.args[0].c_str()), py = std::atoi(c.args[1].c_str());

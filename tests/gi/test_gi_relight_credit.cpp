@@ -81,7 +81,7 @@ int main()
     int quiet = 0, f0 = 0;
     for (; f0 < 1500 && quiet < 30; ++f0) {
         run(1);
-        quiet = scene->published().gi.giAtRest ? quiet + 1 : 0;
+        quiet = view->published().converged.converged ? quiet + 1 : 0;
     }
     const auto relit = [&](const GiStatus &g) {
         unsigned long long v = 0ull;
