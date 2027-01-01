@@ -248,6 +248,7 @@ bool Commands::frame(Call &c) const
         ran.field = g.ifdBound;
         ran.cards = g.cards.built;
         ran.store = !g.cascades.empty();
+        ran.photon = g.gather.photonRan;
         ran.paused = g.updateBudget == 0;
         const ViewFrames row = d.view->published();
         pub.gather = row.routeGather; pub.reflection = row.routeReflect;

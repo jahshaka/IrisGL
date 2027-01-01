@@ -147,7 +147,7 @@ static void rayTier(Scene *s, View *view)
 /// PHOTON-7-9A (the Both estimator, which this row measured before, is deleted).
 static void checkTraced(Scene *s, const char *part)
 {
-    const bool traced = s->published().rayQuery.reflect;
+    const bool traced = s->published().rayQuery.reflect || s->published().gi.gather.photonReflectRays > 0u;   // (the twin's rays)
     std::printf("-- %s: the reflection traced: %s\n", part, traced ? "yes" : "no");
     CHECK_MSG(traced, "%s: the reflection traced rays", part);
 }
@@ -175,7 +175,7 @@ struct LampStepArrivals {
     int reflection = -1;
     int source = -1;
 };
-static LampStepArrivals lampStep(Engine *e, View *view)
+static LampStepArrivals lampStep(Engine *e, View *view, bool photon)
 {
     Scene *s = e->createScene("lampstep");
     view->setScene(s);
@@ -204,8 +204,8 @@ static LampStepArrivals lampStep(Engine *e, View *view)
     // THE ROUTE (PHOTON-7-9A, URGENT #177): declared here, asserted on the first frame below - (a) reads the hybrid's
     // reflection on the ray tier's gathering chain (every view of a ray scene gathers: ROUTE-ROWS-1) with the voxel
     // store live.
-    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().store(),
-                              "rtreflect.history_detectors (a)'s view");
+    enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+    enginetest::declareRoutes(view, s, photon ? routes.photon() : routes, "rtreflect.history_detectors (a)'s view");
 
     // The box's front face centre (0, 1, -2.5) mirrored in the floor: where its reflection is;
     // and the face itself: the reflection's source.
@@ -232,6 +232,7 @@ static LampStepArrivals lampStep(Engine *e, View *view)
     double before = 0.0, after = 0.0, sBefore = 0.0, sAfter = 0.0;
     out.reflection = arrivalOf(trace, stepAt, before, after);
     out.source = arrivalOf(source, stepAt, sBefore, sAfter);
+    if (photon) CHECK_MSG(before > 0.5 * sBefore, "(a) the patch is the box's image (F0 0.85): %.4f of the box's %.4f", before, sBefore);
     const auto firstFrames = [&](const std::vector<double> &t, double b, double a) {
         for (size_t i = stepAt; i < stepAt + 12 && i < t.size(); ++i)
             std::printf(" %.0f%%", 100.0 * (t[i] - b) / std::max(a - b, 1e-9));
@@ -360,18 +361,19 @@ static SlideLaw slideLaw(Engine *e, View *view)
     return out;
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-rtreflect-history-detectors-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     // THE DEVICE ONLY EXISTS ONCE A VIEW DOES (the startup-order law).
     View *view = e->createOffscreenView("historydetectors", kWidth, kHeight, Colour(0.45f, 0.55f, 0.70f), jahshaka::engine::OffscreenContract::Live);
     if (!enginetest::requireRays(e, "the row is about the ray tier")) return 1;
 
-    const LampStepArrivals a = lampStep(e, view);
+    const LampStepArrivals a = lampStep(e, view, photon);
     // THE LAW (the header; PHOTON-7 stage 5, the lead's ruling, restated; the bar derived in 10-3 R12): the reflection
     // holds 95 % of a radiance change within kArrivalLagFrames (the window's 95 % time) of the frame its SOURCE does. Measured from the step alone: 24 at the base (the
     // 1/32 floor's drain), 11 with the radiance cap (PHOTON-5), 7 with the clamp and its confidence (PHOTON-2 1b); at
@@ -382,6 +384,10 @@ int main()
               "(a) A LAMP STEP reaches the still glossy floor's reflection within %d frames of its source (lag %d: "
               "the source %d, the reflection %d)", kArrivalLagFrames, a.reflection - a.source, a.source, a.reflection);
 
+    if (photon) {   // (the slide on the new Photon: rtreflect.walk_world_photon)
+        std::printf("\n%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
+        return failures ? 1 : 0;
+    }
     const SlideLaw law = slideLaw(e, view);
     CHECK_MSG(law.held24 > 0 && law.heldBase > 0, "(b) the slide's references HOLD (the engine's own predicate) inside "
               "%d frames (pose 24 after %d, pose %d after %d)", kHoldCap, law.held24, kSlideFrames - kSlideBaseline,

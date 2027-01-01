@@ -94,13 +94,14 @@ static float luma(const Image &img, unsigned x, unsigned y)
     return 0.2126f * img.rgba[i] + 0.7152f * img.rgba[i + 1] + 0.0722f * img.rgba[i + 2];
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-far-record-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     View *view = e->createOffscreenView("farrecord", kWidth, kHeight, Colour(0.30f, 0.40f, 0.55f), jahshaka::engine::OffscreenContract::Live);
     Scene *s = e->createScene("farrecord");
     if (!view || !s) { std::printf("FAIL: view/scene: %s\n", e->lastError().c_str()); return 1; }
@@ -137,13 +138,17 @@ int main()
     // law is the RAY's (a far copy's record and its reference), so the screen half answers no texel (enginetest::rayReflectionOnly: the test arm
     // reflect.screenOff); the view's route declared and asserted on its first frame (URGENT #146)
     CHECK(enginetest::rayReflectionOnly(e), "the arm reflect.screenOff (the ray's own answer: this row's law is the ray's)");
-    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().store(), "rtreflect.far_record's view");
+    {
+        enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+        enginetest::declareRoutes(view, s, photon ? routes.photon() : routes, "rtreflect.far_record's view");
+    }
 
     // THE REFLECTION: the camera at the origin facing the mirror.
     enginetest::testCameraLookAt(view, Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, -3.0f));
     enginetest::frames(e, 40);
     const RayQueryStatus rq = s->published().rayQuery;
-    CHECK(rq.reflect && rq.reflectFrame > 0u, "the reflection runs (%u traced frames; a still mirror holds)",
+    if (photon) CHECK(s->published().gi.gather.photonReflectRays > 0u, "the reflection sends rays");
+    else CHECK(rq.reflect && rq.reflectFrame > 0u, "the reflection runs (%u traced frames; a still mirror holds)",
           unsigned(rq.reflectFrame));
     Image refl;
     CHECK(view->readPixels(refl) && refl.width == kWidth && refl.height == kHeight, "the reflection reads back");

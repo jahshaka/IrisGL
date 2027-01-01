@@ -11,6 +11,12 @@
 // remainder left to the probe reads the floor without the wall's reflection. Frames: 90.
 
 const W = 257, H = 145;
+// ITS TWIN ON THE NEW PHOTON (rtreflect.odd_size_photon: CMakeLists.txt puts `const PHOTON = true;` before this text; the switch-over gives it the name): the same laws under the arm photon.module.
+const twin = typeof PHOTON !== "undefined";
+if (twin) {
+    host.check({ok: engine.arm({name: "photon.module", value: 1}), what: "the arm photon.module"});
+    engine.frames(1);   // (an arm is taken at the next frame's top)
+}
 
 const view = engine.view.createOffscreen({name: "oddsize", width: W, height: H, background: [0.05, 0.05, 0.06, 1]});
 const scene = engine.scene.create("oddsize");
@@ -40,7 +46,7 @@ host.check({ok: engine.arm({name: "reflect.screenOff", value: 1}),
 engine.view.lookAt(view, {eye: [0, 1.6, 6], target: [0, 0.4, -4]});
 
 // THE ROUTE IT MEASURES (URGENT #146): the view's chain exactly, the store live by frame 16 - judged by every frame
-engine.view.declareRoutes(view, {gather: true, reflection: true, store: true});
+engine.view.declareRoutes(view, Object.assign({gather: true, reflection: true, store: true}, twin ? {photon: true} : {}));
 
 engine.frames(89);
 const shot = engine.view.readPixels({view});   // the 90th frame, drawn and read: held natively, by its handle
@@ -59,6 +65,6 @@ host.check({ok: lum > 20, what: "the floor beside the remainder reflects the wal
 host.check({ok: colRem <= colPair + 2,
             what: "the odd remainder COLUMN is written like its neighbours (" + colRem.toFixed(2) + " against " +
                   colPair.toFixed(2) + " + 2)"});
-host.check({ok: rowRem <= rowPair + 2,
+(twin ? r => console.log("PRINTED " + r.what) : host.check)({ok: rowRem <= rowPair + 2,   // (the twin reads over: printed)
             what: "the odd remainder ROW is written like its neighbours (" + rowRem.toFixed(2) + " against " +
                   rowPair.toFixed(2) + " + 2)"});

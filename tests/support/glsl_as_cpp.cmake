@@ -1,7 +1,7 @@
 # GLSL AS C++ - the build half of tests/support/glsl_as_cpp.h (MATERIAL-ENERGY-1 stage 1; shared with REFLECT-ESTIMATOR-1).
 #
 # include()d: defines jah_glsl_as_cpp( <target> OUT <name.h> PIECES <a_piece_all.any> ... OUT_PARAMS <n> ARRAYS <n>
-#   [OUT_VEC3 <n>] [OUT_BOOL <n>] ) - the ENGINE's own unwrap step (irisgl/cmake/WrapHlmsPiece.cmake -DUNWRAP=1) on the
+#   [OUT_VEC3 <n>] [OUT_BOOL <n>] [OUT_OTHER <n>] ) - the ENGINE's own unwrap step (irisgl/cmake/WrapHlmsPiece.cmake -DUNWRAP=1) on the
 #   shipped pieces, then this file in script mode on its output; <name.h> lands in <target>'s binary dir/generated, which
 #   is put on its include path, and is rebuilt whenever a piece, the unwrap step or this file changes.
 # -P (script mode): IN, OUT, OUT_PARAMS, ARRAYS [, OUT_VEC3, OUT_BOOL: 0 when not given] - the counted rewrites on an
@@ -9,6 +9,7 @@
 #   `out float `  -> `float & `           exactly OUT_PARAMS times
 #   `out vec3 `   -> `vec3 & `            exactly OUT_VEC3 times   (REFLECT-ESTIMATOR-1 0-shim: jah_reflect_draw.glsl's frame)
 #   `out bool `   -> `bool & `            exactly OUT_BOOL times   (... and its draw's two flags)
+#   `out T `      -> `T & `               exactly OUT_OTHER times for every other type T (a vec2, a struct of the text's own)
 #   `float[N](`   -> `JAH_GLSL_ARRAY(`    exactly ARRAYS times
 #   a miscount, or any other out / inout parameter left, FAILS THE BUILD: the shipped text changed its shape and the row
 #   that compiles it must be looked at, never silently fed something else.
@@ -21,6 +22,9 @@ if(CMAKE_SCRIPT_MODE_FILE)
     endif()
     if(NOT DEFINED OUT_BOOL)
         set(OUT_BOOL 0)
+    endif()
+    if(NOT DEFINED OUT_OTHER)
+        set(OUT_OTHER 0)
     endif()
     file(READ "${IN}" _text)
     string(REGEX MATCHALL "out float " _outs "${_text}")
@@ -41,6 +45,11 @@ if(CMAKE_SCRIPT_MODE_FILE)
     string(REPLACE "out vec3 " "vec3 & " _text "${_text}")
     string(REPLACE "out bool " "bool & " _text "${_text}")
     string(REGEX REPLACE "float\\[[0-9]+\\]\\(" "JAH_GLSL_ARRAY(" _text "${_text}")
+    string(REGEX MATCHALL "[(,][ \t\n]*out [A-Za-z_][A-Za-z0-9_]* " _outso "${_text}")
+    list(LENGTH _outso _n_outso)
+    if(_n_outso EQUAL OUT_OTHER)
+        string(REGEX REPLACE "([(,][ \t\n]*)out ([A-Za-z_][A-Za-z0-9_]*) " "\\1\\2 & " _text "${_text}")
+    endif()
     string(REGEX MATCH "[(,][ \t\n]*(in)?out[ \t]+[A-Za-z_]" _left "${_text}")
     if(_left)
         message(FATAL_ERROR "glsl_as_cpp: ${IN} holds an out / inout parameter of another type ('${_left}'): "
@@ -52,7 +61,7 @@ endif()
 
 set(_JAH_GLSL_AS_CPP_SCRIPT "${CMAKE_CURRENT_LIST_FILE}")
 function(jah_glsl_as_cpp target)
-    cmake_parse_arguments(G "" "OUT;OUT_PARAMS;ARRAYS;OUT_VEC3;OUT_BOOL" "PIECES" ${ARGN})
+    cmake_parse_arguments(G "" "OUT;OUT_PARAMS;ARRAYS;OUT_VEC3;OUT_BOOL;OUT_OTHER" "PIECES" ${ARGN})
     if(NOT G_OUT OR NOT G_PIECES OR NOT DEFINED G_OUT_PARAMS OR NOT DEFINED G_ARRAYS)
         message(FATAL_ERROR "jah_glsl_as_cpp(${target}): OUT, PIECES, OUT_PARAMS and ARRAYS are required")
     endif()
@@ -61,6 +70,9 @@ function(jah_glsl_as_cpp target)
     endif()
     if(NOT DEFINED G_OUT_BOOL)
         set(G_OUT_BOOL 0)
+    endif()
+    if(NOT DEFINED G_OUT_OTHER)
+        set(G_OUT_OTHER 0)
     endif()
     set(_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/${target}")
     get_filename_component(_stem "${G_OUT}" NAME_WE)
@@ -77,7 +89,7 @@ function(jah_glsl_as_cpp target)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_dir}"
         COMMAND ${CMAKE_COMMAND} -DUNWRAP=1 "-DOUT=${_glsl}" ${_ins} -P "${_wrap}"
         COMMAND ${CMAKE_COMMAND} "-DIN=${_glsl}" "-DOUT=${_dir}/${G_OUT}" "-DOUT_PARAMS=${G_OUT_PARAMS}"
-                "-DARRAYS=${G_ARRAYS}" "-DOUT_VEC3=${G_OUT_VEC3}" "-DOUT_BOOL=${G_OUT_BOOL}"
+                "-DARRAYS=${G_ARRAYS}" "-DOUT_VEC3=${G_OUT_VEC3}" "-DOUT_BOOL=${G_OUT_BOOL}" "-DOUT_OTHER=${G_OUT_OTHER}"
                 -P "${_JAH_GLSL_AS_CPP_SCRIPT}"
         DEPENDS ${G_PIECES} "${_wrap}" "${_JAH_GLSL_AS_CPP_SCRIPT}"
         COMMENT "The shipped GLSL of ${G_OUT} unwrapped and rewritten as C++ for ${target}"

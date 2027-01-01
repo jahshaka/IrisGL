@@ -97,13 +97,14 @@ static double powerOf(const RayQueryStatus::ReflectEmitter &t)
            double(t.radius);
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-rtreflect-emitters-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     View *view = e->createOffscreenView("emitters", kWidth, kHeight, Colour(0.45f, 0.55f, 0.70f),
                                         jahshaka::engine::OffscreenContract::Live);
     if (!enginetest::requireRays(e, "the row is about the ray tier")) return 1;
@@ -136,7 +137,10 @@ int main()
     rayTier(s, view);
     // THE ROUTE (PHOTON-7-9A, the lead's ruling R7; URGENT #146): declared and asserted on the first frame - the row reads
     // the emitter table the trace uploads (RayQueryStatus), which the hybrid's screen half does not touch, so no arm
-    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().store(), "rtreflect.emitters's view");
+    {
+        enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+        enginetest::declareRoutes(view, s, photon ? routes.photon() : routes, "rtreflect.emitters's view");
+    }
     enginetest::testCameraLookAt(view, Vec3(0.0f, 5.0f, 14.0f), Vec3(0.0f, 1.0f, 0.0f));
     enginetest::frames(e, 30);
 

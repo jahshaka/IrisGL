@@ -1884,6 +1884,26 @@ set_tests_properties(engine.reflect_mis_expectation engine.reflect_white_furnace
 jah_no_display(engine.reflect_mis_expectation)
 jah_no_display(engine.reflect_white_furnace)
 jah_builds(test_reflect_mis ROWS engine.reflect_mis_expectation engine.reflect_white_furnace)
+# ...their twins on the new Photon's texts (test_photon_reflect_mis.cpp; the switch-over gives them the names). CPU only.
+add_executable(test_photon_reflect_mis test_photon_reflect_mis.cpp)
+set_target_properties(test_photon_reflect_mis PROPERTIES CXX_STANDARD 20 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_compile_options(test_photon_reflect_mis PRIVATE -O2)
+target_include_directories(test_photon_reflect_mis PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/include ${JAH_IRISGL_DIR}/engine/src)
+jah_glsl_as_cpp(test_photon_reflect_mis OUT jah_photon_reflect_mis_texts.h
+    PIECES "${JAH_IRISGL_DIR}/engine/src/rayquery/include/jah_reflect_draw.glsl"
+           "${JAH_IRISGL_DIR}/engine/src/rayquery/include/jah_gather_nee.glsl"
+           "${JAH_IRISGL_DIR}/engine/src/rayquery/include/jah_rq_emitters.glsl"
+           "${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include/jah_reflect_lobe.glsl"
+           "${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include/jah_photon_emitters.glsl"
+           "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahBrdf_piece_all.any"
+           "${OGRE_NEXT_HLMS_SOURCE_DIR}/Pbs/Any/JahSpecularAlbedo_piece_all.any"
+    OUT_PARAMS 15 ARRAYS 0 OUT_VEC3 2 OUT_BOOL 2 OUT_OTHER 2)
+add_test(NAME engine.reflect_mis_expectation_photon COMMAND test_photon_reflect_mis mis)
+add_test(NAME engine.reflect_white_furnace_photon COMMAND test_photon_reflect_mis furnace)
+set_tests_properties(engine.reflect_mis_expectation_photon engine.reflect_white_furnace_photon PROPERTIES TIMEOUT 60 LABELS "engine")
+jah_no_display(engine.reflect_mis_expectation_photon)
+jah_no_display(engine.reflect_white_furnace_photon)
+jah_builds(test_photon_reflect_mis ROWS engine.reflect_mis_expectation_photon engine.reflect_white_furnace_photon)
 
 # engine.hit_shading_normal (FLAT-MIRROR-1 stage 3) — A RAY's HIT IS SHADED BY ITS MESH's VERTEX NORMALS: the shipped
 # jah_shading_normal.glsl (jahHitShadingNormal's arithmetic: the interpolation, the inverse transpose, the facing, the

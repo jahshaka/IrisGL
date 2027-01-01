@@ -61,12 +61,13 @@ static double luma(const ImageF &img, unsigned x, unsigned y)
     return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-pane-record-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     int frames = 1;
     View *view = e->createOffscreenView("panerecord", kWidth, kHeight, Colour(0.30f, 0.40f, 0.55f),
                                         OffscreenContract::Live);
@@ -108,7 +109,10 @@ int main()
     // law is the RAY's (a crossed pane's light in the ray's record), so the screen half answers no texel (enginetest::rayReflectionOnly: the test arm
     // reflect.screenOff); the view's route declared and asserted on its first frame (URGENT #146)
     CHECK(enginetest::rayReflectionOnly(e), "the arm reflect.screenOff (the ray's own answer: this row's law is the ray's)");
-    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().store(), "rtreflect.pane_record's view");
+    {
+        enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+        enginetest::declareRoutes(view, s, photon ? routes.photon() : routes, "rtreflect.pane_record's view");
+    }
     enginetest::testCameraLookAt(view, Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, -3.0f));
 
     // THE FOUR ARMS: [slab][block]

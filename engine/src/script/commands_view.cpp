@@ -353,11 +353,11 @@ void registerViewCommands(Host &host, const Commands &k)
              object("routes", {arg("gather", Kind::Bool, Value(false)),
                                arg("reflection", Kind::Bool, Value(false)), arg("field", Kind::Bool, Value(false)),
                                arg("cards", Kind::Bool, Value(false)), arg("store", Kind::Bool, Value(false)),
-                               arg("paused", Kind::Bool, Value(false))})},
+                               arg("photon", Kind::Bool, Value(false)), arg("paused", Kind::Bool, Value(false))})},
             Kind::Null},
            "THE ROW DECLARES THE ROUTE IT MEASURES (URGENT #146; source.testing_rules R16 reads this call): the view's "
            "chain {gather, reflection} and paused (GI's update budget 0) EXACTLY, the scene's products {field, "
-           "cards, store} live if declared; an absent word is false. Judged after EVERY frame the host draws from here on "
+           "cards, store} live if declared, photon (the new Photon's job, the arm photon.module) live if declared and never if not; an absent word is false. Judged after EVERY frame the host draws from here on "
            "(engine.frames, readPixels' frame) as the C++ fixtures' requireRoutes judges: the view's published route row "
            "must equal the engine's own (the two doors agree), the chain must hold on each frame judged, a declared product "
            "has 16 frames to come live. Each judgement is a law of the verdict (`ok:` / `FAIL:` with both sides); a broken "
@@ -377,6 +377,7 @@ void registerViewCommands(Host &host, const Commands &k)
               d.words.field = c[1]["field"].asBool();
               d.words.cards = c[1]["cards"].asBool();
               d.words.store = c[1]["store"].asBool();
+              d.words.photon = c[1]["photon"].asBool();
               d.words.paused = c[1]["paused"].asBool();
               k.st->declared.push_back(d);
               return Value();

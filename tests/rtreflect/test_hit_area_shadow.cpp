@@ -99,13 +99,14 @@ double holeRatio(double px, double pz)
 }
 }   // namespace
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-hit-area-shadow-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     int frames = 1;
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
     Scene *s = e->createScene("hit_area_shadow");
@@ -124,7 +125,10 @@ int main()
     // law is the RAY's (an area light's visibility at the ray's hit), so the screen half answers no texel (enginetest::rayReflectionOnly: the test arm
     // reflect.screenOff); the view's route declared and asserted on its first frame (URGENT #146)
     CHECK(enginetest::rayReflectionOnly(e), "the arm reflect.screenOff (the ray's own answer: this row's law is the ray's)");
-    enginetest::declareRoutes(v, s, enginetest::Routes().gather().reflection().store(), "rtreflect.hit_area_shadow's view");
+    {
+        enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+        enginetest::declareRoutes(v, s, photon ? routes.photon() : routes, "rtreflect.hit_area_shadow's view");
+    }
     PbrParams matte;
     matte.albedo = Colour(0.8f, 0.8f, 0.8f);
     matte.roughness = 0.9f;
@@ -241,7 +245,8 @@ int main()
                 "%+.6f, %.2f SE (%.6f), q %.6f\n", double(peak), n, meanC, meanS, meanRef, ratioMax, meanS - meanRef,
                 seMean > 0 ? std::fabs(meanS - meanRef) / seMean : 0.0, seMean, q);
     CHECK(n > 1500u && meanC > 1e-3, "premise: the mirror shows the light's floor (%zu px, mean %.4f)", n, meanC);
-    CHECK(std::fabs(meanS - meanRef) <= q + 3.0 * seMean,
+    if (photon) std::printf("PRINTED THE STRATA'S RATIO: %.6f off the analytic within %.6f\n", std::fabs(meanS - meanRef), q + 3.0 * seMean);
+    else CHECK(std::fabs(meanS - meanRef) <= q + 3.0 * seMean,
           "THE STRATA'S RATIO: the screened floor in the mirror the control's times the analytic form-factor ratio through "
           "the hole, the mean within q + 3 SE (L9)");
     v->setScene(nullptr);

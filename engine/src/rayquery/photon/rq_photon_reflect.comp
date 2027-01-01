@@ -46,6 +46,8 @@ layout( set = 0, binding = 51 ) uniform sampler2DArray lastSurface;	// (the inte
 const uint kArmReflectRaw = 128u;
 /// THE ARM reflect.emitterTwice: an emitter's light is whole in the lobe's ray and in the light sampling: a judge row's defect.
 const uint kArmEmitterTwice = 256u;
+/// THE ARM reflect.nee at 0: no light sampling, every emitter found by the lobe's ray alone.
+const uint kArmNoNee = 512u;
 
 int gnEye = 0;
 #define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
@@ -95,7 +97,7 @@ void main()
 		PhotonEmitterPick pick = PhotonEmitterPick( N, 0.0, 0.0 );
 		vec2 toward = vec2( 0.0 );
 		photonEmitShare = 1.0;
-		if( alpha > kMirrorPackAlpha )
+		if( alpha > kMirrorPackAlpha && ( uint( pv.reach.w ) & kArmNoNee ) == 0u )
 		{
 			pick = photonEmitterPick( P, G, reflect( -Vn, N ), alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
 			if( pick.pdf > 0.0 )

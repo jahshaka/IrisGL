@@ -71,9 +71,12 @@
 # rows, the top edge 84.9 rows off); at 2.4 m SEAM 7.4 rows, the edge 5.7 off.
 # seam: 8 shots x 50 = 400 frames, two jahlab sessions; crease: the rest from a fresh boot, one session (LAB REST after
 # 379 frames at m1a 3f58e2fcf, every reader held; the settle's bound 500).
-# usage: contact.sh <jahlab> <work dir> seam|crease
+# usage: contact.sh <jahlab> <work dir> seam|crease [photon]
+# `photon` (rtreflect.contact.seam_photon, .crease_photon: the twins on the new Photon, the switch-over gives them the names): the same laws under the arm
+# photon.module, the crease's picture at the bounce's and the reflection's caps in place of the rest. Its rays start on their own line, which neither rays.originCut nor
+# rays.originPoint moves, so (c)'s two are not shot; the lifted start, rays.originNew 0, is printed beside the law.
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?part: seam or crease}
+LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?part: seam or crease}; NEW=${4:-}
 case "$PART" in
     seam) RUNS="ramp:photon-ramp chained:photon-contact" ;;
     crease) RUNS="crease:photon-contact" ;;
@@ -123,6 +126,12 @@ rest 500 held
 shot crease-3p4
 quit
 S
+ON='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nVISITS'
+if [ -n "$NEW" ]; then
+    [ "$PART" = crease ] && ON="${ON/VISITS/until gi.cards.bounceVisitsLeast >= 228 3000}" || ON="${ON/\\nVISITS/}"
+    sed -i "s/^routes .*/$ON/; s/^rest 500 held/until gi.gather.photonReflectFramesAtCap >= 12 600/" "$WD"/*.lab
+    sed -i '/^arm rays.originCut 0/,/^shot nocut-1m/d; s/^arm rays.originPoint 0/arm rays.originNew 0/' "$WD/chained.lab"
+fi
 for run in $RUNS; do
     name=${run%%:*}; env=${run#*:}
     sed -i '1i row aaDesktop 0' "$WD/$name.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
@@ -131,11 +140,11 @@ for run in $RUNS; do
     rc=$?
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($name) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$name.log" | head; tail -5 "$WD/$name.log"; exit 1; }
 done
-python3 -I - "$WD/data/shots" "$PART" <<'PY'
+python3 -I - "$WD/data/shots" "$PART" "$NEW" <<'PY'
 import math, os, sys
 import numpy as np
 from PIL import Image
-shots = sys.argv[1]; part = sys.argv[2]
+shots = sys.argv[1]; part = sys.argv[2]; new = sys.argv[3] == 'photon'
 fails = []
 TY = math.tan(math.radians(22.5))
 DRIFT = 2.0   # Mesh.h kLevelDriftOverBound (the bake's ship law atom2.one_step_drift_bound)
@@ -311,6 +320,9 @@ for d, eye in (DIST if part == 'seam' else ()):
     for floor in ('chained', 'flat'):
         n = law.get(floor)
         if n: fails.append('chained-%s: %d rays hit their own %s floor in the panel band (the law)' % (d, n, floor))
+    if new:
+        selfHits('nopoint-' + d, eye)   # (rays.originNew 0: printed)
+        continue
     floatOnly = selfHits('nocut-' + d, eye) or {}
     for floor in ('chained', 'flat'):
         n = floatOnly.get(floor)
@@ -322,7 +334,7 @@ for d, eye in (DIST if part == 'seam' else ()):
 if part == 'crease':
     crease('crease-3p4')
 for f in fails: print('FAIL: ' + f)
-print('rtreflect.contact.%s: %s' % (part, 'FAIL' if fails else 'PASS'))
+print('rtreflect.contact.%s%s: %s' % (part, '_photon' if new else '', 'FAIL' if fails else 'PASS'))
 sys.exit(1 if fails else 0)
 PY
 exit $?

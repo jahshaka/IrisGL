@@ -69,13 +69,14 @@ static double greenExcess(const Image &img)
     return n ? s / n : 0.0;
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-tilted-normal-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);
     View *view = e->createOffscreenView("tiltednormal", kWidth, kHeight, Colour(0.10f, 0.10f, 0.12f), jahshaka::engine::OffscreenContract::Live);
     Scene *s = e->createScene("tiltednormal");
     if (!view || !s) { std::printf("FAIL: view/scene: %s\n", e->lastError().c_str()); return 1; }
@@ -117,7 +118,10 @@ int main()
     // law is the RAY's (the ray's origin on a tilted normal), so the screen half answers no texel (enginetest::rayReflectionOnly: the test arm
     // reflect.screenOff); the view's route declared and asserted on its first frame (URGENT #146)
     CHECK(enginetest::rayReflectionOnly(e), "the arm reflect.screenOff (the ray's own answer: this row's law is the ray's)");
-    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().store(), "rtreflect.tilted_normal's view");
+    {
+        enginetest::Routes routes = enginetest::Routes().gather().reflection().store();
+        enginetest::declareRoutes(view, s, photon ? routes.photon() : routes, "rtreflect.tilted_normal's view");
+    }
     enginetest::testCameraLookAt(view, Vec3(0.0f, 2.0f, 3.464f), Vec3(0.0f, 0.0f, 0.0f));   // 30 degrees down
     double excess[2] = {};
     for (int arm = 0; arm < 2; ++arm) {

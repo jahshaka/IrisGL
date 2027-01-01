@@ -543,3 +543,95 @@ if(TARGET jahlab)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(rtreflect.walk_real_change.step PROPERTIES TIMEOUT 60 LABELS "engine")
 endif()
+
+# THE TWINS ON THE NEW PHOTON of the rows above whose waits stood on the old rest (photon_twins.sh names the parts, photon_twins.py says the laws;
+# the switch-over gives them the names). Red once: each part's `red`. A row with `measure` reads over its law and prints it: it
+# judges nothing until the stage's one check finds the cause.
+if(TARGET jahlab)
+    function(jah_photon_twin row frames part work)
+        jah_gpu_row(${row} CLASS engine FRAMES ${frames}
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/photon_twins.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/${work} ${part} ${ARGN}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(${row} PROPERTIES TIMEOUT 60 LABELS "engine")
+        if("measure" IN_LIST ARGN)
+            set_tests_properties(${row} PROPERTIES LABELS "measure;engine")
+        endif()
+    endfunction()
+    jah_photon_twin(rtreflect.nee_pair_photon 1200 nee_pair nee_pair_photon)
+    jah_photon_twin(rtreflect.nee_firefly_photon 600 nee_firefly nee_firefly_photon)
+    jah_photon_twin(rtreflect.mirror_blend_photon 1300 blend mirror_blend_photon measure)
+    jah_photon_twin(rtreflect.walk_world_photon 2400 walk_rays walk_world_photon measure)
+    jah_photon_twin(rtreflect.walk_world_hybrid_photon 2400 walk_hybrid walk_world_hybrid_photon measure)
+    jah_photon_twin(rtreflect.still_after_stop.hold_photon 2000 stop still_after_stop_photon)
+    jah_photon_twin(rtreflect.walk_rough_photon 2400 walk_rough walk_rough_photon)
+    jah_photon_twin(rtreflect.walk_rough_photon.nm 2400 walk_rough_nm walk_rough_nm_photon)
+    jah_photon_twin(rtreflect.flat_mirror_photon.held 700 mirror_held flat_mirror_photon)
+    jah_photon_twin(rtreflect.flat_mirror_photon.image 0 mirror_image flat_mirror_photon measure)
+    jah_photon_twin(rtreflect.flat_mirror_photon.edges 0 mirror_edges flat_mirror_photon measure)
+    jah_photon_twin(rtreflect.flat_mirror_photon.sparkles 0 mirror_sparkles flat_mirror_photon measure)
+    jah_photon_twin(rtreflect.flat_mirror_photon.moving 1800 mirror_moving flat_mirror_moving_photon measure)
+    set_tests_properties(rtreflect.flat_mirror_photon.held PROPERTIES FIXTURES_SETUP rtreflect_flat_mirror_photon)
+    set_tests_properties(rtreflect.flat_mirror_photon.image rtreflect.flat_mirror_photon.edges rtreflect.flat_mirror_photon.sparkles PROPERTIES
+                         FIXTURES_REQUIRED rtreflect_flat_mirror_photon)
+    add_test(NAME rtreflect.flat_mirror_photon.clean
+             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/photon_twins.sh - ${CMAKE_CURRENT_BINARY_DIR}/work/flat_mirror_photon clean)
+    set_tests_properties(rtreflect.flat_mirror_photon.clean PROPERTIES TIMEOUT 60 LABELS "engine" FIXTURES_CLEANUP rtreflect_flat_mirror_photon)
+    jah_no_display(rtreflect.flat_mirror_photon.clean)
+    foreach(_part seam crease)
+        jah_gpu_row(rtreflect.contact.${_part}_photon CLASS engine FRAMES 900
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/contact.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/contact_${_part}_photon ${_part} photon
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(rtreflect.contact.${_part}_photon PROPERTIES TIMEOUT 60 LABELS "engine")
+    endforeach()
+endif()
+
+# ...and of the two script rows (odd_size's twin is its own text with one line before it)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/odd_size.js")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/odd_size.js" _text)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/odd_size_photon.js" "const PHOTON = true;\n${_text}")
+jah_gpu_row(rtreflect.odd_size_photon CLASS engine FRAMES 91
+    COMMAND jahengine --script "${CMAKE_CURRENT_BINARY_DIR}/generated/odd_size_photon.js" --test-doors --name rtreflect.odd_size_photon
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(rtreflect.nee_pane_pair_photon CLASS engine FRAMES 1400
+    COMMAND jahengine --script "${CMAKE_CURRENT_SOURCE_DIR}/nee_pane_pair_photon.js" --test-doors --name rtreflect.nee_pane_pair_photon
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(rtreflect.odd_size_photon rtreflect.nee_pane_pair_photon PROPERTIES TIMEOUT 60 LABELS "engine")
+
+# ...of the C++ rows whose fixtures ran the old module: the same laws with the last argument `photon` (enginetest::photonTwin). history_detectors': its
+# lamp's step alone (the slide is rtreflect.walk_world_photon's).
+foreach(_twin "emitters test_rtreflect_emitters 57" "far_record test_far_record 66" "pane_record test_pane_record 121" "tilted_normal test_tilted_normal 61"
+              "hit_area_shadow test_hit_area_shadow 160" "history_detectors test_rtreflect_history_detectors 380")
+    separate_arguments(_twin)
+    list(GET _twin 0 _name)
+    list(GET _twin 1 _exe)
+    list(GET _twin 2 _frames)
+    jah_gpu_row(rtreflect.${_name}_photon CLASS engine FRAMES ${_frames} COMMAND ${_exe} photon WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(rtreflect.${_name}_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+endforeach()
+set_tests_properties(rtreflect.hit_area_shadow_photon PROPERTIES LABELS "measure;engine")   # (its one law reads over, and is printed)
+
+# gi.rt_reflect_photon, ssr.engine_photon and their sanitised twins - THE NEW REFLECTION AGAINST CLOSED FORMS (test_photon_mirror.cpp). Red once: `red`.
+function(jah_photon_mirror target library)
+    set_target_properties(${target} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+    target_compile_definitions(${target} PRIVATE JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}" JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+    target_link_libraries(${target} PRIVATE ${library})
+    target_include_directories(${target} PRIVATE ${JAH_IRISGL_DIR}/engine/src)
+    add_dependencies(${target} JahshakaEngineMedia)
+endfunction()
+add_executable(test_photon_mirror test_photon_mirror.cpp)
+jah_photon_mirror(test_photon_mirror JahshakaEngine)
+jah_gpu_row(gi.rt_reflect_photon CLASS engine FRAMES 540 COMMAND test_photon_mirror mirror WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(ssr.engine_photon CLASS engine FRAMES 730 COMMAND test_photon_mirror share WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(ssr.engine_photon.half CLASS engine FRAMES 300 COMMAND test_photon_mirror half WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.rt_reflect_photon ssr.engine_photon ssr.engine_photon.half PROPERTIES TIMEOUT 60 LABELS "engine")
+if(JAHSHAKA_ASAN)
+    add_executable(test_photon_mirror_asan test_photon_mirror.cpp)
+    jah_photon_mirror(test_photon_mirror_asan JahshakaEngineAsan)
+    jah_on_demand(test_photon_mirror_asan)
+    target_compile_options(test_photon_mirror_asan PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+    target_link_options(test_photon_mirror_asan PRIVATE -fsanitize=address)
+    jah_gpu_row(gi.rt_reflect_photon_asan CLASS engine FRAMES 540 COMMAND test_photon_mirror_asan mirror WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    jah_gpu_row(ssr.engine_photon_asan CLASS engine FRAMES 730 COMMAND test_photon_mirror_asan share WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(gi.rt_reflect_photon_asan ssr.engine_photon_asan PROPERTIES TIMEOUT 60 LABELS "engine;long" ENVIRONMENT "${JAH_ASAN_ENGINE_OPTIONS}")
+endif()

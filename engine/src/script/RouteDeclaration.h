@@ -18,6 +18,7 @@ namespace jahshaka { namespace engine { namespace script {
 struct RouteWords {
     bool gather = false, reflection = false;
     bool field = false, cards = false, store = false;
+    bool photon = false;   ///< the new Photon's job ran (GatherStatus::photonRan)
     bool paused = false;
 };
 
@@ -29,7 +30,7 @@ inline std::string routeWordsText(const RouteWords &r)
         if (on) t += (t.empty() ? "" : " ") + std::string(w);
     };
     add(r.gather, "gather"); add(r.reflection, "reflection");
-    add(r.field, "field"); add(r.cards, "cards"); add(r.store, "store"); add(r.paused, "paused");
+    add(r.field, "field"); add(r.cards, "cards"); add(r.store, "store"); add(r.photon, "photon"); add(r.paused, "paused");
     return t.empty() ? std::string("none") : t;
 }
 
@@ -51,8 +52,10 @@ inline RouteJudgement judgeRoutes(const std::string &who, const RouteWords &decl
                "doors must agree)";
         return RouteJudgement::Broken;
     }
-    const bool chain = ran.gather == declared.gather && ran.reflection == declared.reflection && ran.paused == declared.paused;
-    const bool products = (!declared.field || ran.field) && (!declared.cards || ran.cards) && (!declared.store || ran.store);
+    const bool chain = ran.gather == declared.gather && ran.reflection == declared.reflection && ran.paused == declared.paused &&
+                       (declared.photon || !ran.photon);
+    const bool products = (!declared.field || ran.field) && (!declared.cards || ran.cards) && (!declared.store || ran.store) &&
+                          (!declared.photon || ran.photon);
     if (chain && !products && frame < inspect::kRouteProductFrames) return RouteJudgement::Wait;
     line = "ROUTES " + who + ": declared {" + routeWordsText(declared) + "}, the frame ran {" + routeWordsText(ran) +
            "} (frame " + std::to_string(frame) + " after the declaration)";
