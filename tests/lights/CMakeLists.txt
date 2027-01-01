@@ -38,3 +38,8 @@ jah_gpu_row(lights.lamp_ray_origin CLASS engine COMMAND test_lamp_ray_origin
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(lights.lamp_ray_origin PROPERTIES TIMEOUT 60 LABELS "engine")
 set_tests_properties(lights.lamp_ray_origin PROPERTIES JAHSHAKA_TEST_FRAMES 56)
+# lights.lamp_ray_origin_photon - the same laws in the new module's picture, whose ray starts on its own true line, and the one a lift
+# breaks: an occluder nearer than the lift casts its shadow. Red once: the same binary's law under the old module's lifted start.
+jah_gpu_row(lights.lamp_ray_origin_photon CLASS engine FRAMES 72 COMMAND test_lamp_ray_origin photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(lights.lamp_ray_origin_photon PROPERTIES TIMEOUT 60 LABELS "engine")

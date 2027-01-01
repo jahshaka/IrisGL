@@ -72,6 +72,7 @@ layout( set = 0, binding = 1 ) uniform Params
 	uvec4 geom;		// x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5)); yz = the ray
 					// tier's hit table's device address (the store's table: the lamps' diffuse shape), 0 = none; w = the
 					// instance table's entries (binding 13: the inside test's two-sided sheet)
+	uvec4 start;	// x = 1: every ray leaves on its own true line (the new module's; jah_ray_origin_line.glsl)
 } p;
 
 /// A CUT-OUT CASTS ITS HOLES ON A CARD TOO (REFLECT-MOVERS-2, jah_rq_alpha.glsl).
@@ -212,6 +213,22 @@ CardRec gnCard;
 #define JAH_GN_DRAWN( raw ) ( ( raw ) > 0.0 )
 #define JAH_GN_MANTISSA_BITS 10.0
 #include "jah_geometric_normal.glsl"
+#include "photon/include/jah_ray_origin_line.glsl"
+
+/// WHAT THE CASTERS PASS of the light along L from the texel's point P (its error `pointError` beyond its float's), over `reach`, on the
+/// ray's own true line: the new module's form of the still sun's and the lamps' rays.
+float cardLine( vec3 P, vec3 Ng, vec3 L, float carried, float pointError, float reach )
+{
+	if( !( dot( Ng, L ) > 0.0 ) )
+		return 0.0;	// (behind the texel's own face)
+	const JahRayStart s = jahRayLineStart( P, Ng, L, carried, pointError, 0.0, 0x0Fu );
+	const float end = s.back + reach;
+	JahRq rq;
+	JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), uint( p.knobs.x ), s.origin, min( s.tMin, end ), L, end );
+	float T = 1.0;
+	JAH_RQ_PROCEED_TRANSMIT( rq, T )
+	return jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE ? 0.0 : T;
+}
 
 void main()
 {
@@ -293,8 +310,18 @@ void main()
 					{
 						float vq, unusedCl;
 						vec3 unusedDir;
-						const float f = jahAreaStratum( P, Ng, Ncone, lift, c0, eu, ev, emit, twoSided, n, k, key,
-														uint( p.knobs.x ), kAreaLampEnd, vq, unusedDir, unusedCl );
+						float f;
+						if( p.start.x != 0u )
+						{
+							vec3 unusedO, d;
+							float reachQ;
+							f = jahAreaStratumAt( P, Ng, Ncone, 0.0, c0, eu, ev, emit, twoSided, n, k, key, kAreaLampEnd, unusedDir,
+												  unusedCl, unusedO, d, reachQ );
+							vq = f > 0.0 && reachQ > 0.0 ? cardLine( P, Ng, d, depth, r.rect.w, reachQ ) : 1.0;
+						}
+						else
+							f = jahAreaStratum( P, Ng, Ncone, lift, c0, eu, ev, emit, twoSided, n, k, key,
+												uint( p.knobs.x ), kAreaLampEnd, vq, unusedDir, unusedCl );
 						if( !( f > 0.0 ) )
 							continue;
 						sf += f;
@@ -320,7 +347,13 @@ void main()
 				const float dO = length( toLampO );
 				const vec3 Lo = dO > 0.0 ? toLampO / dO : L;
 				const float reach = dO - max( l.attenuation.y, 0.0 ) - kLampEnd;
-				if( reach > 0.0 )
+				if( p.start.x != 0u )
+				{
+					const float far = d - max( l.attenuation.y, 0.0 ) - kLampEnd;
+					if( far > 0.0 )
+						v = cardLine( P, Ng, L, depth, r.rect.w, far );
+				}
+				else if( reach > 0.0 )
 				{
 					JahRq rq;
 					JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ),
@@ -394,7 +427,7 @@ void main()
 					break;
 				const vec2 o = k < 4 ? jahCardOpenSub( k ) : jahCardOpenEdge( k - 4 );
 				const vec3 q = cardPointF( r, vec2( t ) + 0.5 + o, depth );
-				const vec3 qo = jahRayOrigin( q, Ngc, depth, r.rect.w );
+				const vec3 qo = jahHitOrigin( q, Ngc, depth, r.rect.w );	// (the test's own segment, no ray's start)
 				uint own;
 				if( !jahRayOriginBuried( q, Ngc, qo, r.rect.w, uint( p.knobs.x ), own ) &&
 					!jahRayOriginInside( q, Ngc, own, uint( p.knobs.x ) ) )
@@ -430,6 +463,11 @@ void main()
 			// THE LIFT (the head of this file): the still mode's, from the record, along the captured surface's
 			// geometric normal - facing the capture camera, which looks down -axisD.
 			gnCard = r;
+			if( p.start.x != 0u && p.knobs.y > 0.5 )
+				vis *= cardLine( P, jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, P, N, r.axisD.xyz ), L, depth,
+								 r.rect.w, p.toSun.w );
+			else
+			{
 			const vec3 origin = p.knobs.y > 0.5
 									? jahRayOrigin( P, jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, P, N,
 																		   r.axisD.xyz ),
@@ -442,6 +480,7 @@ void main()
 			float T = 1.0;
 			JAH_RQ_PROCEED_TRANSMIT( rq, T )
 			vis = jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE ? 0.0 : vis * T;
+			}
 		}
 	}
 	if( jahRqTraces > 0u )

@@ -722,6 +722,11 @@ private:
         RawBuffer alphaTable;
         VkDeviceAddress alphaAddress = 0;
         std::vector<uint32_t> alphaWords, alphaScratch;
+        /// THE LINE TABLE (updateLineTable; the raster's rays on their true lines): what a fragment's ray reads of a face it may leave
+        /// by - re-made only when its words change; `lineAddress` 0 = none.
+        RawBuffer lineTable;
+        VkDeviceAddress lineAddress = 0;
+        std::vector<uint32_t> lineWords, lineScratch;
         /// THE HIT TABLE (FAR-SUN-2; jah_rq_hit_direct.glsl has the layout): what a
         /// voxel-answered hit computes its DIRECT light and its emissive from AT THE HIT -
         /// the scene's lights (the one light list, world space, the injection's packing) and
@@ -1670,6 +1675,7 @@ private:
     bool                  mMotionFailed = false;
     /// Rebuilds `sa`'s alpha table from the feed's alpha-tested slots (the masks: the GPU scene's table).
     void updateAlphaTable(OgreScene *scene, SceneAs &sa);
+    void updateLineTable(OgreScene *scene, SceneAs &sa);
     /// Rebuilds `sa`'s hit table (FAR-SUN-2) from the scene's lights and material rows.
     void updateEmitterTable(OgreScene *scene, SceneAs &sa);
     void updatePortals(OgreScene *scene, SceneAs &sa);
@@ -1696,6 +1702,7 @@ public:
     void registerColourPick(OgreScene *scene, unsigned long long engineFrame);
     /// The table's address a job hands its shader (0: none).
     uint64_t alphaTableOf(const OgreScene *scene) const;
+    uint64_t lineTableOf(const OgreScene *scene) const;
 private:
     /// THE HIT SET (photon/PhotonHost.h HitSetSources; PHOTON-7 stage 10, 10-2a): the ONE collection of everything a
     /// job's hit read binds - the TLAS, the cascades (innermost first, by name), the one environment, the surface
@@ -3474,6 +3481,7 @@ void RayQueryTier::releaseScene(OgreScene *scene) {
     dropBuffer(sa.tlasOut);
     for (unsigned r = 0; r < kFramesInFlight; ++r) dropBuffer(sa.tlasIn[r]);
     dropBuffer(sa.alphaTable);
+    dropBuffer(sa.lineTable);
     for (unsigned r = 0; r < kTableRingSlots; ++r) dropBuffer(sa.hitTable[r]);
     // THE SKIN CACHES, destroyed outright (the device is idle); the GpuScene
     // side is not touched — the tables die with the scene, which is closing
@@ -3855,6 +3863,9 @@ void RayQueryTier::forgetScene(OgreScene *scene) {
     }
     retire(sa.alphaTable);
     sa.alphaAddress = 0;
+    retire(sa.lineTable);
+    sa.lineAddress = 0;
+    sa.lineWords.clear();
     for (unsigned r = 0; r < kTableRingSlots; ++r) { retire(sa.hitTable[r]); sa.hitTableCap[r] = 0u; }
     sa.hitSlots.reset();   // (every buffer retired: none published; a new one is made fresh)
     // THE SKIN CACHES (PHOTON-SKIN-1): each hands back its structure, its buffer
@@ -5558,6 +5569,7 @@ void RayQueryTier::updateScene(OgreScene *scene) {
     // gate: a mask that became ready, or a slot's near level the ray rule moved,
     // changes it with nothing else moving.
     updateAlphaTable(scene, sa);
+    updateLineTable(scene, sa);
     updatePortals(scene, sa);
     updateEmitterTable(scene, sa);
     updateHitTable(scene, sa);
@@ -9703,6 +9715,40 @@ void RayQueryTier::updateAlphaTable(OgreScene *scene, SceneAs &sa) {
     sa.alphaWords.swap(w);
 }
 
+/// THE LINE TABLE (JahFog_piece_vs_piece_ps.any reads it, for jah_ray_origin_line.glsl): u[0] the slots, u[1] the instance table's
+/// entries, u[2..3] the geometry rows' address, u[4..5] the instance table's, u[6..7] 0, u[8 + s] slot s's near row. A fragment binds no
+/// table of the ray tier's own, so it reads them by address.
+void RayQueryTier::updateLineTable(OgreScene *scene, SceneAs &sa) {
+    std::vector<uint32_t> &w = sa.lineScratch;
+    w.clear();
+    detail::GpuScene &gs = scene->gpuScene();
+    Ogre::VaoManager *vaoMgr = mRs ? mRs->getVaoManager() : nullptr;
+    if (arm(ArmId::PhotonModule, false) && vaoMgr && gs.live() && gs.geomBuffer() && gs.instanceBuffer() && !sa.geomRowOfSlot.empty()) {
+        const uint64_t rows = vaoMgr->getBufferDeviceAddress(gs.geomBuffer()), instances = vaoMgr->getBufferDeviceAddress(gs.instanceBuffer());
+        if (rows && instances) {
+            const uint32_t head[8] = { uint32_t(sa.geomRowOfSlot.size()), uint32_t(gs.slotCount()),
+                                       uint32_t(rows & 0xFFFFFFFFu), uint32_t(rows >> 32u),
+                                       uint32_t(instances & 0xFFFFFFFFu), uint32_t(instances >> 32u), 0u, 0u };
+            w.assign(head, head + 8);
+            w.insert(w.end(), sa.geomRowOfSlot.begin(), sa.geomRowOfSlot.end());
+        }
+    }
+    if (w == sa.lineWords) return;
+    retire(sa.lineTable);
+    sa.lineAddress = 0;
+    if (!w.empty()) {
+        std::string err;
+        if (makeBuffer(VkDeviceSize(w.size()) * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true, sa.lineTable, err)) {
+            std::memcpy(sa.lineTable.mapped, w.data(), w.size() * 4u);
+            sa.lineAddress = addressOf(sa.lineTable.buffer);
+        } else {
+            Ogre::LogManager::getSingleton().logMessage("rayquery: the line table: " + err);
+            w.clear();
+        }
+    }
+    sa.lineWords.swap(w);
+}
+
 /// THE HIT TABLE (FAR-SUN-2; the layout is jah_rq_hit_direct.glsl's): u[0] = the lights,
 /// u[1] = the material rows, u[2] = the first light's word, u[3] = the first row's, u[4] = the first
 /// word of the metal's lobe integrals (METAL-BOUNCE-1: SpecularAlbedo::kTable), u[5] / u[6] the emitter
@@ -10606,6 +10652,11 @@ uint64_t RayQueryTier::alphaTableOf(const OgreScene *scene) const {
     if (!arm(ArmId::ReflectAlphaTested, true)) return 0u;
     const SceneAs *sa = asOf(scene);
     return sa ? uint64_t(sa->alphaAddress) : 0u;
+}
+
+uint64_t RayQueryTier::lineTableOf(const OgreScene *scene) const {
+    const SceneAs *sa = asOf(scene);
+    return sa ? uint64_t(sa->lineAddress) : 0u;
 }
 
 void RayQueryTier::recordMotion(const ReflectPassListener *key, OgreView *view,
@@ -12570,6 +12621,7 @@ struct CardMoverParams {
     float knobs[4] = {};
     uint32_t geom[4] = {};   ///< x = the geometry rows' slot count (the open fraction's buried test, PHOTON-7 11-2 (5));
                              ///< w = the instance table's entries (its flags: rule W's two-sided sheet, binding 13)
+    uint32_t start[4] = {};  ///< x = 1: every ray leaves on its own true line (the new module's)
 };
 /// ...0-8 the trace's own, 9 / 10 the geometry rows (the buried test's wound normal), 11 THE OPEN FRACTION
 /// (PHOTON-7 11-2 (5), SurfaceCache's open layer: written by the still mode, read by the other two) and 12 THE SPECULAR
@@ -12732,6 +12784,7 @@ bool RayQueryTier::traceCardMovers(OgreScene *scene, const CardMoverTrace &job) 
     pp.knobs[0] = float(job.lamps ? (kRayMaskStillCaster | kRayMaskMoverCaster)
                                   : job.still ? kRayMaskStillCaster : kRayMaskMoverCaster);
     pp.knobs[1] = job.lamps ? 2.0f : job.still ? 1.0f : 0.0f;
+    pp.start[0] = scene->photonModule().on() ? 1u : 0u;
     {
         // THE ALPHA TABLE (REFLECT-MOVERS-2) in zw, bit-copied: a card sees a cut-out's holes.
         const uint64_t a = alphaTableOf(scene);
@@ -15690,7 +15743,7 @@ void OgreEngine::ensureRayTier() {
 
 void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
     // (every scene's lamp rays cleared first: the traced ones are switched on below, after their TLAS is current)
-    for (auto &s : mScenes) FogHlmsListener::setLampRays(s->sceneManager(), false, 0ull, 0ull, 0.0f, 0.0f);
+    for (auto &s : mScenes) FogHlmsListener::setLampRays(s->sceneManager(), false, 0ull, 0ull, false, 0ull, 0.0f, 0.0f);
     if (mHeadless || !mRoot) return;
     ensureRayTier();
     if (!mRayTier) return;
@@ -15735,7 +15788,7 @@ void OgreEngine::updateRayQuery(const std::vector<OgreScene *> &drawn) {
         // the scene's tracing, the address may be 0)
         // ...and the drawn-surface term's scene numbers (the lamp ray's and the glass escape's origin: GATHER-HANG-1
         // stage 3), the ray tier's drawnFootprintsOf's own
-        FogHlmsListener::setLampRays(s->sceneManager(), true, mRayTier->tlasAddressOf(s), mRayTier->alphaTableOf(s),
+        FogHlmsListener::setLampRays(s->sceneManager(), true, mRayTier->tlasAddressOf(s), mRayTier->alphaTableOf(s), armRegistry().on(ArmId::PhotonModule), mRayTier->lineTableOf(s),
                                      s->pixelTolerance() * s->lodBias(), float(armRegistry().value(ArmId::RaysOriginCut)));
         // THE COLOUR PICK (BUGS-8): the ring's slot for this frame's colour passes while the arm names a pixel
         mRayTier->registerColourPick(s, mPublishedFrames + 1ull);

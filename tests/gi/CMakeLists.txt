@@ -145,6 +145,10 @@ jah_gpu_row(gi.card_sun_lift CLASS engine COMMAND test_card_sun_lift
 set_tests_properties(gi.card_sun_lift PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.card_sun_lift PROPERTIES JAHSHAKA_TEST_FRAMES 49)
+# ...and in the new module's picture, where the card's sun ray starts on its own true line (`photon`)
+jah_gpu_row(gi.card_sun_lift_photon CLASS engine FRAMES 49 COMMAND test_card_sun_lift photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.card_sun_lift_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 # gi.card_contact_lift — A CARD'S SUN RAY STARTS ON ITS SURFACE (PHOTON-7 stage 10-3, R10 / B1): a 10-cm slab on a
 # carded 16 m floor under a 12-degree sun - its whole analytic contact shadow on the floor's card, nothing past its
 # edge shadowed, the planar floor's lift its depth quantum alone (test_card_contact_lift.cpp states the laws and the
@@ -485,6 +489,10 @@ set_tests_properties(gi.card_lamp_shadow gi.card_lamp_shadow_area PROPERTIES
                      ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.card_lamp_shadow PROPERTIES JAHSHAKA_TEST_FRAMES 283)
 set_tests_properties(gi.card_lamp_shadow_area PROPERTIES JAHSHAKA_TEST_FRAMES 557)
+# ...and the lamp's two shadows on the new module's cards, whose rays start on their own true lines
+jah_gpu_row(gi.card_lamp_shadow_photon CLASS engine FRAMES 283 COMMAND test_gi_card_lamp_shadow lamp photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.card_lamp_shadow_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.area_follow (PHOTON-7 stage 8B, B2; a builder's row, archived at the merge) — THE AREA LIGHT'S VISIBILITY RESTS
 # PER TEXEL: a movable block slides under an area light; the far penumbra of a still plate keeps its rest bit for bit

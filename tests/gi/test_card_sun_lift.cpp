@@ -87,13 +87,14 @@ static MeshData capMesh(float &bound1)
     return d;
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-card-sun-lift-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    const bool photon = enginetest::photonTwin(e, argc, argv);   // (the texel's ray on its own true line)
     View *view = e->createOffscreenView("cardsun", 192u, 192u, Colour(0, 0, 0), OffscreenContract::StillPicture);
     Scene *s = e->createScene("cardsun");
     if (!view || !s) { std::printf("FAIL: view/scene: %s\n", e->lastError().c_str()); return 1; }
@@ -146,6 +147,9 @@ int main()
         }
     }
     CHECK(s->setGlobalIllumination(gi), "GI builds with the card row on");
+    enginetest::Routes routes = enginetest::Routes().gather().reflection().cards().store();
+    if (photon) routes.photon();
+    enginetest::declareRoutes(view, s, routes, "gi.card_sun_lift's view");
     enginetest::testCameraLookAt(view, Vec3(0.0f, 9.0f, 14.0f), Vec3(0.0f, 1.0f, 0.0f));
     // (to residency: the cap's eight cards admitted and captured - the demand's settle and its read-back lag)
     int f = 0;

@@ -1,4 +1,3 @@
-// JAH_NOT_ESTIMATE( geometry: where a ray of the new module starts )
 // jah_ray_origin_line.glsl - WHERE A RAY OF THE NEW MODULE STARTS: on its own true line, never beside it. A start lifted along the
 // normal (jah_ray_origin.glsl) moves the whole line: the picture in a mirror is off by the lift, and a sheet nearer than the lift
 // is passed unseen.
@@ -27,6 +26,12 @@ struct JahRayStart { vec3 origin; float tMin; float back; };
 /// A ray that starts in free space.
 JahRayStart jahRayStartAt( vec3 origin ) { return JahRayStart( origin, 0.0, 0.0 ); }
 
+/// Which instances hold the point's own surface, by the instance's pane word: every one but a pane (a pass that draws panes says its own).
+#ifndef JAH_RQ_LINE_OWN
+#define JAH_RQ_LINE_OWN( word ) ( ( ( word ) & kJahPaneOn ) == 0u )
+#define JAH_RQ_LINE_ONE_SIDED( slot ) ( ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
+#endif
+
 /// THE WALK's LOOP over a query of JAH_RQ_FLAGS_NO_OPAQUE along `L`: in the floats `mine` the crossing of P's own surface (P stands at
 /// `back`), in `crease` the last of the one-sided faces P is known to stand in front of (`own`: P's error), each under 0 for none. `cut`
 /// as every loop's.
@@ -38,7 +43,7 @@ JahRayStart jahRayStartAt( vec3 origin ) { return JahRayStart( origin, 0.0, 0.0 
 	JAH_RQ_LOOP_BEGIN_( q, cut )                                                                                                \
 		const uint jahLSlot_ = uint( jahRqCustomIndex( q, false ) );                                                            \
 		vec3 jahLWound_;                                                                                                        \
-		if( jahRqType( q, false ) != JAH_RQ_CANDIDATE_TRIANGLE || ( uint( jahRqPaneWord( q, false ) ) & kJahPaneOn ) != 0u ||   \
+		if( jahRqType( q, false ) != JAH_RQ_CANDIDATE_TRIANGLE || !JAH_RQ_LINE_OWN( uint( jahRqPaneWord( q, false ) ) ) ||      \
 			!jahAlphaSolid( jahLSlot_, uint( jahRqInstanceId( q, false ) ), uint( jahRqGeometry( q, false ) ),                  \
 							uint( jahRqPrimitive( q, false ) ), jahRqBary( q, false ) ) ||                                      \
 			!jahHitWoundNormal( jahLSlot_, uint( jahRqGeometry( q, false ) ), uint( jahRqPrimitive( q, false ) ),               \
@@ -46,7 +51,7 @@ JahRayStart jahRayStartAt( vec3 origin ) { return JahRayStart( origin, 0.0, 0.0 
 			continue;                                                                                                           \
 		const float jahLT_ = jahRqT( q, false ), jahLLeaves_ = dot( jahLWound_, L ), jahLOff_ = abs( jahLT_ - ( back ) );       \
 		const float jahLSame_ = dot( jahLWound_, N );                                                                           \
-		const bool jahLOneSided_ = ( jahHitFlags( jahLSlot_ ) & kJahHitGpuTwoSided ) == 0u;                                     \
+		const bool jahLOneSided_ = JAH_RQ_LINE_ONE_SIDED( jahLSlot_ );                                                          \
 		if( jahLOneSided_ && !( jahLLeaves_ > 0.0 ) )                                                                           \
 			continue;                                                                                                           \
 		if( ( jahLOneSided_ ? jahLSame_ : abs( jahLSame_ ) ) > 0.70710678 && jahLOff_ < jahLNearest_ )                          \

@@ -148,7 +148,17 @@
 											 dot( passBuf.jahLampInvView2.xyz, viewDir ) ) );
 		const float eye = length( viewPos );
 		// (a view ray: its origin carries the drawn surface's bound for the eye that drew it - GATHER-HANG-1 stage 3)
-		const float3 origin = jahViewRayOrigin( wp, dot( wn, wd ) < 0.0f ? -wn : wn, eye, 0.0f, jahLampViewDrawn() );
+		@property( jah_ray_line )
+			// (on its own true line: the pane's own face is passed, and the record's ray begins past it)
+			const JahViewDrawn drawn = jahLampViewDrawn();
+			jahLineOfPane = true;
+			const JahRayStart start = jahRayLineStart( wp, dot( wn, wd ) < 0.0f ? -wn : wn, wd, eye, 0.0f,
+				jahViewDrawnBound( drawn.footprints, wp, drawn.eyePos, drawn.rayDown, drawn.height, drawn.perspective ), 0x0Fu );
+			jahLineOfPane = false;
+			const float3 origin = start.origin + wd * start.tMin;
+		@else
+			const float3 origin = jahViewRayOrigin( wp, dot( wn, wd ) < 0.0f ? -wn : wn, eye, 0.0f, jahLampViewDrawn() );
+		@end
 		@property( hlms_multiview )
 			const uint layer = uint( gl_ViewIndex ) & 1u;
 		@else

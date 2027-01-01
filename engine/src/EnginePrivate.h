@@ -3673,11 +3673,12 @@ public:
     static void setAreaVis(const Ogre::SceneManager *sm, Ogre::TextureGpu *visibility);
     /// THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): the scene's TLAS and alpha-table device addresses this frame
     /// (0, 0: none - its colour passes trace no lamp ray). JahLampRay_piece_ps.any reads them from the pass buffer.
+    /// `onLine`: the rays start on their own true lines (the arm photon.module); `line` the table that reads (updateLineTable).
     /// `drawnTolerance` (the scene's pixel tolerance x its LOD bias) and `drawnArm` (the arm rays.originCut, 1 shipped):
     /// the drawn-surface term of a ray a fragment starts (GATHER-HANG-1 stage 3) - each pass makes its footprint count
     /// from them at its own switch band, the ray tier's drawnFootprintsOf.
     static void setLampRays(const Ogre::SceneManager *sm, bool on, unsigned long long tlas, unsigned long long alpha,
-                            float drawnTolerance, float drawnArm);
+                            bool onLine, unsigned long long line, float drawnTolerance, float drawnArm);
     /// ...whether the scene drawn through `sm` traces its lamps (setLampRays' `on`); false for a manager no scene holds.
     static bool lampRaysOn(const Ogre::SceneManager *sm);
     /// THE BLENDED PASS'S SKY VISIBILITY (PHOTON-7 10-4 R11; SceneBinds::fogSkyVis): pass-scoped, null to take it away.
@@ -3796,7 +3797,8 @@ public:
         /// THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): the device addresses of the scene's TLAS and of its
         /// alpha table, this frame's (the ray tier's, OgreEngine::updateRayQuery); 0 = no TLAS - the pass is the
         /// one it was (no `jah_lamp_rays`).
-        unsigned long long lampTlas = 0ull, lampAlpha = 0ull;
+        unsigned long long lampTlas = 0ull, lampAlpha = 0ull, lampLine = 0ull;
+        bool lampOnLine = false;
         /// ...and the drawn-surface term's two scene numbers (setLampRays; 0 = no lift past the float bound)
         float lampDrawnTolerance = 0.0f, lampDrawnArm = 0.0f;
         /// ...and whether the scene TRACES at all (the ray tier open, its ray row on): the pass property follows THIS,

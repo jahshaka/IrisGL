@@ -5,8 +5,8 @@
 // min( map, ray ) into the direct sun; on a sunlit surface with nothing between it and the sun the ray must find
 // nothing, so the picture with the job ON equals the picture with it OFF there, pixel for pixel. The pixel shows the
 // drawn LOD (a stock item's level) while the ray traces each mesh's LEVEL 0 (ONE RAY LEVEL PER MESH): on a CONVEX
-// surface the drawn facets lie INSIDE level 0, so the origin leaves along the GEOMETRIC normal by the ONE ORIGIN LAW
-// (jah_ray_origin.glsl, Mesh.h rayOriginDrawnFootprints): the float bound + kLevelDriftOverBound x the tolerance x
+// surface the drawn facets lie INSIDE level 0, so the ray is walked from behind its point, on its own true line
+// (jah_ray_origin_line.glsl), by the most level 0 may lie from it (Mesh.h rayOriginDrawnFootprints): the float bound + kLevelDriftOverBound x the tolerance x
 // one footprint at the point's Euclidean distance (over 1 - the view's band; this offscreen view has none).
 // WHY THE DRIFT RATIO, AND WHAT THIS ROW PLACES BETWEEN THE TWO (READ_B F5): the LOD rule spends the bake's STORED
 // error, which bounds each step's deviation from its INPUT, and a level's drift from level 0 may reach 2x it (the

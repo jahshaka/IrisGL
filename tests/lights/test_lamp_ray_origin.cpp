@@ -29,6 +29,10 @@
 // contact and the reflection already take - rayOriginDrawnFootprints x |rayDown| / H x the eye's distance, about 2.2
 // footprints: ~1.7 mm per metre at 1080p and a 45-degree frustum (17 cm at 100 m; ~2.6 mm/m per VR eye). An occluder
 // thinner than that lying on the receiver casts no Forward+ lamp shadow (DOCS/traps/engine/scene-lights-and-shadows.md).
+// `photon`, lights.lamp_ray_origin_photon: THE NEW MODULE's PICTURE, where the ray starts on its own true line (jah_ray_origin_line.glsl):
+// the same laws, and THE OCCLUDER UNDER THE LIFT (7): a strip 2 mm thick, 1 cm over the 80 m plane (the lift there: 2.7 cm), whose shadow
+// is the three centimetres past its far edge: the column inside it under a quarter of its mirror image's across the light's axis.
+// Under the lifted start the strip is passed unseen: the same column as bright as its image.
 // Plus the route: the scene traces on this machine (rayTracingResolved) in the ray arms.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Materials.h"
@@ -97,12 +101,13 @@ Footprint footprint(const Image &img)
 
 }   // namespace
 
-int main()
+int main(int argc, char **argv)
 {
     std::string err;
     const auto cfg = enginetest::testEngineConfig("test-lamp-ray-origin-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
+    const bool photon = enginetest::photonTwin(engine.get(), argc, argv);
     View *view = engine->createOffscreenView("lampray", kW, kH, Colour(0, 0, 0), OffscreenContract::Live);
     Scene *s = engine->createScene("lampray");
     if (!view || !s) { std::printf("FAIL: view/scene\n"); return 1; }
@@ -170,6 +175,25 @@ int main()
     if (!remesh(plane80) || !shoot("(3) rays on, 80 m plane, stock", a3)) return 1;
     s->setAtomDrawEnabled(true);
     if (!remesh(quads80) || !shoot("(5) rays on, 80 m plane in 10 m quads", a5)) return 1;
+    if (photon) {
+        const NodeId strip = enginetest::addTestCube(s, Colour(0.5f, 0.5f, 0.5f), 0.0f, 1.0f);
+        enginetest::setNodeScale(s, strip, Vec3(0.1f, 1.0f, 0.002f));
+        enginetest::setNodePosition(s, strip, Vec3(0.95f, 0.0f, 0.010f));
+        Image img;
+        enginetest::frames(engine.get(), kFrames);
+        if (!remesh(plane80)) return 1;
+        enginetest::frames(engine.get(), kFrames);
+        if (!view->readPixels(img)) { std::printf("FAIL: readPixels (the strip)\n"); return 1; }
+        // (the shadow: x 1.000 to 1.034 m on the plane; the column at 1.025 m, 0.01227 m a pixel)
+        long shadow = 0, image = 0;
+        for (int y = int(kH / 2) - 20; y < int(kH / 2) + 20; ++y) {
+            shadow += code(img, int(kW / 2) + 83, y);
+            image += code(img, int(kW / 2) - 84, y);
+        }
+        std::printf("LAW lamp_ray_origin.under_the_lift %.3f <= 0.25 of the lit image (%ld of %ld codes)\n", double(shadow) / double(std::max(image, 1l)),
+                    shadow, image);
+        CHECK(image > 40 * 32 && shadow * 4 <= image, "(7) an occluder nearer than the lift casts its shadow (%ld of %ld codes)", shadow, image);
+    }
 
     CHECK(traced, "the route: the scene traces on this machine (rayTracingResolved) - the lamp ray runs");
     CHECK(a5.specks == 0 && a5.darkest >= 64,

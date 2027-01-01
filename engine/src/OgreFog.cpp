@@ -390,11 +390,13 @@ void FogHlmsListener::setAreaVis(const Ogre::SceneManager *sm, Ogre::TextureGpu 
     if (SceneBinds *b = bindsOf(sm)) b->areaVis = visibility;
 }
 void FogHlmsListener::setLampRays(const Ogre::SceneManager *sm, bool on, unsigned long long tlas,
-                                  unsigned long long alpha, float drawnTolerance, float drawnArm) {
+                                  unsigned long long alpha, bool onLine, unsigned long long line, float drawnTolerance, float drawnArm) {
     if (SceneBinds *b = bindsOf(sm)) {
         b->lampRaysOn = on;
         b->lampTlas = on ? tlas : 0ull;
         b->lampAlpha = b->lampTlas ? alpha : 0ull;
+        b->lampOnLine = on && onLine;
+        b->lampLine = b->lampTlas ? line : 0ull;
         b->lampDrawnTolerance = on ? drawnTolerance : 0.0f;
         b->lampDrawnArm = on ? drawnArm : 0.0f;
     }
@@ -685,10 +687,12 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     }
     // THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): every colour pass of a scene that traces (the ray tier open, its
     // row on) - JahLampRay_piece_ps.any; the TLAS's address rides the pass buffer (a zero address answers 1)
-    // JAH_ESTIMATE( pixel.lamp_visibility, lamp_ray ) covers Hlms/Jahshaka/JahLampRay_piece_ps.any, Hlms/Jahshaka/JahLampRayLib_piece_ps.any
-    // JAH_NOT_ESTIMATE( the ray origin law and the cut-out test, staged inside JahLampRayLib: geometry ) covers src/rayquery/include/jah_ray_origin.glsl, src/rayquery/include/jah_rq_alpha.glsl
+    // JAH_ESTIMATE( pixel.lamp_visibility, lamp_ray ) covers Hlms/Jahshaka/JahLampRay_piece_ps.any, Hlms/Jahshaka/JahLampRayLib_piece_ps.any, Hlms/Jahshaka/JahLampRayFn_piece_ps.any
+    // JAH_NOT_ESTIMATE( the ray origin law and the cut-out test, staged inside JahLampRayLib: geometry ) covers src/rayquery/include/jah_ray_origin.glsl, src/rayquery/include/jah_rq_alpha.glsl, src/rayquery/include/jah_rq_geom.glsl, src/rayquery/include/jah_rq_hit_flags.glsl, src/rayquery/include/jah_shading_normal.glsl, src/rayquery/photon/include/jah_ray_origin_line.glsl, Hlms/Jahshaka/JahRayLineLib_piece_ps.any
     if (rec && rec->lampRaysOn) {
         hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_lamp_rays", 1);
+        // (the rays start on their own true lines: the arm photon.module, whether the scene runs Photon or not)
+        if (rec->lampOnLine) hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_ray_line", 1);
         // (the ray query needs GLSL 4.60: the fork's glslvk_460 raises the shader's version line)
         hlms->_setProperty(Ogre::Hlms::kNoTid, "glslvk_460", 1);
         // (the PBS template's head takes the extensions from our piece; HlmsAtom's template defines that hook itself)
@@ -1062,11 +1066,12 @@ Ogre::uint32 FogHlmsListener::getPassBufferSize(const Ogre::CompositorShadowNode
     // Plus THE FORWARD+ LAMPS' SHADOW RAYS (PHOTON-7 10-4 R9): five float4 after the cloud block - the pass camera's
     // view-to-world rows, the TLAS's and alpha table's device addresses and the view's drawn term (GATHER-HANG-1
     // stage 3) - declared only by a pass that traces them.
+    // Plus THE TRUE LINE's TABLE, one uint4 after them where the rays start on it (its address).
     // Plus THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): one float4 after them (s, the sun's share).
     // Plus THE BLENDED PASSES' ESCAPE LIST (PHOTON-7 10-4 R4): one uint4 after it (the address, the capacity).
     // Plus THE COLOUR PICK (BUGS-8): two uint4 after it (the ring's address, the pixel, the slot; the target, the frame).
     return PhotonPassBinding::passBufferSize(casterPass, sceneManager) +
-           (60u + 4u + 4u + 8u) * sizeof(float);
+           (60u + 4u + 4u + 4u + 8u) * sizeof(float);
 }
 
 float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bool casterPass, bool,
@@ -1181,6 +1186,13 @@ float *FogHlmsListener::preparePassBuffer(const Ogre::CompositorShadowNode *, bo
             }
             std::memcpy(passBufferPtr, drawn, sizeof(drawn));
             passBufferPtr += 4;
+            // (the shader's struct holds it under the same condition: jah_ray_line, in the listener's properties)
+            if (b && b->lampOnLine) {
+                const unsigned long long line = rays ? b->lampLine : 0ull;
+                const Ogre::uint32 address[4] = { Ogre::uint32(line & 0xFFFFFFFFull), Ogre::uint32(line >> 32u), 0u, 0u };
+                std::memcpy(passBufferPtr, address, sizeof(address));
+                passBufferPtr += 4;
+            }
         } else {
             for (int i = 0; i < 20; ++i) *passBufferPtr++ = 0.0f;
         }

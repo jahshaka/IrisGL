@@ -165,6 +165,9 @@
 									// jahLampViewDrawn): x the footprint count (rayOriginDrawnFootprints at this
 									// pass's switch band), y the target's height in pixels, z and w the left and
 									// right eye's rayDown length (the projection's vertical extent: 2 / |P11|)
+		@property( jah_ray_line )
+			uint4 jahLampLine;		// the true line's table, its device address (xy, as uints: the lamp addresses' rule)
+		@end
 		@property( hlms_fog )
 			// THE FOG'S IN-SCATTER (PHOTON-7 10-4 R11): x = s, the sun's share of the light an open point of the medium
 			// receives (E_sun / (E_sun + 4 pi L_sky): OgreFog.cpp); yzw toward the shadowed sun, world (0: none) - the
@@ -227,6 +230,25 @@
 	@property( jah_lamp_rays )
 		#define JAH_ALPHA_TABLE passBuf.jahLampAddr.zw
 		@insertpiece( JahLampRayLib )
+		@property( jah_ray_line )
+			// THE TRUE LINE's GEOMETRY (RayQueryTier::updateLineTable has the words): the slots, the instances, the addresses of the
+			// scene's geometry rows and instance table, then a slot's row
+			#define JAH_LINE_TABLE JahAlphaTableRef( passBuf.jahLampLine.xy )
+			#define JAH_GEOM_SLOTS ( ( passBuf.jahLampLine.x | passBuf.jahLampLine.y ) == 0u ? 0u : JAH_LINE_TABLE.u[0] )
+			#define JAH_GEOM_ROW_OF( slot ) JAH_LINE_TABLE.u[8u + ( slot )]
+			#define JAH_GEOM_LANE( row, k ) JahAlphaRowsRef( uvec2( JAH_LINE_TABLE.u[2], JAH_LINE_TABLE.u[3] ) ).lane[( row ) * 3u + ( k )]
+			#define JAH_HIT_INSTANCES ( ( passBuf.jahLampLine.x | passBuf.jahLampLine.y ) == 0u ? 0u : JAH_LINE_TABLE.u[1] )
+			#define JAH_HIT_INSTANCE( s, k ) JahAlphaRowsRef( uvec2( JAH_LINE_TABLE.u[4], JAH_LINE_TABLE.u[5] ) ).lane[( s ) * 10u + ( k )]
+			// (a blended fragment's own surface is a pane: PhotonShared_piece_ps.any says so before its walk)
+			bool jahLineOfPane = false;
+			#define JAH_RQ_LINE_OWN( word ) ( ( ( ( word ) & kJahPaneOn ) != 0u ) == jahLineOfPane )
+			// (...and a pane has no inside: its face is passed from either side)
+			#define JAH_RQ_LINE_ONE_SIDED( slot ) ( !jahLineOfPane && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
+			#define tlas JahTlas( passBuf.jahLampAddr.xy )
+			@insertpiece( JahRayLineLib )
+			#undef tlas
+		@end
+		@insertpiece( JahLampRayFn )
 		@insertpiece( JahLampRayView )
 	@end
 	// THE BLENDED PASSES' ESCAPE LIST (PHOTON-7 10-4 R4): the records rq_glass_escape.comp traces - the header (the records

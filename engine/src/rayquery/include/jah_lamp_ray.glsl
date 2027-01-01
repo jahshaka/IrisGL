@@ -12,8 +12,10 @@
 // large triangle's own ray-triangle test hit it at t ~ 1e-6, black specks in the lamp's highlight) and the segment
 // ends ON the lamp: a lamp inside an opaque fixture lights nothing outside it (a glass shade is a pane and passes its
 // 1 - alpha).
+// THE NEW MODULE's PICTURE (jah_ray_origin_line.glsl before it): the ray leaves the surface on its own true line, where it crosses the
+// surface's own face, and no lift moves it: an occluder nearer than the drawn bound casts its shadow.
 // Needs jah_rq_finite.glsl, jah_rq_alpha.glsl (with JAH_ALPHA_TABLE defined) and jah_ray_origin.glsl before it; as an
-// Hlms piece (JahLampRayLib) it is concatenated after them, its includes stripped. No Hlms directive mark in this file.
+// Hlms piece (JahLampRayFn) it is inserted after them (JahLampRayLib), its includes stripped. No Hlms directive mark in this file.
 
 #ifndef JAH_LAMP_RAY_GLSL
 #define JAH_LAMP_RAY_GLSL
@@ -25,15 +27,43 @@ float jahLampRay( uvec2 tlasAddress, vec3 surface, vec3 geomN, float carried, Ja
 {
 	if( ( tlasAddress.x | tlasAddress.y ) == 0u || !finite3( surface ) || !finite3( lamp ) || !finite3( geomN ) )
 		return 1.0;
-	const vec3 n = dot( geomN, lamp - surface ) < 0.0 ? -geomN : geomN;
-	const vec3 origin = jahViewRayOrigin( surface, n, carried, 0.0, drawn );
-	const vec3 d = lamp - origin;
-	const float len = length( d );
-	if( !( len > 1e-4 ) )
+	vec3 from, dir;
+	float begin = 0.0, end;
+#ifdef JAH_RAY_ORIGIN_LINE_GLSL
+	end = length( lamp - surface );
+	if( !( end > 1e-4 ) )
 		return 1.0;
+	if( !( dot( geomN, lamp - surface ) > 0.0 ) )
+		return 0.0;	// (behind the face the eye sees: the face itself is between)
+	dir = ( lamp - surface ) / end;
+	const float bound = jahViewDrawnBound( drawn.footprints, surface, drawn.eyePos, drawn.rayDown, drawn.height, drawn.perspective );
+	const JahRayStart s = jahRayLineStart( surface, geomN, dir, carried, 0.0, bound, 0x0Fu );
+	if( s.tMin > s.back || s.tMin < s.back )
+	{
+		from = s.origin;
+		end += s.back;
+		begin = min( s.tMin, end );
+	}
+	else
+	{
+		// (`geomN` is the vertex normals' mean: a lamp over it and under the triangle enters by the face it would have left. From the
+		// drawn side the ray meets that face and is blocked, as it should be)
+		from = jahHitOrigin( surface, geomN, carried, bound );
+		end = length( lamp - from );
+		dir = ( lamp - from ) / max( end, 1e-4 );
+	}
+#else
+	const vec3 n = dot( geomN, lamp - surface ) < 0.0 ? -geomN : geomN;
+	from = jahViewRayOrigin( surface, n, carried, 0.0, drawn );
+	const vec3 d = lamp - from;
+	end = length( d );
+	if( !( end > 1e-4 ) )
+		return 1.0;
+	dir = d * ( 1.0 / end );
+#endif
 	JahRq rq;
 	JAH_RQ_INIT( rq, JahTlas( tlasAddress ), jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ),
-						   0x01u, origin, 0.0, d * ( 1.0 / len ), len );
+						   0x01u, from, begin, dir, end );
 	float T = 1.0;
 	JAH_RQ_PROCEED_TRANSMIT( rq, T )
 	if( jahRqType( rq, true ) == JAH_RQ_HIT_TRIANGLE )

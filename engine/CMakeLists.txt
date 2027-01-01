@@ -579,7 +579,7 @@ if(JAH_RAY_QUERY_OK)
     add_custom_command(
         OUTPUT "${JAH_RQ_GEN_DIR}/rq_card_movers_spv.h"
         COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${JAH_RQ_GEN_DIR}/rq_card_movers_spv.h.d" --target-env spirv1.4 -S comp -x
-                "-I${JAH_RQ_INCLUDE}" "-I${JAH_RQ_GEN_DIR}"
+                "-I${JAH_RQ_INCLUDE}" "-I${JAH_RQ_GEN_DIR}" "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery"
                 --vn krq_cardMoversSpv -o "${JAH_RQ_GEN_DIR}/rq_card_movers_spv.h"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_card_movers.comp"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/rq_card_movers.comp"
@@ -1166,6 +1166,10 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_rq_alpha.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_ray_origin.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_lamp_ray.glsl"
+                             "${JAH_VOXEL_READER_INCLUDE}/jah_shading_normal.glsl"
+                             "${JAH_VOXEL_READER_INCLUDE}/jah_rq_geom.glsl"
+                             "${JAH_VOXEL_READER_INCLUDE}/jah_rq_hit_flags.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_ray_origin_line.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_oct_dir.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_card_sunvis.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_atom_id.glsl"
@@ -1262,8 +1266,20 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN3=${JAH_VOXEL_READER_INCLUDE}/jah_alpha_mask.glsl
             -DIN4=${JAH_VOXEL_READER_INCLUDE}/jah_rq_alpha.glsl
             -DIN5=${JAH_VOXEL_READER_INCLUDE}/jah_ray_origin.glsl
-            -DIN6=${JAH_VOXEL_READER_INCLUDE}/jah_lamp_ray.glsl
-            -DIN7=${JAH_VOXEL_READER_INCLUDE}/jah_oct_dir.glsl
+            -DIN6=${JAH_VOXEL_READER_INCLUDE}/jah_oct_dir.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    # ...THE TRUE LINE a ray of the new module starts on (photon/include/jah_ray_origin_line.glsl) with the geometry it reads, which
+    # the new module's passes alone insert; and the lamp's ray, after it
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahRayLineLib -DSTRIP_INCLUDES=1
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahRayLineLib_piece_ps.any
+            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_shading_normal.glsl
+            -DIN1=${JAH_VOXEL_READER_INCLUDE}/jah_rq_geom.glsl
+            -DIN2=${JAH_VOXEL_READER_INCLUDE}/jah_rq_hit_flags.glsl
+            -DIN3=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_ray_origin_line.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahLampRayFn -DSTRIP_INCLUDES=1
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahLampRayFn_piece_ps.any
+            -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_lamp_ray.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     # THE NEW GATHER's JOBS WITH NO RAYS (photon/gather/PhotonGather.cpp): the parameter block and the probe's record the
     # trace reads too, and the prepass surface's two laws; their includes stripped (concatenated in their order)
