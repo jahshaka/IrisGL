@@ -1031,11 +1031,11 @@ target_compile_definitions(test_gi_glass_pass PRIVATE
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_glass_pass PRIVATE JahshakaEngine)
 add_dependencies(test_gi_glass_pass JahshakaEngineMedia)
-jah_gpu_row(gi.glass_pass CLASS engine COMMAND test_gi_glass_pass ray
+jah_gpu_row(gi.glass_pass CLASS engine COMMAND test_gi_glass_pass ray photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.glass_pass PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
-set_tests_properties(gi.glass_pass PROPERTIES JAHSHAKA_TEST_FRAMES 328)
+set_tests_properties(gi.glass_pass PROPERTIES JAHSHAKA_TEST_FRAMES 2709)
 
 # gi.glass_escape (PHOTON-7 10-4, the R4 carry, design (D); L9) — A BLENDED PANE'S REFLECTION OF WHAT LIES BEYOND THE VOXEL
 # CHAIN IS WHAT IS THERE: a metal mirror pane in a black world turned onto an emissive wall 120 m out (past the outermost
@@ -1158,10 +1158,10 @@ set_tests_properties(gi.pane_stack PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offsc
                      TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 19)
 # ...and its CARDS arm (the one read's F3): the cards' direct half through the stack (T^12) and through one pane at 0.3
 # (0.7) - red on the base: a table lamp through glass read 1 above T 0.5 and 0 below it
-jah_gpu_row(gi.pane_stack_cards CLASS engine COMMAND test_gi_pane_stack cards
+jah_gpu_row(gi.pane_stack_cards CLASS engine COMMAND test_gi_pane_stack cards photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.pane_stack_cards PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 197)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 2610)
 # ...and its CUT arm (GATHER-HANG-1 stage 2, the lead's ruling (B): a cut ray answers as occluded; test_gi_pane_cut.cpp, its
 # own file: its view declares its route): a mirror floor under four
 # slabs and an emissive ceiling, the reflection's rays alone - uncut the floor reads T^4 of the hole; the door

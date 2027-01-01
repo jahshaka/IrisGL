@@ -27,7 +27,7 @@
 //   (The direct light of (1) is the Forward+ lamp ray's, which has no hit params: no door reaches it.)
 // THE CARDS ARM (argv[1] "cards"; the one read's F3: the cards saw a lamp through glass as 0 or 1 by a > 0.5 test - its
 // table bit - so a lamp behind T = 0.7 read 1 and one behind T^12 = 0.28 read 0): the GI on with the cards, their direct
-// half alone (no bounce), the cards at rest; over the floor's card texels under the stack, the direct half's mean D:
+// half alone, where the view has converged on the new Photon (the last argument `photon`); over the floor's card texels under the stack, the direct half's mean D:
 //   (3) the hole: D0 over a code; (4) twelve panes: D = T^12 D0; (5) ONE pane at alpha 0.3: D = 0.7 D0 - each within
 //       ONE CODE at its level plus the texel's byte (the transmitted lamps' visibility is stored on 255 steps: half a
 //       step of D0).
@@ -148,33 +148,18 @@ int main(int argc, char **argv)
     const auto overflow = [&]() { return scene->published().rayQuery.panesOverflow; };
 
     if (mode == "cards") {
+        if (!enginetest::photonTwin(e, argc, argv)) { std::printf("FAIL: the last argument is photon\n"); return 2; }
         GiParams gi;
         gi.mode = GiMode::Vct;
         gi.quality = GiQuality::High;
-        gi.ddgi = GiToggle::Off;
         gi.cards = true;
-        gi.bounces = false;   // the direct half alone: what the lamp's traced visibility gates
         gi.updateBudget = 0;
         if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
-        // the cards at rest: THE VIEW's OWN WORD (ViewFrames::converged -
-        // never a frame count), and built, no relight or admission moving, the queue empty, for 30
-        // frames. (Under the per-cell rest the decision waits for the LAST cell's rest - ~100 frames later here than a
-        // view-wide rest's, 292 frames against 195 - a named cost; the window's drain before it evicts the floor's 13
-        // cards no reader stamps, and the decision re-admits them from its face marks: a read before the decision read
-        // them absent.)
-        const auto settled = [&]() {
-            unsigned long long relights = ~0ull, admitted = ~0ull;
-            int quiet = 0;
-            for (int f = 0; f < 600 && quiet < 30; ++f) {
-                run(1);
-                const GiStatus g = scene->published().gi;
-                const bool still = view->published().converged.converged && !g.chainOwed && g.cards.built && g.cards.relights == relights &&
-                                   g.cards.admitted == admitted && g.cards.queueLength == 0u;
-                relights = g.cards.relights;
-                admitted = g.cards.admitted;
-                quiet = still ? quiet + 1 : 0;
-            }
-            return quiet >= 30;
+        enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().photon().paused(), "gi.pane_stack_cards");
+        const auto settled = [&](const char *what) {
+            const int n = enginetest::converge(e, view, scene, what);
+            frames += std::max(n, 0);
+            return n >= 0;
         };
         // the direct half's mean over the floor's card texels under the stack (its middle 1.6 x 1.6 m)
         const auto direct = [&](double &mean) {
@@ -185,7 +170,7 @@ int main(int argc, char **argv)
                     CardSample c;
                     if (!scene->readCardAt(Vec3(0.2f * float(i), 0.0f, 0.2f * float(j)), Vec3(0, 1, 0), c) || !c.ok || !c.lit)
                         continue;
-                    sum += c.radiance[1] - c.indirect[1] - c.flat[1];
+                    sum += c.radiance[1];   // (the new cards' radiance is the direct light alone)
                     ++n;
                 }
             mean = n ? sum / double(n) : 0.0;
@@ -193,13 +178,13 @@ int main(int argc, char **argv)
         };
         for (NodeId n : slabs) scene->setNodeVisible(n, false);
         double d0 = 0.0, d12 = 0.0, d1 = 0.0;
-        bool ok = settled() && direct(d0);
+        bool ok = settled("the hole") && direct(d0);
         for (NodeId n : slabs) scene->setNodeVisible(n, true);
-        ok = settled() && direct(d12) && ok;
+        ok = settled("twelve panes") && direct(d12) && ok;
         for (size_t k = 1; k < slabs.size(); ++k) scene->setNodeVisible(slabs[k], false);
         PbrParams one = glass;
         one.alpha = 0.3f;
-        ok = scene->setPbrMaterial(glassMat, one) && settled() && direct(d1) && ok;
+        ok = scene->setPbrMaterial(glassMat, one) && settled("one pane") && direct(d1) && ok;
         const double T12 = std::pow(std::round(0.9 * 2047.0) / 2047.0, double(kSlabs)) * d0;
         const double T1 = std::round(0.7 * 2047.0) / 2047.0 * d0;
         const double byte = 0.5 / 255.0 * d0;
@@ -240,6 +225,7 @@ int main(int argc, char **argv)
     gi.mode = GiMode::Vct;
     gi.quality = GiQuality::High;
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store(), "gi.pane_stack, its GI on");
     unsigned long long after = before;
     for (int f = 0; f < 240 && after == before; ++f) {
         run(1);
