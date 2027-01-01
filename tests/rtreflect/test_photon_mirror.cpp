@@ -12,7 +12,11 @@
 //     (7) at every roughness, whoever answers the lobe, the floor shows L times what its lobe of F0 1 returns (the single scattering's own integral): the ray's share and the probes' sum to 1, nothing is counted twice, no pixel (at 0.8,
 //     the probes' alone, the mean within 1 code: its pixels read over, and are printed)
 //     stands out (the sparkles' law), at one ray a pixel and at one ray a block of four. (8) at roughness 0.8 no pixel sends a ray; at 0.02 all do.
-// usage: test_photon_mirror mirror|share|half [red]   (red: the mirror's emitter is brighter than the law is told; the share's emission is counted twice)
+//   shadow, roughness (ssr.engine_photon.shadow, .roughness): what the prepass of a view that gathers hands the opaque pass, in a black world. (9) A SHADOW SURVIVES IT: under
+//     a black cube the floor's umbra is black, within 1 code, and the floor beside it lit. (10) THE ROUGHNESS IS HANDED BACK AS IT WAS WRITTEN:
+//     a lamp's highlight on a normal-mapped metal at roughness 0.12 is the picture of a view without a prepass: at most 0.5 % of the pixels over 8 / 255.
+// usage: test_photon_mirror mirror|share|half|shadow|roughness [red]   (red of the last two: no shadow is drawn; the floor is at 0.18 where there is a prepass)
+// (red: the mirror's emitter is brighter than the law is told; the share's emission is counted twice)
 #include "../gi/photon_stage.h"
 
 namespace {
@@ -259,23 +263,122 @@ void share(Engine *e, int rays)
     e->destroyView(g.view);
     e->destroyScene(g.s);
 }
+/// The pictures of (9) and (10), in display light.
+bool shown(Stage &g, std::vector<double> &out)
+{
+    ImageF img;
+    if (!g.view->readPixelsHdr(img) || img.width != kW || img.height != kH) { check(false, "the picture reads back"); return false; }
+    out.resize(size_t(kW) * kH);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = img.rgba[i * 4u + 1u];
+    return true;
+}
+void shadowKept(Engine *e, bool red)
+{
+    Stage g;
+    if (!stage(e, g, "shadow", 2)) { check(false, "the view, the scene, the rays"); return; }
+    g.s->setPhotonView(PhotonView::Off);
+    g.view->setShadows(!red);
+    PbrParams matt = surface(0.8f, 0.8f), black = surface(1.0f, 0.0f);
+    matt.metalness = black.metalness = 0.0f;
+    black.specularColour = Colour(0, 0, 0);
+    solid(g.s, g.s->createPbrMaterial(matt), Vec3(0, -0.1f, 0), Vec3(14.0f, 0.2f, 14.0f));
+    solid(g.s, g.s->createPbrMaterial(black), Vec3(0, 3.0f, 0), Vec3(2.0f, 2.0f, 2.0f));
+    enginetest::addDirectionalLight(g.s, Vec3(0.0f, -1.0f, 0.0f), 2.0f);
+    enginetest::testCameraLookAt(g.view, Vec3(0.0f, 5.0f, 9.0f), Vec3(0.0f, 0.0f, 0.0f));
+    if (!light(e, g)) { check(false, "the light is on"); return; }
+    enginetest::declareRoutes(g.view, g.s, enginetest::Routes().gather().reflection().cards().store().photon(), "the shadow");
+    run(e, 60);
+    std::vector<double> p;
+    if (!shown(g, p)) return;
+    // (the floor's point through a pixel: the umbra's middle, 1.4 m across; the lit floor from 2 m out to 4)
+    const double d = std::sqrt(25.0 + 81.0), fy = -5.0 / d, fz = -9.0 / d, tanHalf = std::tan(22.5 * kPi / 180.0);
+    double umbra = 0.0, lit = 1e9;
+    size_t n = 0, m = 0;
+    for (unsigned y = 0; y < kH; ++y)
+        for (unsigned x = 0; x < kW; ++x) {
+            const double a = (2.0 * (x + 0.5) / kW - 1.0) * tanHalf * kW / kH, b = (1.0 - 2.0 * (y + 0.5) / kH) * tanHalf;
+            const double dy = fy - b * fz, dz = fz + b * fy;
+            if (!(dy < 0.0)) continue;
+            const double t = -5.0 / dy, fx = a * t, z = 9.0 + dz * t;
+            const double v = code(p[size_t(y) * kW + x]);
+            if (std::fabs(fx) < 0.7 && z > -0.2 && z < 0.7) { umbra = std::max(umbra, v); ++n; }
+            if (std::fabs(fx) > 2.0 && std::fabs(fx) < 4.0 && std::fabs(z) < 2.0) { lit = std::min(lit, v); ++m; }
+        }
+    std::printf("LAW prepass.umbra: %.3f codes <= 1 over %zu pixels, the lit floor %.1f at least (%zu)\n", umbra, n, lit, m);
+    check(n > 50 && m > 200 && lit > 64.0, "the umbra and the lit floor are in view");
+    check(umbra <= 1.0, "(9) a shadow survives the prepass");
+    close(e, g);
+}
+void roughnessKept(Engine *e, bool red)
+{
+    Stage r;
+    if (!stage(e, r, "roughness", 2)) { check(false, "the view, the scene, the rays"); return; }
+    r.s->setPhotonView(PhotonView::Off);
+    constexpr unsigned kN = 256;
+    std::vector<unsigned char> nm(kN * kN * 4u), white(4u * 4u * 4u, 255);
+    for (unsigned y = 0; y < kN; ++y)
+        for (unsigned x = 0; x < kN; ++x) {
+            const float nx = std::sin(float(x) * 0.41f) * 0.7f, ny = std::sin(float(y) * 0.47f) * 0.7f, nz = std::sqrt(std::max(0.0f, 1.0f - nx * nx - ny * ny));
+            unsigned char *q = &nm[(y * kN + x) * 4u];
+            q[0] = (unsigned char)((nx * 0.5f + 0.5f) * 255.0f); q[1] = (unsigned char)((ny * 0.5f + 0.5f) * 255.0f);
+            q[2] = (unsigned char)((nz * 0.5f + 0.5f) * 255.0f); q[3] = 255;
+        }
+    PbrParams metal = surface(0.12f, 0.9f);
+    metal.uvScale[0] = metal.uvScale[1] = 40.0f;
+    const MaterialId floor = r.s->createPbrMaterial(metal);
+    const TextureId normal = r.s->createTexture(kN, kN, nm.data(), false, false), rough = r.s->createTexture(4, 4, white.data(), false, false);
+    check(normal && rough && r.s->setPbrTexture(floor, PbrTextureSlot::Normal, normal) && r.s->setPbrTexture(floor, PbrTextureSlot::Roughness, rough), "the normal-mapped metal");
+    solid(r.s, floor, Vec3(0, -0.1f, 0), Vec3(60.0f, 0.2f, 60.0f));
+    const NodeId lamp = r.s->createNode();
+    LightDesc l;
+    l.type = LightType::Point;
+    l.intensity = 400.0f;
+    l.range = 60.0f;
+    r.s->setLight(lamp, l);
+    r.s->setNodeTransform(lamp, Vec3(0.0f, 3.0f, -8.0f), Quat(), Vec3(1, 1, 1));
+    enginetest::testCameraLookAt(r.view, Vec3(0.0f, 2.2f, 7.0f), Vec3(0.0f, 0.0f, -14.0f));
+    std::vector<double> without, with;
+    const PostFxDesc chain = [] { PostFxDesc fx; fx.allowOffscreen = fx.hdrReadback = true; return fx; }();
+    r.view->setPostFx(chain);
+    run(e, 6);
+    if (!shown(r, without)) return;
+    PostFxDesc rays = chain;
+    rays.ssr = 2;
+    r.view->setPostFx(rays);
+    if (red) { metal.roughness = 0.18f; r.s->setPbrMaterial(floor, metal); }
+    if (!light(e, r)) { check(false, "the light is on"); return; }
+    run(e, 60);
+    if (!shown(r, with)) return;
+    size_t moved = 0, big = 0, bright = 0;
+    double most = 0.0;
+    for (size_t i = 0; i < with.size(); ++i) {
+        const double a = std::min(without[i], 1.0), b = std::min(with[i], 1.0), off = std::fabs(a - b) * 255.0;
+        moved += off > 1.0; big += off > 8.0; bright += a > 0.1; most = std::max(most, off);
+    }
+    std::printf("LAW prepass.roughness: %zu of %zu pixels over 8 / 255 apart <= 0.5 %% (%zu over 1, the most %.1f; %zu lit)\n", big, with.size(), moved, most, bright);
+    check(bright > 1000, "the highlight is in view");
+    check(big * 200u <= with.size(), "(10) the prepass hands back the roughness it wrote");
+    close(e, r);
+}
 }   // namespace
 
 int main(int argc, char **argv)
 {
     const std::string row = argc > 1 ? argv[1] : "";
     const bool red = argc > 2;
-    if (row != "mirror" && row != "share" && row != "half") { std::printf("FAIL: test_photon_mirror mirror | share | half [red]\n"); return 2; }
+    if (row != "mirror" && row != "share" && row != "half" && row != "shadow" && row != "roughness") { std::printf("FAIL: test_photon_mirror mirror | share | half | shadow | roughness [red]\n"); return 2; }
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-photon-mirror-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
     e->setArm("photon.module", 1.0);
     e->setArm("reflect.screenOff", 1.0);   // (the ray's own answer; the screen's is rtreflect.screen_source_unbiased's)
-    if (red && row != "mirror") e->setArm("reflect.emitterTwice", 1.0);
+    if (red && (row == "share" || row == "half")) e->setArm("reflect.emitterTwice", 1.0);
     run(e, 1);
     if (row == "mirror") mirror(e, red);
+    else if (row == "shadow") shadowKept(e, red);
+    else if (row == "roughness") roughnessKept(e, red);
     else share(e, row == "share" ? 2 : 1);
-    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "mirror" ? "gi.rt_reflect_photon" : row == "share" ? "ssr.engine_photon" : "ssr.engine_photon.half", failures ? "FAILED" : "PASSED", failures, frames);
+    std::printf("\n%s: %s (%d failures, %d frames)\n", row == "mirror" ? "gi.rt_reflect_photon" : row == "share" ? "ssr.engine_photon" : ("ssr.engine_photon." + row).c_str(), failures ? "FAILED" : "PASSED", failures, frames);
     return failures ? 1 : 0;
 }
