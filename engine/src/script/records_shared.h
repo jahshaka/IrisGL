@@ -7,8 +7,8 @@
 // AND THE TWO NAME MACROS' ONE HOME (the tail, the lead's ruling 2026-11-23): every family's tables and enum tables are
 // written through them.
 #include "script/records.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Photon.h"
+#include "jahshaka/engine/PhotonStatus.h"
 
 #include <string>
 

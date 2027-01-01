@@ -4,7 +4,7 @@
 #include "HlmsAtom.h"
 #include <algorithm>
 #include <cmath>
-#include "jahshaka/engine/GiModes.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"

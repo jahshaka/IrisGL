@@ -31,7 +31,7 @@
 // sampling was measured and refused (spikes/photon-gather-1c). SINCE
 // PHOTON-GATHER-1d: a hit reads its surface CARD first (the reflection's own
 // `jahHitRadianceStore`, GA-1e), and the row is ON BY TIER — `GiToggle::Auto`
-// resolves through the tier table's gather row (GiParams.h `GiGatherFacts`: High
+// resolves through the tier table's gather row (Photon.h `GiGatherFacts`: High
 // and Epic on, Medium at 36 rays, Low off). SINCE PHOTON-GA-VR: STEREO — a
 // two-eye target gathers per EYE in the same four dispatches (each eye its own
 // layer and its own probe grid, LAYERED-STEREO-1; each eye reconstructs and
@@ -39,8 +39,8 @@
 // history is ONE PACKED 8-byte texel (16 B a pixel for the pair, every view).
 #pragma once
 
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"
 #include "SurfaceCache.h"   // kViewLayers: the card read's view-term layers (PHOTON-CARDS-5)
@@ -530,7 +530,7 @@ struct GatherInputs {
     float reflectScreen = 1.0f;
     bool reflectStill = false;
 
-    /// THE TIER TABLE'S GATHER ROW for this scene (GiParams.h `GiGatherFacts`,
+    /// THE TIER TABLE'S GATHER ROW for this scene (Photon.h `GiGatherFacts`,
     /// through `giQualityFacts` — the quality dial and the document's Epic
     /// tier): the stride, the octahedral resolution and the adaptive cap. Never
     /// the view's SSR row (GA-TIERROW). ...and the test door's overrides.

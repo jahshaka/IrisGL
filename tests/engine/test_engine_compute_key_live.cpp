@@ -39,7 +39,7 @@
 // salts every key (a lookup no record serves), four more frames. THE LAW: every VCT program's records carry one read set.
 // CONTROL: the bounce parsed again under a new key and found its program built.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

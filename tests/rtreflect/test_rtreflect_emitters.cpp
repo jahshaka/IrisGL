@@ -19,7 +19,7 @@
 // FIXTURE: High, rays on, 256 x 144, an offscreen live view; frames, never time.
 
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/RayQuery.h"

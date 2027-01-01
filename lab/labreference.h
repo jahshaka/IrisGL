@@ -67,7 +67,7 @@ struct ReferenceOutcome {
 };
 
 /// THE ENGINE's TAKES' GAP (referencelaw.h: three takes whose noise is independent): FIVE x the history the gather
-/// publishes (GatherStatus::historyFrames, GiGather.h: a true mean for h frames, then an EMA at 1 / h - takes 5 h apart
+/// publishes (GatherStatus::historyFrames, PhotonStatus.h: a true mean for h frames, then an EMA at 1 / h - takes 5 h apart
 /// share (1 - 1 / h)^(5 h) < e^-5 = 0.7 % of it; 8 frames at h 10 shared 43 %: the S0V final read), read live; when no
 /// part publishes one (0: no gather) this floor - a frozen picture's takes are equal whatever the gap.
 constexpr int kReferenceTakeHistories = 5;

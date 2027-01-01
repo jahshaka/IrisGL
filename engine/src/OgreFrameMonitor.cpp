@@ -55,7 +55,7 @@
 #include <OgreSceneManager.h>
 #include <OgreTextureGpuManager.h>
 #include "jahshaka/engine/Config.h"
-#include "jahshaka/engine/GiModes.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Snapshot.h"
 #include "jahshaka/engine/Stats.h"

@@ -15,9 +15,8 @@
 //       steps, 2 / 1024.
 // RED with the ray's ceiling held at 1024: spikes/photon-rewrite/red-once/gi.emitter_energy-ceiling-1024.log (the lead repo's).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Overlay.h"
 #include "jahshaka/engine/Pictures.h"

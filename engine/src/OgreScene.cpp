@@ -27,10 +27,8 @@
 #include <array>
 #include <OgreSubItem.h>
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Math.h"

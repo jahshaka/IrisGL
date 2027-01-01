@@ -10,7 +10,7 @@
 // gain 1 / (1 - r) is then a code. A code is 1 % of a voxel's own radiance per channel over the float store's
 // absolute floor (Types.h kGiBrickFloor), never the display's: this is a world cache (L1).
 //
-// THE BUDGET (PHOTON-7 stage 4's hitch fix; GiParams.h GiQualityFacts::lightWorkFrames; FeedbackBudgetLaw.h): the passes a
+// THE BUDGET (PHOTON-7 stage 4's hitch fix; Photon.h GiQualityFacts::lightWorkFrames; FeedbackBudgetLaw.h): the passes a
 // frame are a COUNT per tier (the chain's bricks over lightWorkFrames) - every cascade that runs takes its FLOOR first (half
 // its share, rounded up, stage 5's read A2): its OLDEST active bricks (fbAgeBin: the light frames each waited active since
 // its listing), so the floor alone passes every active brick within ceil( active / floor ) light frames; the rest is a

@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include "jahshaka/engine/Camera.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/PostFx.h"

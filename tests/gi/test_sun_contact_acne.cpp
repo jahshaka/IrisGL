@@ -28,8 +28,8 @@
 // THE CONTROL, without which the law says nothing: the contact darkens the foot in both eyes, and the two places differ in the picture.
 // Frames: 3 x 16 = 48.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Pictures.h"

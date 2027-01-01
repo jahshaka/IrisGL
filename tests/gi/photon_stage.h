@@ -2,9 +2,8 @@
 // without cards, an offscreen view of the diffuse light, the light switched on, a picture read as a mean over readings.
 #pragma once
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"

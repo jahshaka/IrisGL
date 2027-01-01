@@ -77,10 +77,8 @@
 // REFUSED from another, never compared - a reader with a wrong snapshot would judge its law against another engine's run.
 // A fixture (the engine alone, one offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/GiVoxels.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"

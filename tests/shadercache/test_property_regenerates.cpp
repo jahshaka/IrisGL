@@ -24,8 +24,7 @@
 // merged properties it compares: boot 2 finds boot 1's shader, compiles 0 in its frames, draws the shaded face - red.
 // COLD: the cache is the subject (its own directory, made empty at the start).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"

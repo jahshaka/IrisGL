@@ -25,7 +25,7 @@
 // computeParsedInFrame is the ENGINE's (engine 2 begins at 0 parses); the compile report is the PROCESS's (the fork's
 // RenderSystem keeps one from the library's load, never reset), so each engine reads only the entries after its create.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

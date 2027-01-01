@@ -69,7 +69,7 @@
 // avoided.
 #pragma once
 
-#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"
 #include "GpuUploadDelta.h"

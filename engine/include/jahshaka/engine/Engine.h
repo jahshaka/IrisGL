@@ -60,7 +60,6 @@
 #include "jahshaka/engine/Overlay.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Particles.h"
-#include "jahshaka/engine/GiModes.h"
 #include "jahshaka/engine/Fwd.h"
 
 namespace jahshaka { namespace engine {
@@ -90,6 +89,16 @@ std::string shaderIdentityText(const std::string &mediaDigest);
 /// the merged generation. REFUSED, nothing written: an input that is no cache, a file that fails its manifest or does not
 /// parse whole (CORRUPT), a layer both hold at another key (FOREIGN IDENTITY), `into`'s writer lock held by a process.
 ShaderCacheMerge mergeShaderCache(const std::string &into, const std::string &from);
+
+/// WHO ASKED FOR A GI REFRESH (SPECS/OPEN_COVER_SPEC.md §2 A, fix round item 4).
+/// `Explicit` is a person or a script — `world.refreshGi()`, a quality change,
+/// a suite asserting on the next frame — and is promised the WHOLE answer, so a
+/// staged arm build is finished on the spot. `Settle` is the mirror noticing
+/// the scene stopped moving; it is worth the cheapest correct step and nothing
+/// more, because draining a staged build there would put the whole block back
+/// into one frame (~700 ms on Grand Showroom 2) for a drag that ended inside
+/// the streaming window.
+enum class GiRefreshReason { Explicit, Settle };
 
 /// A renderable scene. Views draw it; several Views may share one, or each may own one.
 /// Owned by the Engine: destroy with Engine::destroyScene().
@@ -1049,7 +1058,7 @@ public:
     /// EVERY RESIDENT CARD'S RADIANCE, WHOLE (PHOTON-7 stage 5's oracle door): one download of the lit atlas, sliced per
     /// card, with each card's relight frames (`cacheFrame` the cache's frame now). Flushes the commands and blocks.
     virtual bool readCardRadiance(std::vector<CardRadiance> &out, unsigned long long &cacheFrame) = 0;
-    /// EVERY FACE'S DEMAND (PHOTON-7 stage 7; GiCards.h's CardFaceDemand): under the measuring arm cards.demandCount, each
+    /// EVERY FACE'S DEMAND (PHOTON-7 stage 7; PhotonStatus.h's CardFaceDemand): under the measuring arm cards.demandCount, each
     /// face the readers read, resident or not - the read rate the residency's settle law is stated in (`cacheFrame` the
     /// cache's frame now). Empty with the arm off.
     virtual bool readCardFaceDemand(std::vector<CardFaceDemand> &out, unsigned long long &cacheFrame) = 0;
@@ -1066,22 +1075,22 @@ public:
     /// determinism arm that holds the frame index, the ray length. It is not
     /// a document row and never reaches a panel: a person tunes the TIER.
     virtual void setGatherTuning(const GatherTuning &);
-    /// THE GI PLACEMENT PIN (GiParams.h GiPlacementPin; PHOTON-2's stillness door) — a MEASURING DOOR: the cascades'
+    /// THE GI PLACEMENT PIN (Photon.h GiPlacementPin; PHOTON-2's stillness door) — a MEASURING DOOR: the cascades'
     /// and the field's placements taken from a recorded state at their next re-placement, until a pin with `on`
     /// false. A message: it applies at the next frame's drain.
     virtual void setGiPlacementPin(const GiPlacementPin &) = 0;
-    /// THE CASCADES' VOXEL DIGESTS WITHOUT A WAIT (GiParams.h GiVoxelDigests; the stillness door's path check, PHOTON-2
+    /// THE CASCADES' VOXEL DIGESTS WITHOUT A WAIT (Photon.h GiVoxelDigests; the stillness door's path check, PHOTON-2
     /// stage 2's round H5): a MESSAGE - the render thread fills `out` at its next frame's drain and sets `ready`; the
     /// host renders on and polls. (giVoxelStats answers the same digests with every statistic, synchronously: a host
     /// waits for its downloads.)
     virtual void requestGiVoxelDigests(const std::shared_ptr<GiVoxelDigests> &out) = 0;
 
-    /// HARD SUN CONTACT SHADOWS (GiParams.h `SunContactDesc`; PHOTON P5 RY-R3).
+    /// HARD SUN CONTACT SHADOWS (Photon.h `SunContactDesc`; PHOTON P5 RY-R3).
     /// The project's row, pushed by the host from the document like the ray
     /// row: storing it builds nothing; a view whose scene resolves it on gains
     /// the prepass the rays start from on its next frame. Off by default.
     virtual void setSunContact(const SunContactDesc &) = 0;
-    // What the job did on the last drawn frame (GiGather.h `SunContactStatus`).
+    // What the job did on the last drawn frame (PhotonStatus.h `SunContactStatus`).
     // -> Scene::published().sunContact (U3 stage 2b).
 
     /// WHAT THE VOXEL LIGHTING VOLUME HOLDS (PHOTON-M3) — a TEST AND TOOL
@@ -1148,10 +1157,10 @@ public:
     /// THE FEEDBACK'S BRICK STATE of one cascade as it stands (GiFeedbackBricks; a stalling readback - a law's instrument:
     /// the store's rounding orbits against their bricks' bounds). False without a built cascade there.
     virtual bool giFeedbackBricks(int cascade, GiFeedbackBricks &out) = 0;
-    /// THE CHANGED-REGION LIST AS IT LAST CLOSED (PHOTON-7 stage 3; GiStatus.h GiChangedRegions) - the CPU copy of the
+    /// THE CHANGED-REGION LIST AS IT LAST CLOSED (PHOTON-7 stage 3; PhotonStatus.h GiChangedRegions) - the CPU copy of the
     /// one buffer the consumers bind, no GPU read. False before a list has closed (no frame has drawn the scene).
     virtual bool giChangedRegions(GiChangedRegions &out) = 0;
-    /// ONE CASCADE'S BRICK MASK (PHOTON-7 stage 3; GiStatus.h GiBrickMask), TAKEN: the brick-wise most of the readings
+    /// ONE CASCADE'S BRICK MASK (PHOTON-7 stage 3; PhotonStatus.h GiBrickMask), TAKEN: the brick-wise most of the readings
     /// landed since the last take, in codes; the fold starts again. No GPU wait (the readings land a few frames late).
     /// False without that cascade or before a reading landed.
     virtual bool takeGiBrickMask(int cascade, GiBrickMask &out) = 0;

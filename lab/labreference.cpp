@@ -2,7 +2,7 @@
 
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Config.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Overlay.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"

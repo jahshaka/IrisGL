@@ -22,7 +22,7 @@
 // ( 0.9, 0.6, 0.3 ), 1 } - 600 questions, one dispatch.
 
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "../support/enginetesthelpers.h"
 #include "../support/lobe_energy.h"
 

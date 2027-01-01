@@ -24,9 +24,8 @@
 // (the matte faces and the mirror, s = the mirror's area over the matte faces'): x^2 - ( 1 - s ) a' x - s F0 a' = 0.
 // A fixture (the engine alone, one 128 x 128 offscreen view; 10 s budget). Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

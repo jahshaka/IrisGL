@@ -6,8 +6,7 @@
 
 #include <limits>
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 
 namespace jahshaka { namespace engine { namespace script {
 

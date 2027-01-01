@@ -15,7 +15,7 @@
 # last two from frame 2,291 to 2,891), the real view's the panel's centre rays (69,896, 89 left at 400 frames) - 8,561
 # frames in all, ~26 s of session.
 # THE COMPARISON GRID (flat_mirror.py): the mirrored picture flipped in x, the panel's pixels 2 cm inside its edge, and
-# THE EDGE BAND - one trace texel (Epic traces every pixel: GiParams.h reflectTrace 2) about every edge of the scene's
+# THE EDGE BAND - one trace texel (Epic traces every pixel: Photon.h reflectTrace 2) about every edge of the scene's
 # GEOMETRY as the mirrored camera sees it, computed ANALYTICALLY (the checker's lines x = 0.5 k and z = 0.5 k, the room's
 # corners, the opening, the torus' silhouette - flat_mirror.py labels()): at an edge the traced centre ray and the
 # raster's anti-aliased pixel differ by up to the edge's whole contrast, which is the trace's resolution, not a defect

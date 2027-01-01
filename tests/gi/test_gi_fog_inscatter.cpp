@@ -29,8 +29,8 @@
 // A fixture (the engine alone, one small offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Fog.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Photon.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"

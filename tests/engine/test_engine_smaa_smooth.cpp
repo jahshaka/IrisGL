@@ -76,7 +76,7 @@
 //               step. CONTROL: a Frames view asking SmaaSmoothed differs from the plain arm in the same frames. RED ONCE:
 //               the single shot smoothing (OgreView::chainDesc's line removed).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Pictures.h"

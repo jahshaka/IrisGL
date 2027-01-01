@@ -25,9 +25,8 @@
 // ITS LIMIT: every direction carries nearly the same light here, so a wrong pattern of directions cannot turn it red.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a room. Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

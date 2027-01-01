@@ -33,9 +33,8 @@
 // (the occupancy ray, the TLAS, the field's probe rays), the shadow maps cast its solid silhouette, the traced sun stops at
 // it. A fixture (the engine alone, two small offscreen views of one scene). Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/GiVoxels.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"

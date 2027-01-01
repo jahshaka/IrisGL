@@ -36,7 +36,7 @@
 // THE CONTROL: S's picture at its first INCOMPLETE frame is NOT R's settled picture (> 0 px over one code) - the
 // comparison of (1) made before S is complete fails, so (1) is not a run where S was never late (the row's red-once).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Pictures.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Shaders.h"

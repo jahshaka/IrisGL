@@ -70,9 +70,8 @@
 // RED, each verdict once: the lead repo's spikes/photon-rewrite/red-once/gi.card_scene.txt.
 // A SESSION (irisgl/tests/support/session.h): one boot, a verdict a scene. Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Sky.h"

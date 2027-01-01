@@ -6,7 +6,7 @@
 // AN ANSWER IS BOUNDED as a call is (Host::Options::callBounds.bytes): a voxel answer past it is refused by its size.
 #include "script/commands.h"
 #include "script/records_gi_read.h"
-#include "jahshaka/engine/GiModes.h"
+#include "jahshaka/engine/Photon.h"
 
 #include <cmath>
 #include <cstdint>

@@ -103,7 +103,7 @@
 //                    beside the binary. A number in a log is not pixel
 //                    evidence; these are.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Pictures.h"

@@ -15,7 +15,7 @@
 // - the arms off; A detached (its rows reset); B, a scene of A's shape, attached.
 // CONTROL: A's list grew past its creation size.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "../support/enginetesthelpers.h"

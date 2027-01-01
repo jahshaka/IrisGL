@@ -8,7 +8,7 @@
 #pragma once
 
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Published.h"
 #include "photon/cards/CardSchedule.h"
 

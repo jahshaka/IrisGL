@@ -165,11 +165,8 @@
 #include <set>
 #include <unordered_map>
 #include <vector>
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/GiVoxels.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"

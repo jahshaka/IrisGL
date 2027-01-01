@@ -26,7 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"

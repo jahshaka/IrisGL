@@ -25,7 +25,7 @@
 //         over the same bar is above 1 somewhere on the grid (the law can tell the two lines apart). RED ONCE on the old
 //         line: spikes/m1d/red-once/gi.card_law.txt.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "../support/enginetesthelpers.h"
 
 #include <algorithm>

@@ -30,8 +30,8 @@
 #include <OgreAsyncTextureTicket.h>
 #include <Vao/OgreVaoManager.h>
 #include <cstring>
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Photon.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Published.h"

@@ -26,8 +26,8 @@
 // landing's watch stops at kLandBound frames.
 // A fixture (the engine alone). Counted in frames.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Photon.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Published.h"
 #include "../support/enginetesthelpers.h"

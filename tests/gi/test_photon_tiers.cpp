@@ -35,8 +35,7 @@
 #include "document/scenegraph/scene.h"
 
 #include "document/scenegraph/worldmodes.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 
 #include "../support/documentgraph.h"
 

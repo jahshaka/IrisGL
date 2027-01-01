@@ -6,9 +6,8 @@
 // THE CONTROLS: the penumbra is in both eyes (a law on shares of 0 and 1 alone would say nothing), and the lift changed it.
 // Frames: 1 + 120 + 64 + 8 + 24 + 64 + 8 + 24 = 313.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

@@ -64,8 +64,7 @@
 // The rect's (~/Developer/spikes/photon-s0q/red-once/): each of the fork's two LTC fixes put back alone (PHOTON-S0Q:
 // the specular's 1 / pi; the table read at the lobe's perceptual roughness, not its alpha).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Pictures.h"

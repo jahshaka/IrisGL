@@ -1,6 +1,6 @@
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/GpuSceneRecords.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"

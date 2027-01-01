@@ -46,7 +46,7 @@
 #include "script/records_engine.h"
 
 #include "jahshaka/engine/EngineInspect.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Published.h"
 

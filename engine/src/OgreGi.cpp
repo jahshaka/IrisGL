@@ -31,7 +31,7 @@
 #include <OgreBitwise.h>
 #include <OgrePixelFormatGpuUtils.h>
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Materials.h"
 

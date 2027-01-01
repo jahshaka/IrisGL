@@ -16,9 +16,8 @@
 // THE PREMISE: (2) phase A relit no card. THE CONTROL: (3) phase A built the card jobs in the background (its
 // report entries named Card, none in a frame) - else (1) proves nothing; (4) phase B relit (the first relight ran).
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Published.h"

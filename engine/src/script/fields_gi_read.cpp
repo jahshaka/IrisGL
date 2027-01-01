@@ -7,7 +7,7 @@
 
 namespace jahshaka { namespace engine { namespace script {
 
-/// CardSample (GiCards.h): one surface-cache texel as the engine read it - its albedo, normal, emissive, depth, the sun
+/// CardSample (PhotonStatus.h): one surface-cache texel as the engine read it - its albedo, normal, emissive, depth, the sun
 /// term, the lit radiance and its halves, the lamps' traced visibility (lampIds: 48 world ids, lampCount of them used),
 /// which card and texel answered, the texel's world surface, its gather layer.
 const Table<CardSample> &Record<CardSample>::table()
@@ -50,7 +50,7 @@ const Table<CardSample> &Record<CardSample>::table()
     return t;
 }
 
-/// CardRadiance (GiCards.h): one resident card - its node (a node handle), its place, face and side in texels, its
+/// CardRadiance (PhotonStatus.h): one resident card - its node (a node handle), its place, face and side in texels, its
 /// relight frames, and its radiance texel by texel as BYTES (float32 r g b, row-major, size x size texels).
 const Table<CardRadiance> &Record<CardRadiance>::table()
 {
@@ -131,7 +131,7 @@ const Table<GiVoxelVolume> &Record<GiVoxelVolume>::table()
     return t;
 }
 
-/// GiChangedRegion (GiStatus.h): a world box, its kind (records_shared.h's names), the cascades it reached (bit i).
+/// GiChangedRegion (PhotonStatus.h): a world box, its kind (records_shared.h's names), the cascades it reached (bit i).
 const Table<GiChangedRegion> &Record<GiChangedRegion>::table()
 {
     static const Table<GiChangedRegion> t({
@@ -143,7 +143,7 @@ const Table<GiChangedRegion> &Record<GiChangedRegion>::table()
     return t;
 }
 
-/// GiChangedRegions (GiStatus.h): the list as it last closed - at most kGiRegionCap regions.
+/// GiChangedRegions (PhotonStatus.h): the list as it last closed - at most kGiRegionCap regions.
 const Table<GiChangedRegions> &Record<GiChangedRegions>::table()
 {
     static const Table<GiChangedRegions> t({

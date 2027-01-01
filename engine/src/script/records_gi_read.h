@@ -6,8 +6,7 @@
 // bytes, its directional levels PACKED (records.h detail::PackedOf; the layout in engine.gi.voxelVolume's doc).
 #include "script/records.h"
 #include "script/records_shared.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/GiVoxels.h"
 
 namespace jahshaka { namespace engine { namespace script {

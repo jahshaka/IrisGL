@@ -32,8 +32,8 @@
 //   6. THE TIER RULE. With the view's SSR row OFF there is no trace at all,
 //      whatever the machine can do — the trace rides the SSR chain's prepass.
 #include "jahshaka/engine/Engine.h"
-#include "jahshaka/engine/GiCards.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Pictures.h"
@@ -343,7 +343,7 @@ int main()
     // gathers switched the DIFFUSE producer as well as the reflection, and read 0 against 0). Above the cutoff by more
     // than its feather (kRayReflectHandover 0.4, kRayReflectFeather 0.1) the ray's confidence is ZERO:
     // the lobe is the gather's rough specular alone, so the picture with the reflection's trace ON (ssr 2) is the picture
-    // with NO trace (ssr 0: law 6's tier rule). Each arm is read at the gather's HOLD (GiGather.h: one N-sample rest mean
+    // with NO trace (ssr 0: law 6's tier rule). Each arm is read at the gather's HOLD (PhotonStatus.h: one N-sample rest mean
     // of the same scene and camera, held) and rounded once into the 8-bit readback, so the two agree within ONE code with
     // no pixel off by 10 (the settled noise across a restart, measured: the trace-on arm twice, max 1 code, 0 px).
     // THE CONTROL that reads above zero: the same A/B on the MIRROR (roughness 0, where the trace answers) - the

@@ -6,8 +6,8 @@
 // `cascades` list), the placement pin and the sun contact. The GI enums two families share are records_shared.h's.
 #include "script/records.h"
 #include "script/records_shared.h"
-#include "jahshaka/engine/GiGather.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/PhotonStatus.h"
+#include "jahshaka/engine/Photon.h"
 
 namespace jahshaka { namespace engine { namespace script {
 

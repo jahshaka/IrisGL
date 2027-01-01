@@ -12,8 +12,7 @@ For more information see the LICENSE file
 #include "document/scenegraph/worldmodes.h"
 
 #include "document/scenegraph/scene.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1218,7 +1217,7 @@ int photonTechnique(PhotonTier t) { return kPhotonTable[tierIndex(t)].technique;
 int photonQuality(PhotonTier t)   { return kPhotonTable[tierIndex(t)].quality; }
 
 // THE GATHER COLUMN IS A PROJECTION, NOT A COPY (PHOTON-GATHER-1d): the engine's
-// tier table holds the gather row (GiParams.h GiGatherFacts — on/off, stride,
+// tier table holds the gather row (Photon.h GiGatherFacts — on/off, stride,
 // octahedral resolution, adaptive cap) and this reads it for the tier's quality
 // row, so the column cannot drift from what the renderer does.
 jahshaka::engine::GiGatherFacts photonGather(PhotonTier t)

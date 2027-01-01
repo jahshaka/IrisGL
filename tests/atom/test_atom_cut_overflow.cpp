@@ -46,8 +46,7 @@
 #include <string>
 #include <vector>
 #include "jahshaka/engine/Atom.h"
-#include "jahshaka/engine/GiModes.h"
-#include "jahshaka/engine/GiParams.h"
+#include "jahshaka/engine/Photon.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Math.h"

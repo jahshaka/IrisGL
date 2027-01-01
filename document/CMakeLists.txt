@@ -122,7 +122,7 @@ target_compile_definitions(IrisDocument PUBLIC BT_THREADSAFE=1)   # Bullet's mul
 # includes are path-qualified from irisgl/: "document/...", "core/...", "irisglfwd.h"; Bullet's headers by their own names
 target_include_directories(IrisDocument PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.." "${PROJECT_SOURCE_DIR}/thirdparty/bullet3/src")
 # THE ONE NODE-ID SPACE (ENGINE-UPGRADE-U3 stage 3, F6): the document takes its node ids from the engine's Ogre-free Ids.h
-# (reserveNodeId); scenegraph/cameralens.cpp and worldmodes.cpp read PostFx.h, GiModes.h, GiParams.h. PRIVATE and
+# (reserveNodeId); scenegraph/cameralens.cpp and worldmodes.cpp read PostFx.h, Photon.h. PRIVATE and
 # include-only: no engine library is linked, and no document HEADER includes an engine header.
 target_include_directories(IrisDocument PRIVATE "${PROJECT_SOURCE_DIR}/engine/include")
 target_link_libraries(IrisDocument PUBLIC IrisCore BulletDynamics BulletCollision LinearMath Bullet3Common)

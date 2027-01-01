@@ -29,7 +29,7 @@
 
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/FrameInput.h"
-#include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"

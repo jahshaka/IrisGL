@@ -56,7 +56,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include "jahshaka/engine/GiCards.h"
+#include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Ids.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"
