@@ -239,9 +239,10 @@
 			#define JAH_GEOM_LANE( row, k ) JahAlphaRowsRef( uvec2( JAH_LINE_TABLE.u[2], JAH_LINE_TABLE.u[3] ) ).lane[( row ) * 3u + ( k )]
 			#define JAH_HIT_INSTANCES ( ( passBuf.jahLampLine.x | passBuf.jahLampLine.y ) == 0u ? 0u : JAH_LINE_TABLE.u[1] )
 			#define JAH_HIT_INSTANCE( s, k ) JahAlphaRowsRef( uvec2( JAH_LINE_TABLE.u[4], JAH_LINE_TABLE.u[5] ) ).lane[( s ) * 10u + ( k )]
-			// (a blended fragment's own surface is a pane: PhotonShared_piece_ps.any says so before its walk)
+			// (a blended fragment's own surface is a pane, or, at opacity 1 and under a Modulate blend, opaque to the rays: the walk takes
+			// both kinds and the nearest is its own. PhotonShared_piece_ps.any says so before its walk)
 			bool jahLineOfPane = false;
-			#define JAH_RQ_LINE_OWN( word ) ( ( ( ( word ) & kJahPaneOn ) != 0u ) == jahLineOfPane )
+			#define JAH_RQ_LINE_OWN( word ) ( jahLineOfPane || ( ( word ) & kJahPaneOn ) == 0u )
 			// (...and a pane has no inside: its face is passed from either side)
 			#define JAH_RQ_LINE_ONE_SIDED( slot ) ( !jahLineOfPane && ( jahHitFlags( slot ) & kJahHitGpuTwoSided ) == 0u )
 			#define tlas JahTlas( passBuf.jahLampAddr.xy )
