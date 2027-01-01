@@ -53,7 +53,7 @@ endforeach()
 # cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
-# THE REBUILT PHOTON (the arm photon.module at 1: reference_measure.sh) answers every indirect_d but flat-mirror's, all bounces; a
+# THE REBUILT PHOTON (the arm photon.module at 1: reference_measure.sh) answers every row, all bounces; a
 # ray's hit with no valid card is red. photon-room's four are taken IN BOTH EYES of a stereo view, each eye against its own camera's
 # reference (the lines .left / .right), at the views of reference_views.sh:
 #   indirect_d         the stop, a bare wall. GATES: the light's amount (red once with the cards' bounce off)
@@ -75,13 +75,23 @@ endforeach()
 # passes it by a chance. A PRINT until its bias is inside its bar (-3.4 % against 1.07; structure 1.01 % against 1): the far cache's
 # irradiance map is read between its 6 x 6 directions, and about +z the four beside it stand 27 degrees off it, 2.2 % of the bias in
 # this room (a CPU sum over the room); then it gates (red once: far.off, the pane's far light left out).
+# THE SPECULAR ROWS (indirect_s), each a print until the rebuilt specular's own step makes it gate:
+#   photon-room, photon-court  roughness 1: no reflection ray, the rough lobe alone
+#   photon-rough               metal strips at 0.45 to 0.75: the ray's band into the lobe's. Its indirect_d never gates (it holds what
+#                              the strips throw on the walls, a caustic)
+#   flat-mirror                BOTH EYES (the lines .left / .right), judged on the region without the polished torus; the torus's
+#                              glint, the lamp's highlight in the mirror, is printed beside it: its energy and its centroid
+#   mirror-hold                curved mirrors: a print, it never gates
+# A torus has parts no card covers: the uncarded hits of flat-mirror and mirror-hold are printed (each is shaded from its material).
 # photon-court.indirect_d (the open court: the sky, a cut-out canopy): a print, its uncarded hits too (the canopies' leaves have no
 # card by nature), until a hit with no card is shaded.
 if(TARGET jahlab)
   # the frames each draws: photon-room rests in 291, flat-mirror in 475, + 2 (the float readback) + 100 (the takes, 5 x
   # the gather's history 10 apart)
-  set(_frames_photon-room 393)
-  set(_frames_flat-mirror 577)
+  set(_frames_photon-room 1494)
+  set(_frames_flat-mirror 2124)
+  set(_frames_photon-rough 2416)
+  set(_frames_mirror-hold 1813)
   # (the new Photon's: 6 to take the arm, the cards' wait, 102)
   set(_frames_photon-room.indirect_d 688)
   set(_frames_photon-room.indirect_d_edges 1281)
@@ -92,10 +102,14 @@ if(TARGET jahlab)
   set(_frames_photon-area 898)
   set(_frames_photon-area.indirect_d_underside_near 1281)
   set(_frames_photon-pane 2060)
-  foreach(_env photon-room flat-mirror photon-court photon-area photon-pane)
+  foreach(_env photon-room flat-mirror photon-rough mirror-hold photon-court photon-area photon-pane)
     set(_terms whole indirect_d indirect_s)
-    if(_env MATCHES "photon-(court|area)")
+    if(_env MATCHES "photon-(court|rough)")
+      set(_terms indirect_d indirect_s)
+    elseif(_env STREQUAL photon-area)
       set(_terms indirect_d)
+    elseif(_env STREQUAL mirror-hold)
+      set(_terms indirect_s)
     endif()
     if(_env STREQUAL photon-pane)
       set(_terms indirect_d.blend)
@@ -112,7 +126,12 @@ if(TARGET jahlab)
         string(REPLACE "_" "." _view "${_view}")
         set(_take ${_env}${_view}.eyes)
       endif()
-      if(_term STREQUAL indirect_d_uncarded)
+      if(_env STREQUAL flat-mirror)
+        set(_take flat-mirror.eyes)
+        if(_term STREQUAL indirect_s)
+          set(_region region 4,20,156,208 glint 178,100,197,115)
+        endif()
+      elseif(_term STREQUAL indirect_d_uncarded)
         set(_take photon-room.eyes)
       elseif(_term STREQUAL indirect_d_floor)
         set(_region region 8,210,248,226)
@@ -143,7 +162,7 @@ if(TARGET jahlab)
         set(_labels measure reference)
       elseif(_term STREQUAL indirect_d_uncarded)
         set(_mode refuse measure uncarded)
-      elseif(_env STREQUAL photon-court)
+      elseif(_env MATCHES "^(photon-court|flat-mirror|mirror-hold)$")
         list(APPEND _mode uncarded)
       endif()
       jah_gpu_row(${_row} CLASS engine FRAMES ${_frames}

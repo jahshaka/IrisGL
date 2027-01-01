@@ -98,6 +98,8 @@ struct ReferenceCommand {
     std::string term = "whole";
     bool hasRegion = false;
     unsigned region[4] = { 0, 0, 0, 0 };   ///< x0, y0, x1, y1: [x0, x1) x [y0, y1)
+    bool hasGlint = false;
+    unsigned glint[4] = { 0, 0, 0, 0 };    ///< a comparison's bright spot, printed: its energy and its centroid in this window
     bool self = false;
     bool measure = false;   ///< a comparison printed, its laws gating nothing
     bool uncarded = false;  ///< ...and the new Photon's hits with no valid card printed, no failure

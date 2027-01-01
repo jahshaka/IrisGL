@@ -199,6 +199,39 @@ bool rgbOf(const ImageF &img, unsigned eye, unsigned w, unsigned h, std::vector<
     return true;
 }
 
+/// THE GLINT (`glint x0,y0,x1,y1`; printed, it judges nothing): a window's light over its own median, summed over the three
+/// channels - the bright spot without what stands behind it: its energy and its centroid (pixels), the picture's against the take's.
+void printGlint(const std::string &name, unsigned w, const unsigned (&r)[4], const std::vector<double> &mean, const std::vector<double> (&takes)[3])
+{
+    double at[2][3] = {};   // [the take, the picture]: energy, x, y
+    for (int side = 0; side < 2; ++side) {
+        std::vector<double> v;
+        for (unsigned y = r[1]; y < r[3]; ++y)
+            for (unsigned x = r[0]; x < r[2]; ++x) {
+                double s = 0.0;
+                for (size_t c = 0; c < 3u; ++c) {
+                    const size_t i = (size_t(y) * w + x) * 3u + c;
+                    s += side ? (takes[0][i] + takes[1][i] + takes[2][i]) / 3.0 : mean[i];
+                }
+                v.push_back(s);
+            }
+        std::vector<double> sorted = v;
+        std::nth_element(sorted.begin(), sorted.begin() + std::ptrdiff_t(sorted.size() / 2u), sorted.end());
+        const double median = sorted[sorted.size() / 2u];
+        for (size_t i = 0; i < v.size(); ++i) {
+            const double e = std::max(v[i] - median, 0.0);
+            at[side][0] += e;
+            at[side][1] += e * double(r[0] + i % (r[2] - r[0]));
+            at[side][2] += e * double(r[1] + i / (r[2] - r[0]));
+        }
+        for (int k = 1; k < 3; ++k) at[side][k] /= std::max(at[side][0], 1e-30);
+    }
+    std::printf("LAB REFERENCE %s the glint in %u,%u,%u,%u: energy %.4g against %.4g (%+.2f %%), centroid %.2f %.2f against %.2f %.2f "
+                "(dx %+.3f dy %+.3f px)\n", name.c_str(), r[0], r[1], r[2], r[3], at[1][0], at[0][0],
+                100.0 * (at[1][0] / std::max(at[0][0], 1e-30) - 1.0), at[1][1], at[1][2], at[0][1], at[0][2], at[1][1] - at[0][1],
+                at[1][2] - at[0][2]);
+}
+
 /// The one law over each channel of `term` (the reference: mean, SE, its even half; the odd half 2 x mean - even) against
 /// three engine takes, the LAW lines `ref.<name>.<r|g|b>.*` printed. OUTSIDE is printed and gates nothing.
 /// THE PRECONDITION: both bars are a 1 % floor and the takes' own noise; the comparison judges only while the noise adds at
@@ -385,6 +418,7 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
         if (cmd.region[2] > t.width || cmd.region[3] > t.height) return refused("compare: the region lies outside the take");
         std::memcpy(r, cmd.region, sizeof r);
     }
+    if (cmd.hasGlint && (cmd.glint[2] > t.width || cmd.glint[3] > t.height)) return refused("compare: the glint's window lies outside the take");
     // THE NEW MODULE's RAYS (photon.module): a hit with no valid card gives no light, so one such hit fails the comparison
     // below, a `measure` too (`uncarded` alone prints it): its light is missing from the picture, whatever the laws read
     const GatherStatus g = ctx.scene->published().gi.gather;
@@ -410,6 +444,7 @@ ReferenceOutcome compare(const ReferenceContext &ctx, const ReferenceCommand &cm
                   eyeOf(t.se[k], eye), eyeOf(t.even[k], eye), eyeOf(t.pure, eye), eyeOf(t.hits, eye), takes[eye], t.key, liveKey,
                   cmd.measure);
         if (one.refused) return one;
+        if (cmd.hasGlint) printGlint(t.cameras == 2u ? name + (eye ? ".right" : ".left") : name, t.width, cmd.glint, eyeOf(t.mean[k], eye), takes[eye]);
         const bool laws = out.laws && one.laws;
         out = one;
         out.laws = laws;
