@@ -15,6 +15,8 @@
 // (it gathers: both card readers), asynchronous, the engine on the Streaming pace. The doors: rays.buildHold (+ Ids) a ray
 // build held in flight, Engine::setAsyncShaderPlaceholdersOnly every object's own permutation held unrequested (it draws its
 // placeholder), textures.residencyHold every texture bind awaited; rays.buildFail and shaders.asyncFail force failures.
+// THE NEW PHOTON (the last argument `photon`, the arm photon.module; every row but window, landing_order and ahead_picture): "at
+// rest" is THE VIEW HAS CONVERGED (ViewFrames::converged); a held build is the new module's reader; the cards take no rest decision.
 // THE ROWS (argv[1]), each one law; a held row: run H held from the first frame until kHeldPastBuild frames after the
 // cache's build (three times its demand window: S + a read period + the read's lag, ~19 frames), then released - (1) while
 // held, NO rest decision and the stores not at rest; (2) after the release, at rest, THE SAME RESIDENT SET as run C - the same room
@@ -172,6 +174,11 @@ const int kHeldPastBuild = 60;
 /// rays.buildHoldIds / rays.buildFail: bit k for AheadId k (OgreFrameMonitor.cpp's row) - the reflection (1) and the
 /// gather (32); the glass escape (16)
 const double kReaderBuilds = 1.0 + 32.0, kGlassEscapeBuild = 16.0;
+/// THE NEW PHOTON's (the arm photon.module, the row's last argument `photon`): its gather (64) and reflection (1024), its glass
+/// (512), its cards' bounce (128) and far cache (256). Its gather asks the old one's build first (32); the old reflection has no reader
+const double kPhotonReaders = 32.0 + 64.0 + 1024.0, kPhotonGlass = 512.0, kPhotonStores = 128.0 + 256.0;
+bool gPhoton = false;
+double readerBuilds() { return gPhoton ? kPhotonReaders : kReaderBuilds; }
 /// .silent's held builds: the three consumers that refused SILENTLY before - the card gather (2), the card movers (4), the
 /// voxel sides (8)
 const double kSilentBuilds = 2.0 + 4.0 + 8.0;
@@ -307,8 +314,9 @@ Room buildRoom(Engine *e, const char *name, const Look &look = Look())
     gi.updateBudget = 0;
     ok = ok && s->setGlobalIllumination(gi);
     if (!ok) return Room();
-    // THE DECLARED ROUTE (CODING_RULES § 6): the gather, the ray reflection, the cards and the store, GI paused
-    enginetest::declareRoutes(r.view, s, enginetest::Routes().gather().reflection().cards().store().paused(),
+    // THE DECLARED ROUTE (CODING_RULES § 6): the gather, the ray reflection, the cards and the store, GI paused. The new
+    // Photon's is asked where the room has converged (toRest): a held build draws no light before it
+    if (!gPhoton) enginetest::declareRoutes(r.view, s, enginetest::Routes().gather().reflection().cards().store().paused(),
                               (std::string("gi.card_build_late's ") + name + " view").c_str());
     return r;
 }
@@ -323,18 +331,33 @@ Room buildRoom(Engine *e, const char *name, const Look &look = Look())
 bool storesAtRest(const GiStatus &g) { return g.settleStage >= 1u; }
 
 /// AT REST: the stores at rest with a decision and an empty queue, held 2 frames (the published status is a frame late).
-/// Returns the frames it took, -1 at the cap.
-int toRest(Engine *e, Scene *s, int &frames)
+/// The new Photon: THE VIEW HAS CONVERGED (ViewFrames::converged), by its published bound of complete frames (an incomplete frame is a
+/// compile's wall-clock: kOrderCap caps them), its route asked there. Returns the frames it took, -1 at the cap.
+int toRest(Engine *e, const Room &r, int &frames)
 {
-    int quiet = 0, f = 0;
-    for (; f < kRestCap && quiet < 2; ++f) {
+    int quiet = 0, f = 0, complete = 0;
+    for (; quiet < 2; ++f) {
+        const ConvergedStatus c = r.view->published().converged;
+        if (gPhoton ? complete > int(c.bound) + 2 && c.bound : f >= kRestCap) break;
+        if (gPhoton && f - complete > kOrderCap) break;
         enginetest::frames(e, 1);
         ++frames;
-        const GiStatus g = s->published().gi;
-        quiet = (storesAtRest(g) && g.cards.built && g.cards.restDecisions > 0ull && g.cards.queueLength == 0u) ? quiet + 1
-                                                                                                                 : 0;
+        const GiStatus g = r.scene->published().gi;
+        complete = r.scene->published().completeness.incomplete ? 0 : complete + 1;
+        const bool rest = gPhoton ? r.view->published().converged.converged
+                                  : storesAtRest(g) && g.cards.restDecisions > 0ull && g.cards.queueLength == 0u;
+        quiet = rest && g.cards.built ? quiet + 1 : 0;
     }
+    const ConvergedStatus c = r.view->published().converged;
+    if (gPhoton)
+        std::printf("   converged %d after %d frames: %u of %u visits, still %u, owed %u, bound %u\n", int(c.converged), f, c.visitsLeast,
+                    c.visitsAsked, c.still, c.owed, c.bound);
     return quiet >= 2 ? f : -1;
+}
+/// THE ROUTE OF A CONVERGED ROOM (the new Photon ran)
+void photonRoute(const Room &r)
+{
+    if (gPhoton) enginetest::requireRoutes(r.view, r.scene, enginetest::Routes().gather().reflection().cards().photon().paused(), "gi.card_build_late's room");
 }
 
 void printCards(const char *what, const GiStatus &g, unsigned inFlight)
@@ -497,16 +520,18 @@ int main(int argc, char **argv)
                                  err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    gPhoton = enginetest::photonTwin(e, argc, argv);
     // every frame of the row on the Streaming pace (the engine holds a pace until set again); .complete gives it back
     std::optional<enginetest::StreamingPace> streaming(std::in_place, e);
     int frames = 0;
     char w[320];
+    const unsigned held1 = gPhoton ? 2u : 1u;   // (the gather's builds of the landing rows: the old one's, and the new one beside it)
     const auto inFlight = [&]() { return e->published().shaders.rayBuildsInFlight; };
 
     // ---- .landing_gather: the gather joins only when its pipeline AND its landed set are built (P3) -------------------
     if (mode == "landing_gather") {
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", 32.0);
+        e->setArm("rays.buildHoldIds", gPhoton ? 32.0 + 64.0 : 32.0);
         Room r = buildRoom(e, "route_landing_gather");
         if (!r.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
         const auto shaders = [&]() { return e->published().shaders; };
@@ -518,7 +543,7 @@ int main(int argc, char **argv)
             ++frames;
             const AsyncShaderStats a = shaders();
             if (r.scene->published().completeness.terms & 4u) ++withTerm;
-            if (f > 10 && a.pending == 1u && a.rayBuildsInFlight == 1u) break;
+            if (f > 10 && a.pending == held1 && a.rayBuildsInFlight == held1) break;
         }
         const AsyncShaderStats held = shaders();
         std::snprintf(w, sizeof(w), "(0) the hold: the compiler quiet after %d frames (pending %u, ray builds in flight %u), "
@@ -550,7 +575,7 @@ int main(int argc, char **argv)
                       kLandingBound);
         check(drawnAt > 0 && drawnAt <= kLandingBound, w);
         // AT REST: ZERO COST
-        const int took = toRest(e, r.scene, frames);
+        const int took = toRest(e, r, frames);
         const AsyncShaderStats rest = shaders();
         enginetest::frames(e, kRestWatch);
         frames += kRestWatch;
@@ -567,7 +592,7 @@ int main(int argc, char **argv)
     // ---- .landing_capture: the card capture's permutations asked before the landing that completes the frame (item 2 (A))
     if (mode == "landing_capture") {
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", kReaderBuilds);   // both readers owed: the request-only slot runs
+        e->setArm("rays.buildHoldIds", readerBuilds());   // both readers owed: the request-only slot runs
         Room r = buildRoom(e, "route_landing_capture");
         if (!r.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
         const auto shaders = [&]() { return e->published().shaders; };
@@ -582,13 +607,13 @@ int main(int argc, char **argv)
         }
         // THE REFLECTION RELEASED (the gather stays held: the frame stays incomplete, nothing is captured), until its
         // build has landed and the service is empty again
-        e->setArm("rays.buildHoldIds", 32.0);
+        e->setArm("rays.buildHoldIds", gPhoton ? 32.0 + 64.0 : 32.0);
         int g = 0;
         for (; g < kQuietCap; ++g) {
             enginetest::frames(e, 1);
             ++frames;
             const AsyncShaderStats a = shaders();
-            if (g > kLandingBound && a.pending == 1u && a.rayBuildsInFlight == 1u) break;
+            if (g > kLandingBound && a.pending == held1 && a.rayBuildsInFlight == held1) break;
         }
         const AsyncShaderStats before = shaders();
         const CardCacheStatus held = cards();
@@ -621,7 +646,7 @@ int main(int argc, char **argv)
                       after.pendingSkips - before.pendingSkips, after.placeholderDraws - before.placeholderDraws);
         check(after.submittedGraphics == before.submittedGraphics, w);
         // AT REST: the slot costs nothing (no reader owed)
-        const int took = toRest(e, r.scene, frames);
+        const int took = toRest(e, r, frames);
         const unsigned long long restPasses = cards().requestOnlyPasses;
         enginetest::frames(e, kRestWatch);
         frames += kRestWatch;
@@ -637,7 +662,7 @@ int main(int argc, char **argv)
     // ---- .ahead_picture: the ahead pass changes no picture (item 3): A / arm on B / arm off A', one process, exact --------
     if (mode == "ahead_picture") {
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", kReaderBuilds);   // the gather owed: its ahead pass runs every frame
+        e->setArm("rays.buildHoldIds", readerBuilds());   // the gather owed: its ahead pass runs every frame
         Room r = buildRoom(e, "route_ahead_picture");
         if (!r.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
         {   // THE SKY LIGHT, THE WORLD FOG, A BLENDED PANE across the view (gi.fog_sealed's sky and fog)
@@ -722,7 +747,7 @@ int main(int argc, char **argv)
     if (mode == "complete") {
         streaming.reset();   // Complete given back: every frame of .complete is Complete
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", kReaderBuilds);
+        e->setArm("rays.buildHoldIds", readerBuilds());
         for (const bool async : { true, false }) {
             Room r = buildRoom(e, async ? "build_late_complete_async" : "build_late_complete_sync");
             if (!r.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
@@ -757,7 +782,7 @@ int main(int argc, char **argv)
                 const unsigned long long landed = e->published().shaders.rayBuildsLanded - landedBefore;
                 std::snprintf(w, sizeof(w), "(2) the notice: joined, the Ray tracing batch reads %u of %u, %u in flight, "
                               "%llu builds landed", rb.landed, rb.total, rb.inFlight, landed);
-                check(rb.total >= 2u && rb.landed == rb.total && landed >= 2ull, w);
+                check(rb.total >= (gPhoton ? 1u : 2u) && rb.landed == rb.total && landed >= 2ull, w);   // (the new Photon asks its pipelines one by one: the newest batch is the last asked)
             }
             drop(e, r);
         }
@@ -769,7 +794,7 @@ int main(int argc, char **argv)
     // ---- .silent: the three consumers that refused silently name their scene (bit 2) ---------------------------------
     if (mode == "silent") {
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", kSilentBuilds);
+        e->setArm("rays.buildHoldIds", gPhoton ? kPhotonStores : kSilentBuilds);
         Room h = buildRoom(e, "build_late_silent");
         if (!h.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
         // (0) until the reached consumer has refused (it counts its wait where the door said "not this frame")
@@ -778,11 +803,11 @@ int main(int argc, char **argv)
             enginetest::frames(e, 1);
             ++frames;
             const GiStatus g = h.scene->published().gi;
-            if (g.voxelSides.waits > 0ull) reachedAt = frames;
+            if (gPhoton ? g.cards.built : g.voxelSides.waits > 0ull) reachedAt = frames;
         }
         {
             const GiStatus g = h.scene->published().gi;
-            std::snprintf(w, sizeof(w), "(0) the control: the voxel sides ran and refused (voxel side waits %llu, at frame "
+            std::snprintf(w, sizeof(w), "(0) the control: the consumer is reached (the voxel sides refused; the new Photon: the cards built; waits %llu, at frame "
                           "%d of a bound of %d; card gather waits %llu - not reached here)", g.voxelSides.waits, reachedAt,
                           kSilentReachCap, g.cards.gatherWaits);
             check(reachedAt > 0, w);
@@ -810,7 +835,7 @@ int main(int argc, char **argv)
             ++frames;
             if (e->published().shaders.pending == 0u) quietAt = f;
         }
-        const int rest = quietAt >= 0 ? toRest(e, h.scene, frames) : -1;
+        const int rest = quietAt >= 0 ? toRest(e, h, frames) : -1;
         std::printf("   the service quiet %d frames after the release (cap %d), at rest %d frames after it\n", quietAt,
                     kOrderCap, rest);
         check(quietAt >= 0 && rest >= 0, "(2) released, the room comes to rest");
@@ -824,7 +849,7 @@ int main(int argc, char **argv)
     if (mode == "texture_lands") {
         Room r = buildRoom(e, "build_late_lands");
         if (!r.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
-        const int rest0 = toRest(e, r.scene, frames);
+        const int rest0 = toRest(e, r, frames);
         const CardCacheStatus c0 = r.scene->published().gi.cards;
         printCards("at rest, plain floor", r.scene->published().gi, inFlight());
         check(rest0 >= 0 && c0.captures > 0ull, "the room comes to rest with its cards captured");
@@ -850,7 +875,7 @@ int main(int argc, char **argv)
                       c1.invalidMaterial, heldFor, awaiting);
         check(drained >= 2 && awaiting > 0u, w);
         e->setArm("textures.residencyHold", 0.0);   // THE MAP LANDS
-        const int rest1 = toRest(e, r.scene, frames);
+        const int rest1 = toRest(e, r, frames);
         const CardCacheStatus c2 = r.scene->published().gi.cards;
         printCards("at rest after the landing", r.scene->published().gi, inFlight());
         std::snprintf(w, sizeof(w), "(1) the landing re-queued the floor's cards and they were captured after it "
@@ -869,7 +894,7 @@ int main(int argc, char **argv)
         std::function<void()> release;
         if (mode == "late") {
             e->setArm("rays.buildHold", kHoldForever);
-            e->setArm("rays.buildHoldIds", kReaderBuilds);
+            e->setArm("rays.buildHoldIds", readerBuilds());
             release = [&]() { e->setArm("rays.buildHold", 0.0); };
         } else if (mode == "pso") {
             e->setAsyncShaderPlaceholdersOnly(true);
@@ -908,7 +933,7 @@ int main(int argc, char **argv)
             if (builtAt < 0) continue;
             ++heldFrames;
             if (g.cards.restDecisions > 0ull) { ++decidedInHold; if (firstBad < 0) firstBad = frames; }
-            if (storesAtRest(g)) { ++atRestInHold; if (firstBad < 0) firstBad = frames; }
+            if (gPhoton ? h.view->published().converged.converged : storesAtRest(g)) { ++atRestInHold; if (firstBad < 0) firstBad = frames; }
             if (frames - builtAt >= kHeldPastBuild) break;
         }
         const unsigned long long phHeld = e->published().shaders.placeholderDraws - phBefore;
@@ -931,16 +956,17 @@ int main(int argc, char **argv)
                       "(%d of %d held frames decided, %d at rest)", mode.c_str(), decidedInHold, heldFrames, atRestInHold);
         check(heldFrames > 0 && decidedInHold == 0 && atRestInHold == 0, w);
         release();   // THE FRAME BECOMES COMPLETE
-        const int restH = toRest(e, h.scene, frames);
+        const int restH = toRest(e, h, frames);
         const GiStatus gh = h.scene->published().gi;
         printCards("H at rest", gh, inFlight());
         std::printf("   at rest %d frames after the release\n", restH);
         checkComplete("H", h.scene);
+        photonRoute(h);
         drop(e, h);
         // RUN C: the same room, everything landed before its first frame
         Room c = buildRoom(e, "build_late_control", look);
         if (!c.scene) { std::printf("FAIL: the control room: %s\n", e->lastError().c_str()); return 1; }
-        const int restC = toRest(e, c.scene, frames);
+        const int restC = toRest(e, c, frames);
         const GiStatus gc = c.scene->published().gi;
         printCards("C at rest", gc, inFlight());
         std::printf("   at rest after %d frames\n", restC);
@@ -954,7 +980,7 @@ int main(int argc, char **argv)
         check(gh.cards.captures > 0ull, "the late cards are captured");
     } else if (mode == "unasked") {
         e->setArm("rays.buildHold", kHoldForever);
-        e->setArm("rays.buildHoldIds", kGlassEscapeBuild);
+        e->setArm("rays.buildHoldIds", gPhoton ? kPhotonGlass : kGlassEscapeBuild);
         Room h = buildRoom(e, "build_late_unasked");
         if (!h.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
         // EVERY BUILD LAUNCHED, the glass escape's among them - at the first frame, as the startup gate does (before it
@@ -962,9 +988,9 @@ int main(int argc, char **argv)
         enginetest::frames(e, 1);
         ++frames;
         e->prepareRayPipelines();
-        const int rest = toRest(e, h.scene, frames);
+        const int rest = toRest(e, h, frames);
         const GiStatus before = h.scene->published().gi;
-        const unsigned flying = inFlight();
+        const unsigned flying = inFlight(), stillAt = h.view->published().converged.still + kAfterLanding - 1u;
         printCards("U at rest, the glass escape's build held", before, flying);
         std::snprintf(w, sizeof(w), "(1) a build no reader asked for holds no rest: at rest after %d frames with %u ray "
                       "build(s) in flight", rest, flying);
@@ -979,15 +1005,18 @@ int main(int argc, char **argv)
         enginetest::frames(e, kAfterLanding);
         frames += kAfterLanding;
         const GiStatus after = h.scene->published().gi;
+        // (the new Photon: still converged, and the frames since the last change went on: the landing was none)
+        const bool stillRest = gPhoton ? h.view->published().converged.converged && h.view->published().converged.still > stillAt : storesAtRest(after);
+        photonRoute(h);
         printCards("U after the landing", after, inFlight());
         check(landed > 0, "the held build lands once released");
         std::snprintf(w, sizeof(w), "(2) its landing is no change of the demand: changed %llu -> %llu, decisions %llu -> "
                       "%llu, hash %016llx -> %016llx, at rest %d", before.cards.demandChangeFrame,
                       after.cards.demandChangeFrame, before.cards.restDecisions, after.cards.restDecisions,
-                      before.cards.residentHash, after.cards.residentHash, int(storesAtRest(after)));
+                      before.cards.residentHash, after.cards.residentHash, int(stillRest));
         check(after.cards.demandChangeFrame == before.cards.demandChangeFrame &&
                   after.cards.restDecisions == before.cards.restDecisions &&
-                  after.cards.residentHash == before.cards.residentHash && storesAtRest(after), w);
+                  after.cards.residentHash == before.cards.residentHash && stillRest, w);
     } else if (mode == "window") {
         Room h = buildRoom(e, "build_late_window");
         if (!h.scene) { std::printf("FAIL: the room: %s\n", e->lastError().c_str()); return 1; }
@@ -1028,7 +1057,7 @@ int main(int argc, char **argv)
                       "of %d incomplete frames decided)", decidedIncomplete, incompleteSeen);
         check(incompleteSeen > 0 && decidedIncomplete == 0, w);
         e->setArm("frames.incompleteHold", 0.0);   // THE FRAME BECOMES COMPLETE: a demand change, the window reopens
-        const int rest = toRest(e, h.scene, frames);
+        const int rest = toRest(e, h, frames);
         printCards("W at rest", h.scene->published().gi, inFlight());
         std::snprintf(w, sizeof(w), "(2) released, the scene comes to rest (%d frames, the cap %d)", rest, kRestCap);
         check(rest >= 0, w);
@@ -1060,7 +1089,7 @@ int main(int argc, char **argv)
         // THE READERS READY (as .pso: the ray builds and the placeholders waited for on their published state)
         e->prepareRayPipelines();
         e->waitForAsyncShaders();
-        const int rest = toRest(e, h.scene, frames);
+        const int rest = toRest(e, h, frames);
         printCards("FW at rest", h.scene->published().gi, inFlight());
         std::snprintf(w, sizeof(w), "(2) the wait ends: the scene comes to rest on its placeholders (%d frames, the cap %d)",
                       rest, kRestCap);
@@ -1074,8 +1103,8 @@ int main(int argc, char **argv)
             control.placeholder = true;
         } else if (mode == "buildfail") {
             e->setArm("rays.buildHold", kHoldForever);
-            e->setArm("rays.buildHoldIds", kReaderBuilds);
-            e->setArm("rays.buildFail", kReaderBuilds);
+            e->setArm("rays.buildHoldIds", readerBuilds());
+            e->setArm("rays.buildFail", readerBuilds());
         } else {
             look.floor = Floor::Corrupt;
         }
@@ -1091,7 +1120,7 @@ int main(int argc, char **argv)
             }
             e->setArm("rays.buildHold", 0.0);   // THE LANDING, into the forced failure
         }
-        const int rest = toRest(e, h.scene, frames);
+        const int rest = toRest(e, h, frames);
         const GiStatus gh = h.scene->published().gi;
         const AsyncShaderStats as = e->published().shaders;
         printCards("F at rest", gh, inFlight());
@@ -1109,7 +1138,7 @@ int main(int argc, char **argv)
             e->setArm("shaders.asyncFail", 0.0);
             Room c = buildRoom(e, "build_late_control", control);
             if (!c.scene) { std::printf("FAIL: the control room: %s\n", e->lastError().c_str()); return 1; }
-            const int restC = toRest(e, c.scene, frames);
+            const int restC = toRest(e, c, frames);
             const GiStatus gc = c.scene->published().gi;
             printCards("C at rest", gc, inFlight());
             std::printf("   at rest after %d frames\n", restC);

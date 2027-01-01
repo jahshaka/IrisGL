@@ -1227,61 +1227,61 @@ target_compile_definitions(test_gi_card_build_late PRIVATE
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_card_build_late PRIVATE JahshakaEngine)
 add_dependencies(test_gi_card_build_late JahshakaEngineMedia)
-jah_gpu_row(gi.card_build_late.late CLASS engine COMMAND test_gi_card_build_late late
+jah_gpu_row(gi.card_build_late.late CLASS engine COMMAND test_gi_card_build_late late photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.late PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 293)
-jah_gpu_row(gi.card_build_late.unasked CLASS engine COMMAND test_gi_card_build_late unasked
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 4655)
+jah_gpu_row(gi.card_build_late.unasked CLASS engine COMMAND test_gi_card_build_late unasked photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.unasked PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 146)
-jah_gpu_row(gi.card_build_late.pso CLASS engine COMMAND test_gi_card_build_late pso
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 2911)
+jah_gpu_row(gi.card_build_late.pso CLASS engine COMMAND test_gi_card_build_late pso photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "its subject is a permutation still compiling: the room's must be cold in the process (the fixture's shaderCacheOff)")
 set_tests_properties(gi.card_build_late.pso PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 283)
-jah_gpu_row(gi.card_build_late.texture CLASS engine COMMAND test_gi_card_build_late texture
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 4124)
+jah_gpu_row(gi.card_build_late.texture CLASS engine COMMAND test_gi_card_build_late texture photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.texture PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 239)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 3740)
 # .texture_lands (REDS-C2, the lead's red at 1.6): a map that lands after its wearer's cards were captured re-captures them.
 # A new row: priced from its solo run, never SHIP.
-jah_gpu_row(gi.card_build_late.texture_lands CLASS engine COMMAND test_gi_card_build_late texture_lands
+jah_gpu_row(gi.card_build_late.texture_lands CLASS engine COMMAND test_gi_card_build_late texture_lands photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.texture_lands PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 189)
-jah_gpu_row(gi.card_build_late.psofail CLASS engine COMMAND test_gi_card_build_late psofail
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 4644)
+jah_gpu_row(gi.card_build_late.psofail CLASS engine COMMAND test_gi_card_build_late psofail photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.psofail PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 281)
-jah_gpu_row(gi.card_build_late.buildfail CLASS engine COMMAND test_gi_card_build_late buildfail
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 3555)
+jah_gpu_row(gi.card_build_late.buildfail CLASS engine COMMAND test_gi_card_build_late buildfail photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.buildfail PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 92)
-jah_gpu_row(gi.card_build_late.corrupt CLASS engine COMMAND test_gi_card_build_late corrupt
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1004)
+jah_gpu_row(gi.card_build_late.corrupt CLASS engine COMMAND test_gi_card_build_late corrupt photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.corrupt PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 233)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 4644)
 # .failwait (COLD-BOOT-1's leftover L1, built by SHADER-SYSTEM-1): an object whose own permutation FAILED while its
 # placeholder still compiles is a pending skip - the frame is incomplete until its answer lands. A new row: never SHIP.
-jah_gpu_row(gi.card_build_late.failwait CLASS engine COMMAND test_gi_card_build_late failwait
+jah_gpu_row(gi.card_build_late.failwait CLASS engine COMMAND test_gi_card_build_late failwait photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "its subject is a placeholder still compiling: the room's must be cold in the process (the fixture's shaderCacheOff)")
 set_tests_properties(gi.card_build_late.failwait PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 215)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1795)
 
 # .silent (SHADER-SYSTEM-1 stage 7, the lead's ruling P1): EVERY ray consumer refused by its build in flight marks its
 # scene's frame incomplete (bit 2) - the card gather, the card movers and the voxel sides refused silently before. A new
 # row: priced from its solo run, never SHIP.
-jah_gpu_row(gi.card_build_late.silent CLASS engine COMMAND test_gi_card_build_late silent
+jah_gpu_row(gi.card_build_late.silent CLASS engine COMMAND test_gi_card_build_late silent photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.silent PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 135)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 2931)
 
 # .complete (SHADER-SYSTEM-1 stage 7, call 3; the lead's ruling P1): a ray build in flight is never joined on a COMPLETE
 # frame of an asynchronous room (its frames incomplete by bit 2); a synchronous room joins it, on purpose (the control).
 # A new row: priced from its solo run, never SHIP.
-jah_gpu_row(gi.card_build_late.complete CLASS engine COMMAND test_gi_card_build_late complete
+jah_gpu_row(gi.card_build_late.complete CLASS engine COMMAND test_gi_card_build_late complete photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_build_late.complete PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 60)
@@ -1291,11 +1291,11 @@ set_tests_properties(gi.card_build_late.complete PROPERTIES ENVIRONMENT "QT_QPA_
 # the frames after it build nothing in a frame, draw no placeholder, skip nothing (RED before P3: 30 pending skips, the
 # picture cut to black); at rest 0 ahead passes (the arm shaders.aheadPassOff's picture compare is OWED: no verdict in this
 # room). COLD: its subject is permutations still unbuilt. A new row: priced from its solo run, never SHIP.
-jah_gpu_row(gi.route_landing.gather CLASS engine COMMAND test_gi_card_build_late landing_gather
+jah_gpu_row(gi.route_landing.gather CLASS engine COMMAND test_gi_card_build_late landing_gather photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "its subject is the landed pass's permutations still unbuilt: the room's must be cold in the process (the fixture's shaderCacheOff)")
 set_tests_properties(gi.route_landing.gather PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1100)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 2881)
 
 # gi.route_landing.order (SHADER-SYSTEM-1 stage 7; the owner 2026-11-23: "faster loading over correctness when loading in
 # shaders"): THE FRAME's OWN REQUESTS ARE SERVED FIRST - a cold room with both ray routes held (the ahead pass and the
@@ -1320,11 +1320,11 @@ set_tests_properties(gi.route_landing.order PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 # frame, and over it and 30 frames the service is asked for 0 GRAPHICS permutations (compute printed beside); controls: the
 # gather drawn within 4 frames, the cards captured (> 0); at rest 0 slot passes. RED without the slot: the capture pass's
 # PBS pair first asked at the landing. COLD. A new row: priced from its solo run, never SHIP.
-jah_gpu_row(gi.route_landing.capture CLASS engine COMMAND test_gi_card_build_late landing_capture
+jah_gpu_row(gi.route_landing.capture CLASS engine COMMAND test_gi_card_build_late landing_capture photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "its subject is the capture pass's permutations still unbuilt: the room's must be cold in the process (the fixture's shaderCacheOff)")
 set_tests_properties(gi.route_landing.capture PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1000)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 3004)
 
 # gi.route_landing.ahead_picture (SHADER-SYSTEM-1 stage 7, item 3): THE AHEAD PASS CHANGES NO PICTURE - the room with a Sky
 # Light, World fog and a blended pane in view (a leaked stand-in is invisible in a closed grey room and visible where users
@@ -1337,7 +1337,7 @@ jah_gpu_row(gi.route_landing.ahead_picture CLASS engine COMMAND test_gi_card_bui
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
          COLD "the fixture owns its state: the room's permutations unbuilt in the process (shaderCacheOff), no warm-up boot holds them")
 set_tests_properties(gi.route_landing.ahead_picture PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1065)
+                     TIMEOUT 60 LABELS "engine" JAHSHAKA_TEST_FRAMES 1054)
 
 # gi.fog_shaft / gi.fog_sealed (PHOTON-7 10-4, R11; L9) - A MEDIUM IS LIT BY WHAT REACHES IT: a black room, the World
 # fog the picture's only light, a sun through a roof opening - the opening lights the fog, the roof closed leaves it dark,
