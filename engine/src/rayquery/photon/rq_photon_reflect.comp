@@ -6,8 +6,10 @@
 // ray's own direction, the media along it between. The light is kept in HlmsPbs's TWO PARTS, as the probes' lobe is
 // (JahPhotonIntegrate_cs.glsl): the pass joins the two answers part by part.
 // A RAY THAT IS NO SAMPLE is answered by the far cache along it (no mean hides it here).
-// ONE RAY A BLOCK of glass.list.x pixels across: its answer stands for the block's pixels that lie on its surface and share its lobe;
-// the others hold kJahRgbNone and the probes' lobe answers them whole.
+// ONE RAY A BLOCK of glass.list.x pixels across, at its first pixel; the filter (JahPhotonReflect_cs.glsl) answers the others.
+// ITS MEAN (jah_reflect_memory.glsl) is kept here: the history is found through last frame's camera of the same eye and accepted by its
+// distance off the pixel's plane, never clamped to its neighbours and never tonemapped: both move a mean.
+// Out: the mean's two words and its state (16 bytes a pixel an eye with the last frame's, 8 more the filtered picture).
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_GOOGLE_include_directive : require
@@ -22,11 +24,20 @@ layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 #include "photon/include/jah_photon_media.glsl"
 #include "photon/include/jah_rgb_shared.glsl"
 #include "photon/include/jah_photon_interp.glsl"
+#include "photon/include/jah_reflect_texels.glsl"
+#include "jah_reflect_ema.glsl"
 
 layout( set = 0, binding = 44 ) uniform sampler2DArray gBufNormals;
 layout( set = 0, binding = 45 ) uniform sampler2DArray sceneDepth;
 layout( set = 0, binding = 46 ) uniform sampler2DArray shadowRough;
-layout( rg32ui, set = 0, binding = 47 ) uniform writeonly uimage2DArray tracedOut;
+layout( rg32ui, set = 0, binding = 47 ) uniform writeonly uimage2DArray meanOut;
+layout( r32ui, set = 0, binding = 48 ) uniform writeonly uimage2DArray stateOut;
+layout( set = 0, binding = 49 ) uniform usampler2DArray lastMean;
+layout( set = 0, binding = 50 ) uniform usampler2DArray lastState;
+layout( set = 0, binding = 51 ) uniform sampler2DArray lastSurface;	// (the integrate's: the view distance in y)
+
+/// THE ARM reflect.raw (pv.reach.w): one frame's ray as it came, no memory and no filter.
+const uint kArmReflectRaw = 128u;
 
 int gnEye = 0;
 #define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
@@ -49,6 +60,7 @@ void main()
 	const float raw = JAH_GN_RAW( px ), alpha = alphaAt( px ), share = jahReflectShare( sqrt( alpha ) );
 	const vec3 N = normalAt( px );
 	uvec2 words = uvec2( kJahRgbNone );
+	uint state = 0u;
 	vec3 P = vec3( 0.0 ), G = N;
 	float dist = 0.0;
 	if( raw > 0.0 && raw < 1.0 && dot( N, N ) > 0.5 && share > 0.0 && any( notEqual( JAH_HIT_TABLE, uvec2( 0u ) ) ) )
@@ -66,6 +78,8 @@ void main()
 		vec2 gain;
 		const vec3 L = jahReflectLobeDraw( N, G, Vn, alpha, ab, photonSample( key, frame ), gain );
 		vec3 light = vec3( 0.0 );
+		float thrown = 0.0;
+		photonHitExact = 1.0;
 		if( max( gain.x, gain.y ) > 0.0 )
 		{
 			const float err = jahDepthPointError( raw, dist, pv.proj.y, perspective, perspective ? ( P - e.pos.xyz ) / dist : e.fwd.xyz, e.fwd.xyz, G,
@@ -81,27 +95,59 @@ void main()
 				at = kPhotonNoSample - at;
 				light = photonFarReadOf( P, P + G * ( 0.001 * dist ), L, L, true, answered ).xyz;
 			}
+			thrown = at;
 			light = at >= photonSkyDistance() ? jahFogAlongSky( light, P.y, L, dist ) : jahFogAlong( light, P.y, L, at, dist );
 			light = finite3( light ) ? max( light, vec3( 0.0 ) ) : vec3( 0.0 );
 		}
+		// THE MEAN
+		mat2x3 mean = outerProduct( light, gain ), was = mat2x3( 0.0 );
+		const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
+		const bool raw1 = ( uint( pv.reach.w ) & kArmReflectRaw ) != 0u;
+		const float mirror = alpha <= kMirrorPackAlpha ? 1.0 : 0.0, N12 = raw1 ? 1.0 : jahReflectMemory( mirror, photonHitExact ), y = dot( lum * mean, ab );
+		const float wide = jahReflectFootprint( alpha, thrown, perspective ? dist : 0.0, pixel, perspective );
+		float n = 0.0, spread = 0.0, var = 0.0, W = 0.0, reach = raw1 ? 0.0 : jahReflectReachOf( sqrt( alpha ), wide, ( N12 - 1.0 ) / ( kReflectFrames - 1.0 ) ), wasReach = 0.0;
+		vec2 uv;
+		const PhotonEye b = photonLastEye( gnEye );
+		if( glass.list.y > 0.5 && pv.history.y > 0.5 && photonProject( b, P, uv ) )
+		{
+			const vec2 h = ( uv * pv.size.xy - 0.5 ) / float( side );
+			const ivec2 h0 = ivec2( floor( h ) );
+			for( int k = 0; k < 4; ++k )
+			{
+				const ivec2 corner = ivec2( k & 1, k >> 1 ), q = ( h0 + corner ) * side;
+				if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, res ) ) )
+					continue;
+				const uvec2 held = texelFetch( lastMean, ivec3( q, gnEye ), 0 ).xy;
+				const vec3 then = photonWorldAt( b, ( vec2( q ) + 0.5 ) / pv.size.xy, texelFetch( lastSurface, ivec3( q, gnEye ), 0 ).y );
+				const float w = photonCellWeight( h.x - float( h0.x ), h.y - float( h0.y ), corner.x, corner.y );
+				if( held.x == kJahRgbNone || !( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ) )
+					continue;
+				const uint st = texelFetch( lastState, ivec3( q, gnEye ), 0 ).x;
+				was += mat2x3( jahRgbSharedOf( held.x ), jahRgbSharedOf( held.y ) ) * w;
+				n += jahReflectHeld( st ) * w;
+				spread += jahReflectSpread( st ) * w;
+				wasReach += jahReflectReach( st ) * w;
+				W += w;
+			}
+		}
+		if( W > 1e-3 )
+		{
+			was /= W;
+			const float kept = dot( lum * was, ab );
+			n = jahReflectFrames( n / W, 1.0, N12 );
+			var = jahReflectVarFold( spread * spread * kept * kept / ( W * W ), y, kept, 1.0 / n );
+			mean = was + ( mean - was ) / n;
+			reach = mix( wasReach / W, reach, 1.0 / n );
+		}
+		else
+			n = 1.0;
+		const float now = dot( lum * mean, ab );
 		const vec2 round = photonSample( key + 0x9e3779b9u, frame );
-		words = uvec2( jahRgbShared( light * gain.x, round.x ), jahRgbShared( light * gain.y, round.y ) );
+		words = uvec2( jahRgbShared( mean[0], round.x ), jahRgbShared( mean[1], round.y ) );
+		state = jahReflectPack( n, N12, reach, now > 0.0 ? sqrt( var ) / now : 0.0, photonSample( key + 0x5851f42du, frame ).x );
 		atomicAdd( count.texels, 1u );
 	}
-	for( int y = 0; y < side; ++y )
-		for( int x = 0; x < side; ++x )
-		{
-			const ivec2 q = px + ivec2( x, y );
-			if( q.x >= res.x || q.y >= res.y )
-				continue;
-			bool same = x + y == 0;
-			if( !same && words.x != kJahRgbNone )
-			{
-				const float there = JAH_GN_RAW( q );
-				same = there > 0.0 && there < 1.0 && photonPlaneWeight( dot( G, JAH_GN_WORLD( q, there ) - P ), dist ) > 0.0 &&
-					   dot( normalAt( q ), N ) > 0.99 && abs( alphaAt( q ) - alpha ) < 0.05;
-			}
-			imageStore( tracedOut, ivec3( q, gnEye ), uvec4( same ? words : uvec2( kJahRgbNone ), 0u, 0u ) );
-		}
+	imageStore( meanOut, ivec3( px, gnEye ), uvec4( words, 0u, 0u ) );
+	imageStore( stateOut, ivec3( px, gnEye ), uvec4( state, 0u, 0u, 0u ) );
 	atomicAdd( count.calls, jahRqTraces );
 }

@@ -81,6 +81,9 @@ endforeach()
 #                              (the canopy's leaves are finer than a probe's cell). (Red once: lobe.mainDirection, bias -7.5 %, structure 38 %)
 #   photon-rough               metal strips at 0.45 to 0.75: the ray's band into the lobe's. Its indirect_d never gates (it holds what
 #                              the strips throw on the walls, a caustic)
+#                              Its indirect_s: bias +0.98 % against 1.31, inside; STRUCTURE 2.7 % against 1.5: where a lobe passes the bright
+#                              panel's edge the probes' share of it reads 5 % high at 0.65 (one direction of a probe's map is as wide as the
+#                              lobe there); the ray's strip, 0.45, reads within 1.5 %. A print until that share is right
 #   flat-mirror                BOTH EYES (the lines .left / .right), judged on the region without the polished torus; the torus's
 #                              glint, the lamp's highlight in the mirror, is printed beside it: its energy and its centroid
 #   mirror-hold                curved mirrors: a print, it never gates

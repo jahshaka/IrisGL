@@ -1196,6 +1196,9 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_rgb_shared.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_share.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_lobe.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_memory.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_texels.glsl"
+                             "${JAH_VOXEL_READER_INCLUDE}/jah_reflect_ema.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_law.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl"
@@ -1303,6 +1306,13 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahReflectShare
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahReflectShare_piece_all.any
             -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_share.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahReflectKept
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahReflectKept_piece_all.any
+            -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_memory.glsl
+            -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_texels.glsl
+            -DIN2=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl
+            -DIN3=${JAH_VOXEL_READER_INCLUDE}/jah_reflect_ema.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any

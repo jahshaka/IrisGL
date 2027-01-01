@@ -483,7 +483,10 @@ bool photonUncardedRadiance( uint slot, uint geometry, uint primitive, vec2 bary
 #ifdef JAH_PHOTON_REFLECT
 #include "photon/include/jah_reflect_share.glsl"
 #include "photon/include/jah_reflect_lobe.glsl"
+#include "photon/include/jah_reflect_memory.glsl"
 
+/// What of the last reflection's hit was worked out and not drawn (jah_reflect_memory.glsl).
+float photonHitExact = 1.0;
 /// The lamps of a reflection's hit that are shaded whole, beside the one drawn among the others.
 struct PhotonKept { vec3 c; float y; vec4 way; };
 /// The stronger of the two stays in `held`, the other goes on.
@@ -549,7 +552,7 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	const uint base = T.u[2], count = photonLightCount( T );
 	const PhotonKept none = PhotonKept( vec3( 0.0 ), 0.0, vec4( 0.0 ) );
 	PhotonKept first = none, second = none, third = none, fourth = none, drawn = none;
-	float rest = 0.0;
+	float rest = 0.0, lamps = 0.0, byDraw = 0.0;
 	uint seed = photonHash( floatBitsToUint( u.x ) ^ photonHash( floatBitsToUint( u.y ) ^ 0x3c6ef372u ) );
 	for( uint i = 0u; i < count; ++i )
 	{
@@ -557,6 +560,8 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 		if( !photonLamp( T, base + i * kJahHitLightWords, i, s, u, q.c, q.way ) )
 			continue;
 		q.y = dot( q.c, vec3( 0.2126, 0.7152, 0.0722 ) );
+		lamps += q.y;
+		byDraw += int( uintBitsToFloat( T.u[base + i * kJahHitLightWords + 3u] ) + 0.5 ) == 5 ? q.y : 0.0;	// (an area light's point is drawn)
 		photonKeep( first, q );
 		photonKeep( second, q );
 		photonKeep( third, q );
@@ -569,6 +574,9 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 			drawn = q;
 	}
 	light += photonKeptSeen( first, from ) + photonKeptSeen( second, from ) + photonKeptSeen( third, from ) + photonKeptSeen( fourth, from );
+	const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
+	const float ray = alpha > kMirrorPackAlpha ? traced * dot( lum, s.es ) : 0.0;
+	photonHitExact = jahReflectHitExact( ray, dot( lum, s.es + s.kD ) - ray, min( byDraw + rest, lamps ), lamps );
 	if( drawn.y > 0.0 )
 		light += photonKeptSeen( drawn, from ) * ( rest / drawn.y );
 	return true;

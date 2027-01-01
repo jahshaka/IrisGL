@@ -1812,7 +1812,7 @@ public:
         out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)),
                 float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0) +
                       (arm(ArmId::RaysOriginNew, true) ? 0 : 8) + (arm(ArmId::HitAreaFloored, false) ? 16 : 0) +
-                      (arm(ArmId::HitLegsShared, false) ? 32 : 0) + (arm(ArmId::LobeMainDirection, false) ? 64 : 0)) };
+                      (arm(ArmId::HitLegsShared, false) ? 32 : 0) + (arm(ArmId::LobeMainDirection, false) ? 64 : 0) + (arm(ArmId::ReflectRaw, false) ? 128 : 0)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
@@ -11204,6 +11204,8 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;
         out.photonReflectRays = s.reflect.texels;
         out.photonReflectCalls = s.reflect.calls;
+        out.photonReflectFramesAtCap = s.reflectAtCap;
+        out.photonReflectSe = s.reflectSe;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
         out.photonRoughSe = s.roughSe;

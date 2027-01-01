@@ -1,9 +1,10 @@
 // PhotonGather.cpp - the new Photon's screen gather (PhotonGather.h).
 // JAH_ESTIMATE( pixel.diffuse, photon_probes ) covers Hlms/Jahshaka/JahPhotonFilter_cs.glsl, Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl - the probes filtered, projected and read by the pixel
 // JAH_ESTIMATE( pixel.specular, photon_probes ) covers Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl - the rough lobe: four draws of it, each read from the probes' directional light
+// JAH_ESTIMATE( pixel.specular, photon_reflect ) covers Hlms/Jahshaka/JahPhotonReflect_cs.glsl - the traced reflection's spatial filter
 // JAH_ESTIMATE( card.indirect, photon_cards ) covers Hlms/Jahshaka/JahPhotonCardFold_cs.glsl - the cards' visits folded into their mean
 // JAH_ESTIMATE( far.radiance, photon_far ) covers Hlms/Jahshaka/JahPhotonFarFold_cs.glsl, Hlms/Jahshaka/JahPhotonFar_piece_all.any, src/rayquery/photon/include/jah_photon_far.glsl - the far cache's visits folded into their means and their irradiance
-// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store, the lobe's share and its draw ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/photon/include/jah_rgb_shared.glsl, src/rayquery/photon/include/jah_reflect_share.glsl, src/rayquery/photon/include/jah_reflect_lobe.glsl, Hlms/Jahshaka/JahReflectShare_piece_all.any, Hlms/Jahshaka/JahPhotonLobe_piece_all.any, Hlms/Jahshaka/JahRgbShared_piece_all.any, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
+// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store, the lobe's share and its draw ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/photon/include/jah_rgb_shared.glsl, src/rayquery/photon/include/jah_reflect_share.glsl, src/rayquery/photon/include/jah_reflect_lobe.glsl, src/rayquery/photon/include/jah_reflect_memory.glsl, src/rayquery/include/jah_reflect_ema.glsl, src/rayquery/photon/include/jah_reflect_texels.glsl, Hlms/Jahshaka/JahReflectKept_piece_all.any, Hlms/Jahshaka/JahReflectShare_piece_all.any, Hlms/Jahshaka/JahPhotonLobe_piece_all.any, Hlms/Jahshaka/JahRgbShared_piece_all.any, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
 // JAH_NOT_ESTIMATE( not an estimator of light: the parameters, the probes' placement and the prepass surface: geometry ) covers src/rayquery/photon/include/jah_photon_gather.glsl, src/rayquery/photon/include/jah_photon_cards.glsl, src/rayquery/include/jah_geometric_normal.glsl, Hlms/Jahshaka/JahPhotonPlace_cs.glsl, Hlms/Jahshaka/JahPhotonScreen_piece_all.any, Hlms/Jahshaka/JahPhotonGather_piece_all.any, Hlms/Jahshaka/JahPhotonSurface_piece_all.any
 #include "photon/gather/PhotonGather.h"
 
@@ -48,12 +49,13 @@ constexpr unsigned kProbeBytes = 48u;   // ...PhotonProbe's
 constexpr unsigned kShBytes = 9u * 16u;   // ...nine coefficients of E / pi and the sky's share
 /// THE MEAN's CAP in frames: the old gather's floor (OgreScreenProbeGather.cpp kHistoryFrames), Lumen's own.
 constexpr unsigned kCapFrames = 10u;
-constexpr unsigned kViewCounts = 7u;   ///< JahPhotonIntegrate_cs.glsl's Counts
+constexpr unsigned kReflectFrames = 12u;   ///< jah_reflect_memory.glsl
+constexpr unsigned kViewCounts = 9u;   ///< JahPhotonIntegrate_cs.glsl's Counts, then JahPhotonReflect_cs.glsl's two
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kNormals = 44u, kDepth = 45u, kRough = 46u, kTraced = 47u, kBindings = 48u;
-static_assert(kBindings == kHitSetBindings + 15u, "the hit set and the five jobs' fifteen");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kNormals = 44u, kDepth = 45u, kRough = 46u, kTraced = 47u, kTracedState = 48u, kLastTraced = 49u, kLastState = 50u, kLastSurface = 51u, kBindings = 52u;
+static_assert(kBindings == kHitSetBindings + 19u, "the hit set and the five jobs' nineteen");
 constexpr uint32_t kRgbNone = 0xF8000000u;   ///< jah_rgb_shared.glsl kJahRgbNone
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
@@ -202,8 +204,9 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     own(kAir, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-    for (const unsigned at : { kNormals, kDepth, kRough }) own(at, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    for (const unsigned at : { kNormals, kDepth, kRough, kLastTraced, kLastState, kLastSurface }) own(at, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kTraced, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+    own(kTracedState, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -376,8 +379,12 @@ void PhotonGather::dropReflect(View &v) {
         if (v.reflectSets[i]) mHost.gatherRetireSet(v.reflectSets[i], mPool);
         v.reflectSets[i] = VK_NULL_HANDLE;
     }
-    if (v.traced) mHost.gatherRetireTexture(v.traced);
-    v.traced = nullptr;
+    for (Ogre::TextureGpu **t : { &v.traced, &v.tracedMean[0], &v.tracedMean[1], &v.tracedState[0], &v.tracedState[1] }) {
+        if (*t) mHost.gatherRetireTexture(*t);
+        *t = nullptr;
+    }
+    v.tracedAt = 0u;
+    v.reflectSe = -1.0f;
     v.lastReflect = Rays();
 }
 
@@ -484,11 +491,14 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.reflect.calls += v.lastReflect.calls;
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
+        const unsigned reflectAt = v.still > kReflectFrames ? v.still - kReflectFrames : 0u;
+        s.reflectAtCap = any ? std::min(s.reflectAtCap, reflectAt) : reflectAt;
         s.se = std::max(s.se, v.se);
         s.restarts = std::max(s.restarts, v.restarts);
         s.unlit = std::max(s.unlit, v.unlit);
         s.farPixels += v.farPixels;
         s.roughSe = std::max(s.roughSe, v.roughSe);
+        s.reflectSe = std::max(s.reflectSe, v.reflectSe);
         s.ran = s.ran || v.frame;
         any = true;
     }
@@ -533,7 +543,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     Ogre::HlmsComputeJob *place = hc->findComputeJobNoThrow("Jahshaka/PhotonPlace");
     Ogre::HlmsComputeJob *filter = hc->findComputeJobNoThrow("Jahshaka/PhotonFilter");
     Ogre::HlmsComputeJob *integrate = hc->findComputeJobNoThrow("Jahshaka/PhotonIntegrate");
-    if (!place || !filter || !integrate) return fail("a Jahshaka/Photon* job is missing");
+    Ogre::HlmsComputeJob *smooth = hc->findComputeJobNoThrow("Jahshaka/PhotonReflect");
+    if (!place || !filter || !integrate || !smooth) return fail("a Jahshaka/Photon* job is missing");
     if (!hitSetInputsMade(mHost, "photon gather", in.hits)) return true;
     const detail::GpuScene &gs = in.scene->gpuScene();
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
@@ -558,19 +569,22 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
             }
             std::memset(v.reflectCounts[i].mapped, 0, sizeof(Rays));
         }
-        v.traced = rs->getTextureGpuManager()->createTexture("JahPhotonTraced/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
-                                                             Ogre::TextureFlags::Uav,
-                                                             in.stereo ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
-        v.traced->setResolution(v.w, v.h, v.layers);
-        v.traced->setPixelFormat(Ogre::PFG_RG32_UINT);
-        v.traced->setNumMipmaps(1u);
-        v.traced->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+        for (Ogre::TextureGpu **t : { &v.traced, &v.tracedMean[0], &v.tracedMean[1], &v.tracedState[0], &v.tracedState[1] }) {
+            *t = rs->getTextureGpuManager()->createTexture("JahPhotonTraced/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
+                                                           Ogre::TextureFlags::Uav,
+                                                           in.stereo ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
+            (*t)->setResolution(v.w, v.h, v.layers);
+            (*t)->setPixelFormat(t == &v.tracedState[0] || t == &v.tracedState[1] ? Ogre::PFG_R32_UINT : Ogre::PFG_RG32_UINT);
+            (*t)->setNumMipmaps(1u);
+            (*t)->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+        }
     }
     if (in.reflect && in.reflectReady && !mPipeline[4] && !makePipeline(Job::Reflect, err)) return fail(err);
     const bool reflect = in.reflect && in.reflectReady;
     integrate->setProperty("jah_traced", in.reflect ? 1 : 0);
+    smooth->setProperty("jah_reflect_side", std::max(in.reflect, 1u));
 
-    // THE THREE OGRE JOBS, their bindings said once: asked for first, dispatched below
+    // THE OGRE JOBS, their bindings said once: asked for first, dispatched below
     using Access = Ogre::ResourceAccess::ResourceAccess;
     const unsigned ring = v.frame % kRing, half = v.frame & 1u, probes = v.gridW * v.gridH * v.layers;
     const auto runPlace = [&](const JobRun &run) {
@@ -582,6 +596,10 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
             { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Write),
               slotOf(v.errors, Access::ReadWrite) },
             { v.directional }, v.gridW, v.gridH, v.layers);
+    };
+    const auto runSmooth = [&](const JobRun &run) {
+        run(smooth, "photon.reflect.filter", { in.normals, in.depth, in.shadowRough, v.tracedMean[half], v.tracedState[half] },
+            { slotOf(v.view, Access::Read), slotOf(v.errors, Access::ReadWrite) }, { v.traced }, v.w, v.h, v.layers);
     };
     const auto runIntegrate = [&](JobRun run) {
         run.table = Ogre::SpecularAlbedo::constBuffer(rs->getVaoManager());
@@ -599,6 +617,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         const JobRun ask = { hc, rs, key, probes, &ready };
         runPlace(ask);
         runFilter(ask);
+        if (in.reflect) runSmooth(ask);
         runIntegrate(ask);
         if (!ready) return false;
     }
@@ -689,25 +708,33 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     updateSet(mHost.gatherDevice(), w);
     if (reflect) {   // (the same rays' world, the screen's surface in the probes' place, its own counts)
         const VkImageView normals = mHost.gatherView(in.normals, detail::RayViewKind::LayerSampled), depth = mHost.gatherView(in.depth, detail::RayViewKind::LayerSampled),
-                          rough = mHost.gatherView(in.shadowRough, detail::RayViewKind::LayerSampled), traced = mHost.gatherView(v.traced, detail::RayViewKind::LayerStorage);
-        if (!mHost.gatherInputsMade("photon reflect", { normals, depth, rough, traced, in.reflectAirView })) return true;
+                          rough = mHost.gatherView(in.shadowRough, detail::RayViewKind::LayerSampled), mean = mHost.gatherView(v.tracedMean[half], detail::RayViewKind::LayerStorage),
+                          state = mHost.gatherView(v.tracedState[half], detail::RayViewKind::LayerStorage),
+                          lastMean = mHost.gatherView(v.tracedMean[half ^ 1u], detail::RayViewKind::LayerSampled),
+                          lastState = mHost.gatherView(v.tracedState[half ^ 1u], detail::RayViewKind::LayerSampled),
+                          lastSurface = mHost.gatherView(v.surface[half ^ 1u], detail::RayViewKind::LayerSampled);
+        if (!mHost.gatherInputsMade("photon reflect", { normals, depth, rough, mean, state, lastMean, lastState, lastSurface, in.reflectAirView })) return true;
         GlassJob::Block media;
         media.list[0] = float(in.reflect);
+        media.list[1] = v.tracedAt && v.tracedAt == v.frame && v.tracedSide == in.reflect ? 1.0f : 0.0f;   // (the last frame traced too)
         std::memcpy(media.fog, in.reflectFog, sizeof(media.fog));
         std::memcpy(v.reflectMedia[ring].mapped, &media, sizeof(media));
         w[kProbes].descriptorCount = w[kAtlas].descriptorCount = 0u;
         for (VkWriteDescriptorSet &x : w) x.dstSet = v.reflectSets[ring];
         const VkDescriptorBufferInfo counts = { v.reflectCounts[ring].buffer, 0u, VK_WHOLE_SIZE }, block = { v.reflectMedia[ring].buffer, 0u, VK_WHOLE_SIZE };
         const VkSampler point = mHost.gatherPointSampler();
-        const VkDescriptorImageInfo images[5] = { { mHost.gatherLinearSampler(), in.reflectAirView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        const VkImageLayout read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        const VkDescriptorImageInfo images[9] = { { mHost.gatherLinearSampler(), in.reflectAirView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, normals, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                                   { point, rough, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-                                                  { VK_NULL_HANDLE, traced, VK_IMAGE_LAYOUT_GENERAL } };
+                                                  { VK_NULL_HANDLE, mean, VK_IMAGE_LAYOUT_GENERAL },
+                                                  { VK_NULL_HANDLE, state, VK_IMAGE_LAYOUT_GENERAL },
+                                                  { point, lastMean, read }, { point, lastState, read }, { point, lastSurface, read } };
         bindInto(w, v.reflectSets[ring], kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &counts, nullptr);
         bindInto(w, v.reflectSets[ring], kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block, nullptr);
-        for (unsigned k = 0; k < 5u; ++k)
-            bindInto(w, v.reflectSets[ring], kAir + k, k == 4u ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &images[k]);
+        for (unsigned k = 0; k < 9u; ++k)
+            bindInto(w, v.reflectSets[ring], kAir + k, kAir + k == kTraced || kAir + k == kTracedState ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &images[k]);
         updateSet(mHost.gatherDevice(), w);
     }
 
@@ -728,8 +755,9 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
         hitSetTransitions(solver, trans, in.hits);
         if (in.reflect)
-            solver.resolveTransition(trans, v.traced, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
-        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.reflectAir })
+            for (Ogre::TextureGpu *t : { v.tracedMean[half], v.tracedState[half] })
+                solver.resolveTransition(trans, t, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.reflectAir, v.tracedMean[half ^ 1u], v.tracedState[half ^ 1u], v.surface[half ^ 1u] })
             if (reflect && t) solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         rs->executeResourceTransition(trans);
     }
@@ -759,7 +787,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, (x + 7u) / 8u, (y + 7u) / 8u, v.layers);
     } else if (in.reflect) {   // (its pipeline still builds: no pixel has a ray's answer, and the probes' lobe is whole)
-        clearWords(cmd, v.traced, kRgbNone);
+        clearWords(cmd, v.tracedMean[half], kRgbNone);
     }
     VkMemoryBarrier toHost{};   // (the counts are the module's own buffer: the solver does not know it)
     toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -776,10 +804,12 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         v.unlit = e[3];
         v.farPixels = e[4];
         v.roughSe = e[6] ? std::sqrt(float(e[5]) / 1024.0f / float(e[6])) : -1.0f;
+        v.reflectSe = e[8] ? std::sqrt(float(e[7]) / 1024.0f / float(e[8])) : -1.0f;
         v.errorTickets[ring]->unmap();
     }
     detail::photonFillBuffer(v.errors, 0u);
     runFilter(run);
+    if (in.reflect) runSmooth(run);
     runIntegrate(run);
     v.errorTickets[ring] = v.errors->readRequest(0u, kViewCounts, /*accurateTracking=*/false);
     {
@@ -800,6 +830,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     v.still = moved ? 0u : v.still + 1u;
     std::memcpy(v.eyes, p.eye, sizeof(v.eyes));
     ++v.frame;
+    v.tracedAt = reflect ? v.frame : 0u;
+    v.tracedSide = in.reflect;
     return true;
 }
 

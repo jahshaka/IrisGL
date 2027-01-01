@@ -1,4 +1,3 @@
-// JAH_NOT_ESTIMATE( a helper: the reflection history's count, its variance's fold and its published error )
 // THE REFLECTION's CAPPED RUNNING MEAN (Lumen's temporal history: rq_reflect_temporal.comp's blend) and ITS OWN ERROR
 // (PHOTON-S2 (a), SPECS/PHOTON_S2_DESIGN.md: the reflection publishes its error). One text for the pass and for the CPU
 // row engine.ema_se_law, which COMPILES this file (float as double) and runs its recurrence: so the text stays plain

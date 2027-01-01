@@ -805,6 +805,7 @@ std::string Session::statusJson()
       << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
       << ",\"photonRays\":" << gi.gather.photonRays << ",\"photonHitsBack\":" << gi.gather.photonHitsBack << ",\"photonShadowRays\":" << gi.gather.photonShadowRays
       << ",\"photonReflectRays\":" << gi.gather.photonReflectRays << ",\"photonReflectCalls\":" << gi.gather.photonReflectCalls
+      << ",\"photonReflectFramesAtCap\":" << gi.gather.photonReflectFramesAtCap << ",\"photonReflectSe\":" << gi.gather.photonReflectSe
       << ",\"ownSurfaceRestarts\":" << gi.gather.ownSurfaceRestarts
       << ",\"farProbes\":" << gi.gather.farProbes << ",\"farInUse\":" << gi.gather.farInUse << ",\"farUnplaced\":" << gi.gather.farUnplaced
       << ",\"farRays\":" << gi.gather.farRays << ",\"farVisitsLeast\":" << gi.gather.farVisitsLeast << ",\"farFramesAtCap\":" << gi.gather.farFramesAtCap << ",\"farCalls\":" << gi.gather.farCalls << ",\"farVisits\":" << gi.gather.farVisits

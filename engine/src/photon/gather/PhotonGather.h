@@ -84,7 +84,8 @@ public:
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         unsigned framesAtCap = 0u;
-        float se = -1.0f, roughSe = -1.0f;   ///< (the rough lobe's: the root of the pixels' mean square)
+        unsigned reflectAtCap = 0u;   ///< (of the traced reflection's own memory)
+        float se = -1.0f, roughSe = -1.0f, reflectSe = -1.0f;   ///< (the rough lobe's, the traced reflection's as shown: the root of the pixels' mean square)
         bool ran = false;
     };
     Status status(const detail::OgreScene *scene) const;
@@ -108,6 +109,10 @@ private:
         Buffer reflectCounts[kRing], reflectMedia[kRing];
         VkDescriptorSet reflectSets[kRing] = {};
         Ogre::TextureGpu *traced = nullptr;
+        /// ...its mean and that mean's state (jah_reflect_memory.glsl), this frame's and the last's (12 bytes a pixel an eye, twice); the
+        /// frame they stand at and the pixels across a ray then: a history of neither is none.
+        Ogre::TextureGpu *tracedMean[2] = {}, *tracedState[2] = {};
+        unsigned tracedAt = 0u, tracedSide = 0u;
         /// What the ray pass and the Ogre jobs share is Ogre's (the solver orders both kinds of pass): the view's
         /// parameters, the probes, the atlas.
         Ogre::UavBufferPacked *view = nullptr, *probes = nullptr, *sh = nullptr, *errors = nullptr;
@@ -117,7 +122,7 @@ private:
         Ogre::TextureGpu *irradiance = nullptr, *skyVis = nullptr, *mean[2] = {}, *surface[2] = {}, *rough[2] = {};
         Ogre::SceneManager *sceneMgr = nullptr;
         Ogre::AsyncTicketPtr errorTickets[kRing];
-        float se = -1.0f, roughSe = -1.0f;
+        float se = -1.0f, roughSe = -1.0f, reflectSe = -1.0f;
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         float eyes[2][5][4] = {};          ///< the last recorded frame's

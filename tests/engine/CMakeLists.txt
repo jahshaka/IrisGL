@@ -1898,18 +1898,19 @@ add_test(NAME engine.hit_shading_normal COMMAND test_hit_shading_normal)
 set_tests_properties(engine.hit_shading_normal PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.hit_shading_normal)
 
-# engine.reflect_composed_memory (FLAT-MIRROR-1 stage 4) — THE MOVING MIRROR's MEMORY FOLLOWS THE COMPOSED LOBE: the
-# shipped jah_reflect_draw.glsl (the hit's draw share, the composed chance, MaxFrames: the one text the temporal pass and
-# the filter read) compiled as C++ (the shim); a mirror of a sharp metal keeps one frame, of a rough hit 12, continuously
-# between, the cleared message keeps the primary's chance - the laws in test_reflect_composed_memory.cpp. CPU only.
+# engine.reflect_composed_memory and engine.reflect_share_distinct - THE TRACED REFLECTION's MEMORY AND ITS FILTER's TEXELS (the laws in each
+# source): the shaders' headers jah_reflect_memory.glsl and jah_reflect_texels.glsl COMPILED into the rows. CPU only.
 add_executable(test_reflect_composed_memory test_reflect_composed_memory.cpp)
-set_target_properties(test_reflect_composed_memory PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-jah_glsl_as_cpp(test_reflect_composed_memory OUT jah_reflect_draw_text.h
-    PIECES "${JAH_IRISGL_DIR}/engine/src/rayquery/include/jah_reflect_draw.glsl"
-    OUT_PARAMS 0 ARRAYS 0 OUT_VEC3 2 OUT_BOOL 2)
+add_executable(test_reflect_share_distinct test_reflect_share_distinct.cpp)
+set_target_properties(test_reflect_composed_memory test_reflect_share_distinct PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(test_reflect_composed_memory PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include)
+target_include_directories(test_reflect_share_distinct PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/photon/include)
 add_test(NAME engine.reflect_composed_memory COMMAND test_reflect_composed_memory)
-set_tests_properties(engine.reflect_composed_memory PROPERTIES TIMEOUT 60 LABELS "engine")
+add_test(NAME engine.reflect_share_distinct COMMAND test_reflect_share_distinct)
+set_tests_properties(engine.reflect_composed_memory engine.reflect_share_distinct PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.reflect_composed_memory)
+jah_no_display(engine.reflect_share_distinct)
+jah_builds(test_reflect_share_distinct ROWS engine.reflect_share_distinct)
 jah_builds(test_reflect_composed_memory ROWS engine.reflect_composed_memory)
 
 # lobe_picture (MATERIAL-ENERGY-1 stage 0; a TOOL, no row) — the owner's before/after PNG of the lobe, rendered through
