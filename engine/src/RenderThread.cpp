@@ -111,7 +111,6 @@ void mergeRecord(FrameInput &p, FrameInput &&in) {
         if (sc.heightFog) it->heightFog = sc.heightFog;
         if (sc.sunContact) it->sunContact = sc.sunContact;
         if (sc.gi) it->gi = sc.gi;
-        if (sc.planar) it->planar = sc.planar;
         if (sc.sky) it->sky = sc.sky;
         if (sc.shaderTime) it->shaderTime = sc.shaderTime;
         if (sc.grid) it->grid = sc.grid;

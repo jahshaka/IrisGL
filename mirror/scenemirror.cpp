@@ -56,7 +56,6 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Particles.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Published.h"
 #include "jahshaka/engine/Skeleton.h"
@@ -3888,7 +3887,7 @@ SceneMirror::VisitResult SceneMirror::visitNodeBody(iris::SceneNode *node, bool 
                 if (e.shadingModelPushed != wantModel) {
                     // Attempted-not-pushed: a refusal (Unlit on a rigged mesh)
                     // must not be retried every frame. The next real CHANGE
-                    // tries again, exactly like the planar-reflector flag.
+                    // tries again.
                     e.shadingModelPushed = wantModel;
                     // A SWITCH ONLY WHEN THE FAMILY DIFFERS (ENGINE-UPGRADE-1 stage 2). An attach resets the
                     // latch, and setShadingModel SUCCEEDS on the model the material already has — which read
@@ -3966,22 +3965,6 @@ SceneMirror::VisitResult SceneMirror::visitNodeBody(iris::SceneNode *node, bool 
             postCall(&jahshaka::engine::Scene::attachMesh, e.node, e.mesh, pendingSwap);
             notePush(node, "mesh attach");
             ++mMeshAttaches;
-        }
-    }
-
-    // Planar reflector flag (PLANAR_REFLECTIONS_SPEC.md §7). Pushed only on a
-    // CHANGE: arming derives a world plane from the mesh's bounds and registers
-    // the item as a PBS reflection receiver, which is not a per-frame call. The
-    // engine refuses geometry that is not plate-like — a refusal is remembered
-    // as "pushed" so the mirror does not retry (and re-set lastError) every
-    // frame; the document keeps the user's flag either way, and the next real
-    // change (a new mesh, a mode switch) tries again.
-    {
-        const int want = node->getPlanarReflector() ? 1 : 0;
-        if (e.planarReflector != want) {
-            postCall(&jahshaka::engine::Scene::setNodePlanarReflector, e.node, want != 0);
-            e.planarReflector = want;
-            notePush(node, "planar reflector");
         }
     }
 
@@ -7911,46 +7894,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         scene.gi = gi;
         scene.giRefreshSerial = mSource->giRefreshSerial;
         scene.materialPreview = mSource->materialPreviewActive();
-    }
-    // Planar reflections (PLANAR_REFLECTIONS_SPEC.md §6). Same discipline as GI:
-    // the engine's setter is idempotent, but a CHANGE rebuilds render targets
-    // and recompiles PBR shaders, so it is pushed every frame only because
-    // pushing an unchanged value is free.
-    {
-        PlanarReflectionParams pr;
-        // A negative budget is "never set" (a Custom-mode scene, or a document
-        // written before the feature): off. Every path that applies a world mode
-        // writes a concrete number here first — this file is IrisGL and cannot
-        // see the mode table, which is exactly why the invariant exists.
-        pr.budget = mSource->planarReflectionBudget < 0 ? 0
-                                                        : qBound(0, mSource->planarReflectionBudget, 8);
-        // Resolution follows the budget unless the scene pins it.
-        // This IS the mode table's reflection row, expressed where the mirror
-        // can reach it: Epic's budget of 2 gets 1024 + shadows, High's 1 gets
-        // 512 and no shadows. Two extra world-mode rows would say the same
-        // thing and give the user two more dials to get wrong.
-        const int autoRes = pr.budget >= 2 ? 1024 : 512;
-        pr.resolution = mSource->planarReflectionResolution > 0
-                            ? unsigned(qBound(256, mSource->planarReflectionResolution, 2048))
-                            : unsigned(autoRes);
-        // A MIRROR'S SHADOWS FOLLOW THE SCENE'S - always on (PHOTON-7 10-4 fix round: a mirror without its shadow
-        // maps showed every light through every wall; the option is deleted)
-        pr.shadows = true;
-        // Glossy floors need the mip chain (the shader samples at
-        // roughness * numMips); without it every reflector is a perfect mirror.
-        pr.mipmaps = true;
-        // AND THE MIRROR'S TARGET FOLLOWS THE CHAIN'S (DRAG-1, RENDER_AUDIT
-        // ON-3): the same scene, the same radiances, and no tonemapper inside
-        // the mirror's own workspace — so an 8-bit target clipped every value
-        // above 1.0 and quantised the dark end into visible steps. The document
-        // flag is the one the post chain already reads.
-        pr.hdr = mSource->hdrEnabled;
-        pr.accurateLighting = true;
-        // The reflection's clear colour is the view's, so a mirror showing
-        // "nothing" shows the same nothing the viewport does.
-        // (THIS frame's background when the sky sets one — the record's — else the view's own.)
-        pr.background = part.background ? *part.background : view->pushedBackground();
-        scene.planar = pr;
     }
     // THE GI VOLUME OVERLAY GOES LAST, and it belongs HERE rather than in
     // sync() (LIGHTING_FIX fix 9): it draws what `Scene::giStatus()` reports,

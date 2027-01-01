@@ -70,7 +70,7 @@ public:
     /// ONE VIEW OF THIS SCENE IN THE FRAME (ENGINE-UPGRADE-1 U0 3a): what sync() puts in the frame's input for it.
     struct FrameView {
         jahshaka::engine::View *view = nullptr;
-        /// THE WORLD VIEW: the scene's environment (shadows, fog, GI, planar, ray tracing, ...) and this view's world
+        /// THE WORLD VIEW: the scene's environment (shadows, fog, GI, ray tracing, ...) and this view's world
         /// post chain, the one a pip and the sun's exposure gain are graded against. One per frame.
         bool environment = false;
         /// The document's sky: the scene's sky and this view's background where the sky is a flat colour.
@@ -916,8 +916,7 @@ private:
         /// the backend material, rebuilds it and re-attaches every renderable —
         /// not something a per-frame parameter push may do.
         ///
-        /// "ATTEMPTED", not "pushed", and that is deliberate — the same shape as
-        /// `planarReflector` above. The engine REFUSES Unlit on a material a
+        /// "ATTEMPTED", not "pushed", and that is deliberate. The engine REFUSES Unlit on a material a
         /// rigged mesh uses (the family cannot skin), and a refusal the mirror
         /// forgot would be retried, and re-reported, sixty times a second.
         int shadingModelPushed = -1;
@@ -969,11 +968,6 @@ private:
         /// nothing to share — and rebuilt only when `cameraSignature` moves.
         jahshaka::engine::MeshId cameraMesh = 0;
         quint64 cameraSignature = 0;
-        // Planar reflections: the last flag pushed to the engine, so the
-        // per-frame visit does nothing when nothing changed. -1 = never pushed.
-        // Arming a reflector derives a world plane and registers a PBS
-        // receiver; it is not the kind of call to repeat 60 times a second.
-        int planarReflector = -1;
         // MOBILITY (REALTIME_REFLECTIONS_SPEC §3.3, lanes R1/R2): the last
         // RESOLVED answer pushed to the engine, same push-on-change discipline.
         // -1 = never pushed. A flip is a channel change the engine spends on the

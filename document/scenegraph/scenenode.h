@@ -64,7 +64,7 @@ enum class NodeChange {
     Transform,   ///< local or world TRS
     Structure,   ///< parent / child list / scene membership
     Visibility,
-    Flags,       ///< pickable, castShadow, planarReflector, mobility, ...
+    Flags,       ///< pickable, castShadow, mobility, ...
     Name,
     /// The node's CONTENT — a mesh, material or skeleton POINTER swapped
     /// (MeshNode::setMesh / setMaterial). Nothing reported this before the
@@ -407,12 +407,6 @@ public:
     //
     // Default OFF, so no existing scene and no existing gesture changes.
     bool scaleLock = false;
-
-    // PLANAR REFLECTIONS (PLANAR_REFLECTIONS_SPEC.md §7 option A): this node's
-    // flat surface is a mirror plane. Deliberately a FLAG on an ordinary mesh
-    // node rather than a MirrorNode scene-node type — the plane, its size and
-    // its normal are all derived from the mesh's own bounds.
-    bool planarReflector = false;
 
     // LIGHTING CHANNELS (light masks — "this light only affects these
     // objects", Unreal's lighting channels / Unity's culling mask).
@@ -762,15 +756,6 @@ public:
 
     bool getShadowCastingEnabled() {
         return castShadow;
-    }
-
-    void setPlanarReflector(bool val) {
-        planarReflector = val;
-        notifyChanged(NodeChange::Flags);
-    }
-
-    bool getPlanarReflector() const {
-        return planarReflector;
     }
 
     /// SCENE_STATIC (SPECS/SCENEGRAPH_SPEC.md §6): "this node and everything

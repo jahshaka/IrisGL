@@ -15,7 +15,6 @@
 #include "jahshaka/engine/Math.h"
 #include "jahshaka/engine/Monitor.h"
 #include "jahshaka/engine/Overlay.h"
-#include "jahshaka/engine/Planar.h"
 #include "jahshaka/engine/PostFx.h"
 #include "jahshaka/engine/Sky.h"
 
@@ -133,7 +132,6 @@ struct FrameInputScene {
     std::optional<HeightFogDesc>          heightFog;
     std::optional<SunContactDesc>         sunContact;
     std::optional<GiParams>               gi;          ///< a tuning-only change applies through setGiTuning
-    std::optional<PlanarReflectionParams> planar;
     std::optional<SkyDesc>                sky;
     std::optional<float>                  shaderTime;
     std::optional<GridDesc>               grid;
