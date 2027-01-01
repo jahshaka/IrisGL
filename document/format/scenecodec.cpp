@@ -15,7 +15,6 @@
 #include "document/scenegraph/scenenode.h"
 #include "document/scenegraph/vrworldrows.h"
 #include "document/scenegraph/worldmodes.h"
-#include "jahshaka/engine/GiModes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -149,14 +148,8 @@ Value encodeScene(const ScenePtr &scene, const std::unordered_set<std::string> *
     s.emplace_back("looks", normalizeLookStack(scene->looks));
     s.emplace_back("planarReflectionResolution", Value(scene->planarReflectionResolution));
     s.emplace_back("giUpdateBudget", Value(scene->giUpdateBudget));
-    s.emplace_back("giCascadeInstanceCap", Value(scene->giCascadeInstanceCap));
     s.emplace_back("giCardBudgetTexels", Value(scene->giCardBudgetTexels));
     s.emplace_back("giDragMoverChannel", Value(scene->giDragMoverChannel));
-    {
-        Value::Array set;
-        for (const Vec3 &c : scene->giCascadeSet) set.emplace_back(vec3ToValue(c));
-        s.emplace_back("giCascadeSet", Value(std::move(set)));
-    }
     s.emplace_back("activeCamera", Value(scene->activeCameraGuid));
     s.emplace_back("playMode", Value(playModeName(scene->getPlayMode())));
     s.emplace_back("world", encodeWorld(scene, report));
@@ -255,19 +248,8 @@ ScenePtr decodeScene(const Value &member, DecodeReport &report, std::string &why
         scene->planarReflectionResolution = pres <= 0 ? 0 : iris::bound(256, pres, 2048);
     }
     scene->giUpdateBudget = clampI(s, "giUpdateBudget", scene->giUpdateBudget, 0, 512);
-    scene->giCascadeInstanceCap = clampI(s, "giCascadeInstanceCap", scene->giCascadeInstanceCap, 0, 1 << 20);
     scene->giCardBudgetTexels = clampI(s, "giCardBudgetTexels", scene->giCardBudgetTexels, 0, 1 << 26);
     scene->giDragMoverChannel = clampI(s, "giDragMoverChannel", scene->giDragMoverChannel, 0, 1);
-    // THE PINNED CASCADE TABLE, CLAMPED TO THE RENDERER'S SLOT TABLE AND SAID (the open's `gi.cascades.clamped`)
-    if (s["giCascadeSet"].kind() == Kind::Array) {
-        scene->giCascadeSet.clear();
-        for (const Value &row : s["giCascadeSet"].asArray()) {
-            Vec3 c;
-            if (!vec3FromValue(row, c)) continue;
-            if (int(scene->giCascadeSet.size()) >= jahshaka::engine::kGiTierMaxCascades) { ++report.cascadeRowsDropped; continue; }
-            scene->giCascadeSet.push_back(c);
-        }
-    }
     scene->setWorldGravity(num(s, "gravity", scene->gravity));
 
     applyStored(scene, decodeWorld(s["world"]));

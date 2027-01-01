@@ -491,20 +491,6 @@ public:
     GiMode giMode;
     GiQuality giQuality;
     bool giBounces;            // the light bounces (PHOTON-7 stage 4: the series converged by feedback); off = the direct store alone (BOUNCES-ZERO-1)
-    /// PHOTON — THE VOXELS ARE ALWAYS CAMERA-CENTRED CASCADES (PHOTON_SPEC P0;
-    /// the single scene-fitted volume and its `giCascades` switch are deleted,
-    /// D4-PHOTON-TIERS). `giCascadeSet` optionally pins the table, one entry per
-    /// cascade as (halfSize metres, resolution, stepCells); empty = the quality
-    /// tier's own table. A zero or negative halfSize/resolution in any entry means
-    /// the whole request is ignored — a half-specified cascade is not a request
-    /// the renderer can honour halfway.
-    std::vector<iris::Vec3> giCascadeSet;
-    /// THE PER-CASCADE INSTANCE BUDGET (PHOTON_SPEC §7 E2 (1)). How many
-    /// objects ONE cascade may voxelise: the renderer keeps the ones that fill
-    /// most of that cascade's own voxels, largest first, nearest first among
-    /// equals. 0 (the default) is no budget, which is the shipped arm exactly.
-    /// The engine's own documentation for it is GiParams::cascadeInstanceCap.
-    int giCascadeInstanceCap = 0;
     /// THE SURFACE CACHE (SURFACE-CACHE phase 2) — three per-project rows.
     ///
     /// `giCards` is 0 OFF or -1 AUTO (the default, PHOTON-CARDS-2): the engine

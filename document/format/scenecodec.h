@@ -26,7 +26,6 @@
 namespace iris { namespace format {
 
 struct DecodeReport {
-    int cascadeRowsDropped = 0;   ///< giCascadeSet rows past the renderer's slot table (a scene issue's count)
 };
 
 IRIS_DOCUMENT_API Value encodeScene(const ScenePtr &scene, const std::unordered_set<std::string> *omitted,
