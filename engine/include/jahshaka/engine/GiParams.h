@@ -476,8 +476,7 @@ struct GiQualityFacts {
     unsigned emitterTargets = 64u;
     /// THE IRRADIANCE FIELD, what `GiParams::ddgi`'s Auto resolves to: ON at every
     /// quality (owner option (b), 2026-09-09 — the field is the one diffuse arm
-    /// that is right in open and sealed scenes alike). The Studio tier table's
-    /// field column is READ from here (worldmodes::photonDdgi).
+    /// that is right in open and sealed scenes alike).
     bool fieldDefault = true;
     // ---- THE RENDER SCALE ROW (UPSCALER-U1 f) ----------------------------------
     /// THE INTERNAL RESOLUTION a side (PostFxDesc::renderScale, 0.5-1: RenderScaleLaw.h): the 3D frame drawn at this

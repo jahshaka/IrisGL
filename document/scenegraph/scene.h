@@ -490,7 +490,6 @@ public:
     // `world.giStatus()` reports what the renderer built.
     GiMode giMode;
     GiQuality giQuality;
-    bool giBounces;            // the light bounces (PHOTON-7 stage 4: the series converged by feedback); off = the direct store alone (BOUNCES-ZERO-1)
     /// THE SURFACE CACHE (SURFACE-CACHE phase 2) — three per-project rows.
     ///
     /// `giCards` is 0 OFF or -1 AUTO (the default, PHOTON-CARDS-2): the engine
@@ -528,24 +527,11 @@ public:
     /// 1 = the default, a realtime editor. world.settings' `autoRefresh` reports
     /// `budget > 0`.
     int giUpdateBudget = 1;
-    /// DDGI — the irradiance-field diffuse layer (GI_UNIFIED_SPEC.md §4 P1).
-    /// TRI-STATE: -1
-    /// auto, 0 off, 1 on. The Photon tier (GI_UNIFIED_SPEC P2) RESOLVES it
-    /// document-side and writes a concrete 0/1 through, exactly like giMode and
-    /// giQuality (services/worldmodes.h — a backing field is always the
-    /// resolved value), so -1 survives only in a scene no tier has ever been
-    /// applied to. Where one reaches the engine it is Auto, and Auto is the
-    /// tier's (GiQualityFacts::fieldDefault — on at every quality, owner option
-    /// (b) 2026-09-09); the "a bare -1 renders as OFF" arm is deleted
-    /// (D4-PHOTON-TIERS).
-    /// Only meaningful in the VCT modes: the field is fed by the voxel volume.
-    int giDdgi = -1;
-    /// WHERE THE FIELD'S PROBES GET THEIR LIGHT (GI_UNIFIED_SPEC.md P3 "A2"):
     /// RAYON — the user-facing quality tier for realtime global illumination
     /// (GI_UNIFIED_SPEC.md §2 / P2). 0 Low, 1 Medium, 2 High, 3 Epic.
     ///
     /// It is a REQUEST, never a second source of truth: the tier resolves
-    /// WRITE-THROUGH into giMode / giQuality / giDdgi / giBounces
+    /// WRITE-THROUGH into giMode / giQuality
     /// (services/worldmodes.cpp, setPhoton) exactly the way a World Mode resolves into its rows, so the
     /// mirror, the serializer, the engine and every existing verb keep reading
     /// the one field they always read. A field the user pinned deviates from

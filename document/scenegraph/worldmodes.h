@@ -236,34 +236,28 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 // ONE dial where there were five: the World panel shows an on/off toggle, a
 // quality tier and the update budget, and everything the tier consumes moves
 // under an Advanced disclosure. NOTHING new was invented to do it — a Photon
-// tier is a registry row (`photon`) whose write-through targets are four other
-// registry rows (`giMode`, `giQuality`, `giDdgi`, `giBounces`, all
+// tier is a registry row (`photon`) whose write-through targets are two other
+// registry rows (`giMode`, `giQuality`, both
 // Photon-tiered). The invariant is the same one line as
 // everywhere else in this file:
 //
 //     a backing field is ALWAYS the resolved value.
 //
-// THE TABLE (spec §2; owner decision 2026-09-09 night, option (b): Medium and
-// High are DDGI-fed — the field is the only diffuse arm that is right in both
-// open and sealed scenes (rayon2 S1-S3) — and Epic has a column of its own so
-// it no longer collapses onto High). ONE table, ONE owner: `kPhotonTable` in
+// THE TABLE (spec §2). ONE table, ONE owner: `kPhotonTable` in
 // worldmodes.cpp; the engine's GiQuality has an Epic row of its own
-// (D4-PHOTON-TIERS: High's resolutions plus four times the gather's probes),
-// and the bounce column is an ordinary document field (giBounces, a bool: the column's 0 off, 1 on - PHOTON-7 stage 4).
+// (D4-PHOTON-TIERS: High's resolutions plus four times the gather's probes).
 //
-//   tier    technique             voxels             ddgi  DDGI grid  bounces  budget
-//   Low     VCT, 2 cascades       64^3               ON    8192 fit   1        (dial)
-//   Medium  VCT, 4 cascades       64^3               ON    8192 fit   1        (dial)
-//   High    VCT                   128^3 near, 64^3   ON    8192 fit   1        (dial)
-//   Epic    VCT                   128^3 near, 64^3   ON    8192 fit   1        (dial)
+//   tier    technique             voxels             budget
+//   Low     VCT, 2 cascades       64^3               (dial)
+//   Medium  VCT, 4 cascades       64^3               (dial)
+//   High    VCT                   128^3 near, 64^3   (dial)
+//   Epic    VCT                   128^3 near, 64^3   (dial)
 //
 // No tier builds a reflection-probe grid (OLDWAYS-O4; its hybrid technique went
 // with the grid's bodies, OLDWAYS-O5): the traced rays are the reflection.
 //
 // Derived columns (not rows): the cascade chain follows `giQuality`
-// (giQualityFacts); the DDGI grid is the
-// engine's fixed 8192-probe aspect fit (kIfdTotalProbes). The bounce column is ON at every tier: the voxel store
-// converges the series by feedback (PHOTON-7 stage 4), so a count of bounces no longer exists.
+// (giQualityFacts). The light always bounces and the field is the old module's own: neither is a row or a document field.
 //
 // THE FIFTH COLUMN IS GONE (lane R2, 2026-09-12). "Dynamic probes" reserved
 // extra probe re-captures per frame for the probes a MOVING object was inside;
@@ -280,8 +274,8 @@ IRIS_DOCUMENT_API bool applyComboItem(const iris::ScenePtr &scene, const Row &r,
 // `scene->giTier` remembers the quality across an off/on trip.
 enum class PhotonTier { Low = 0, Medium = 1, High = 2, Epic = 3 };
 
-/// The registry id of the tier row, and of the four rows it writes through
-/// (giMode, giQuality, giDdgi, giBounces — in that order).
+/// The registry id of the tier row, and of the two rows it writes through
+/// (giMode, giQuality — in that order).
 IRIS_DOCUMENT_API std::string     photonRowId();
 IRIS_DOCUMENT_API std::vector<std::string> photonRowIds();
 
@@ -295,21 +289,9 @@ IRIS_DOCUMENT_API PhotonTier photonTier(const iris::ScenePtr &scene);
 IRIS_DOCUMENT_API bool      photonEnabled(const iris::ScenePtr &scene);
 
 /// What the tier resolves each of its rows to — THE TABLE, read one column at
-/// a time. `technique` is a GiMode ordinal, `quality` a GiQuality ordinal,
-/// `ddgi` 0/1, `bounces` 0/1 (the light bounces, converged by feedback; 0 the direct store alone).
+/// a time. `technique` is a GiMode ordinal, `quality` a GiQuality ordinal.
 IRIS_DOCUMENT_API int photonTechnique(PhotonTier t);
 IRIS_DOCUMENT_API int photonQuality(PhotonTier t);
-IRIS_DOCUMENT_API int photonDdgi(PhotonTier t);
-/// THE FIELD'S AUTO FOR A SCENE, RESOLVED THE ENGINE'S ONE WAY (DDGI-AUTO-1):
-/// `GiQualityFacts::fieldDefault` of the quality the scene RUNS at — its
-/// giQuality, pinned or not — never of the tier's column. The mirror hands the
-/// engine -1 and the engine resolves it through exactly this fact
-/// (OgreScene::ddgiWanted, which also needs a voxel technique: false with Photon
-/// off), so the row that shows Auto shows what renders. The
-/// desktop column: the VR column's transform (giQualityFacts) leaves
-/// fieldDefault as it is, so the headset resolves the same.
-IRIS_DOCUMENT_API bool photonFieldAuto(const iris::ScenePtr &scene);
-IRIS_DOCUMENT_API int photonBounces(PhotonTier t);
 /// THE GATHER COLUMN (PHOTON-GATHER-1d): the screen-probe gather at this tier —
 /// the probe stride, the octahedral resolution, the adaptive cap — as a
 /// PROJECTION of the engine's tier table (`giQualityFacts(...).gather`, the
@@ -326,7 +308,7 @@ IRIS_DOCUMENT_API jahshaka::engine::GiGatherFacts photonVrGather(PhotonTier t);
 /// lane CRUD-RENDER-1).
 ///
 /// The numbers come from TWO tables and nowhere else: this file's kPhotonTable
-/// (which technique, which quality, how many bounces, the field, the chain) and
+/// (which technique, which quality) and
 /// the ENGINE's own `jahshaka::engine::giQualityFacts` (what a quality dial
 /// physically is: the cascade chain and its cells). Nothing here is
 /// prose about the renderer that a human has to keep in step.

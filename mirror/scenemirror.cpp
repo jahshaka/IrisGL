@@ -7895,12 +7895,6 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         case iris::GiQuality::EPIC:            gi.quality = GiQuality::Epic; break;
         case iris::GiQuality::MEDIUM: default: gi.quality = GiQuality::Medium; break;
         }
-        // THE BOUNCES ARE ON OR OFF (PHOTON-7 stage 4: the feedback converges the series, no count of passes exists).
-        gi.bounces = mSource->giBounces;
-        // The document's tri-state int; anything outside -1..1 is a corrupt document and reads as Auto.
-        const auto toggle = [](int v) {
-            return v == 0 ? GiToggle::Off : (v == 1 ? GiToggle::On : GiToggle::Auto);
-        };
         gi.dragMoverChannel   = mSource->giDragMoverChannel > 0;
         // THE SURFACE CACHE's two rows, pushed as they are authored. `cards`
         // is off (0) or auto (-1): the engine's bool is "on wherever the rays
@@ -7909,13 +7903,7 @@ void SceneMirror::buildEnvironment(FrameInput &in, FrameInputScene &scene, Frame
         gi.cards = mSource->giCards != 0;
         gi.cardBudgetTexels = qMax(0, mSource->giCardBudgetTexels);
         gi.updateBudget = qMax(0, mSource->giUpdateBudget);        // FIX WAVE B1
-        // DDGI (GI_UNIFIED_SPEC.md §4 P1): the tri-state travel above, plus our own intensity scalar. Both ride the CHANGE
-        // debounce below like every other GI field — the intensity included,
-        // deliberately: it is a const-buffer write in the engine, but the only
-        // channel into the engine is setGlobalIllumination, and a knob that
-        // rebuilt sometimes and not others would be worse than one that always
-        // does (recorded as a P2 tuning item, with the panel).
-        gi.ddgi = toggle(mSource->giDdgi);
+        gi.ddgi = GiToggle::Auto;   // the old module's field, on at every quality (fieldDefault), until the module leaves
         // THE CONFIGURATION RIDES THE RECORD (U0 3a), and WHEN THE GI ANSWERS A CHANGE IS THE ENGINE'S (U0 3c): the
         // debounce that stood here — two engine signatures read every sync, three light hashes, a stability window
         // and a re-inject cadence driven from the host — is the engine's one GI scheduler now (OgreScene::planGi),

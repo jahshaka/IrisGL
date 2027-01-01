@@ -338,9 +338,7 @@ Scene::Scene()
     // global illumination is opt-in: off by default, everywhere, always
     giMode = GiMode::OFF;
     giQuality = GiQuality::MEDIUM;
-    giBounces = true;
     giUpdateBudget = 1;         // live (FIX WAVE B1)
-    giDdgi = -1;                // auto: no tier has been applied to this scene yet
     giDragMoverChannel = 1;     // MOVER-1: ON by default (owner §844; see scene.h)
     // The Photon quality tier this scene comes back at when GI is switched on
     // (GI_UNIFIED_SPEC P2, owner decision D2 — new scenes are Epic). GI itself

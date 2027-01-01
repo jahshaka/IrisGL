@@ -51,15 +51,13 @@ int planarBudgetOf(const iris::ScenePtr &s)
 }
 
 /// THE PHOTON TIER TABLE (worldmodes.h's comment is the readable form). Per
-/// tier: technique (GiMode ordinal), quality (GiQuality ordinal), ddgi (0/1),
-/// bounces (0/1: ON at every tier - PHOTON-7 stage 4: the voxel store converges the bounces by feedback, so there is no
-/// count of passes to pick; 0 is the direct store alone, a measurement setting).
+/// tier: technique (GiMode ordinal), quality (GiQuality ordinal).
 /// Owner option (b), 2026-09-09; the fifth column
 /// (dynamic probes) was deleted with the feature by lane R2, 2026-09-12.
 ///
-/// ONE SOURCE. The four Photon-tiered rows buildRows() declares take their
+/// ONE SOURCE. The two Photon-tiered rows buildRows() declares take their
 /// `tier[]` columns FROM this table (photonColumns below) and the public
-/// per-column readers (photonTechnique .. photonBounces) read it too, so
+/// per-column readers (photonTechnique, photonQuality) read it too, so
 /// there is no second copy to drift — gi.tiers asserts the rows against the
 /// readers cell by cell (the review found 13 of the 20 cells were untested
 /// while they were hand-copied).
@@ -74,30 +72,17 @@ int planarBudgetOf(const iris::ScenePtr &s)
 /// THE VOXELS ARE ALWAYS THE CAMERA'S CASCADE CHAIN (PHOTON_SPEC §7 E2 (6)); the
 /// column that could turn it off, and the single scene-fitted volume it selected,
 /// are deleted (D4-PHOTON-TIERS — the owner's law: no fixed GI volume, no "room").
-/// THE FIELD COLUMN IS A PROJECTION of the engine's table (D4-PHOTON-TIERS):
-/// giQualityFacts(quality).fieldDefault, the same answer GiParams::ddgi's Auto
-/// resolves to in the renderer — one source, not two copies.
-struct PhotonRow { int technique = 0, quality = 0, bounces = 0; };
+struct PhotonRow { int technique = 0, quality = 0; };
 const PhotonRow kPhotonTable[4] = {
-    /* Low    */ { 1, 0, 1 },   // VCT, 2 cascades @ 64^3, the field on
-    /* Medium */ { 1, 1, 1 },   // VCT, the chain at 64^3, DDGI-fed (voxel source)
-    /* High   */ { 1, 2, 1 },   // VCT, the chain's High table
-    /* Epic   */ { 1, 3, 1 },   // the Epic row (4x the gather's probes)
+    /* Low    */ { 1, 0 },   // VCT, 2 cascades @ 64^3
+    /* Medium */ { 1, 1 },   // VCT, the chain at 64^3
+    /* High   */ { 1, 2 },   // VCT, the chain's High table
+    /* Epic   */ { 1, 3 },   // the Epic row (4x the gather's probes)
 };
-int photonFieldColumn(const PhotonRow &r)
-{
-    return jahshaka::engine::giQualityFacts(jahshaka::engine::GiQuality(iris::bound(0, r.quality, 3)))
-                   .fieldDefault ? 1 : 0;
-}
 /// The Photon-tiered row ids, in kPhotonTable column order.
-const int kPhotonRowCount = 4;
+const int kPhotonRowCount = 2;
 int photonColumn(const PhotonRow &r, int i) {
-    switch (i) {
-    case 0: return r.technique;
-    case 1: return r.quality;
-    case 2: return photonFieldColumn(r);
-    default: return r.bounces;
-    }
+    return i == 0 ? r.technique : r.quality;
 }
 /// Fills a Photon-tiered row's four tier cells from the table's column `column`.
 void photonColumns(Row &r, int column)
@@ -719,85 +704,6 @@ std::vector<Row> buildRows()
         r.set = [](const iris::ScenePtr &s, int v) { s->giQuality = iris::GiQuality(v); };
         out.push_back(r);
     }
-    {
-        Row r;
-        r.id = "giDdgi";
-        r.label = "Photon Irradiance Field (DDGI)";
-        r.group = "Global Illumination";
-        r.type = RowType::Enum;
-        r.tierSpace = TierSpace::Photon;
-        r.options = { { "off", "Off", 0 },
-                      { "on",  "On",  1 } };
-        // Owner option (b), 2026-09-09: every voxel tier feeds the field — it
-        // is the one diffuse arm that is right in both open and sealed scenes
-        // (rayon2 S1-S3). Low has no voxel volume to feed it from.
-        photonColumns(r, 2);
-        r.cost = "The irradiance field: a grid of probes over the lit volume storing "
-                                "the bounced light arriving from every direction, plus a depth map "
-                                "that decides what each probe can actually see. It is the LEAK FIX "
-                                "— cone-traced bounce blows out corners because a cone cannot tell "
-                                "a wall from empty space. Turning it on turns the voxel-cone "
-                                "diffuse OFF (it replaces that term rather than adding to it); "
-                                "reflections, probes and planar are untouched. It needs a voxel "
-                                "volume to be fed from, and EVERY Photon tier builds one — "
-                                "including Low, whose two camera cascades exist for exactly this "
-                                "— so every tier turns it on. (It said \"Low cannot\" here for "
-                                "months; Low's column has always been 1.)";
-        // Where the screen-probe gather runs it is the diffuse and the field its
-        // fallback — generated from the engine's gather row, the sentence the
-        // World GI panel used to hand-write a second copy of.
-        {
-            std::vector<std::string> gatherTiers;
-            for (PhotonTier t : { PhotonTier::Low, PhotonTier::Medium, PhotonTier::High,
-                                  PhotonTier::Epic }) {
-                std::string n = photonTierName(t);
-                n[0] = char(std::toupper(static_cast<unsigned char>(n[0])));
-                gatherTiers.push_back(n);
-            }
-            if (!gatherTiers.empty()) {
-                const std::string last = gatherTiers.back();
-                gatherTiers.pop_back();
-                const std::string tiers = gatherTiers.empty()
-                    ? last
-                    : iris::text::join(gatherTiers, ", ") + " and " + last;
-                r.cost += iris::text::cat(" At ", tiers, ", wherever rays run, the screen-probe gather is the diffuse and the field is its fallback.");
-            }
-        }
-        // -1 (auto) is what a scene no tier has ever been applied to holds, and
-        // the engine resolves it through GiQualityFacts::fieldDefault of the
-        // scene's OWN giQuality — so that is what it resolves to here, through
-        // the same fact (photonFieldAuto; DDGI-AUTO-1: this read the TIER's
-        // column, a second resolution that parted from the engine's the moment a
-        // pinned giQuality met a per-quality default). Any tier application
-        // writes a concrete 0/1 through.
-        r.get = [](const iris::ScenePtr &s) {
-            if (s->giDdgi < 0) return photonFieldAuto(s) ? 1 : 0;
-            return s->giDdgi > 0 ? 1 : 0;
-        };
-        r.set = [](const iris::ScenePtr &s, int v) { s->giDdgi = v ? 1 : 0; };
-        out.push_back(r);
-    }
-    // EPIC'S TWO COLUMNS (owner option (b), 2026-09-09): what makes the top
-    // tier a tier of its own now that High is DDGI-fed too. Both are ordinary
-    // Int rows over document fields the engine already consumes; the engine's
-    // quality dial is untouched (it is the RESOLUTION dial, and Epic changes
-    // no resolution).
-    {
-        Row r;
-        r.id = "giBounces";
-        r.label = "Photon Light Bounces";
-        r.group = "Global Illumination";
-        r.type = RowType::Int;
-        r.tierSpace = TierSpace::Photon;
-        r.minValue = 0; r.maxValue = 1;
-        photonColumns(r, 3);
-        // GENERATED: "128^3 at High/Epic" named one resolution for a chain
-        // whose four cascades are 128, 128, 64 and 64 (render audit A5).
-        r.cost = iris::text::cat("Whether light bounces: 1 (every tier) lets every surface re-emit what it gathers - the lamps', the sky's and every other surface's light - and the renderer converges the whole series in the voxel volume by feedback: a pass a frame over the parts still changing, each stopped once what is left of its series is under 1 %, so an enclosed room and an open scene both reach their limit and there is no count of bounces to pick. The irradiance field is fed from those volumes, so the bounces reach the probe-stored diffuse too. 0 is THE DIRECT STORE ALONE: the voxels hold the lamps' direct light and nothing a surface re-emits (a measurement setting). At ", photonTierVoxelPhrase(PhotonTier::High), " voxels per axis (High and Epic).");
-        r.get = [](const iris::ScenePtr &s) { return s->giBounces ? 1 : 0; };
-        r.set = [](const iris::ScenePtr &s, int v) { s->giBounces = v != 0; };
-        out.push_back(r);
-    }
     // ---- Sky ---------------------------------------------------------------
     // THE "Sky Detail" ROW IS GONE (SKY-GPU, 2026-09-13). It was the width the
     // analytic sky was CPU-BAKED at, and there is no bake: the sky is a shader.
@@ -1270,8 +1176,7 @@ std::string photonRowId() { return "photon"; }
 
 std::vector<std::string> photonRowIds()
 {
-    return { "giMode", "giQuality",
-             "giDdgi", "giBounces" };
+    return { "giMode", "giQuality" };
 }
 
 std::string photonTierName(PhotonTier t)
@@ -1311,16 +1216,6 @@ bool photonEnabled(const iris::ScenePtr &scene)
 
 int photonTechnique(PhotonTier t) { return kPhotonTable[tierIndex(t)].technique; }
 int photonQuality(PhotonTier t)   { return kPhotonTable[tierIndex(t)].quality; }
-int photonDdgi(PhotonTier t)      { return photonFieldColumn(kPhotonTable[tierIndex(t)]); }
-bool photonFieldAuto(const iris::ScenePtr &scene)
-{
-    // OgreScene::ddgiWanted's own two terms: a voxel technique to feed it, and the
-    // quality's fieldDefault.
-    if (!scene || scene->giMode == iris::GiMode::OFF) return false;
-    return jahshaka::engine::giQualityFacts(
-               jahshaka::engine::GiQuality(iris::bound(0, int(scene->giQuality), 3))).fieldDefault;
-}
-int photonBounces(PhotonTier t)   { return kPhotonTable[tierIndex(t)].bounces; }
 
 // THE GATHER COLUMN IS A PROJECTION, NOT A COPY (PHOTON-GATHER-1d): the engine's
 // tier table holds the gather row (GiParams.h GiGatherFacts — on/off, stride,
@@ -1419,11 +1314,9 @@ std::string photonTierSentence(PhotonTier t)
     }
 
     // THE DIFFUSE, from the gather row (PHOTON-GATHER-1d): the screen-probe
-    // gather IS the diffuse and the field its fallback.
+    // gather IS the diffuse.
     const jahshaka::engine::GiGatherFacts gather = photonGather(t);
     out += iris::text::cat("; the diffuse from the screen-probe gather (", gather.octRes * gather.octRes, " rays a probe, a probe per ", gather.stride, "x", gather.stride, " px)");
-    out += photonDdgi(t) ? ", the irradiance field its fallback"
-                         : ", no irradiance field";
     // ...AND IN A HEADSET (PHOTON-GA-VR): the tier table's VR column, read,
     // never assumed — the same gather, or its own density.
     const jahshaka::engine::GiGatherFacts vr = photonVrGather(t);
@@ -1431,7 +1324,7 @@ std::string photonTierSentence(PhotonTier t)
         out += iris::text::cat(" (in a headset a probe per ", vr.stride, "x", vr.stride, " px, ", vr.octRes * vr.octRes, " rays)");
     else
         out += " (in a headset too, per eye)";
-    out += photonBounces(t) > 0 ? "; the light bounces, converged" : "; no bounce";
+    out += "; the light bounces, converged";
 
     // THE REFLECTION: traced where the SSR row is on (scenemirror.cpp: traced = the SSR row > 0, Photon on and ray
     // query); the SSR row's Low column is 0. No tier builds a reflection-probe grid (OLDWAYS-O4/O5).
@@ -1493,8 +1386,6 @@ void photonHave(const iris::ScenePtr &s, int have[kPhotonRowCount])
 {
     have[0] = int(s->giMode);
     have[1] = int(s->giQuality);
-    have[2] = s->giDdgi < 0 ? (photonFieldAuto(s) ? 1 : 0) : (s->giDdgi > 0 ? 1 : 0);
-    have[3] = s->giBounces ? 1 : 0;
 }
 }   // namespace
 
@@ -1519,11 +1410,6 @@ void setPhoton(const iris::ScenePtr &scene, bool enabled, PhotonTier tier)
     }
     // The machinery: written unless the user pinned it.
     if (!pinned(scene, "giQuality")) scene->giQuality = iris::GiQuality(iris::bound(0, row.quality, 3));
-    // THE FIELD IS AUTO UNDER A TIER (DDGI-AUTO-1): -1, which the engine resolves
-    // through GiQualityFacts::fieldDefault of the quality it runs at — the one
-    // resolution; a tier writes no concrete copy of its column for it to part from.
-    if (!pinned(scene, "giDdgi"))    scene->giDdgi = -1;
-    if (!pinned(scene, "giBounces")) scene->giBounces = row.bounces != 0;
     if (!pinned(scene, "giMode")) scene->giMode = iris::GiMode(iris::bound(1, row.technique, 1));
     else if (scene->giMode == iris::GiMode::OFF) {
         // A pin of "off" is what an Advanced technique picker set to Off would

@@ -16,15 +16,11 @@
 //   4. THE GATHER HAS NO ROW (PHOTON-7 7-5: never turn a core stage off), every
 //      tier's sentence names its gather from the engine's table, Low at twice
 //      Medium's stride, and the VR column is the desktop's.
-//   5. THE TRI-STATE, RESOLVED ONE WAY: the field's column is a projection of the
-//      engine's `fieldDefault` (the answer GiParams::ddgi's Auto resolves to), every
-//      tier application writes a concrete 0/1 through, and a document's untouched
-//      -1 reads as the tier's answer — never as "off".
-//   6. EPIC IS A QUALITY ROW OF ITS OWN (GiQuality::Epic): High's chain, four times
-//      the gather's probes, its own bounce column.
-//   7. THE OFFSCREEN PICTURE CONTRACT IS DECLARED: every capture kind names the
+//   5. EPIC IS A QUALITY ROW OF ITS OWN (GiQuality::Epic): High's chain, four times
+//      the gather's probes.
+//   6. THE OFFSCREEN PICTURE CONTRACT IS DECLARED: every capture kind names the
 //      picture it renders, and only a declared kind renders a lower one.
-//   8. THE RENDER SCALE's COLUMNS (UPSCALER-U1 f): the desktop native at every tier, every VR cell a scale the engine
+//   7. THE RENDER SCALE's COLUMNS (UPSCALER-U1 f): the desktop native at every tier, every VR cell a scale the engine
 //      draws as written (0.5-1 a side, finite).
 //
 // No display: the tables are pure functions (the engine's is header-only).
@@ -86,7 +82,7 @@ static void testEveryCell()
     CHECK(bad == 0, "every cell of every row is a value the row can hold");
     // The Photon rows are the table's own columns, cell by cell.
     const std::vector<std::string> ids = worldmodes::photonRowIds();
-    CHECK(ids.size() == 4, "four Photon-tiered rows (technique, quality, field, bounces)");
+    CHECK(ids.size() == 2, "two Photon-tiered rows (technique, quality)");
     for (const std::string &id : ids) {
         const worldmodes::Row *r = worldmodes::row(id);
         CHECK(r && r->tierSpace == worldmodes::TierSpace::Photon,
@@ -211,63 +207,9 @@ static void testGatherRow()
           "...and the VR column follows the desktop's (GA-VR)");
 }
 
-static void testTriState()
-{
-    std::printf("\n-- 5. the tri-state, one way --\n");
-    for (int q = 0; q < 4; ++q)
-        CHECK(giQualityFacts(GiQuality(q)).fieldDefault,
-              qPrintable(QStringLiteral("quality %1: the field's Auto resolves ON").arg(q)));
-    for (PhotonTier t : kTiers)
-        CHECK(worldmodes::photonDdgi(t) ==
-                  (giQualityFacts(GiQuality(worldmodes::photonQuality(t))).fieldDefault ? 1 : 0),
-              qPrintable(QStringLiteral("%1's field column IS the engine's fieldDefault")
-                             .arg(worldmodes::photonTierName(t))));
-    for (PhotonTier t : kTiers) {
-        auto s = iris::Scene::create();
-        s->giMode = iris::GiMode::VCT;   // a voxel technique: the field has something to be fed by
-        CHECK(s->giDdgi == -1, "a bare document holds -1 (the tier's)");
-        const worldmodes::Row *r = worldmodes::row("giDdgi");
-        CHECK(r && r->get(s) == 1, "...and the row resolves it to the tier's answer, ON, never OFF");
-        worldmodes::setPhoton(s, true, t);
-        CHECK(s->giDdgi == -1 && r &&
-                  r->get(s) == (giQualityFacts(GiQuality(int(s->giQuality))).fieldDefault ? 1 : 0),
-              qPrintable(QStringLiteral("applying %1 leaves the field AUTO (-1): the engine's fieldDefault "
-                                        "is the one resolution, no concrete copy of the column is written")
-                             .arg(worldmodes::photonTierName(t))));
-    }
-    // ONE RESOLUTION (DDGI-AUTO-1): the row's Auto is the engine's — the
-    // fieldDefault of the quality the scene RUNS at, its giQuality pinned
-    // against every tier — never the tier column's. The mirror hands the engine
-    // -1 and OgreScene::ddgiWanted resolves it through giQualityFacts(quality);
-    // the row reads the same fact through worldmodes::photonFieldAuto. (Equal
-    // everywhere today — fieldDefault is ON at every quality — so this pins the
-    // PATH: a per-quality default could not part the two.)
-    {
-        const worldmodes::Row *r = worldmodes::row("giDdgi");
-        int checked = 0, agree = 0;
-        for (PhotonTier t : kTiers)
-            for (int q = 0; q < 4; ++q) {
-                auto p = iris::Scene::create();
-                p->giMode = iris::GiMode::VCT;
-                p->giTier = int(t);
-                p->giQuality = iris::GiQuality(q);
-                p->giDdgi = -1;
-                const int engine = giQualityFacts(GiQuality(q)).fieldDefault ? 1 : 0;
-                ++checked;
-                agree += (r && r->get(p) == engine && (worldmodes::photonFieldAuto(p) ? 1 : 0) == engine) ? 1 : 0;
-            }
-        auto off = iris::Scene::create();
-        off->giMode = iris::GiMode::OFF;
-        CHECK(r && r->get(off) == 0, "with Photon OFF the field's Auto reads OFF (the engine builds no field)");
-        CHECK(r && agree == checked,
-              qPrintable(QStringLiteral("a pinned giQuality against every tier: the field row's Auto IS the "
-                                        "engine's fieldDefault of that quality (%1 of %2)").arg(agree).arg(checked)));
-    }
-}
-
 static void testEpic()
 {
-    std::printf("\n-- 6. Epic is a quality row --\n");
+    std::printf("\n-- 5. Epic is a quality row --\n");
     const auto hi = giQualityFacts(GiQuality::High), ep = giQualityFacts(GiQuality::Epic);
     CHECK(worldmodes::photonQuality(PhotonTier::Epic) == int(GiQuality::Epic),
           "the Epic tier writes GiQuality::Epic");
@@ -276,14 +218,11 @@ static void testEpic()
         sameChain = hi.cascades[i] == ep.cascades[i];
     CHECK(sameChain, "Epic has High's chain");
     CHECK(ep.gather.stride * 2u == hi.gather.stride, "...and four times the gather's probes");
-    CHECK(worldmodes::photonBounces(PhotonTier::Epic) == 1 && worldmodes::photonBounces(PhotonTier::High) == 1 &&
-              worldmodes::photonBounces(PhotonTier::Medium) == 1 && worldmodes::photonBounces(PhotonTier::Low) == 1,
-          "...and the bounces ON at every tier (PHOTON-7 stage 4: converged by feedback - no count of passes exists)");
 }
 
 static void testOffscreenContract()
 {
-    std::printf("\n-- 7. the offscreen picture contract --\n");
+    std::printf("\n-- 6. the offscreen picture contract --\n");
     const std::vector<worldmodes::OffscreenPicture> &kinds = worldmodes::offscreenPictures();
     std::vector<std::string> names;
     for (const worldmodes::OffscreenPicture &k : kinds) {
@@ -308,7 +247,7 @@ static void testRenderScaleColumn()
     // THE RENDER SCALE ROW (UPSCALER-U1 f; GiQualityFacts::renderScale): the desktop's frame is native at every tier, and
     // every VR cell is a scale the engine draws AS WRITTEN - inside RenderScaleLaw's [0.5, 1] a side and finite (a cell
     // outside it would be clamped by the engine, and the table would say a scale no eye draws).
-    std::printf("\n-- 8. the render scale's columns --\n");
+    std::printf("\n-- 7. the render scale's columns --\n");
     for (GiQuality q : { GiQuality::Low, GiQuality::Medium, GiQuality::High, GiQuality::Epic }) {
         const float desk = giQualityFacts(q).renderScale;
         const float vr = giQualityFacts(q, jahshaka::engine::GiViewProfile::Vr).renderScale;
@@ -329,7 +268,6 @@ int main(int argc, char **argv)
     testSentences();
     testSsrRow();
     testGatherRow();
-    testTriState();
     testEpic();
     testOffscreenContract();
     testRenderScaleColumn();
