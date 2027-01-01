@@ -59,7 +59,7 @@ if [ "$PART" = walk ]; then
     # (the walk starts from THE VIEW's PUBLISHED HOLD - every reader held, the freeze's precondition - plus the
     # predicate's read-back lag, never a frame count: CODING_RULES § 5; the reflection's release re-rests once per relit
     # still pose, REDS-C8 ruling 1, and 640 frames no longer reached it)
-    printf 'routes gather reflection store\n'"$ARMS"'camera %s,%s\nrest 1200 held\nframes 4\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=glass-world freeze=world out=glass-world\nquit\n' \
+    printf 'routes gather reflection store\n'"$ARMS"'camera %s,%s\nconverged 1200\nframes 4\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=glass-world freeze=world out=glass-world\nquit\n' \
         "$S" "$T" "$S" "$T" "$E" "$T" > "$WD/walk.lab"
     session walk
     rc=0

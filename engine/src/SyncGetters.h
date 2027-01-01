@@ -67,6 +67,7 @@ struct SnapshotBuffers final : SnapshotLatchable {
     SnapshotBuffers &operator=(const SnapshotBuffers &) = delete;
     /// The buffer the next publish fills (render side).
     T &back() { return buf[mBack]; }
+    const T &back() const { return buf[mBack]; }
     /// The render side's publish of what it filled, with snapshotLock() held (a frame's set at once).
     void commitLocked() {
         mNewest = mBack;

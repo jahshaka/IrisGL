@@ -54,7 +54,7 @@ session() {   # name (the script is $WD/<name>.lab)
     sed -i '1i row aaDesktop 0' "$WD/$1.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
     "$LAB" --headless --no-stdin --size 960x540 $SRC --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
     local rc=$?
-    grep -E '^LAB REST' "$WD/$1.log" | sed "s/^/  $1: /"
+    grep -E '^LAB CONVERGED' "$WD/$1.log" | sed "s/^/  $1: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR|stillness:' "$WD/$1.log" | head -5; return 1; }
 }
 S=-1.2,1.8,3.4; T=0,0.5,-3; E=1.2,1.8,1.0
@@ -69,7 +69,7 @@ walk() {   # frozen | worldA | worldB
     local f=" freeze=world" seed=0
     [ $1 = frozen ] && f=" freeze"
     [ $1 = worldB ] && seed=7919
-    printf 'routes gather reflection store\n'"$ARMS"'arm reflect.seedOffset %d\ncamera %s,%s\nrest 1200 held\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=glass-%s%s out=glass-%s\nquit\n' \
+    printf 'routes gather reflection store\n'"$ARMS"'arm reflect.seedOffset %d\ncamera %s,%s\nconverged 1200\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=glass-%s%s out=glass-%s\nquit\n' \
         "$seed" "$S" "$T" "$S" "$T" "$E" "$T" "$1" "$f" "$1" > "$WD/glass-$1.lab"
     session glass-$1
 }

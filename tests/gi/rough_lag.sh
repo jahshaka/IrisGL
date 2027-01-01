@@ -329,9 +329,9 @@ if [ "$PART" = starts ]; then   # gi.walk_rough.nm_starts (the header): one sess
     S=-1,1.6,1.4; T=-1,0,-4; E=1,1.6,1.4; F=1,0,-4
     {
         printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store photon\n'
-        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$F"
+        printf 'camera %s,%s\nconverged\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$F"
         for s in 45 55 65 75; do printf 'material rough-%s normalmap off\n' "$s"; done
-        printf 'camera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$F"
+        printf 'camera %s,%s\nconverged\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$F"
     } > "$WD/starts.lab"
     "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-rough-nm --tier epic \
         --script "$WD/starts.lab" > "$WD/starts.log" 2>&1
@@ -373,7 +373,7 @@ lab() {   # name, work dir, [jahlab args...]: one jahlab session (its script <wo
     "$LAB" --headless --no-stdin --size 960x540 --data-root "$wd/data" --env "$ENV_NAME" --tier epic "$@" \
         --script "$wd/$name.lab" > "$wd/$name.log" 2>&1
     rc=$?
-    grep -E '^LAB REST' "$wd/$name.log"
+    grep -E '^LAB CONVERGED' "$wd/$name.log"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($name) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR|stillness:' "$wd/$name.log" | head -5; return 1; }
 }
 walk() {   # THE WALK: a converged hold at the start, the teleport, hold:1, the 60-frame walk, the door's 8 frames and its
@@ -381,7 +381,7 @@ walk() {   # THE WALK: a converged hold at the start, the teleport, hold:1, the 
     local arm=() n S=0,1.6,2.4 T=0,0,-3 E=0,1.6,0.4
     rm -rf "$WALK"; mkdir -p "$WALK"
     [ -n "${ROUGH_LAG_WALK_ARM:-}" ] && arm=(--arm "$ROUGH_LAG_WALK_ARM") && echo "the walk: ARM $ROUGH_LAG_WALK_ARM"
-    printf 'arm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store\ncamera %s,%s\nrest 600\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=rough-walk out=rough-walk\nquit\n' \
+    printf 'arm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store\ncamera %s,%s\nconverged\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 dump=rough-walk out=rough-walk\nquit\n' \
         "$S" "$T" "$S" "$T" "$E" "$T" > "$WALK/walk.lab"
     lab walk "$WALK" "${arm[@]}" || return 1
     find "$DUMP" -type f ! -name 'rough-walk-t014.*' ! -name 'rough-walk-t028.*' ! -name 'rough-walk-t059.*' -delete
@@ -424,7 +424,7 @@ conv() {   # work dir, k...: ONE session - for each k the converged poses k - h 
                 python3 -I -c "
 s=(0.0,1.6,2.4); e=(0.0,1.6,0.4); k=$p/60.0
 print('camera %.6f,%.6f,%.6f,0,0,-3' % tuple(a+(b-a)*k for a,b in zip(s,e)))"
-                printf 'rest 600\nshot conv%d\n' "$p"
+                printf 'converged 600\nshot conv%d\n' "$p"
                 if [ "$p" = "$k" ]; then
                     printf 'arm gather.temporal 0\nframes 2\n'
                     for j in $(seq 0 11); do printf 'frames 1\nshot raw%d_%d\n' "$k" "$j"; done

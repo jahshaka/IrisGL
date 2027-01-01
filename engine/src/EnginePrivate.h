@@ -4679,6 +4679,11 @@ public:
     NodeId createNode(NodeId parent = 0, NodeId id = 0) override;
     NodeId createDocumentNode(NodeId id, NodeId parent) override;
     const PublishedFrame &published() const override { return mPublished.read(); }
+    /// The last closed frame's, on the engine's side: the one being published where it is not committed yet.
+    const PublishedFrame &closedFrame() const {
+        const PublishedFrame &back = mPublished.back(), &newest = mPublished.newest();
+        return back.frame > newest.frame ? back : newest;
+    }
     /// The render side's publish of the frame's buffer, under snapshotLock() (RenderThread::publish: the set at once).
     void commitPublishedLocked() { mPublished.commitLocked(); }
     /// THE EXTRACT'S APPLY (ENGINE-UPGRADE-U2): each document node's record — parent, graph class, local TRS — in
@@ -7994,7 +7999,7 @@ public:
     void publishChain(ViewFrames &f);
     /// ...and whether the picture has converged (photon/Converged.h); on the old Photon, its arbiter's word.
     void publishConverged(ViewFrames &f);
-    void noteSmoothed(bool open) { mSmoothsAa = open; }   ///< this frame drew a smoothed SMAA open
+    void noteSmoothed(bool open);   ///< this frame drew a smoothed SMAA open
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8574,11 +8579,11 @@ private:
     /// Defined in OgreRayQuery.cpp, which is why it is held through a pointer
     /// the rest of the engine never dereferences.
     std::unique_ptr<ReflectPassListener> mReflectListener;
-    /// publishConverged's: the last frame's smoothed SMAA, and for a view with no gather what it last saw and since when.
-    bool mSmoothsAa = false;
+    /// publishConverged's (a frame may publish twice): the frame that last drew a smoothed SMAA open, and for a view with no gather what it
+    /// last saw and since which frame.
+    unsigned long long mSmoothedAt = 0ull, mConvergedSince = 0ull;
     CameraPose mConvergedPose[2];
     unsigned long long mConvergedInput = 0ull;
-    unsigned mConvergedStill = 0u;
     /// ATOM S3-DRAW: the shape the definition was built with, the listener that
     /// arms the screen decode, and the view's cull buffers.
     bool mChainAtomDraw = false;
@@ -8972,6 +8977,7 @@ public:
     FrameSubmitStatus frameSubmitStatus() const override { return mRenderThread.submitStatus(); }
     FrameInputStatus frameInputStatus() const { return mFrameInputStatus; }
     const PublishedEngineFrame &published() const override { return mRenderThread.published(); }
+    unsigned long long publishedFrames() const { return mPublishedFrames; }   ///< (the engine's side)
     void setDisplayPeriod(float seconds) override { mRenderThread.setDisplayPeriod(seconds); }
     void setFramePace(FramePace pace) override {
         if (postedAsMessage([=](OgreEngine &e) { e.setFramePace(pace); return true; })) return;   // U3 4a: a message

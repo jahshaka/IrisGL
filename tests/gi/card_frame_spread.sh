@@ -22,8 +22,9 @@ case "$CASE" in spread) VIEW=(--size 480x270) ;; budget) VIEW=(--size 1920x1080)
     *) echo "FAIL: unknown case $CASE"; exit 64 ;; esac
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
-FRAMES=60; REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'; AGAIN=$REST; [ "$CASE" = spread ] || AGAIN=''
-[ "$CASE" = stereo ] && { FRAMES=20; REST='until gi.cards.bounceVisitsLeast >= 1 200\n'; }
+# (every card visited since its light last changed: the step's direct work is done; what a frame costs does not depend on how far a mean has come)
+FRAMES=60; REST='until gi.cards.bounceVisitsLeast >= 1 600\n'; AGAIN=$REST; [ "$CASE" = spread ] || AGAIN=''
+[ "$CASE" = stereo ] && FRAMES=20
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
@@ -36,7 +37,7 @@ FRAMES=60; REST='until gi.cards.bounceFramesAtCap >= 1 1500\n'; AGAIN=$REST; [ "
 } > "$WD/f.lab"
 "$LAB" --headless --no-stdin "${VIEW[@]}" --data-root "$WD/data" --env photon-area --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
-grep -E '^LAB UNTIL' "$WD/f.log"
+grep -E '^LAB (UNTIL|CONVERGED)' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
 python3 -I - "$WD/data" "$CASE" "$FRAMES" <<'PY'
 import json, re, sys
@@ -50,7 +51,8 @@ def frames(name):   # each frame's (card work, lamps' and relight's part), ms
     out = []
     for line in open("%s/%s.txt" % (d, name)):
         if not line.startswith("F "): continue
-        ms = lambda row: sum(float(v) for v in re.findall(r"row:%s=([\d.]+)" % re.escape(row), line))
+        # (the row's own time; staging: and submitted: say of the same name, by a 1, that a flush fell inside it, and are no milliseconds)
+        ms = lambda row: sum(float(v) for v in re.findall(r" nested-row:%s=([\d.]+)" % re.escape(row), line))
         out.append((ms("cards.light") + ms("photon.cards.trace") + ms("photon.cards.fold"), ms("cards.light")))
     return out
 c = [json.loads(l)["gi"]["cards"] for l in open(d + "/s.json")]

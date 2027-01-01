@@ -23,15 +23,15 @@ swing() {   # <file> <there and back, times> <frames a way> <step>
 {
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
-  printf 'photon diffuse\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nslide mover -1.5,0,0 0\nstatus far.json\n'
+  printf 'photon diffuse\nconverged\nslide mover -1.5,0,0 0\nstatus far.json\n'
   swing far.json 1 30 '%s0.025,0,0'
-  printf 'slide mover 1.5,0,0 0\nlamp lamp position 3.4,0.32,-0.3\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nstatus near.json\n'
+  printf 'slide mover 1.5,0,0 0\nlamp lamp position 3.4,0.32,-0.3\nconverged\nstatus near.json\n'
   swing near.json 3 60 '0,0,%s0.005'
   echo quit
 } > "$WD/f.lab"
 "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-glass --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
-grep -E '^LAB UNTIL' "$WD/f.log"
+grep -E '^LAB (UNTIL|CONVERGED)' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
 python3 -I - "$WD/data" "$FOLLOW" <<'PY'
 import json, subprocess, sys

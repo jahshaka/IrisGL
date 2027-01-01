@@ -68,7 +68,7 @@ sky brightness 1.002'
     session glass1 photon-glass "$SKY1" "$K"
     session glass2 photon-glass "$SKY2" "$K"
 else
-    H=$'rest 1200 held\nframes 2\nshot hold\nstatus'
+    H=$'converged 1200\nframes 2\nshot hold\nstatus'
     session sealed1 photon-sealed "" "$H"
     session sealed2 photon-sealed "$SKY2" "$H"
 fi

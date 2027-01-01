@@ -214,7 +214,7 @@ int main()
         for (; n < cap && quiet < 30; ++n) {
             run(1);
             const GiStatus g = scene->published().gi;
-            const bool still = g.giAtRest && !g.chainOwed && g.cards.queueLength == 0u && g.cards.relitLastFrame == 0u;
+            const bool still = view->published().converged.converged && !g.chainOwed && g.cards.queueLength == 0u && g.cards.relitLastFrame == 0u;
             quiet = still ? quiet + 1 : 0;
         }
         return quiet >= 30 ? n : -1;
@@ -223,7 +223,7 @@ int main()
         const int n = settle(900);
         std::printf("== settled in %d frames (cards built %d, %u resident) ==\n", n, int(scene->published().gi.cards.built),
                     scene->published().gi.cards.cardsResident);
-        CHECK(n >= 0, "the scene settles (giAtRest, no card queued or relit, 30 frames in a row)");
+        CHECK(n >= 0, "the scene settles (converged, no card queued or relit, 30 frames in a row)");
     }
 
     // ---- STILL ---------------------------------------------------------------------------------------------------

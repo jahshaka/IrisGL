@@ -69,7 +69,7 @@
 #       old cause (1), a Photon term view's screen source, was fixed by 23e5d5b0.)
 # THE BASE (photon-2 round 5, the 1/2-cell bias + tMin, Both): at 1 m the reflected foot ENTIRELY missing (SEAM 99.3
 # rows, the top edge 84.9 rows off); at 2.4 m SEAM 7.4 rows, the edge 5.7 off.
-# seam: 8 shots x 50 = 400 frames, two jahlab sessions; crease: the rest from a fresh boot, one session (LAB REST after
+# seam: 8 shots x 50 = 400 frames, two jahlab sessions; crease: the rest from a fresh boot, one session (LAB CONVERGED after
 # 379 frames at m1a 3f58e2fcf, every reader held; the settle's bound 500).
 # usage: contact.sh <jahlab> <work dir> seam|crease [photon]
 # `photon` (rtreflect.contact.seam_photon, .crease_photon: the twins on the new Photon, the switch-over gives them the names): the same laws under the arm
@@ -122,14 +122,14 @@ cat > "$WD/crease.lab" <<S
 routes gather reflection store
 photon reflections
 envcam 3
-rest 500 held
+converged 500
 shot crease-3p4
 quit
 S
 ON='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nVISITS'
 if [ -n "$NEW" ]; then
-    [ "$PART" = crease ] && ON="${ON/VISITS/until gi.cards.bounceVisitsLeast >= 228 3000}" || ON="${ON/\\nVISITS/}"
-    sed -i "s/^routes .*/$ON/; s/^rest 500 held/until gi.gather.photonReflectFramesAtCap >= 12 600/" "$WD"/*.lab
+    [ "$PART" = crease ] && ON="${ON/VISITS/converged}" || ON="${ON/\\nVISITS/}"
+    sed -i "s/^routes .*/$ON/; s/^converged 500/converged/" "$WD"/*.lab
     sed -i '/^arm rays.originCut 0/,/^shot nocut-1m/d; s/^arm rays.originPoint 0/arm rays.originNew 0/' "$WD/chained.lab"
 fi
 for run in $RUNS; do

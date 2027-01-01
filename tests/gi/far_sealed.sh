@@ -42,7 +42,7 @@ if [ "$PART" = leak ]; then
     session two $'sky brightness 3.999\nsky brightness 4'$'\n'"$ON"$'\n'"$BODY"
 elif [ "$PART" = first ] || [ "$PART" = sky_first ] || [ "$PART" = sky_hold ]; then
     K=''; for k in $(seq 1 8); do K="$K"$'frames 1\n'"shot k$k"$'\n'; done
-    [ "$PART" != sky_hold ] || K=$'until gi.gather.photonReflectFramesAtCap >= 12 600\nshot k8\n'
+    [ "$PART" != sky_hold ] || K=$'converged\nshot k8\n'
     [ "$PART" = first ] || [ -n "$MEASURE" ] || ON=$'fog off\n'"$ON"
     [ -z "$RED" ] || K=$'arm cards.refuse 1\narm far.distanceOff 1\nframes 60\n'"$K"
     for s in one:1.001:1.002:photon-sealed two:3.999:4:photon-sealed open1:1.001:1.002:photon-glass open2:3.999:4:photon-glass; do

@@ -103,7 +103,7 @@ int main()
     // THE REST (bounded): true at the first published frame at rest.
     const auto rest = [&] {
         for (unsigned f = 0; f < bound; ++f)
-            if (step().gi.giAtRest) return true;
+            if (step(), view->published().converged.converged) return true;
         return false;
     };
     if (!rest()) { std::printf("FAIL: the scene never came to rest first\n"); return 1; }

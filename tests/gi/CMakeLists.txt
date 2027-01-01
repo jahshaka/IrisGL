@@ -1561,7 +1561,7 @@ endif()
 # gi.fast_update - THE NEW GATHER's DIFFUSE LIGHT AFTER A MOTION (photon.module): photon-glass's mover slid 1.5 m in 60
 # frames, then still: the published state sees the motion and tells the still scene as settled in twice the cap, and on the 60
 # frames after the stop no pixel steps past the mean's own error (fast_update.sh says the laws). One jahlab session.
-# card_follow: the cards' recursions (CardSchedule.h) for the shell rows - gi.relight_frame_budget.count's, gi.card_follow_bound's, gi.bounce_not_starved's, the reference rows'.
+# card_follow: the cards' recursions (CardSchedule.h) for the shell rows - gi.relight_frame_budget.count's, gi.card_follow_bound's, gi.bounce_not_starved's.
 add_executable(card_follow card_follow.cpp)
 set_target_properties(card_follow PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_include_directories(card_follow PRIVATE ${JAH_IRISGL_DIR}/engine/src)

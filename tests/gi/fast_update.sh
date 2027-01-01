@@ -33,14 +33,14 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   [ "$MODE" = smoothed ] || echo "row aaDesktop 0"
-  printf 'photon diffuse\nuntil gi.cards.bounceFramesAtCap >= 1 1500\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot before\n' "$N"
+  printf 'photon diffuse\nconverged\nshot before\n'
   printf 'slide mover -1.5,0,0 60\nstatus s.json\nshot s0\n'
   for k in $(seq 1 60); do printf 'frames 1\nstatus s.json\nshot s%d\n' "$k"; done
   printf 'frames 60\nstatus s.json\nshot held\nquit\n'
 } > "$WD/f.lab"
 "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-glass --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
-grep -E '^LAB UNTIL' "$WD/f.log"
+grep -E '^LAB (UNTIL|CONVERGED)' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
 python3 -I - "$WD/data" "$MODE" "$N" <<'PY'
 import json, os, sys

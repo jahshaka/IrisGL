@@ -54,7 +54,7 @@ fi
 session() {   # <data root> <name> (the script is $WD/<name>.lab)
     "$LAB" --headless --no-stdin --size 480x270 --data-root "$1" --env flat-mirror --script "$WD/$2.lab" > "$WD/$2.log" 2>&1
     rc=$?
-    grep -E '^LAB REST' "$WD/$2.log" | sed "s/^/  $2: /"
+    grep -E '^LAB CONVERGED' "$WD/$2.log" | sed "s/^/  $2: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($2) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$2.log" | head -5; exit 1; }
 }
 R=-0.6,1.3,1.6,0,1.0,-1; M=-0.6,1.3,-3.6,0,1.0,-1
@@ -63,7 +63,7 @@ held)
     [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
     rm -rf "$WD"; mkdir -p "$WD"
     # THE ROUTE (URGENT #177): declared, judged on the session's first frame
-    printf 'routes gather reflection store\ncamera %s\nrest 6000 held\nshot real_a\ncamera %s\nrest 6000 held\nshot mir_a\narm reflect.seedOffset 7919\ncamera %s\nrest 6000 held\nshot real_b\ncamera %s\nrest 6000 held\nshot mir_b\nquit\n' \
+    printf 'routes gather reflection store\ncamera %s\nconverged 6000\nshot real_a\ncamera %s\nconverged 6000\nshot mir_a\narm reflect.seedOffset 7919\ncamera %s\nconverged 6000\nshot real_b\ncamera %s\nconverged 6000\nshot mir_b\nquit\n' \
         "$R" "$M" "$R" "$M" > "$WD/held.lab"
     session "$WD/data" held
     rc=0
@@ -86,7 +86,7 @@ moving)
         if [ $seed = 7919 ] && [ -d "$WD/cache.snap" ]; then
             rm -rf "$JAHSHAKA_SHADER_CACHE_DIR"; cp -a "$WD/cache.snap" "$JAHSHAKA_SHADER_CACHE_DIR"
         fi
-        printf 'routes gather reflection store\ncamera -1.2,1.3,1.6,0,1.0,-1\nrest 3000 held\narm gi.freeze 2\narm reflect.seedOffset %d\nmove -0.9,1.3,1.6,0,1.0,-1 30\nshot w30\nmove -0.6,1.3,1.6,0,1.0,-1 30\nshot w60\nmove -0.3,1.3,1.6,0,1.0,-1 30\nshot w90\nquit\n' \
+        printf 'routes gather reflection store\ncamera -1.2,1.3,1.6,0,1.0,-1\nconverged 3000\narm gi.freeze 2\narm reflect.seedOffset %d\nmove -0.9,1.3,1.6,0,1.0,-1 30\nshot w30\nmove -0.6,1.3,1.6,0,1.0,-1 30\nshot w60\nmove -0.3,1.3,1.6,0,1.0,-1 30\nshot w90\nquit\n' \
             "$seed" > "$WD/walk$seed.lab"
         session "$WD/walk$seed" walk$seed
     done

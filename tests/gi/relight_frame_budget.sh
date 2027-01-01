@@ -23,14 +23,14 @@ each() { for _ in $(seq "$1"); do printf "$2\nstatus f.json\n"; done; }
   printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'; each 150 'frames 1'
-  printf 'until gi.cards.bounceFramesAtCap >= 1 1500\nstatus s.json\n'
+  printf 'converged\nstatus s.json\n'
   printf 'lamp lamp intensity 16\n'; each 30 'frames 1'; each 30 'slide mover -0.05,0,0 1'
   printf 'lamp lamp position 1.9,0.32,-0.3\n'; each 30 'frames 1'; each 30 'slide mover 0,0,0.01 1'; each 30 'frames 1'
   printf 'status s.json\n'; each 10 'slide pillar-1 0,0,0.06 1'; each 30 'frames 1'; printf 'status s.json\nquit\n'
 } > "$WD/f.lab"
 "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-glass --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
-grep -E '^LAB UNTIL' "$WD/f.log"
+grep -E '^LAB (UNTIL|CONVERGED)' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
 python3 -I - "$WD/data/s.json" "$WD/data/f.json" $("$FOLLOW" lag) <<'PY'
 import json, sys

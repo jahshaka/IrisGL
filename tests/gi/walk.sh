@@ -190,7 +190,7 @@ SETTLE=160    # the court: its cards' last relight at frame 127 + the gather's 1
 # 449) - so the arms' starts and the two frozen walks are TWO HOLDS, judged by the two-holds law (walk_m1.py
 # --two-holds, lamp_step_held.sh's LAW 1 and LAW 2), never byte for byte; the old replay of the live arm's count (n + 4)
 # put a frozen arm's walk before its own hold ("the reflection not held: rest 341") and is deleted.
-GSETTLE="rest 1200 held
+GSETTLE="converged 1200
 frames 4"
 if [ "$MODE" = "--court" ]; then
     walk court "--data-root $WD/data --env photon-court" $SETTLE 0,3,18 0,3,-6 0,3,3 0,3,-21 60 "" 60 live frozen frozen2 || exit 1

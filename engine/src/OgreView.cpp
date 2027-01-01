@@ -1735,10 +1735,12 @@ ViewFrames OgreView::published() const {
     return row ? *row : ViewFrames();
 }   // what draws (the host's wish and the session's cover)
 
+void OgreView::noteSmoothed(bool open) { if (open) mSmoothedAt = mEngine->publishedFrames() + 1ull; }
+
 void OgreView::publishConverged(ViewFrames &f) {
-    const bool smooths = std::exchange(mSmoothsAa, false);
+    const unsigned long long now = mEngine->publishedFrames();
     if (!mScene) { f.converged = ConvergedStatus(); return; }
-    const PublishedFrame &frame = mScene->published();
+    const PublishedFrame &frame = mScene->closedFrame();
     const bool complete = !frame.completeness.incomplete;
     if (!mScene->photonModule().on()) {
         f.converged = ConvergedStatus();
@@ -1756,10 +1758,10 @@ void OgreView::publishConverged(ViewFrames &f) {
                           std::memcmp(&mConvergedPose[1], &cameraRecord().eye[1].pose, sizeof(CameraPose)) == 0;
         mConvergedInput = input;
         for (int i = 0; i < 2; ++i) mConvergedPose[i] = cameraRecord().eye[i].pose;
-        mConvergedStill = same ? mConvergedStill + 1u : 0u;
-        in.still = mConvergedStill;
+        if (!same) mConvergedSince = now;
+        in.still = unsigned(now - mConvergedSince);
     }
-    in.smoothFrames = smooths ? smaaConvergeFrames() : 0u;
+    in.smoothFrames = mSmoothedAt == now ? smaaConvergeFrames() : 0u;
     in.cards = frame.gi.cards.cardsResident;
     in.cardVisits = frame.gi.cards.bounceSinceLeast;
     in.cardRound = frame.gi.cards.bounceRound;

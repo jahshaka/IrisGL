@@ -7,8 +7,7 @@
 #       work of a round, the budget and one lamp, the reflectance photon-room's (photon_room.cpp: 0.2153), the gather's cap from its
 #       source. The + 2: the frame the lamp's write is listed in, and the one its closed list is read in again.
 #   (2) THE LAG: that k is at most 30 frames, half a second at 60 Hz: it holds no budget, so a slower one cannot pass by itself.
-# "Settled": every card's mean has made the visits that leave under 1 / 255 of the bounce stale (the same header), then the
-# gather's cap.
+# "Settled": the view says `converged` (ViewFrames::converged).
 # RED, each once (the lead repo's spikes/photon-rewrite/red-once/): a quarter of the budget spent (law 1), the restart left out (2); the
 # gather's blend at 1/20 (both).
 # THE PRINTS (`measure`: both laws are said and neither judged, the controls are): medium, low - the same step at that tier; area -
@@ -21,18 +20,16 @@ CASE=${4:-}
 R=0.2153; ENV=photon-room; STEP='lamp lamp intensity 16'; TIER=''; ROUTE="routes gather reflection store photon"; FRAMES=60; DIRECT=0.25
 case "$CASE" in
   '') ;;
-  medium|low) TIER="tier $CASE\n"; ROUTE="routes gather field store photon" ;;
+  medium) TIER="tier $CASE\n" ;;
+  low) TIER="tier $CASE\n"; ROUTE="routes gather field store photon" ;;
   area) R=0.222; ENV=photon-area; STEP='lamp area intensity 12'; FRAMES=240; DIRECT=8 ;;
   *) echo "FAIL: unknown case $CASE"; exit 64 ;;
 esac
 N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp")
 [ -n "$N" ] || { echo "FAIL: no kCapFrames"; exit 1; }
-VISITS=$("$FOLLOW" settled $R) || { echo "FAIL: card_follow"; exit 1; }
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
-# THE WAIT's BOUND, reference_measure.sh's: the cards x the visits the row needs / the visits a frame, x 1.25 (photon-area: 139 cards, 9 a frame)
-BOUND=3000; [ "$CASE" != area ] || BOUND=$(( 139 * VISITS * 5 / (9 * 4) + 1 ))
-settled() { printf 'until gi.cards.bounceVisitsLeast >= %d %d\nuntil gi.gather.photonFramesAtCap >= %d 600\nshot %s\nstatus s.json\n' "$VISITS" "$BOUND" "$N" "$1"; }
+settled() { printf 'converged\nshot %s\nstatus s.json\n' "$1"; }
 {
   printf 'hdr\narm photon.module 1\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
   echo "$ROUTE"   # the route it measures, asserted on the next frame (R16)
@@ -45,7 +42,7 @@ settled() { printf 'until gi.cards.bounceVisitsLeast >= %d %d\nuntil gi.gather.p
 } > "$WD/f.lab"
 "$LAB" --headless --no-stdin --size 256x256 --data-root "$WD/data" --env "$ENV" --script "$WD/f.lab" > "$WD/f.log" 2>&1
 rc=$?
-grep -E '^LAB UNTIL' "$WD/f.log"
+grep -E '^LAB (UNTIL|CONVERGED)' "$WD/f.log"
 [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/f.log" | head; tail -5 "$WD/f.log"; exit 1; }
 python3 -I - "$WD/data" "$FOLLOW" "$N" "$R" "$FRAMES" "$DIRECT" "$CASE" <<'PY'
 import json, os, subprocess, sys

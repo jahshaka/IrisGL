@@ -51,7 +51,7 @@ def fmt(v):
 
 
 def script():
-    lines = ["arm cards.force 1", "envcam 0", "rest %d" % REST_CAP]
+    lines = ["arm cards.force 1", "envcam 0", "converged %d" % REST_CAP]
     lines.append("cardat %s 0,0,1" % fmt(EMITTER))
     for _, p, n in points():
         lines.append("cardat %s %s" % (fmt(p), fmt(n)))
@@ -116,7 +116,7 @@ def judge(log, cards):
             if m:
                 reads.append((int(m.group(2)), int(m.group(3)), float(m.group(7)), float(m.group(8)),
                               float(m.group(9))))
-            elif line.startswith("LAB REST"):
+            elif line.startswith("LAB CONVERGED"):
                 rest = line.strip()
     pts = points()
     fails = 0
@@ -124,7 +124,7 @@ def judge(log, cards):
         print("  FAIL %d LAB CARDAT lines, %d expected" % (len(reads), len(pts) + 1))
         print("%s: FAILED (1)" % ROW, flush=True)
         return 1
-    print("  %s" % (rest or "LAB REST: none printed"))
+    print("  %s" % (rest or "LAB CONVERGED: none printed"))
     E = reads[0][2]
     print("  the emitter (wall-z0's inner face): E %.6f against the closed form %.6f" % (E, E_LAW))
     if abs(E - E_LAW) > CODE * E_LAW:
