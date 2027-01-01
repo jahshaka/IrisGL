@@ -99,7 +99,7 @@ void main()
 		photonEmitShare = 1.0;
 		if( alpha > kMirrorPackAlpha && ( uint( pv.reach.w ) & kArmNoNee ) == 0u )
 		{
-			pick = photonEmitterPick( P, G, reflect( -Vn, N ), alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
+			pick = photonEmitterPick( P, N, G, Vn, alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
 			if( pick.pdf > 0.0 )
 			{
 				const bool twice = ( uint( pv.reach.w ) & kArmEmitterTwice ) != 0u;
