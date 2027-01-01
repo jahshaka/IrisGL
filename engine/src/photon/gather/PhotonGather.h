@@ -72,6 +72,7 @@ public:
     /// made; the fewest visits since the last change of the light of a probe the rays still read, and the frames that has been a whole cap;
     /// the newest finished dispatch's rays, trace calls and directions refused; its means' relative standard error (-1: none).
     struct FarStatus {
+        bool over = false;   ///< more cells wanted than the pool holds (far::visitsAFrame)
         uint32_t probes = 0u, inUse = 0u, unplaced = 0u, least = 0u, atCap = 0u, rays = 0u, calls = 0u, refused = 0u;
         uint32_t round = 0u;   ///< the frames a round of the visits takes
         unsigned long long visits = 0ull;

@@ -2263,6 +2263,7 @@ public:
     void forgetCardGather(OgreScene *scene);
     bool bounceCards(OgreScene *scene, const CardBounceTrace &job);
     void traceFarCache(OgreScene *scene, const FarTrace &job);
+    bool farPoolOver(const OgreScene *scene) const { return mPhotonGather && mPhotonGather->farStatus(scene).over; }
     void cardCallCounts(OgreScene *scene, std::vector<CardCallCount> &out);
     void cardBounceCounts(const OgreScene *scene, CardCacheStatus::BounceCounts &out) const {
         if (mPhotonGather) mPhotonGather->cardCounts(scene, out);
@@ -13900,6 +13901,9 @@ void RayQueryTier::traceFarCache(OgreScene *scene, const FarTrace &job) {
     hitStandIns(hs.hit);
     hitSetOf(scene, *sa, hs);
     mPhotonGather->recordFar(scene, hs, job);
+}
+bool OgreScene::farPoolOver() const {
+    return mEngine && mEngine->mRayTier && mEngine->mRayTier->farPoolOver(this);
 }
 void OgreScene::traceFarCache(const FarTrace &job) {
     if (mEngine && mEngine->mRayTier) mEngine->mRayTier->traceFarCache(this, job);

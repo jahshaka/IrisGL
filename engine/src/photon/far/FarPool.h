@@ -153,6 +153,7 @@ public:
         q.lastVisit = frame;
     }
     uint32_t inUse() const { return mInUse; }   ///< the probes read inside kKeepFrames at the last visit
+    bool over() const { return mInUse + mUnplaced > kPoolProbes; }   ///< more is wanted than the pool holds
 
 private:
     struct Wanted { Cell cell; int level = 0; uint32_t entry = 0u; double away = 0.0; };

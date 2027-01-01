@@ -4984,6 +4984,7 @@ public:
     /// THE NEW PHOTON's CARDS' BOUNCE (PhotonGather::recordCards) and its counts.
     bool bounceCards(const CardBounceTrace &job);
     void traceFarCache(const FarTrace &job);
+    bool farPoolOver() const;   ///< more far probes are wanted than the pool holds
     void cardBounceCounts(CardCacheStatus::BounceCounts &out) const;
     void cardCallCounts(std::vector<CardCallCount> &out);
     void cardGatherReadings(std::vector<CardGatherReading> &out);

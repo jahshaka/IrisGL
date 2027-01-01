@@ -128,6 +128,8 @@ int main()
     wrong += callsARay(0) != 4u || callsARay(1) != 5u || callsARay(2) != 6u || callsARay(3) != 8u || callsARay(9) != 8u;
     wrong += chargeOf(256u, 0u) != 65536u || chargeOf(128u, 0u) != 32768u || chargeOf(64u, 0u) != 16384u;
     wrong += nearRay(kLevels, 1000.0) != 192.0 || nearRay(kLevelsLow, 1000.0) != 96.0 || nearRay(kLevels, 50.0) != 50.0;
+    for (int below = 0; below < 3; ++below)
+        wrong += visitsAFrame(below, false) != 256u >> below || visitsAFrame(below, true) != 512u >> below;
     law("charge_and_near_ray", wrong, 0.0);
 
     // (7) the order

@@ -59,7 +59,7 @@ static_assert(kBindings == kHitSetBindings + 21u, "the hit set and the five jobs
 constexpr uint32_t kRgbNone = 0xF8000000u;   ///< jah_rgb_shared.glsl kJahRgbNone
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
-constexpr unsigned kFarVisits = far::visitsAFrame(0);   ///< its most visits a frame
+constexpr unsigned kFarVisits = far::visitsAFrame(0, true);   ///< its most visits a frame
 constexpr unsigned kFarRecords = kFarVisits + far::kPoolProbes;   ///< ...and every entry a frame can have to clear
 
 /// jah_photon_far.glsl's PhotonFarVisit.
@@ -1255,6 +1255,7 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     // THE FRAME's RECORDS: the visits first, then the entries to clear, what does not fit the next frame's
     const std::vector<uint32_t> places = f.pool->visit(eyes, int(job.eyeCount), job.visits, f.frame);
     f.sum.inUse = f.pool->inUse();
+    f.sum.over = f.pool->over();
     f.sum.round = job.visits ? (f.sum.inUse + job.visits - 1u) / job.visits : 0u;
     f.sum.least = f.pool->leastSince(f.frame);
     f.sum.atCap = f.sum.least >= far::kCapVisits ? f.sum.atCap + 1u : 0u;

@@ -4,7 +4,8 @@
 //   follow  - a head that walks 300 m leaves no probe outside a box, and each entry that lost its probe is cleared once.
 //   full    - more cells than places: every place is held, what found none is counted, and no cell without a place ranks before a probe
 //             that has one (the coarser level, then the nearer the head). The same marks again move nothing; marks that take a random
-//             half of those cells each frame (a ray's are random) leave every probe in use its visit a round; what is unread past
+//             half of those cells each frame (a ray's are random) leave every probe in use its visit a round, which is half as long while more
+//             is wanted than the pool holds (over()); what is unread past
 //             kKeepFrames leaves first.
 //   visits  - never-visited probes first, the nearest to an eye before the others; then every probe in use is visited once in each
 //             roundOf frames; one unread past kKeepFrames is not visited, and holds its place.
@@ -206,23 +207,26 @@ int main()
         cleared.clear();
         for (uint64_t f = 4u; f < 12u; ++f) pool.take(both.data(), head, f, cleared);
         CHECK(cleared.empty(), "full: the same marks again, %zu entries cleared", cleared.size());
-        const uint32_t round = roundOf(kPoolProbes, 256u);
+        const uint32_t aFrame = visitsAFrame(0, true), round = roundOf(kPoolProbes, aFrame);
         uint64_t longest = 0u, f = 12u;
+        unsigned fits = 0u;   // (frames the pool said it holds all that is wanted)
         for (; f < 12u + 6u * round; ++f) {
             Bits half = both;
             for (uint32_t &w : half) w &= rng();
             pool.take(half.data(), head, f, cleared);
-            for (uint32_t p : pool.visit(&head, 1, 256u, f)) pool.visited(p, f);
+            for (uint32_t p : pool.visit(&head, 1, aFrame, f)) pool.visited(p, f);
+            fits += pool.over() ? 0u : 1u;
             if (f < 12u + 2u * round) continue;   // (the first round serves those never visited)
             for (const Probe &p : pool.probes())
                 if (p.level >= 0 && p.lastRead + kKeepFrames >= f) longest = std::max(longest, f - p.lastVisit);
         }
-        CHECK(longest <= round, "full: under a random half of the marks a frame, no probe in use waited over a round: %u frames (%u)", unsigned(longest), round);
+        CHECK(longest <= round && !fits && round == 16u, "full: under a random half of the marks a frame, no probe in use waited over a round: %u frames (%u)", unsigned(longest), round);
         f += kKeepFrames;
         pool.take(low.data(), head, f, cleared);
         unsigned lost = 0u;
         for (const Probe &p : pool.probes()) lost += p.level >= 0 && p.lastRead == f ? 0u : 1u;
-        CHECK(pool.unplaced() == 0u && lost == kPoolProbes - first, "full: unread past %u frames, they leave for the low slab's %u probes", unsigned(kKeepFrames), first);
+        pool.visit(&head, 1, aFrame, f);
+        CHECK(!pool.over() && pool.unplaced() == 0u && lost == kPoolProbes - first, "full: unread past %u frames, they leave for the low slab's %u probes", unsigned(kKeepFrames), first);
     }
 
     // visits

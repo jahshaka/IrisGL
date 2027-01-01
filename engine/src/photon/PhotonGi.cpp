@@ -7216,7 +7216,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
     mScene.cardSceneFacts(view);   // the footprint rule, the cloud shadow field, the ambient SH
     view.lightBudgetTexels = facts.cardLightTexels;
     view.traceCalls = facts.cardTraceCalls;
-    view.farVisits = far::visitsAFrame(mGi.quality == GiQuality::Low ? 2 : mGi.quality == GiQuality::Medium ? 1 : 0);
+    view.farVisits = far::visitsAFrame(mGi.quality == GiQuality::Low ? 2 : mGi.quality == GiQuality::Medium ? 1 : 0, mScene.farPoolOver());
     for (unsigned k = 0; k < mGiEyeCount; ++k) view.eyes[k] = mGiEyes[k].position;
     view.eyeCount = mGiEyeCount;
     if (!view.eyeCount) { view.eyes[0] = mGiCamPos; view.eyeCount = 1u; }
