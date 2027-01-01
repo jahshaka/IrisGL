@@ -1773,6 +1773,11 @@ void OgreView::publishConverged(ViewFrames &f) {
     if (in.probes && !in.cards) in.reflectance = 0.0f;   // (no card: no light comes back)
     in.visitsAsked = unsigned(std::max(0.0, mEngine->armRegistry().value(ArmId::ConvergedVisits)));
     f.converged = convergedOf(in);
+    // THE BOUND COUNTS FROM THE CHANGE: the longest round since then (what leaves use later shortens the rounds to come alone);
+    // one not known is published as that
+    mConvergedBound = f.converged.bound && in.still > mConvergedStill ? std::max(mConvergedBound, f.converged.bound) : f.converged.bound;
+    mConvergedStill = in.still;
+    f.converged.bound = mConvergedBound;
 }
 
 void OgreView::publishChain(ViewFrames &f) {

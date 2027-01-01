@@ -8582,6 +8582,7 @@ private:
     /// publishConverged's (a frame may publish twice): the frame that last drew a smoothed SMAA open, and for a view with no gather what it
     /// last saw and since which frame.
     unsigned long long mSmoothedAt = 0ull, mConvergedSince = 0ull;
+    unsigned mConvergedBound = 0u, mConvergedStill = 0u;
     CameraPose mConvergedPose[2];
     unsigned long long mConvergedInput = 0ull;
     /// ATOM S3-DRAW: the shape the definition was built with, the listener that
