@@ -947,6 +947,11 @@ set_tests_properties(gi.far_pane_eyes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=of
 jah_gpu_row(gi.far_no_pop CLASS engine FRAMES 423 COMMAND test_gi_far_pane step
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.far_no_pop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.far_no_pop_opaque - its opaque half, on the screen probes' own published error: a PRINT (`measure`), the noise at rest passes the
+# same bar (the view's mean error against the largest pixel), so a pop cannot be told from it. Its control alone is judged.
+jah_gpu_row(gi.far_no_pop_opaque CLASS engine FRAMES 484 COMMAND test_gi_far_pane opaque
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_no_pop_opaque PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "measure;engine")
 
 # gi.mover_sky - THE TWIN of gi.mover_bus_sky on the new Photon (photon.module): a mover with no card takes its share of the floor's
 # sky and gives it back (test_gi_photon_twins.cpp says the laws).

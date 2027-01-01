@@ -1073,7 +1073,7 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     f.sum.inUse = f.pool->inUse();
     f.sum.least = f.pool->leastSince(f.frame);
     f.sum.atCap = f.sum.least >= far::kCapVisits ? f.sum.atCap + 1u : 0u;
-    std::vector<FarVisit> records;
+    std::vector<FarVisit> records;   // (a restart's first visit: kFirstRays of them in a row, a set of 64 rays each)
     for (uint32_t p : places) {
         const far::Probe &q = f.pool->probes()[p];
         FarVisit r;
@@ -1086,7 +1086,13 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
         r.job[2] = q.visits ? 0.0f : q.seen ? 1.0f : 2.0f;
         r.job[3] = float(std::min(q.seen + 1u, far::kFadeVisits));
         records.push_back(r);
+        for (uint32_t k = 1u; k < f.pool->raysOf(p); ++k) {
+            r.at[3] = float(q.draw + k);
+            r.job[2] = 3.0f;
+            records.push_back(r);
+        }
     }
+    const uint32_t raySets = uint32_t(records.size());
     // (an entry whose cell was taken again and visited, now or before, is its new probe's: that visit writes it)
     std::vector<uint32_t> &old = f.cleared;
     std::sort(old.begin(), old.end());
@@ -1171,12 +1177,12 @@ void PhotonGather::recordFar(detail::OgreScene *scene, const HitSetSources &hits
     std::memset(f.counts[ring].mapped, 0, sizeof(Rays));
     if (!places.empty()) {
         detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.far.trace", rs, scene);
-        work.setUnits(unsigned(places.size()));
+        work.setUnits(raySets);
         const VkDescriptorSet sets[2] = { f.sets[ring], materials.set };
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[2]);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
-        vkCmdDispatch(cmd, 1u, 1u, uint32_t(places.size()));
+        vkCmdDispatch(cmd, 1u, 1u, raySets);
     }
     VkMemoryBarrier toHost{};
     toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

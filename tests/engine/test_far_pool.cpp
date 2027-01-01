@@ -110,6 +110,24 @@ int main()
             ++held;
             wrong += (q.visits == 0u) != meets || (q.draw == 0u) != meets || q.seen != kFadeVisits;
         }
+        // a restarted probe's first visit is kFirstRays rays a direction and counts as so many; a frame never sends more than its places
+        unsigned sent = 0u, over = 0u, restarted = 0u;
+        for (uint64_t f = 3u; f < 3u + held; ++f) {
+            unsigned frame = 0u;
+            pool.take(bits.data(), head, f, cleared);
+            for (uint32_t p : pool.visit(nullptr, 0, 10u, f)) {
+                const bool first = pool.probes()[p].visits == 0u;
+                const uint32_t rays = pool.raysOf(p), was = pool.probes()[p].since;
+                restarted += first;
+                wrong += rays != (first ? kFirstRays : 1u);
+                pool.visited(p, f);
+                wrong += pool.probes()[p].since != was + rays;
+                frame += rays;
+            }
+            sent = std::max(sent, frame);
+            over += frame > 10u;
+        }
+        CHECK(restarted == met && !over && sent == 10u, "restart: %u first visits of %u probes met, at most %u rays a direction a frame of 10", restarted, met, sent);
         pool.lightChanged();
         CHECK(met && met < held && !wrong && whole == 9u && pool.leastSince(2u) == 0u, "restart: %u of %u probes met, %u wrong; the least visits %u, after a change %u", met, held,
               wrong, whole, pool.leastSince(2u));

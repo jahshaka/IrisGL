@@ -1,4 +1,4 @@
-// Jahshaka - THE FAR CACHE, ITS FOLD (photon/gather/PhotonGather.cpp recordFar): a visit's 64 rays into the probe's three tiles
+// Jahshaka - THE FAR CACHE, ITS FOLD (photon/gather/PhotonGather.cpp recordFar): a visit's 64 rays (a restart's first visit: kFarFirstRays times 64) into the probe's three tiles
 // (jah_photon_far.glsl). A direction's mean takes its sample with weight 1 / visits down to 1 / 32; the irradiance is made again
 // from the means at each visit: E( n ) / pi = the sum of a direction's light times max( 0, n . d ) over the sum of those weights,
 // so a constant light is itself. A direction not yet sampled is in neither sum. A sample of w -1 is NO SAMPLE: its direction
@@ -35,16 +35,20 @@ void main()
 		if( lane == 0 )
 			imageStore( farIndex, photonFarEntry( int( v.job.y ) ), uvec4( 0u ) );
 	}
-	else
+	else if( v.job.z < 2.5 )	// (a restart's further rays are folded with its first)
 	{
 		const ivec2 atA = photonFarTile( place, 0 ) + t, atC = photonFarTile( place, 2 ) + t;
 		const uint from = ( gl_WorkGroupID.z * 64u + uint( lane ) ) * 2u;
-		const vec4 s = samples[from], met = samples[from + 1u];
 		vec4 mean = v.job.z < 1.5 ? imageLoad( farAtlas, atA ) : vec4( 0.0 );
 		vec4 plane = v.job.z < 0.5 ? imageLoad( farAtlas, atC ) : vec4( 0.0 );
 		bool holds = v.job.z < 1.5;
-		if( s.w > 0.5 && finite3( s.xyz ) )
+		const int sets = v.job.z > 0.5 && v.job.z < 1.5 ? kFarFirstRays : 1;
+		float told = -1.0;
+		for( int k = 0; k < sets; ++k )
 		{
+			const vec4 s = samples[from + uint( k ) * 128u], met = samples[from + uint( k ) * 128u + 1u];
+			if( !( s.w > 0.5 && finite3( s.xyz ) ) )
+				continue;
 			const float n = min( plane.w + 1.0, kPhotonCardCount ), w = 1.0 / min( n, float( kPhotonCardCap ) );
 			const float off = dot( s.xyz - mean.xyz, vec3( 1.0 / 3.0 ) );
 			mean.w = n > 1.5 ? sqrt( ( 1.0 - w ) * ( mean.w * mean.w + w * off * off ) ) : 0.0;
@@ -54,11 +58,12 @@ void main()
 			plane.w = n;
 			holds = true;
 			const float light = dot( mean.xyz, vec3( 1.0 / 3.0 ) );
-			if( n > 1.5 && light > 0.0 )
-			{
-				atomicAdd( errorSum, uint( min( mean.w / ( sqrt( photonCardHeld( n ) - 1.0 ) * light ), 4.0 ) * 1024.0 ) );
-				atomicAdd( errorCount, 1u );
-			}
+			told = n > 1.5 && light > 0.0 ? mean.w / ( sqrt( photonCardHeld( n ) - 1.0 ) * light ) : -1.0;
+		}
+		if( told >= 0.0 )
+		{
+			atomicAdd( errorSum, uint( min( told, 4.0 ) * 1024.0 ) );
+			atomicAdd( errorCount, 1u );
 		}
 		// (keyed to the probe's own place in the world and its visit)
 		mean.xyz = jahRestStoreMean( mean.xyz, t + ivec2( v.at.xy * 1024.0 ), int( v.at.z * 1024.0 ), v.at.w );
@@ -69,13 +74,8 @@ void main()
 		memoryBarrierShared();
 		barrier();
 
-		// THE IRRADIANCE: 6 x 6 over the map, its border the texels the map's fold brings beside them
-		vec2 uv = ( vec2( t ) - 0.5 ) / 6.0;
-		if( uv.x < 0.0 || uv.x > 1.0 )
-			uv = vec2( uv.x < 0.0 ? -uv.x : 2.0 - uv.x, 1.0 - uv.y );
-		if( uv.y < 0.0 || uv.y > 1.0 )
-			uv = vec2( 1.0 - uv.x, uv.y < 0.0 ? -uv.y : 2.0 - uv.y );
-		const vec3 normal = photonDirOf( uv );
+		// THE IRRADIANCE at the map's 7 x 7 nodes
+		const vec3 normal = photonDirOf( min( vec2( t ) / 6.0, vec2( 1.0 ) ) );
 		vec4 sum = vec4( 0.0 );
 		float weight = 0.0;
 		for( int k = 0; k < 64; ++k )

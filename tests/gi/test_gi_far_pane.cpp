@@ -23,6 +23,14 @@
 // s / sqrt( n( n - 1 ) ), at most the mean's own; the cache publishes a DIRECTION's over its light (farSe), and an irradiance is the
 // cosine's sum over 64 directions, ( sum c )^2 / sum c^2 = 24 of them alone. A frame's error comes back some frames late, and a mean
 // of one sample has none before its second: a frame's is the largest told in the 8 after it. THE CODE is the display's, at the light.
+//
+// `opaque`, gi.far_no_pop's OPAQUE HALF: the same walk before an opaque plate, every card refused, so what its rays' hits read is the far
+// cache. THE LAWS: the pane's for the leap and the walk. THE ERROR is the SCREEN PROBES' OWN (photonSe): the plate's first light is the
+// floor's disc, found by them; the cache carries the floor's second light alone, 2 to 3 % of it. A frame moves a mean of n frames by a
+// deviation of s / sqrt( n( n - 1 ) ), at most the mean's own error s / sqrt( n ) past its second frame, and photonSe is that
+// error as the probes measure it, over the light. It is the VIEW's MEAN, and the law is asked of the largest pixel: so the same law is
+// printed over frames at rest before the leap, where nothing can pop. IT READS 2.17 THERE, as the walk's own 2.23 and the leap's 1.89
+// (one run): the three are PRINTED, and the plate's light alone is judged.
 #include "photon_stage.h"
 
 #include "jahshaka/engine/PhotonStatus.h"
@@ -35,7 +43,7 @@ double codeAt(double v)
     return (v <= 0.0031308 ? 1.0 / 12.92 : 2.4 / 1.055 * std::pow((s + 0.055) / 1.055, 1.4)) / 255.0;
 }
 int mirror(Engine *e);
-int step(Engine *e);
+int step(Engine *e, bool opaque);
 }
 
 int main(int argc, char **argv)
@@ -48,7 +56,7 @@ int main(int argc, char **argv)
     e->setArm("photon.module", 1.0);
     run(e, 1);
     if (mode == "mirror") return mirror(e);
-    if (mode == "step") return step(e);
+    if (mode == "step" || mode == "opaque") return step(e, mode == "opaque");
     Stage g;
     if (!open(e, g)) { std::printf("FAIL: the view, the scene, the rays\n"); return 1; }
     g.s->setPhotonView(PhotonView::Off);
@@ -199,8 +207,11 @@ int mirror(Engine *e)
     return failures ? 1 : 0;
 }
 
-int step(Engine *e)
+int step(Engine *e, bool opaque)
 {
+    const char *row = opaque ? "far_no_pop_opaque" : "far_no_pop";
+    e->setArm("cards.refuse", opaque ? 1.0 : 0.0);
+    run(e, 1);
     Stage g;
     if (!open(e, g)) { std::printf("FAIL: the view, the scene, the rays\n"); return 1; }
     g.s->setPhotonView(PhotonView::Off);
@@ -210,7 +221,7 @@ int step(Engine *e)
     p.albedo = Colour(1.0f, 1.0f, 1.0f);
     p.roughness = 0.9f;
     p.specularColour = Colour(0.0f, 0.0f, 0.0f);
-    p.alphaMode = PbrAlphaMode::Blend;
+    if (!opaque) p.alphaMode = PbrAlphaMode::Blend;
     g.s->attachMesh(node, g.s->createMesh(enginetest::unitCubeMesh()), g.s->createPbrMaterial(p));
     // (behind the pane's own plane there is no lamp: it stands before it and lights the floor alone, by a cone down its node's -Y)
     const NodeId lamp = g.s->createNode();
@@ -225,7 +236,7 @@ int step(Engine *e)
     const auto look = [&](float z) { enginetest::testCameraLookAt(g.view, Vec3(0.0f, 4.0f, z), Vec3(0.0f, 4.0f, 0.0f)); };
     look(26.0f);
     check(light(e, g), "the light");
-    enginetest::declareRoutes(g.view, g.s, kRoutes, "gi.far_no_pop");
+    enginetest::declareRoutes(g.view, g.s, kRoutes, opaque ? "gi.far_no_pop_opaque" : "gi.far_no_pop");
     // THE PANE BY ITS OWN PLACES: 12 x 12 points of it, each read where the frame's eye sees it (bilinear)
     constexpr int kAcross = 12;
     const auto read = [&](float z) {
@@ -247,6 +258,19 @@ int step(Engine *e)
     constexpr int kLeap = 40, kWalk = 110, kLast = 170, kLate = 8;
     std::vector<std::vector<double>> seen = { read(26.0f) };
     std::vector<double> told = { 0.0 };
+    double still = 0.0;
+    for (int f = 0; opaque && f < 60; ++f) {
+        const std::vector<double> was = read(26.0f);
+        run(e, 1);
+        const std::vector<double> now = read(26.0f);
+        const double se = std::max(double(g.s->published().gi.gather.photonSe), 0.0);
+        for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+            const double v = std::max(now[i], was[i]);
+            still = std::max(still, std::abs(now[i] - was[i]) / (codeAt(v) + v * se));
+        }
+    }
+    if (opaque) std::printf("   PRINTED: far_no_pop_opaque.still %.2f of its bar (the worst step of 60 frames at rest)\n", still);
+    seen[0] = read(26.0f);
     for (int f = 1; f <= kLast + kLate; ++f) {
         if (f == kWalk + 1) {
             l.intensity = 80.0f;
@@ -256,7 +280,8 @@ int step(Engine *e)
         look(z);
         run(e, 1);
         seen.push_back(read(z));
-        told.push_back(std::max(double(g.s->published().gi.gather.farSe), 0.0) / std::sqrt(24.0));
+        const GatherStatus s = g.s->published().gi.gather;
+        told.push_back(opaque ? std::max(double(s.photonSe), 0.0) : std::max(double(s.farSe), 0.0) / std::sqrt(24.0));
     }
     const auto mean = [](const std::vector<double> &v) {
         double sum = 0.0;
@@ -276,15 +301,15 @@ int step(Engine *e)
     }
     const double light0 = mean(seen[0]), light1 = mean(seen[kLast]);
     for (int k = 0; k < 2; ++k)
-        std::printf("LAW far_no_pop.%s %.6f <= %.6f (the worst step against its own bar, frame %d; the pane %.6f)\n", k ? "walk" : "leap",
+        std::printf("%s %s.%s %.6f <= %.6f (the worst step against its own bar, frame %d; the pane %.6f)\n", opaque ? "   PRINTED, NOT JUDGED:" : "LAW", row, k ? "walk" : "leap",
                     moved[k], bar[k], at[k], light0);
-    std::printf("   PRINTED, NOT JUDGED: far_no_pop.lamp %.6f, %.1f codes, %.2f published errors (the worst fall, frame %d; the pane %.6f)\n",
-                moved[2], moved[2] / std::max(code[2], 1e-12), moved[2] / std::max(error[2], 1e-12), at[2], light1);
+    std::printf("   PRINTED, NOT JUDGED: %s.lamp %.6f, %.1f codes, %.2f published errors (the worst fall, frame %d; the pane %.6f)\n",
+                row, moved[2], moved[2] / std::max(code[2], 1e-12), moved[2] / std::max(error[2], 1e-12), at[2], light1);
     check(light0 > 0.01 && light1 > 1.8 * light0, "the pane is lit, and takes the lamp's step");
-    check(worst[0] <= 1.0, "no pixel of the pane pops as new probes take it over");
-    check(worst[1] <= 1.0, "none pops as the head walks over a level's edge");
+    check(opaque || worst[0] <= 1.0, "no pixel of the pane pops as new probes take it over");
+    check(opaque || worst[1] <= 1.0, "none pops as the head walks over a level's edge");
     close(e, g);
-    std::printf("\ngi.far_no_pop: %s (%d failures, %d frames)\n", failures ? "FAILED" : "PASSED", failures, frames);
+    std::printf("\ngi.%s: %s (%d failures, %d frames)\n", row, failures ? "FAILED" : "PASSED", failures, frames);
     return failures ? 1 : 0;
 }
 }   // namespace

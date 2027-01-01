@@ -1,7 +1,7 @@
 // jah_photon_far.glsl - THE FAR CACHE, what its jobs share (the lattice: photon/far/FarLattice.h; the pool: FarPool.h).
 // THE ATLAS: a probe's three 8 x 8 tiles side by side, kFarAcross probes a row: (a) the mean radiance by direction (the equal-area
-// map, photonDirOf) and its samples' deviation; (b) the irradiance over pi by normal, the same map over 6 x 6 and a texel of border,
-// and the share of the sky; (c) by direction, THE PLANE of the nearest surface its rays met: the normal toward the probe as an
+// map, photonDirOf) and its samples' deviation; (b) the irradiance over pi by normal, the same map at its 7 x 7 NODES i / 6 (the
+// eighth row and column repeat the seventh), so that the six axes are texels and no read leaves the map, and the share of the sky; (c) by direction, THE PLANE of the nearest surface its rays met: the normal toward the probe as an
 // octahedron's two numbers, the probe's height over it, and the direction's visits.
 // THE INDEX: an entry a cell, 0 none, else the probe's place + 1 and its first visits (to kFarFade) from bit 16.
 // No Hlms directive mark appears in any comment here.
@@ -14,6 +14,7 @@ const float kFarReach = 23.0;		///< ...kReach
 const float kFarBlend = 2.0;		///< ...kBlend
 const int kFarAcross = 128;
 const float kFarFade = 8.0;			///< FarPool.h kFadeVisits
+const int kFarFirstRays = 4;		///< ...kFirstRays
 /// A plane's height where every ray missed (the direction answers every point) and where one met a surface's back (it answers none).
 const float kFarOpen = 60000.0, kFarBuried = -60000.0;
 
@@ -21,7 +22,7 @@ const float kFarOpen = 60000.0, kFarBuried = -60000.0;
 struct PhotonFarVisit
 {
 	vec4 at;	// the probe's place in the world, the visit's draw
-	vec4 job;	// its place in the pool (-1: clear the entry), its entry in the index, 1 = its means start again, 2 = and hold none, its first visits with this one
+	vec4 job;	// its place in the pool (-1: clear the entry), its entry in the index, 1 = its means start again (this record and the kFarFirstRays - 1 after it), 2 = and hold none (one record), 3 = one of those after it, its first visits with this one
 };
 
 ivec2 photonFarTile( int place, int tile ) { return ivec2( ( place % kFarAcross ) * 24 + tile * 8, ( place / kFarAcross ) * 8 ); }
@@ -87,6 +88,7 @@ ivec2 photonFarWrap( ivec2 q )
 /// sqrt( 6 ) sqrt( 3 ) e = 0.00104; the height, at most d on that plane, by half of 2^-10: 0.00049. Together 0.00153, held at 0.002.
 /// So a wall's own point is lifted by it before the test, and a point further before the plane than it is NOT ON THE SURFACE MET.
 const float kFarPlaneError = 0.002;
+const float kFarRefusedTaken = 4.0;
 /// THE READ at P, on a surface of plane normal G and shading normal N: the mean radiance arriving about N (E / pi), the sky's share in w.
 /// `from` is P lifted off its surface. A level gives its eight probes about P by the trilinear weight times the probe's fade-in;
 /// ONE BEHIND P's OWN PLANE NEVER ANSWERS: its way to P ends at P's back, on a pane too, which its rays crossed and stored no plane of.
@@ -95,7 +97,9 @@ const float kFarPlaneError = 0.002;
 /// beside what stands between: then the eight directions beside it are asked too, and one refusal is enough. What a level does not
 /// take the next coarser one is asked for; WHERE EVERY PROBE IT HOLDS THERE REFUSES, a coarser one answers only if its direction met
 /// the very plane the point stands on: it is further away and sees the walls between in less than one direction. The sum is divided
-/// by the weight it took: a refusal darkens nothing. No probe answers: 0, `answered` false, never the sky. Past the outermost
+/// by the weight it took: a refusal darkens nothing. A level that answers in part takes THE REFUSED SHARE too, up to kFarRefusedTaken times
+/// what answered (continuous to none as the last answer fades): by a wall the coarser probes stand further off it than this level's
+/// own. The share a fading probe does not take yet is not refused and stays the coarser levels'. No probe answers: 0, `answered` false, never the sky. Past the outermost
 /// level's reach the light gives way to none, by the point's distance from the head.
 /// (No ray proves the way free, for a job with none reads the same: spikes/photon-rewrite/LEAD-RULINGS-RUN.md 15.)
 /// photonFarReadOf with `radiance`: the mean radiance arriving FROM the direction N instead, over the direction's own 0.25 rad (w no share).
@@ -111,7 +115,7 @@ vec4 photonFarReadOf( vec3 P, vec3 from, vec3 G, vec3 N, const bool radiance, ou
 	const uint arms = uint( pv.reach.w );
 	const vec3 rel = abs( P - pv.farHead.xyz );
 	const float away = max( rel.x, max( rel.y, rel.z ) );
-	const vec2 inB = photonUvOf( N ) * 6.0 + 1.0;
+	const vec2 inB = photonUvOf( N ) * 6.0 + 0.5;
 	vec4 sum = vec4( 0.0 );
 	float left = 1.0, past = 1.0, cell = 1.0;
 	bool shut = false;
@@ -159,8 +163,9 @@ vec4 photonFarReadOf( vec3 P, vec3 from, vec3 G, vec3 N, const bool radiance, ou
 			got += ( radiance ? photonFarRadianceAt( photonFarTile( place, 0 ), N ) : JAH_FAR_ATLAS_AT( vec2( photonFarTile( place, 1 ) ) + inB ) ) * w;
 			took += w;
 		}
-		sum += got * ( left * share );
-		left *= 1.0 - share * took;
+		const float takes = min( took + refused, kFarRefusedTaken * took );
+		sum += got * ( left * share * takes / max( took, 1e-6 ) );
+		left *= 1.0 - share * takes;
 		shut = shut || ( refused > 0.0 && !( took > 0.0 ) );
 	}
 	answered = left < 1.0;

@@ -24,6 +24,10 @@ constexpr uint32_t kPoolProbes = 8192u;
 constexpr uint64_t kKeepFrames = 64u;    ///< a probe not read for longer waits for no visit
 constexpr uint32_t kFadeVisits = 8u;     ///< a probe's weight rises to 1 over its first visits
 constexpr uint32_t kCapVisits = 32u;     ///< its mean's cap (JahPhotonFarFold_cs.glsl)
+/// A RESTARTED MEAN's FIRST VISIT sends this many rays a direction and counts as so many visits (jah_photon_far.glsl kFarFirstRays):
+/// with one, the second visit moves the mean by half its difference, and a direction half on a light's edge blinks. A probe just
+/// made sends one, and its fade-in holds the same step down. Such a visit takes as many of the frame's places.
+constexpr uint32_t kFirstRays = 4u;
 
 struct Probe {
     Cell cell;
@@ -108,7 +112,9 @@ public:
             if (q.level >= 0 && q.lastRead + kKeepFrames >= frame) least = std::min(least, q.since);
         return least == ~0u ? 0u : least;
     }
-    /// The places a frame visits, at most `most`: taken as visited. `eyes` may be none (then the head's distance orders).
+    /// The rays a direction the probe's next visit sends.
+    uint32_t raysOf(uint32_t place) const { return !mProbes[place].visits && mProbes[place].seen ? kFirstRays : 1u; }
+    /// The places a frame visits, at most `most` rays a direction among them: `eyes` may be none (then the head's distance orders).
     std::vector<uint32_t> visit(const Point *eyes, int eyeCount, uint32_t most, uint64_t frame) {
         std::vector<Turn> turns;
         for (uint32_t p = 0u; p < kPoolProbes; ++p) {
@@ -126,15 +132,19 @@ public:
         const size_t n = std::min<size_t>(most, turns.size());
         std::partial_sort(turns.begin(), turns.begin() + long(n), turns.end(), servedBefore);
         std::vector<uint32_t> out;
-        for (size_t i = 0; i < n; ++i) out.push_back(turns[i].place);
+        for (size_t i = 0, left = most; i < n && raysOf(turns[i].place) <= left; ++i) {
+            out.push_back(turns[i].place);
+            left -= raysOf(turns[i].place);
+        }
         return out;
     }
     /// ...told once its rays were sent.
     void visited(uint32_t place, uint64_t frame) {
         Probe &q = mProbes[place];
-        ++q.visits;
-        ++q.draw;
-        ++q.since;
+        const uint32_t rays = raysOf(place);
+        q.visits += rays;
+        q.draw += rays;
+        q.since += rays;
         q.seen = std::min(q.seen + 1u, kFadeVisits);
         q.lastVisit = frame;
     }
