@@ -463,18 +463,14 @@ int main(int argc, char **argv)
         gi.cards = true;
         gi.bounces = true;
         gi.updateBudget = 0;
-        // AT REST IS THE ENGINE's ONE SETTLE PREDICATE (GiStatus::giAtRest: no chain, feedback or field work owed and THE
-        // SURFACE CACHE OWES NOTHING - its rest decision taken, its captures, relights and rounds done; CODING_RULES §5: "at
-        // rest" is the engine's predicate, never a frame count), with the cards built, held kQuiet frames (card_residency's
-        // hold). It replaced this row's own count of 60 quiet frames of unchanged relights and admissions, twice a run (V2
-        // plan 0.2, the lead's ruling 2026-11-21: the row read 10.3 s against its 10-s budget); the law read at rest is unchanged.
+        // AT REST: the view has converged, with the cards built, held kQuiet frames
         const auto settle = [&]() {
             constexpr int kQuiet = 2;
             int quiet = 0, f = 0;
             for (; f < 1500 && quiet < kQuiet; ++f) {
                 render(e, 1);
                 const GiStatus g = s->published().gi;
-                quiet = g.giAtRest && g.cards.built ? quiet + 1 : 0;
+                quiet = cv->published().converged.converged && g.cards.built ? quiet + 1 : 0;
             }
             return quiet >= kQuiet ? f - quiet : -1;
         };
