@@ -117,7 +117,7 @@ void main()
 			photonPixel = perspective ? vec2( pixel, dist ) : vec2( 0.0 );
 			const JahRayStart start = photonStart( P, G, way, max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 ), err, drawn );
 			float at;
-			vec3 light = photonRay( start, way, alpha * alpha / ( 1.0 + alpha * alpha ), photonSample( key + 0x2545f491u, frame ), at );
+			vec3 light = photonRay( start, way, alpha > kMirrorPackAlpha ? alpha * alpha / ( 1.0 + alpha * alpha ) : 0.0, photonSample( key + 0x2545f491u, frame ), at );
 			if( at <= kPhotonNoSample )
 			{
 				bool answered;

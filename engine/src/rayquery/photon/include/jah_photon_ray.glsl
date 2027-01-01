@@ -220,8 +220,9 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 				{
 					// (the second hit's lobe is read at the two lobes' own width: alphas add as variances)
 					float alpha;
-					sampled = photonReflectedRadiance( slot, geometry, primitive, bary, o2w, dir, reached, P, from, facing, far, u, next, ok, alpha, got );
-					const float a2 = alpha * alpha + share / max( 1.0 - share, 1e-6 );
+					const float passed = share / max( 1.0 - share, 1e-6 );
+					sampled = photonReflectedRadiance( slot, geometry, primitive, bary, o2w, dir, reached, P, from, facing, far, passed, u, next, ok, alpha, got );
+					const float a2 = alpha * alpha + passed;
 					cone = photonRayCone( a2 / ( 1.0 + a2 ) );
 					if( !ok )
 						atomicAdd( count.noCard, 1u );

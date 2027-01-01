@@ -29,7 +29,14 @@
 //
 // A REFLECTION RAY's HIT (photonReflectedRadiance) has no long mean behind it, and is looked at: it is shaded from its material and its REAL
 // normal, never a card's texels, which are blocks in a sharp mirror. THE FOUR STRONGEST LAMPS THERE ARE EXACT, a shadow ray each; the
-// others are one drawn among them over its probability. No lobe is floored. The card gives its stored bounce alone; where it has none the far
+// others are one drawn among them over its probability. A LAMP's LOBE THERE CARRIES THE PATH's. A lamp is
+// a direction no draw finds: a polished hit answers it only within its own lobe of the exact way back, and where the pixel's lobe is the
+// wider one a rare draw carries the whole glint, as many times the mean as the one lobe holds the other. So the glint is never narrower
+// than the lobe that looks for it. THE WIDTH: a draw of the pixel's lobe (alpha) leaves the lobe's axis by 2 alpha. At the hit, t away, that turns
+// the way back by 2 alpha and, on a surface of curvature k met at the cosine c, its normal by 2 alpha k t / c: its half vector's slope about
+// that normal by alpha ( 1 + 2 k t / c ). Slopes one after another add as variances: the hit's alpha^2 + alpha^2 ( 1 + 2 k t / c )^2.
+// ITS BIAS: the glint is spread over its neighbours once more by the pixel's lobe; its energy is kept (PhotonLit::keep). A mirror's pixel
+// passes 0: exact. The card gives its stored bounce alone; where it has none the far
 // cache answers. Its own lobe is w traced (jah_reflect_share.glsl), by the ray continued once, and 1 - w the directional albedo x the bounce;
 // an area light's lobe is split the same way, the continued ray meeting its rectangle for w and the drawn point asking for 1 - w.
 //
@@ -333,8 +340,8 @@ vec3 photonPanes( JahPanes p, vec3 origin, vec3 dir, float cone, out float throu
 
 /// A HIT SHADED FROM ITS MATERIAL, as its lamps read it: where it is (`from` lifted off it), its two normals, V toward the ray, its roughness
 /// and the floor its lobe is read at, its parts as HlmsPbs takes them, what it does not send into its lobe toward V and over the hemisphere,
-/// and the share of an area light's lobe asked from the light's side.
-struct PhotonLit { vec3 P, from, facing, N, V; float r, floored; vec3 kD, f, F0, w, es, sentV, sentBar; float area; };
+/// the share of an area light's lobe asked from the light's side, and what a lobe read wider than it is gives back of its energy.
+struct PhotonLit { vec3 P, from, facing, N, V; float r, floored; vec3 kD, f, F0, w, es, sentV, sentBar; float area; vec3 keep; };
 PhotonLit photonLit( PhotonSurface s, vec3 P, vec3 from, vec3 facing, vec3 V, float floorOf )
 {
 	PhotonLit l;
@@ -356,6 +363,7 @@ PhotonLit photonLit( PhotonSurface s, vec3 P, vec3 from, vec3 facing, vec3 V, fl
 	l.sentV = vec3( 1.0 ) - l.es;
 	l.sentBar = vec3( 1.0 ) - ( l.F0 * hA + l.w * hB );
 	l.area = 1.0;
+	l.keep = vec3( 1.0 );
 	return l;
 }
 
@@ -419,7 +427,7 @@ bool photonLamp( JahHitTableRef T, uint o, uint i, PhotonLit s, vec2 u, out vec3
 			flux = jahSphereLightWiden( max( s.floored * s.floored, 0.001 ), v2.w, length( v0.xyz - s.P ), mu, s.F0, 1.0, aW );
 			rS = sqrt( aW );
 		}
-		back += flux * ( ( type == 5 ? s.area : 1.0 ) * s.w * jahSpecularLobe( s.N, L, s.V, rS, s.f, 1.0 ) );
+		back += flux * ( ( type == 5 ? s.area : 1.0 ) * s.keep * s.w * jahSpecularLobe( s.N, L, s.V, rS, s.f, 1.0 ) );
 	}
 	c = E * back;
 	return true;
@@ -506,10 +514,26 @@ vec3 photonKeptSeen( PhotonKept k, vec3 from )
 	return k.y > 0.0 ? k.c * photonSeen( from, k.way.xyz, k.way.w ) : vec3( 0.0 );
 }
 
+/// The surface's curvature over the hit's triangle (1 / m): the most its vertex normals turn along an edge, over the edge. 0: it has none.
+float photonCurvature( uint slot, uint geometry, uint primitive, mat4x3 o2w )
+{
+	GeometryRow g;
+	if( !jahHitGeomRow( slot, geometry, g ) || ( g.layout1.x & GeomNormalMask ) == GeomNormalNone )
+		return 0.0;
+	const uint i0 = geomIndex( g, primitive * 3u ), i1 = geomIndex( g, primitive * 3u + 1u ), i2 = geomIndex( g, primitive * 3u + 2u );
+	const mat3 m = mat3( o2w ), turn = mat3( cross( m[1], m[2] ), cross( m[2], m[0] ), cross( m[0], m[1] ) );
+	const vec3 p0 = m * geomPosition( g, i0 ), p1 = m * geomPosition( g, i1 ), p2 = m * geomPosition( g, i2 ), n0 = normalize( turn * geomNormal( g, i0 ) ),
+			   n1 = normalize( turn * geomNormal( g, i1 ) ), n2 = normalize( turn * geomNormal( g, i2 ) );
+	const float k = max( distance( n0, n1 ) / max( distance( p0, p1 ), 1e-6 ),
+						 max( distance( n1, n2 ) / max( distance( p1, p2 ), 1e-6 ), distance( n2, n0 ) / max( distance( p2, p0 ), 1e-6 ) ) );
+	return k < 3.0e38 ? k : 0.0;
+}
+
 /// THE LIGHT A REFLECTION RAY's HIT SENDS BACK ALONG IT (the head of this file); `next` the ray its own lobe is continued by, `bounced`
-/// whether a card gave the light about it, `alpha` its lobe's width. `far`: a far copy, which no card describes. False: NO SAMPLE.
+/// whether a card gave the light about it, `alpha` its lobe's width. `far`: a far copy, which no card describes. `passed`: the squared width
+/// of the lobe the ray is a draw of. False: NO SAMPLE.
 bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bary, mat4x3 o2w, vec3 dir, float t, vec3 P, vec3 from, vec3 facing,
-							  bool far, vec2 u, out PhotonNext next, out bool bounced, out float alpha, out vec3 light )
+							  bool far, float passed, vec2 u, out PhotonNext next, out bool bounced, out float alpha, out vec3 light )
 {
 	next = PhotonNext( vec3( 0.0 ), vec3( 0.0 ) );
 	light = vec3( 0.0 );
@@ -528,6 +552,14 @@ bool photonReflectedRadiance( uint slot, uint geometry, uint primitive, vec2 bar
 	}
 	PhotonLit s = photonLit( hit, P, from, facing, -dir, 0.0 );
 	alpha = s.r * s.r;
+	if( passed > 0.0 )
+	{
+		const float turned = 1.0 + 2.0 * photonCurvature( slot, geometry, primitive, o2w ) * t / max( abs( dot( dir, s.N ) ), 1e-3 );
+		float A, B;
+		s.floored = min( sqrt( sqrt( alpha * alpha + passed * turned * turned ) ), 1.0 );
+		jahSpecularAlbedo( clamp( dot( s.N, s.V ), 0.0, 1.0 ), s.floored, A, B );
+		s.keep = s.es / max( s.F0 * A + s.w * B, vec3( 1e-4 ) );
+	}
 	vec3 around;
 	if( !far )
 	{
