@@ -276,6 +276,9 @@
 				#define JAH_UINT_OF2( t ) u##t
 				#define JAH_UINT_OF( t ) JAH_UINT_OF2( t )
 				vulkan_layout( ogre_t@value(jahRoughSpec) ) uniform JAH_UINT_OF( OGRE_ScreenTexture2D ) jahRoughSpec;
+				@property( jah_traced_spec )
+					vulkan_layout( ogre_t@value(jahTracedSpec) ) uniform JAH_UINT_OF( OGRE_ScreenTexture2D ) jahTracedSpec;
+				@end
 				@insertpiece( JahRgbShared )
 			@else
 				vulkan_layout( ogre_t@value(jahRoughSpec) ) uniform OGRE_ScreenTexture2D jahRoughSpec;
@@ -569,9 +572,12 @@
 @end
 
 // THE ONE custom_ps_functions (upstream inserts it once, after every texture's declaration, the voxel volumes' too): the
-// cloud sheet's transmittance below and the fog's in-scatter
-@property( ( jah_cloud_shadow && hlms_lights_directional_non_caster && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass ) || ( hlms_fog && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass && !hlms_render_depth_only && !jah_photon_view ) )
+// cloud sheet's transmittance below, the fog's in-scatter and the reflection's share (the guard of its one read: JahProbeGather_piece_ps.any)
+@property( ( jah_cloud_shadow && hlms_lights_directional_non_caster && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass ) || ( hlms_fog && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass && !hlms_render_depth_only && !jah_photon_view ) || ( jah_traced_spec && jah_probe_gather && hlms_screen_pos_int && needs_env_brdf && !hlms_prepass && !hlms_shadowcaster && !irradiance_volumes ) )
 @piece( custom_ps_functions )
+@property( jah_traced_spec && jah_probe_gather && hlms_screen_pos_int && needs_env_brdf && !hlms_prepass && !hlms_shadowcaster && !irradiance_volumes )
+@insertpiece( JahReflectShare )
+@end
 @property( hlms_fog && ( hlms_normal || hlms_qtangent ) && !hlms_shadowcaster && !hlms_prepass && !hlms_render_depth_only && !jah_photon_view )
 @insertpiece( JahFogInscatterFuncs )
 @end

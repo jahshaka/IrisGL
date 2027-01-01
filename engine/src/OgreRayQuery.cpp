@@ -1024,7 +1024,7 @@ private:
     /// (COLD-BOOT-1 stage 4) kAheadGather: the screen-probe gather's twelve pipelines (its trace and its integrate the two
     /// heavy ones, 13.4 s cold in the render thread's frame before - spikes/cold-boot-1/S1b) on a worker like the rest.
     enum AheadId { kAheadReflect, kAheadCardGather, kAheadCardMovers, kAheadVoxelSides, kAheadGlassEscape, kAheadGather,
-                   kAheadPhotonTrace, kAheadPhotonCards, kAheadPhotonFar, kAheadPhotonGlass, kAheadCount };
+                   kAheadPhotonTrace, kAheadPhotonCards, kAheadPhotonFar, kAheadPhotonGlass, kAheadPhotonReflect, kAheadCount };
     struct Ahead {
         std::thread th;
         bool started = false, joined = false, ok = false;
@@ -1045,10 +1045,10 @@ private:
     /// order): the reflection's six (reflect, its compact twin, the filter, the temporal, the resolve, the compose), the
     /// cards' gather and movers one each, the voxel sides one, the glass escape and its add, the screen-probe gather's
     /// ten (place select, place, trace, filter, integrate and the resume's five: ScreenProbeGather::buildPipelines), the
-    /// new module's screen trace, its cards' rays, its far cache's and its glass's one each (PhotonGather::Job; its other jobs are Ogre's, built by the
+    /// new module's screen trace, its cards' rays, its far cache's, its glass's and its reflection's one each (PhotonGather::Job; its other jobs are Ogre's, built by the
     /// background compiler).
     /// ITS PROOF is joinAhead's: a build that succeeded created exactly its entry, else "FAIL:" and a misfit.
-    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u, 1u, 1u, 1u, 1u };
+    static constexpr unsigned kAheadPipelines[kAheadCount] = { 6u, 1u, 1u, 1u, 2u, 10u, 1u, 1u, 1u, 1u, 1u };
     /// The set's counts: the pipelines of the builds launched, those created on a worker (createComputePipeline, any
     /// thread: atomic) plus, at a failed build's join, the rest it never created (a failure is a landing), and the
     /// table's misfits.
@@ -1088,11 +1088,12 @@ private:
     bool aheadHeld(AheadId id) const;
     /// The gather's build, on its worker (kAheadGather): the gather object is made on the render thread at the launch.
     bool makeGatherPipelinesNow(std::string &err);
-    /// The new module's four ray jobs, each on its worker; the module and what the two share are made at the launch.
+    /// The new module's five ray jobs, each on its worker; the module and what the two share are made at the launch.
     bool makePhotonTraceNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Trace, err); }
     bool makePhotonCardsNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Cards, err); }
     bool makePhotonFarNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Far, err); }
     bool makePhotonGlassNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Glass, err); }
+    bool makePhotonReflectNow(std::string &err) { return mPhotonGather->makePipeline(PhotonGather::Job::Reflect, err); }
 public:
     /// THE REFLECTION's NEED (ORPHAN-REDS-1): a drawn view's chain carries the ray reflection, so its recordReflect
     /// runs this frame - its build starts now, if it is not started (the render thread; no wait), before the passes.
@@ -3199,12 +3200,12 @@ bool RayQueryTier::launchAhead(AheadId id) {
         &RayQueryTier::makeCardMoverPipelineNow, &RayQueryTier::makeVoxelSidePipelineNow,
         &RayQueryTier::makeGlassEscapePipelinesNow, &RayQueryTier::makeGatherPipelinesNow,
         &RayQueryTier::makePhotonTraceNow, &RayQueryTier::makePhotonCardsNow, &RayQueryTier::makePhotonFarNow,
-        &RayQueryTier::makePhotonGlassNow };
+        &RayQueryTier::makePhotonGlassNow, &RayQueryTier::makePhotonReflectNow };
     bool (RayQueryTier::*make)(std::string &) = kMake[id];
     // THE GATHER's OBJECT IS MADE HERE, on the render thread (its readers there test the pointer); the worker builds
     // only its pipelines.
     if (id == kAheadGather && !mGather) mGather = new ScreenProbeGather(*this);
-    if (id == kAheadPhotonTrace || id == kAheadPhotonCards || id == kAheadPhotonFar || id == kAheadPhotonGlass) {
+    if (id == kAheadPhotonTrace || id == kAheadPhotonCards || id == kAheadPhotonFar || id == kAheadPhotonGlass || id == kAheadPhotonReflect) {
         if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
         if (!mPhotonGather->makeShared(err)) {
             mPhotonGather->notePipelineFailed(err);
@@ -11201,6 +11202,8 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonHitsBack = s.rays.back;
         out.photonHitsRefused = s.rays.refused;
         out.photonShadowRays = s.rays.calls - s.rays.traced - s.rays.far;
+        out.photonReflectRays = s.reflect.texels;
+        out.photonReflectCalls = s.reflect.calls;
         out.photonFramesAtCap = s.framesAtCap;
         out.photonSe = s.se;
         out.photonRoughSe = s.roughSe;
@@ -11512,6 +11515,12 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         launchAhead(kAheadPhotonTrace);
         launchAhead(kAheadPhotonCards);
         launchAhead(kAheadPhotonFar);
+        if (const ChainDesc &cd = view->chainDesc(); cd.rayReflect && cd.ssr > 0) {
+            launchAhead(kAheadPhotonReflect);
+            in.reflect = cd.ssr >= 2 ? 1u : 2u;
+            scene->fogAlong(in.reflectFog, in.reflectAir);
+            in.reflectAirView = in.reflectAir ? textureView(in.reflectAir, RayViewKind::Sampled) : mDummyVolume.view;
+        }
     }
     // ITS PIPELINES ARE AN AHEAD BUILD (kAheadGather, COLD-BOOT-1 stage 4): in flight in a scene that compiles in the
     // background, not this frame; joined everywhere else. A launch that was refused builds them now, in record().
@@ -11527,6 +11536,9 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         if (aheadReady(kAheadPhotonTrace, owner)) {
             if (mAhead[kAheadPhotonTrace].started && !mAhead[kAheadPhotonTrace].ok)
                 mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonTrace].err);
+            in.reflectReady = in.reflect && aheadReady(kAheadPhotonReflect, owner);
+            if (in.reflectReady && mAhead[kAheadPhotonReflect].started && !mAhead[kAheadPhotonReflect].ok)
+                mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonReflect].err);
             if (!mPhotonGather->record(key, in, arm(ArmId::GatherInterpUnweighted, false)) && owner)
                 owner->photonModule().noteDeferred();
         }
@@ -14688,6 +14700,13 @@ void RayQueryTier::endHitDecode(const ReflectPassListener *key) {
     hv.armedSm = nullptr;
 }
 
+/// THE NEW PHOTON TRACES THE VIEW's REFLECTION (PhotonGather::record): the old trace, its motion and its memory do not run, and
+/// `jahSsrReflection` stands as the chain cleared it, no share of the pixel.
+static bool reflectsAnew(OgreView *view) {
+    const OgreScene *scene = view->ogreScene();
+    return scene && scene->photonModule().on();
+}
+
 void RayQueryTier::traceRayJobs(const ReflectPassListener *key, OgreView *view, Ogre::CompositorPass *next) {
     if (!isOpen() || !view || !next) return;
     HitView &hv = mHits[key];
@@ -14707,14 +14726,14 @@ void RayQueryTier::traceRayJobs(const ReflectPassListener *key, OgreView *view, 
     // capture workspace reaches here, so no job runs twice).
     {
         const ChainDesc cd = view->chainDesc();
-        if (cd.rayReflect && cd.screenSources() && cd.atomDraw && !view->stereo()) recordMotion(key, view, next);
+        if (cd.rayReflect && cd.screenSources() && cd.atomDraw && !view->stereo() && !reflectsAnew(view)) recordMotion(key, view, next);
     }
     // THE TRACES (their records are what the decode shades). The sun contact rides
     // the same pass: it reads the camera before the next pass re-aspects anything,
     // and its registration waits for photon_resolve.
     recordSunContact(key, view, next);
     recordAreaVis(key, view, next);
-    if (view->chainDesc().rayReflect) recordReflect(key, view, next, hit);
+    if (view->chainDesc().rayReflect && !reflectsAnew(view)) recordReflect(key, view, next, hit);
     recordGather(key, view, next, hit);
 }
 

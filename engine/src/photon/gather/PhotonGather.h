@@ -23,9 +23,9 @@ namespace engine {
 class PhotonGather {
 public:
     explicit PhotonGather(GatherHost &host) : mHost(host) {}
-    /// The four ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
+    /// The five ray jobs' pipelines, each built ahead on a worker of the tier's (RayQueryTier's AheadIds) once the render
     /// thread has made what they share; a build that failed turns the module off, by its reason.
-    enum class Job : unsigned { Trace, Cards, Far, Glass };
+    enum class Job : unsigned { Trace, Cards, Far, Glass, Reflect };
     bool makeShared(std::string &err);
     bool makePipeline(Job job, std::string &err);
     void notePipelineFailed(const std::string &why);
@@ -80,7 +80,7 @@ public:
     /// surface pixels a view found no history for on their plane (added up over its frames), the most its last finished frame
     /// left with no light.
     struct Status {
-        Rays rays;
+        Rays rays, reflect;   ///< (the reflection's: `texels` its traced pixels)
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         unsigned framesAtCap = 0u;
@@ -104,6 +104,10 @@ private:
         uint32_t frame = 0u;
         Buffer params[kRing], counts[kRing], rowOfSlot[kRing];
         VkDescriptorSet sets[kRing] = {};
+        /// THE REFLECTION's: its job's own set, counts and media, and the traced light (8 bytes a pixel an eye), held while the view traces one.
+        Buffer reflectCounts[kRing], reflectMedia[kRing];
+        VkDescriptorSet reflectSets[kRing] = {};
+        Ogre::TextureGpu *traced = nullptr;
         /// What the ray pass and the Ogre jobs share is Ogre's (the solver orders both kinds of pass): the view's
         /// parameters, the probes, the atlas.
         Ogre::UavBufferPacked *view = nullptr, *probes = nullptr, *sh = nullptr, *errors = nullptr;
@@ -123,7 +127,7 @@ private:
         unsigned meanFrames = 0u;          ///< the frames in the mean since the last cut, to the cap
         float meanVar = 1.0f;              ///< the mean's variance over one frame's
         float reach[4] = {};               ///< its rays' ends (PhotonView::reach)
-        Rays last;
+        Rays last, lastReflect;
     };
     /// A scene's cards: this frame's visits and their samples, the job's own ring.
     struct Cards {
@@ -181,6 +185,7 @@ private:
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
+    void dropReflect(View &v);
     /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change
     /// (a mover, an edit, a lamp, a card a scene change relit) - a list the view missed counts. Not the voxel store's own
     /// (Slab) nor a card arriving or leaving (Card). `key`, `close`: the scene's as they stand now. It moves nothing.
@@ -195,8 +200,8 @@ private:
     VkDescriptorSetLayout mLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkShaderModule mModule[4] = {};
-    VkPipeline mPipeline[4] = {};   ///< by Job
+    VkShaderModule mModule[5] = {};
+    VkPipeline mPipeline[5] = {};   ///< by Job
 };
 
 }   // namespace engine

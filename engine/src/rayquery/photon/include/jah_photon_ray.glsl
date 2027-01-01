@@ -122,10 +122,13 @@ JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointErr
 /// AN AREA LIGHT IS MET by the continued ray alone (photonAreaAlong): the surface it left asked none from the light's side.
 /// Each leg draws its own numbers: a product of two draws made of one number is biased where they move together.
 /// A flat mirror keeps the ray's cone: the second hit's lobe is read at the first's.
+/// THE REFLECTION's JOB (JAH_PHOTON_REFLECT): `share` is its lobe's, alpha^2 / ( 1 + alpha^2 ); the first hit is photonReflectedRadiance's and
+/// the ray is continued for the share of that hit's lobe a ray answers. ITS WORST CASE (W) is 12 trace calls: two legs of a near and a far
+/// query, five shadow rays at the first hit and three at the second.
 vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 {
 	vec3 origin = start.origin;
-	const float cone = photonRayCone( share );
+	float cone = photonRayCone( share );
 	vec3 light = vec3( 0.0 ), carried = vec3( 1.0 );
 	at = -1.0;
 	photonMet = vec4( 0.0 );
@@ -208,6 +211,20 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 					photonMet = vec4( facing, max( reached - start.back, 1e-6 ) );
 				photonFarMark( P );
 				from = jahHitOrigin( P, facing, reached, far ? JAH_HIT_FAR_LIFT : 0.0 );
+#ifdef JAH_PHOTON_REFLECT
+				if( leg == 0 )
+				{
+					// (the second hit's lobe is read at the two lobes' own width: alphas add as variances)
+					float alpha;
+					sampled = photonReflectedRadiance( slot, geometry, primitive, bary, o2w, dir, reached, P, from, facing, far, u, next, ok, alpha, got );
+					const float a2 = alpha * alpha + share / max( 1.0 - share, 1e-6 );
+					cone = photonRayCone( a2 / ( 1.0 + a2 ) );
+					if( !ok )
+						atomicAdd( count.noCard, 1u );
+					ok = true;
+				}
+				else
+#endif
 				if( !far )
 					got = photonCardRadiance( slot, P, from, facing, -dir, cone, u, leg == 1, false, next, ok );
 				if( !ok )

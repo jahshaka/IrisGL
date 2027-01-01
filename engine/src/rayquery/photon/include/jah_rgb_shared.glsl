@@ -4,6 +4,9 @@
 #ifndef JAH_RGB_SHARED_GLSL
 #define JAH_RGB_SHARED_GLSL
 
+/// No light was ever worked out here (no light's own word: the exponent's top over an empty mantissa). It reads as black.
+const uint kJahRgbNone = 0xF8000000u;
+
 uint jahRgbShared( vec3 c, float u )
 {
 	c = clamp( c, vec3( 0.0 ), vec3( 65000.0 ) );

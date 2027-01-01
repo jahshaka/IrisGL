@@ -81,6 +81,7 @@ constexpr ExtraPassSlot kExtraPassSlots[] = {
     { "jah_env",          "jahEnvCube" },
     { "jah_probe_gather", "jahProbeIrradiance" },
     { "jah_rough_spec",   "jahRoughSpec" },
+    { "jah_traced_spec",  "jahTracedSpec" },      // the new Photon's traced reflection
     { "jah_cloud_shadow", "jahCloudField" },
     { "jah_sun_contact",  "jahSunVis" },
     { "jah_area_vis",     "jahAreaVis" },
@@ -339,6 +340,7 @@ void FogHlmsListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer *comm
         { pb.skyCube, pb.skySampler },
         { pb.probeGather, pb.probeGatherSampler },
         { pb.roughSpec, pb.probeGatherSampler },
+        { pb.traced, pb.probeGatherSampler },
         { pb.cloudField, pb.cloudSampler },
         { pb.sunVis, pb.sunVisSampler },
         { pb.areaVis, pb.areaVisSampler },
@@ -530,6 +532,7 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
     pb.probeGather = nullptr;
     pb.probeGatherSampler = nullptr;
     pb.roughSpec = nullptr;
+    pb.traced = nullptr;
     pb.skyVis = nullptr;
     // THE CHAIN'S SCREEN-GI FLAG (PHOTON-7 stage 7's read, F3): a colour pass that shades with the prepass and reads
     // no world cache (OgreChain.cpp: mJahReadsGi false on a screen-GI chain's opaque pass and its decode, L4) compiles
@@ -575,6 +578,11 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
                     // (the new gather's two lobes, a word each)
                     if (pb.roughSpec->getPixelFormat() == Ogre::PFG_RG32_UINT)
                         hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_rough_lobes", 1);
+                    if (rec->probeGather.traced) {
+                        pb.traced = rec->probeGather.traced;
+                        // JAH_ESTIMATE( pixel.specular, photon_reflect ) read by the same piece
+                        hlms->_setProperty(Ogre::Hlms::kNoTid, "jah_traced_spec", 1);
+                    }
                 }
                 // ...AND THE MEASURED SKY VISIBILITY (PHOTON-7 10-4 R11), the same point sampler: the fog's in-scatter
                 if (rec->probeGather.skyVis) {
@@ -715,6 +723,7 @@ void FogHlmsListener::preparePassHash(const Ogre::CompositorShadowNode *shadowNo
         size_t n = 0;
         if (pb.probeGather) screen[n++] = "jahProbeIrradiance";
         if (pb.roughSpec) screen[n++] = "jahRoughSpec";
+        if (pb.traced) screen[n++] = "jahTracedSpec";
         if (hlms->_getProperty(Ogre::Hlms::kNoTid, kUseSsr) != 0) screen[n++] = "ssrTexture";
         if (pb.sunVis) screen[n++] = "jahSunVis";
         if (pb.areaVis) screen[n++] = "jahAreaVis";

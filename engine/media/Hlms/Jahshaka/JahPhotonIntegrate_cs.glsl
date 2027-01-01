@@ -9,6 +9,8 @@
 // the sky 10 % over on a dielectric seen at grazing. By FOUR DRAWS of the visible lobe a pixel, each reading the directional light of the
 // same probes by the same weights; a draw none of them has a ray for is no sample. Its mean rides the diffuse's: one count, one test.
 // LIMIT: a pixel no probe answers takes its E / pi for the lobe.
+// A PIXEL THE TRACED REFLECTION ANSWERS WHOLE (jah_reflect_share.glsl, the traced image's word) draws no lobe and holds kJahRgbNone: no
+// light read there, no history for what comes after.
 // Out: jahProbeIrradiance (E / pi, w = 1 where there is any), jahSkyVis (the sky's cosine-weighted share), jahRoughSpec.
 // The history is 20 bytes a pixel an eye, twice: rgba16f (the mean, its count), rg16f (the sky's mean, the view distance), the lobe's two
 // means, a shared-exponent word each (jah_rgb_shared.glsl): the pass reads that last image itself.
@@ -36,6 +38,7 @@ vec4 farAtlasAt( vec2 p )
 layout_constbuffer( ogre_B0 ) uniform JahSpecularAlbedoBuf { vec4 jahSpecularAlbedoTable[528]; };
 #define JAH_SPEC_ALBEDO( k ) jahSpecularAlbedoTable[( k ) >> 2][( k ) & 3]
 @insertpiece( JahSpecularAlbedo )
+@insertpiece( JahReflectShare )
 
 layout( std430, ogre_U1 ) readonly restrict buffer Probes { PhotonProbe probes[]; };
 layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
@@ -48,6 +51,9 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	vulkan_layout( ogre_t3 ) uniform texture2DArray lastSurface;
 	vulkan_layout( ogre_t7 ) uniform texture2DArray shadowRough;
 	vulkan_layout( ogre_t8 ) uniform utexture2DArray lastRough;
+	@property( jah_traced )
+	vulkan_layout( ogre_t9 ) uniform utexture2DArray traced;
+	@end
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ivec3( ( q ), ( e ) ), 0 )
 @else
 	#define jahPhotonImage image2D
@@ -57,6 +63,9 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 	vulkan_layout( ogre_t3 ) uniform texture2D lastSurface;
 	vulkan_layout( ogre_t7 ) uniform texture2D shadowRough;
 	vulkan_layout( ogre_t8 ) uniform utexture2D lastRough;
+	@property( jah_traced )
+	vulkan_layout( ogre_t9 ) uniform utexture2D traced;
+	@end
 	#define jahPhotonFetch( t, q, e ) texelFetch( t, ( q ), 0 )
 @end
 vulkan_layout( ogre_t6 ) uniform texture2D directional;
@@ -98,20 +107,8 @@ ivec2 mapTexel( ivec2 t )
 struct LobeDraw { ivec2 at, right, left, up, down; vec2 off; vec2 gain; };
 LobeDraw lobeDraw( vec3 N, vec3 G, vec3 V, float alpha, vec2 lobe, vec2 u )
 {
-	vec3 L = reflect( -V, N );
-	vec2 gain = vec2( 1.0 );
-	if( alpha > kMirrorPackAlpha && ( uint( pv.reach.w ) & kArmLobeMain ) == 0u )
-	{
-		vec3 T, B;
-		jahReflectFrame( N, T, B );
-		const vec3 h = jahGgxVndf( vec3( dot( V, T ), dot( V, B ), dot( V, N ) ), alpha, u );
-		const vec3 H = normalize( h.x * T + h.y * B + h.z * N );
-		L = reflect( -V, H );
-		// (0 for a draw that left the surface. The gain is the draw's own, before the fold below moves it: the fold changes no mass.)
-		const float c = 1.0 - clamp( dot( V, H ), 0.0, 1.0 ), c2 = c * c, F = c2 * c2 * c;
-		gain = jahGgxG2OverG1( N, V, L, alpha ) * vec2( 1.0 - F, F ) / max( lobe, vec2( 1e-6 ) );
-	}
-	L -= 2.0 * min( dot( L, G ), 0.0 ) * G;	// (a draw under the surface's plane folds about it)
+	vec2 gain;
+	const vec3 L = jahReflectLobeDraw( N, G, V, ( uint( pv.reach.w ) & kArmLobeMain ) != 0u ? 0.0 : alpha, lobe, u, gain );
 	const vec2 q = photonUvOf( L ) * 8.0;
 	const ivec2 t = clamp( ivec2( q ), ivec2( 0 ), ivec2( 7 ) );
 	return LobeDraw( t, mapTexel( t + ivec2( 1, 0 ) ), mapTexel( t - ivec2( 1, 0 ) ), mapTexel( t + ivec2( 0, 1 ) ),
@@ -153,6 +150,7 @@ void main()
 	vec4 mean = vec4( 0.0 );	// E / pi, the sky's share
 	float n = 0.0, dist = 0.0;
 	mat2x3 rough = mat2x3( 0.0 );	// the lobe's light: A's mean, B's
+	bool lobeIs = false;	// (...and whether it has one)
 	vec2 share = vec2( 1.0, 0.0 );
 	if( raw > 0.0 && raw < 1.0 && dot( N, N ) > 0.5 )
 	{
@@ -171,6 +169,10 @@ void main()
 		const float alpha = jahPhotonFetch( shadowRough, px, eye ).y * 0.999 + 0.001;
 		const float NdotV = dot( N, V );
 		const vec3 Vn = NdotV > 0.01 ? V : normalize( V + N * ( 0.01 - NdotV ) );	// (a bent normal past the edge)
+		bool lobes = true;
+		@property( jah_traced )
+			lobes = jahReflectShare( sqrt( alpha ) ) < 1.0 || jahPhotonFetch( traced, px, eye ).x == kJahRgbNone;
+		@end
 		float lobeA, lobeB;
 		jahSpecularAlbedo( dot( N, Vn ), sqrt( alpha ), lobeA, lobeB );
 		const uint key = photonHash( uint( px.y * res.x + px.x ) * 2u + uint( eye ) + 0x3c6ef372u );
@@ -201,10 +203,11 @@ void main()
 				@foreach( 9, n )
 				sh@n += probeSh[at9 + @nu] * wr;@end
 				const ivec2 tile = photonAtlasCorner( read == 0 ? near : far, eye );
-				@foreach( 4, n )
+				if( lobes )
 				{
-					light@n += lobeLight( tile, draw@n ) * wr;
-				}@end
+					@foreach( 4, n )
+					light@n += lobeLight( tile, draw@n ) * wr;@end
+				}
 			}
 		}
 		vec4 sampled = vec4( 0.0 );
@@ -238,7 +241,7 @@ void main()
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane
 		vec4 was = vec4( 0.0 );
 		mat2x3 wasRough = mat2x3( 0.0 );
-		float wasN = 0.0, wasW = 0.0;
+		float wasN = 0.0, wasW = 0.0, wasRoughW = 0.0;
 		bool found = false;	// (a texel of last frame on this pixel's plane, whatever light it holds: geometry alone)
 		if( pv.history.y > 0.5 )
 		{
@@ -266,6 +269,7 @@ void main()
 					was += vec4( m.xyz, s.x ) * w;
 					const uvec2 words = jahPhotonFetch( lastRough, q, eye ).xy;
 					wasRough += mat2x3( jahRgbSharedOf( words.x ), jahRgbSharedOf( words.y ) ) * w;
+					wasRoughW += words.x == kJahRgbNone ? 0.0 : w;
 					wasN += m.w * w;
 					wasW += w;
 				}
@@ -274,14 +278,16 @@ void main()
 		if( wasW > 1e-3 )
 		{
 			mean = was / wasW;
-			rough = wasRough / wasW;
 			n = wasN / wasW;
 		}
+		lobeIs = lobes && wasRoughW > 1e-3;
+		if( lobeIs )
+			rough = wasRough / wasRoughW;
 		if( !found )
 			atomicAdd( restarts, 1u );
 		if( answered && finite3( sampled.xyz ) && finite1( sampled.w ) )
 		{
-			if( n > 0.5 && ( px.x & 7 ) == int( uint( pv.grid.z ) & 7u ) && ( px.y & 7 ) == int( uint( pv.grid.z ) >> 3u & 7u ) )
+			if( lobeIs && n > 0.5 && ( px.x & 7 ) == int( uint( pv.grid.z ) & 7u ) && ( px.y & 7 ) == int( uint( pv.grid.z ) >> 3u & 7u ) )
 			{
 				// THE LOBE's ERROR from what the frame differs by: of a mean of m frames it is s^2 ( 1 + 1 / m ), and the new mean's is
 				// s^2 / ( m + 1 ); at the cap N s^2 2N / ( 2N - 1 ) against s^2 / ( 2N - 1 )
@@ -296,7 +302,9 @@ void main()
 			}
 			n = min( n + 1.0, pv.history.x );
 			mean = mix( mean, sampled, 1.0 / n );
-			rough += ( mat2x3( max( roughSampled[0], vec3( 0.0 ) ), max( roughSampled[1], vec3( 0.0 ) ) ) - rough ) * ( 1.0 / n );
+			// (a lobe with no history of its own, its roughness moved into the probes' share, starts at the frame's)
+			rough += ( mat2x3( max( roughSampled[0], vec3( 0.0 ) ), max( roughSampled[1], vec3( 0.0 ) ) ) - rough ) * ( lobeIs ? 1.0 / n : 1.0 );
+			lobeIs = lobes;
 		}
 		if( !answered && !( n > 0.0 ) )
 			atomicAdd( unlit, 1u );
@@ -311,7 +319,8 @@ void main()
 	imageStore( irradianceOut, jahPhotonAt( px, eye ), vec4( max( stored, vec3( 0.0 ) ), n > 0.0 ? 1.0 : 0.0 ) );
 	// (a word a lobe; black where no light was ever found)
 	const uint t = jahRestHash( s );
-	imageStore( roughMeanOut, jahPhotonAt( px, eye ), uvec4( jahRgbShared( rough[0], float( t >> 8u ) / 16777216.0 ),
-															 jahRgbShared( rough[1], float( jahRestHash( t ) >> 8u ) / 16777216.0 ), 0u, 0u ) );
+	imageStore( roughMeanOut, jahPhotonAt( px, eye ), lobeIs ? uvec4( jahRgbShared( rough[0], float( t >> 8u ) / 16777216.0 ),
+																	  jahRgbShared( rough[1], float( jahRestHash( t ) >> 8u ) / 16777216.0 ), 0u, 0u )
+															 : uvec4( kJahRgbNone, kJahRgbNone, 0u, 0u ) );
 	imageStore( skyVisOut, jahPhotonAt( px, eye ), vec4( n > 0.0 ? clamp( mean.w, 0.0, 1.0 ) : 1.0 ) );
 }

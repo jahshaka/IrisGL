@@ -1,4 +1,3 @@
-// JAH_NOT_ESTIMATE( not an estimator of light: a share of the lobe )
 // jah_reflect_share.glsl - WHO ANSWERS A LOBE: w of it is a traced ray's, 1 - w the screen probes'. One text for the reflection's trace,
 // the probes' integrate and the CPU row engine.reflect_share_closure, which COMPILES this file: plain scalar GLSL.
 // A GGX lobe of width alpha holds ( 1 - cos( alpha / K ) ) / 2 of the sphere, K the engine's one lobe constant (the fork's

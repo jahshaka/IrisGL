@@ -72,7 +72,16 @@
 			float jahLobeA, jahLobeB;
 			jahSpecularAlbedo( float( pixelData.NdotV ), float( @insertpiece( jahLobePerceptualRoughness ) ), jahLobeA, jahLobeB );
 			float3 jahLobeF0A = float3( pixelData.F0 ) * jahLobeA;
-			pixelData.envColourS += midf3_c( ( jahRgbSharedOf( jahLobeWords.x ) * jahLobeF0A + jahRgbSharedOf( jahLobeWords.y ) * jahLobeB ) /
+			float3 jahLobeLightA = jahRgbSharedOf( jahLobeWords.x ), jahLobeLightB = jahRgbSharedOf( jahLobeWords.y );
+			@property( jah_traced_spec )
+				// THE TRACED REFLECTION's SHARE (jah_reflect_share.glsl), in the same two parts, so the two weights are one value's and sum to
+				// 1; where no ray answered the probes' lobe is whole.
+				uvec2 jahTracedWords = OGRE_LoadScreen2D( jahTracedSpec, iFragCoord, 0 ).xy;
+				float jahTracedShare = jahTracedWords.x == kJahRgbNone ? 0.0 : jahReflectShare( float( @insertpiece( jahLobePerceptualRoughness ) ) );
+				jahLobeLightA = lerp( jahLobeLightA, jahRgbSharedOf( jahTracedWords.x ), jahTracedShare );
+				jahLobeLightB = lerp( jahLobeLightB, jahRgbSharedOf( jahTracedWords.y ), jahTracedShare );
+			@end
+			pixelData.envColourS += midf3_c( ( jahLobeLightA * jahLobeF0A + jahLobeLightB * jahLobeB ) /
 											 max( jahLobeF0A + jahLobeB, float3( 1e-6, 1e-6, 1e-6 ) ) );
 		@else
 		float4 jahRoughSpecTexel = OGRE_LoadScreen2D( jahRoughSpec, iFragCoord, 0 ).xyzw;

@@ -3,7 +3,7 @@
 // JAH_ESTIMATE( pixel.specular, photon_probes ) covers Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl - the rough lobe: four draws of it, each read from the probes' directional light
 // JAH_ESTIMATE( card.indirect, photon_cards ) covers Hlms/Jahshaka/JahPhotonCardFold_cs.glsl - the cards' visits folded into their mean
 // JAH_ESTIMATE( far.radiance, photon_far ) covers Hlms/Jahshaka/JahPhotonFarFold_cs.glsl, Hlms/Jahshaka/JahPhotonFar_piece_all.any, src/rayquery/photon/include/jah_photon_far.glsl - the far cache's visits folded into their means and their irradiance
-// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/photon/include/jah_rgb_shared.glsl, Hlms/Jahshaka/JahPhotonLobe_piece_all.any, Hlms/Jahshaka/JahRgbShared_piece_all.any, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
+// JAH_NOT_ESTIMATE( not an estimator of light: arithmetic: the interpolation's weights, a probe's published error, an fp16 store, the lobe's share and its draw ) covers src/rayquery/photon/include/jah_photon_interp.glsl, src/rayquery/photon/include/jah_photon_sh.glsl, src/rayquery/photon/include/jah_rgb_shared.glsl, src/rayquery/photon/include/jah_reflect_share.glsl, src/rayquery/photon/include/jah_reflect_lobe.glsl, Hlms/Jahshaka/JahReflectShare_piece_all.any, Hlms/Jahshaka/JahPhotonLobe_piece_all.any, Hlms/Jahshaka/JahRgbShared_piece_all.any, src/rayquery/include/jah_probe_error.glsl, src/rayquery/include/jah_half_stochastic.glsl, Hlms/Jahshaka/JahPhotonProbes_piece_all.any
 // JAH_NOT_ESTIMATE( not an estimator of light: the parameters, the probes' placement and the prepass surface: geometry ) covers src/rayquery/photon/include/jah_photon_gather.glsl, src/rayquery/photon/include/jah_photon_cards.glsl, src/rayquery/include/jah_geometric_normal.glsl, Hlms/Jahshaka/JahPhotonPlace_cs.glsl, Hlms/Jahshaka/JahPhotonScreen_piece_all.any, Hlms/Jahshaka/JahPhotonGather_piece_all.any, Hlms/Jahshaka/JahPhotonSurface_piece_all.any
 #include "photon/gather/PhotonGather.h"
 
@@ -31,6 +31,7 @@
 #include "rayquery/rq_photon_cards_spv.h"
 #include "rayquery/rq_photon_far_spv.h"
 #include "rayquery/rq_photon_glass_spv.h"
+#include "rayquery/rq_photon_reflect_spv.h"
 #include "rayquery/rq_photon_trace_spv.h"
 
 #include <algorithm>
@@ -51,8 +52,9 @@ constexpr unsigned kViewCounts = 7u;   ///< JahPhotonIntegrate_cs.glsl's Counts
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
 constexpr HitSetSlots kHitSlots = { 0u, { 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u }, 4u,
                                     { 5u, 6u, 7u, 8u }, 9u, { 16u, 17u }, { 18u, 19u, 20u, 21u }, 22u, 23u };
-constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kBindings = 44u;
-static_assert(kBindings == kHitSetBindings + 11u, "the hit set and the four jobs' eleven");
+constexpr unsigned kParams = 1u, kProbes = 2u, kAtlas = 3u, kCounts = 36u, kInstances = 37u, kSamples = 38u, kMarks = 39u, kFarIndex = 40u, kFarAtlas = 41u, kGlass = 42u, kAir = 43u, kNormals = 44u, kDepth = 45u, kRough = 46u, kTraced = 47u, kBindings = 48u;
+static_assert(kBindings == kHitSetBindings + 15u, "the hit set and the five jobs' fifteen");
+constexpr uint32_t kRgbNone = 0xF8000000u;   ///< jah_rgb_shared.glsl kJahRgbNone
 constexpr unsigned kMaxScenes = 4u;   ///< scenes whose cards bounce at once
 constexpr unsigned kFarAcross = 128u;   ///< the far cache's atlas, probes a row (jah_photon_far.glsl kFarAcross)
 constexpr unsigned kFarVisits = far::visitsAFrame(0);   ///< its most visits a frame
@@ -114,6 +116,24 @@ Ogre::DescriptorSetUav::BufferSlot slotOf(Ogre::UavBufferPacked *b, Ogre::Resour
     s.buffer = b;
     s.access = access;
     return s;
+}
+
+/// Every word of `t` (an integer image the solver left a job's to write) to `word`, by a transfer, never by a clearing job: a job still
+/// building is put off.
+void clearWords(VkCommandBuffer cmd, Ogre::TextureGpu *t, uint32_t word) {
+    const VkPipelineStageFlags job = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, copy = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkMemoryBarrier b{};
+    b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, job, copy, 0, 1u, &b, 0, nullptr, 0, nullptr);
+    VkClearColorValue to{};
+    for (uint32_t &x : to.uint32) x = word;
+    const VkImageSubresourceRange all = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, t->getNumSlices() };
+    vkCmdClearColorImage(cmd, static_cast<Ogre::VulkanTextureGpu *>(t)->getFinalTextureName(), VK_IMAGE_LAYOUT_GENERAL, &to, 1u, &all);
+    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, copy, job, 0, 1u, &b, 0, nullptr, 0, nullptr);
 }
 
 /// One dispatch of an Ogre job of this module through the one door, its bindings taken off again (the job outlives a view).
@@ -182,12 +202,14 @@ bool PhotonGather::makeShared(std::string &err) {
     own(kFarAtlas, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     own(kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     own(kAir, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    for (const unsigned at : { kNormals, kDepth, kRough }) own(at, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    own(kTraced, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     for (unsigned i = 0; i < kBindings; ++i) {
         b[i].binding = i;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     detail::DescriptorPoolPlan plan;
-    if (!plan.makeLayout(dev, b, kBindings, (4u * kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
+    if (!plan.makeLayout(dev, b, kBindings, (5u * kMaxViews + kMaxScenes) * kRing, mLayout, err, "photon gather") ||
         !plan.create(dev, "photon gather", VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, mPool, err))
         return false;
     VkPipelineLayoutCreateInfo pli{};
@@ -205,11 +227,12 @@ bool PhotonGather::makeShared(std::string &err) {
 bool PhotonGather::makePipeline(Job job, std::string &err) {
     VkDevice dev = mHost.gatherDevice();
     const unsigned k = unsigned(job);
-    const struct { const char *name; const uint32_t *code; size_t bytes; } of[4] = {
+    const struct { const char *name; const uint32_t *code; size_t bytes; } of[5] = {
         { "photon trace", krq_photonTraceSpv, sizeof(krq_photonTraceSpv) },
         { "photon cards", krq_photonCardsSpv, sizeof(krq_photonCardsSpv) },
         { "photon far", krq_photonFarSpv, sizeof(krq_photonFarSpv) },
-        { "photon glass", krq_photonGlassSpv, sizeof(krq_photonGlassSpv) } };
+        { "photon glass", krq_photonGlassSpv, sizeof(krq_photonGlassSpv) },
+        { "photon reflect", krq_photonReflectSpv, sizeof(krq_photonReflectSpv) } };
     const char *name = of[k].name;
     VkShaderModuleCreateInfo smi{};
     smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -338,9 +361,24 @@ void PhotonGather::drop(View &v) {
     }
     for (Ogre::UavBufferPacked *b : { v.view, v.probes, v.sh, v.errors })
         if (b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(b);   // (Ogre's own delayed destruction)
+    dropReflect(v);
     for (Ogre::TextureGpu *t : { v.atlas, v.directional, v.irradiance, v.skyVis, v.mean[0], v.mean[1], v.surface[0], v.surface[1], v.rough[0], v.rough[1] })
         if (t) mHost.gatherRetireTexture(t);
     v = View();
+}
+
+void PhotonGather::dropReflect(View &v) {
+    for (unsigned i = 0; i < kRing; ++i) {
+        for (Buffer *b : { &v.reflectCounts[i], &v.reflectMedia[i] }) {
+            if (b->buffer) mHost.gatherRetireBuffer(b->buffer, b->memory);
+            *b = Buffer();
+        }
+        if (v.reflectSets[i]) mHost.gatherRetireSet(v.reflectSets[i], mPool);
+        v.reflectSets[i] = VK_NULL_HANDLE;
+    }
+    if (v.traced) mHost.gatherRetireTexture(v.traced);
+    v.traced = nullptr;
+    v.lastReflect = Rays();
 }
 
 void PhotonGather::drop(Glass &g) {
@@ -442,6 +480,8 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.rays.far += v.last.far;
         s.rays.calls += v.last.calls;
         s.rays.refused += v.last.refused;
+        s.reflect.texels += v.lastReflect.texels;
+        s.reflect.calls += v.lastReflect.calls;
         const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         s.se = std::max(s.se, v.se);
@@ -464,6 +504,7 @@ void PhotonGather::bind(const void *key) const {
     b.irradiance = v.irradiance;
     b.skyVis = v.skyVis;
     b.roughSpec = v.rough[(v.frame & 1u) ^ 1u];   // (the half the last frame wrote)
+    b.traced = v.traced;
     detail::FogHlmsListener::setProbeGather(v.sceneMgr, b);
 }
 
@@ -505,6 +546,29 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
     Far *far = farOf(in.scene);
     if (!far) return true;
+    // THE TRACED REFLECTION's OWN, held while the view traces one
+    if (!in.reflect && v.traced) dropReflect(v);
+    if (in.reflect && !v.traced) {
+        static unsigned sSerial = 0u;
+        for (unsigned i = 0; i < kRing; ++i) {
+            if (!fit(v.reflectCounts[i], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err) ||
+                !fit(v.reflectMedia[i], sizeof(GlassJob::Block), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) || !makeSet(v.reflectSets[i], err)) {
+                drop(v);
+                return fail(err);
+            }
+            std::memset(v.reflectCounts[i].mapped, 0, sizeof(Rays));
+        }
+        v.traced = rs->getTextureGpuManager()->createTexture("JahPhotonTraced/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
+                                                             Ogre::TextureFlags::Uav,
+                                                             in.stereo ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
+        v.traced->setResolution(v.w, v.h, v.layers);
+        v.traced->setPixelFormat(Ogre::PFG_RG32_UINT);
+        v.traced->setNumMipmaps(1u);
+        v.traced->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+    }
+    if (in.reflect && in.reflectReady && !mPipeline[4] && !makePipeline(Job::Reflect, err)) return fail(err);
+    const bool reflect = in.reflect && in.reflectReady;
+    integrate->setProperty("jah_traced", in.reflect ? 1 : 0);
 
     // THE THREE OGRE JOBS, their bindings said once: asked for first, dispatched below
     using Access = Ogre::ResourceAccess::ResourceAccess;
@@ -522,7 +586,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     const auto runIntegrate = [&](JobRun run) {
         run.table = Ogre::SpecularAlbedo::constBuffer(rs->getVaoManager());
         run(integrate, "photon.integrate",
-            { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u], far->index, far->atlas, v.directional, in.shadowRough, v.rough[half ^ 1u] },
+            { in.normals, in.depth, v.mean[half ^ 1u], v.surface[half ^ 1u], far->index, far->atlas, v.directional, in.shadowRough, v.rough[half ^ 1u],
+              in.reflect ? v.traced : v.rough[half ^ 1u] },
             { slotOf(v.view, Access::Read), slotOf(v.probes, Access::Read), slotOf(v.sh, Access::Read),
               slotOf(v.errors, Access::ReadWrite) },
             { v.irradiance, v.skyVis, v.mean[half], v.surface[half], v.rough[half] }, v.w, v.h, v.layers);
@@ -622,6 +687,29 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     put(kAtlas, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &img);
     if (!bindFar(farWrite, w, v.sets[ring], *far)) return true;
     updateSet(mHost.gatherDevice(), w);
+    if (reflect) {   // (the same rays' world, the screen's surface in the probes' place, its own counts)
+        const VkImageView normals = mHost.gatherView(in.normals, detail::RayViewKind::LayerSampled), depth = mHost.gatherView(in.depth, detail::RayViewKind::LayerSampled),
+                          rough = mHost.gatherView(in.shadowRough, detail::RayViewKind::LayerSampled), traced = mHost.gatherView(v.traced, detail::RayViewKind::LayerStorage);
+        if (!mHost.gatherInputsMade("photon reflect", { normals, depth, rough, traced, in.reflectAirView })) return true;
+        GlassJob::Block media;
+        media.list[0] = float(in.reflect);
+        std::memcpy(media.fog, in.reflectFog, sizeof(media.fog));
+        std::memcpy(v.reflectMedia[ring].mapped, &media, sizeof(media));
+        w[kProbes].descriptorCount = w[kAtlas].descriptorCount = 0u;
+        for (VkWriteDescriptorSet &x : w) x.dstSet = v.reflectSets[ring];
+        const VkDescriptorBufferInfo counts = { v.reflectCounts[ring].buffer, 0u, VK_WHOLE_SIZE }, block = { v.reflectMedia[ring].buffer, 0u, VK_WHOLE_SIZE };
+        const VkSampler point = mHost.gatherPointSampler();
+        const VkDescriptorImageInfo images[5] = { { mHost.gatherLinearSampler(), in.reflectAirView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                                  { point, normals, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                                  { point, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                                  { point, rough, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                                  { VK_NULL_HANDLE, traced, VK_IMAGE_LAYOUT_GENERAL } };
+        bindInto(w, v.reflectSets[ring], kCounts, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &counts, nullptr);
+        bindInto(w, v.reflectSets[ring], kGlass, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block, nullptr);
+        for (unsigned k = 0; k < 5u; ++k)
+            bindInto(w, v.reflectSets[ring], kAir + k, k == 4u ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &images[k]);
+        updateSet(mHost.gatherDevice(), w);
+    }
 
     // THE PLACEMENT: an eye a slice, both in the one dispatch
     rs->endRenderPassDescriptor();
@@ -639,6 +727,10 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         solver.resolveTransition(trans, v.atlas, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write,
                                  1u << Ogre::GPT_COMPUTE_PROGRAM);
         hitSetTransitions(solver, trans, in.hits);
+        if (in.reflect)
+            solver.resolveTransition(trans, v.traced, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
+        for (Ogre::TextureGpu *t : { in.normals, in.depth, in.shadowRough, in.reflectAir })
+            if (reflect && t) solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         rs->executeResourceTransition(trans);
     }
     VkCommandBuffer cmd = mHost.gatherFrameCmd();
@@ -654,6 +746,20 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
         JAH_GPU_CHECKPOINT(cmd);
         vkCmdDispatch(cmd, v.gridW, v.gridH, v.layers);
+    }
+    if (reflect) {
+        std::memcpy(&v.lastReflect, v.reflectCounts[ring].mapped, sizeof(Rays));
+        std::memset(v.reflectCounts[ring].mapped, 0, sizeof(Rays));
+        const unsigned x = (v.w + in.reflect - 1u) / in.reflect, y = (v.h + in.reflect - 1u) / in.reflect;
+        detail::monitor::CacheScope work(CacheKind::Gi, WorkReason::Camera, 0, "photon.reflect", rs, key);
+        work.setUnits(x * y * v.layers);
+        const VkDescriptorSet sets[2] = { v.reflectSets[ring], materials.set };
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[4]);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeLayout, 0, 2, sets, 0, nullptr);
+        JAH_GPU_CHECKPOINT(cmd);
+        vkCmdDispatch(cmd, (x + 7u) / 8u, (y + 7u) / 8u, v.layers);
+    } else if (in.reflect) {   // (its pipeline still builds: no pixel has a ray's answer, and the probes' lobe is whole)
+        clearWords(cmd, v.traced, kRgbNone);
     }
     VkMemoryBarrier toHost{};   // (the counts are the module's own buffer: the solver does not know it)
     toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -679,8 +785,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     {
         Ogre::BarrierSolver &solver = rs->getBarrierSolver();
         Ogre::ResourceTransitionArray trans;
-        for (Ogre::TextureGpu *t : { v.irradiance, v.skyVis, v.rough[half] })
-            solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read,
+        for (Ogre::TextureGpu *t : { v.irradiance, v.skyVis, v.rough[half], v.traced })
+            if (t) solver.resolveTransition(trans, t, Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read,
                                      1u << Ogre::GPT_FRAGMENT_PROGRAM);
         rs->executeResourceTransition(trans);
     }
@@ -973,7 +1079,7 @@ PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
         f.marks = vao->createUavBuffer(far::kIndexCells / 32u * unsigned(far::kLevels), sizeof(uint32_t), 0, nullptr, false);
         f.pool.reset(new far::Pool(levels));
         detail::photonFillBuffer(f.marks, 0u);
-        // THE INDEX STARTS AT 0 BY A TRANSFER, never by a clearing job: a job still building is put off, and this clear is asked for once
+        // THE INDEX STARTS AT 0: a clear asked for once
         Ogre::ResourceTransitionArray trans;
         rs->getBarrierSolver().resolveTransition(trans, f.index, Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, 1u << Ogre::GPT_COMPUTE_PROGRAM);
         rs->executeResourceTransition(trans);
@@ -982,18 +1088,7 @@ PhotonGather::Far *PhotonGather::farOf(const detail::OgreScene *scene) {
             drop(f);
             return nullptr;
         }
-        const VkPipelineStageFlags job = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, copy = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        VkMemoryBarrier b{};
-        b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(cmd, job, copy, 0, 1u, &b, 0, nullptr, 0, nullptr);
-        const VkClearColorValue none{};
-        const VkImageSubresourceRange all = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
-        vkCmdClearColorImage(cmd, static_cast<Ogre::VulkanTextureGpu *>(f.index)->getFinalTextureName(), VK_IMAGE_LAYOUT_GENERAL, &none, 1u, &all);
-        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        vkCmdPipelineBarrier(cmd, copy, job, 0, 1u, &b, 0, nullptr, 0, nullptr);
+        clearWords(cmd, f.index, 0u);
     }
     return &f;
 }

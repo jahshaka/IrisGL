@@ -3657,6 +3657,8 @@ public:
         /// THE SKY VISIBILITY (PHOTON-7 10-4 R11, `jahSkyVis`, R8): the pixel's measured sky share - the pass property
         /// `jah_sky_vis`: the fog's in-scatter of the sky (JahFog_piece_vs_piece_ps.any's jahFogLitAt)
         Ogre::TextureGpu *skyVis = nullptr;
+        /// THE NEW PHOTON's TRACED REFLECTION (`jahTracedSpec`, the pass property `jah_traced_spec`), beside its roughSpec alone: null where the view traces none
+        Ogre::TextureGpu *traced = nullptr;
     };
     static void setProbeGather(const Ogre::SceneManager *sm, const ProbeGatherBind &bind);
     static ProbeGatherBind probeGather(const Ogre::SceneManager *sm);
@@ -3755,6 +3757,7 @@ private:
         Ogre::TextureGpu             *probeGather = nullptr;
         const Ogre::HlmsSamplerblock *probeGatherSampler = nullptr;
         Ogre::TextureGpu             *roughSpec = nullptr;            // PHOTON-7 7-3 (the gather's sampler)
+        Ogre::TextureGpu             *traced = nullptr;               // the new Photon's traced reflection (the gather's sampler)
         Ogre::TextureGpu             *cloudField = nullptr;           // CLOUDS-2D-1
         const Ogre::HlmsSamplerblock *cloudSampler = nullptr;
         Ogre::TextureGpu             *sunVis = nullptr;               // PHOTON-RAYS-1

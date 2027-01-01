@@ -517,6 +517,14 @@ struct GatherInputs {
 
     unsigned width = 0u, height = 0u;
 
+    /// THE NEW PHOTON's TRACED REFLECTION: the pixels across one of its rays stands for (0: the view traces none, and the probes' lobe is
+    /// whole), whether its pipeline stands, and the media along it (OgreScene::fogAlong; the air's table and its view, the stand-in's for none).
+    unsigned reflect = 0u;
+    bool reflectReady = false;
+    float reflectFog[8][4] = {};
+    Ogre::TextureGpu *reflectAir = nullptr;
+    VkImageView reflectAirView = VK_NULL_HANDLE;
+
     /// THE TIER TABLE'S GATHER ROW for this scene (GiParams.h `GiGatherFacts`,
     /// through `giQualityFacts` — the quality dial and the document's Epic
     /// tier): the stride, the octahedral resolution and the adaptive cap. Never

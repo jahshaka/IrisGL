@@ -449,6 +449,16 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/sky_invariant_hold hold
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(rtreflect.sky_invariant.first rtreflect.sky_invariant.hold PROPERTIES TIMEOUT 60 LABELS "engine")
+    # rtreflect.mirror_edge_subpixel and .mirror_edge_true (mirror_edge.sh): a flat mirror's image stands where the geometry puts it, in
+    # both eyes: within 1/8 px of the mirrored view's in every band of distance; and no pixel more than one off an edge shows the
+    # other square. Red once: the arm rays.originNew at 0.
+    jah_gpu_row(rtreflect.mirror_edge_subpixel CLASS engine FRAMES 620
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/mirror_edge.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/mirror_edge_subpixel pair
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    jah_gpu_row(rtreflect.mirror_edge_true CLASS engine FRAMES 560
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/mirror_edge.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/mirror_edge_true true
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(rtreflect.mirror_edge_subpixel rtreflect.mirror_edge_true PROPERTIES TIMEOUT 60 LABELS "engine")
     # rtreflect.flat_mirror (FLAT-MIRROR-1 stage 2; the lead's rulings spikes/flat-mirror-1/RULINGS.md 1 and 3) - A FLAT
     # MIRROR's IMAGE IS THE MIRRORED CAMERA's PICTURE: jahlab's flat-mirror at 480x270, the real view against the camera
     # reflected about the panel's plane, flipped in x (flat_mirror.sh says the derivations, flat_mirror.py the laws).

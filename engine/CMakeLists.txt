@@ -441,7 +441,7 @@ if(JAH_RAY_QUERY_OK)
         message(FATAL_ERROR "FarLattice.h names no kAreaRaysAHit")
     endif()
     set(_jah_area_rays ${CMAKE_MATCH_1})
-    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv")
+    foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv" "reflect;krq_photonReflectSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
         set(_jah_photon_out "${JAH_RQ_GEN_DIR}/rq_photon_${_jah_photon_job}_spv.h")
@@ -763,6 +763,7 @@ if(JAH_RAY_QUERY_OK)
         "${JAH_RQ_GEN_DIR}/rq_photon_cards_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_far_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_photon_glass_spv.h"
+        "${JAH_RQ_GEN_DIR}/rq_photon_reflect_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_place_select_spv.h"
         "${JAH_RQ_GEN_DIR}/rq_probe_gather_spv.h"
@@ -1193,6 +1194,8 @@ set(JAH_VOXEL_READER_SOURCES "${JAH_VOXEL_READER_INCLUDE}/jah_rq_finite.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_sh.glsl"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_rgb_shared.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_share.glsl"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_lobe.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_area_vis_law.glsl"
                              "${JAH_VOXEL_READER_INCLUDE}/jah_half_stochastic.glsl"
@@ -1290,11 +1293,16 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonLobe
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonLobe_piece_all.any
             -DIN0=${JAH_VOXEL_READER_INCLUDE}/jah_reflect_draw.glsl
+            -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_lobe.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     # (the lobe's two means as the gather stores them: the integrate writes the words, the shading pass reads them)
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahRgbShared
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahRgbShared_piece_all.any
             -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_rgb_shared.glsl
+            -P "${JAH_WRAP_HLMS_PIECE}"
+    COMMAND ${CMAKE_COMMAND} -DPIECE=JahReflectShare
+            -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahReflectShare_piece_all.any
+            -DIN0=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_share.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any

@@ -611,7 +611,8 @@ void resetPhotonPassBindings() { detail::PhotonPassBinding::resetPassRecords(); 
 const std::vector<std::string> &photonScreenProducts() {
     // L4's five, by the register names the pieces declare them at (and the door lists): the gather's diffuse, its
     // rough specular, the reflection, the sun contact, the area lights' visibility.
-    static const std::vector<std::string> kFive = { "jahProbeIrradiance", "jahRoughSpec", "ssrTexture", "jahSunVis",
+    // (...and the new module's traced reflection, in the old one's place)
+    static const std::vector<std::string> kFive = { "jahProbeIrradiance", "jahRoughSpec", "jahTracedSpec", "ssrTexture", "jahSunVis",
                                                     "jahAreaVis" };
     return kFive;
 }

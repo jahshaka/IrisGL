@@ -25,21 +25,7 @@ layout( local_size_x = 64, local_size_y = 1, local_size_z = 1 ) in;
 
 layout( std430, set = 0, binding = 2 ) readonly buffer Records { uint records; uint traceGroups[3]; uint addGroups[3]; uint addFull; uvec4 rec[]; };
 layout( std430, set = 0, binding = 38 ) buffer Sums { uint sums[]; };
-layout( std140, set = 0, binding = 42 ) uniform Glass
-{
-	vec4 list;		// the capacity, the fixed point's scale, the eyes
-	vec4 size;		// one eye's width and height
-	vec4 eye[2];	// each eye's place and the angle one of its rows spans
-	vec4 fog[8];	// OgreScene::fogAlong
-} glass;
-layout( set = 0, binding = 43 ) uniform sampler3D fogAerial;
-#define JAH_FOG_P( k ) glass.fog[k]
-#define JAH_FOG_AERIAL( uvw ) textureLod( fogAerial, uvw, 0.0 )
-#define JAH_FOG_HAS_AIR
-#define JAH_FOG_HAS_HEIGHT_FOG
-#include "jah_atmosphere.glsl"
-#include "jah_height_fog.glsl"
-#include "jah_fog_along.glsl"
+#include "photon/include/jah_photon_media.glsl"
 
 /// Adds to a pixel's word, held at its top: true where it was passed.
 bool addHeld( uint at, float v )

@@ -1,0 +1,107 @@
+#version 460
+// JAH_ESTIMATE( pixel.specular, photon_reflect ) the narrow lobe, by one ray of it a pixel
+// rq_photon_reflect.comp - THE REFLECTION's RAYS (the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P4): one thread a traced pixel, an eye
+// a slice. A pixel whose lobe a ray answers in part (jah_reflect_share.glsl) sends ONE DRAW of its visible lobe from its surface, on its
+// true line; what the ray meets is shaded from its material (jah_photon_hit.glsl photonReflectedRadiance), a miss is the sky at the
+// ray's own direction, the media along it between. The light is kept in HlmsPbs's TWO PARTS, as the probes' lobe is
+// (JahPhotonIntegrate_cs.glsl): the pass joins the two answers part by part.
+// A RAY THAT IS NO SAMPLE is answered by the far cache along it (no mean hides it here).
+// ONE RAY A BLOCK of glass.list.x pixels across: its answer stands for the block's pixels that lie on its surface and share its lobe;
+// the others hold kJahRgbNone and the probes' lobe answers them whole.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "jah_rq.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
+#include "photon/include/jah_photon_gather.glsl"
+#define JAH_CARD_DEMAND 0
+#define JAH_PHOTON_REFLECT
+#include "photon/include/jah_photon_ray.glsl"
+#include "photon/include/jah_photon_media.glsl"
+#include "photon/include/jah_rgb_shared.glsl"
+#include "photon/include/jah_photon_interp.glsl"
+
+layout( set = 0, binding = 44 ) uniform sampler2DArray gBufNormals;
+layout( set = 0, binding = 45 ) uniform sampler2DArray sceneDepth;
+layout( set = 0, binding = 46 ) uniform sampler2DArray shadowRough;
+layout( rg32ui, set = 0, binding = 47 ) uniform writeonly uimage2DArray tracedOut;
+
+int gnEye = 0;
+#define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
+#define JAH_GN_WORLD( q, raw ) photonWorldAt( photonEye( gnEye ), ( vec2( q ) + 0.5 ) / pv.size.xy, photonViewDistance( photonEye( gnEye ), raw ) )
+#include "jah_geometric_normal.glsl"
+
+vec3 normalAt( ivec2 q ) { return photonWorldNormal( texelFetch( gBufNormals, ivec3( q, gnEye ), 0 ).xyz ); }
+/// The lobe's width, as the packing holds it.
+float alphaAt( ivec2 q ) { return texelFetch( shadowRough, ivec3( q, gnEye ), 0 ).y * 0.999 + 0.001; }
+
+void main()
+{
+	const ivec2 res = ivec2( pv.size.xy );
+	const int side = int( glass.list.x );
+	gnEye = int( gl_GlobalInvocationID.z );
+	const ivec2 px = ivec2( gl_GlobalInvocationID.xy ) * side;
+	if( px.x >= res.x || px.y >= res.y )
+		return;
+	const PhotonEye e = photonEye( gnEye );
+	const float raw = JAH_GN_RAW( px ), alpha = alphaAt( px ), share = jahReflectShare( sqrt( alpha ) );
+	const vec3 N = normalAt( px );
+	uvec2 words = uvec2( kJahRgbNone );
+	vec3 P = vec3( 0.0 ), G = N;
+	float dist = 0.0;
+	if( raw > 0.0 && raw < 1.0 && dot( N, N ) > 0.5 && share > 0.0 && any( notEqual( JAH_HIT_TABLE, uvec2( 0u ) ) ) )
+	{
+		dist = photonViewDistance( e, raw );
+		P = JAH_GN_WORLD( px, raw );
+		const bool perspective = e.pos.w > 0.5;
+		const vec3 V = perspective ? normalize( e.pos.xyz - P ) : -e.fwd.xyz;
+		G = jahGeometricNormal( px, res, raw, P, N, V );
+		const float NdotV = dot( N, V ), pixel = length( e.rayDown.xyz ) / pv.size.y;
+		const vec3 Vn = NdotV > 0.01 ? V : normalize( V + N * ( 0.01 - NdotV ) );	// (a bent normal past the edge)
+		vec2 ab;
+		jahSpecularAlbedo( dot( N, Vn ), sqrt( alpha ), ab.x, ab.y );
+		const uint key = photonHash( uint( px.y * res.x + px.x ) * 2u + uint( gnEye ) + 0x6a09e667u ), frame = uint( pv.grid.z );
+		vec2 gain;
+		const vec3 L = jahReflectLobeDraw( N, G, Vn, alpha, ab, photonSample( key, frame ), gain );
+		vec3 light = vec3( 0.0 );
+		if( max( gain.x, gain.y ) > 0.0 )
+		{
+			const float err = jahDepthPointError( raw, dist, pv.proj.y, perspective, perspective ? ( P - e.pos.xyz ) / dist : e.fwd.xyz, e.fwd.xyz, G,
+												  pixel * ( perspective ? dist : 1.0 ), pv.proj.z );
+			const JahRayStart start = photonStart( P, G, L, max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 ), err,
+												   jahViewDrawnBound( pv.proj.w, P, e.pos.xyz, e.rayDown.xyz, pv.size.y, perspective ) );
+			photonPixel = perspective ? vec2( pixel, dist ) : vec2( 0.0 );
+			float at;
+			light = photonRay( start, L, alpha * alpha / ( 1.0 + alpha * alpha ), photonSample( key + 0x2545f491u, frame ), at );
+			if( at <= kPhotonNoSample )
+			{
+				bool answered;
+				at = kPhotonNoSample - at;
+				light = photonFarReadOf( P, P + G * ( 0.001 * dist ), L, L, true, answered ).xyz;
+			}
+			light = at >= photonSkyDistance() ? jahFogAlongSky( light, P.y, L, dist ) : jahFogAlong( light, P.y, L, at, dist );
+			light = finite3( light ) ? max( light, vec3( 0.0 ) ) : vec3( 0.0 );
+		}
+		const vec2 round = photonSample( key + 0x9e3779b9u, frame );
+		words = uvec2( jahRgbShared( light * gain.x, round.x ), jahRgbShared( light * gain.y, round.y ) );
+		atomicAdd( count.texels, 1u );
+	}
+	for( int y = 0; y < side; ++y )
+		for( int x = 0; x < side; ++x )
+		{
+			const ivec2 q = px + ivec2( x, y );
+			if( q.x >= res.x || q.y >= res.y )
+				continue;
+			bool same = x + y == 0;
+			if( !same && words.x != kJahRgbNone )
+			{
+				const float there = JAH_GN_RAW( q );
+				same = there > 0.0 && there < 1.0 && photonPlaneWeight( dot( G, JAH_GN_WORLD( q, there ) - P ), dist ) > 0.0 &&
+					   dot( normalAt( q ), N ) > 0.99 && abs( alphaAt( q ) - alpha ) < 0.05;
+			}
+			imageStore( tracedOut, ivec3( q, gnEye ), uvec4( same ? words : uvec2( kJahRgbNone ), 0u, 0u ) );
+		}
+	atomicAdd( count.calls, jahRqTraces );
+}
