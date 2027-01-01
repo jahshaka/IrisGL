@@ -1618,7 +1618,10 @@ if(TARGET jahlab)
     # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse, gi.sealed_prebuild_dark.whole - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
     # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off;
     # gi.sealed_two_skies: equal under two skies on the build's first eight frames, its lamp and its cards standing.
-    foreach(_part leak dark first whole)
+    # rtreflect.sky_invariant.first_photon, .hold_photon: the whole picture so, on those frames and at the reflection's cap (the old
+    # rows' twins on the new Photon; the switch-over gives them the names), with no fog; .first_photon_fog, .hold_photon_fog: the same with
+    # the fog on, a `measure` print (a reflection ray's air is unshadowed).
+    foreach(_part leak dark first whole sky_first sky_hold sky_first_fog sky_hold_fog)
         set(_row gi.far_no_leak)
         if(_part STREQUAL first)
             set(_row gi.sealed_two_skies)
@@ -1629,9 +1632,24 @@ if(TARGET jahlab)
         if(_part STREQUAL whole)
             set(_row gi.sealed_prebuild_dark.whole)
         endif()
+        if(_part STREQUAL sky_first)
+            set(_row rtreflect.sky_invariant.first_photon)
+        endif()
+        if(_part STREQUAL sky_hold)
+            set(_row rtreflect.sky_invariant.hold_photon)
+        endif()
+        set(_call ${_part})
+        if(_part STREQUAL sky_first_fog)
+            set(_row rtreflect.sky_invariant.first_photon_fog)
+            set(_call sky_first measure)
+        endif()
+        if(_part STREQUAL sky_hold_fog)
+            set(_row rtreflect.sky_invariant.hold_photon_fog)
+            set(_call sky_hold measure)
+        endif()
         jah_gpu_row(${_row} CLASS engine FRAMES 540
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/far_sealed.sh $<TARGET_FILE:jahlab>
-                    ${CMAKE_CURRENT_BINARY_DIR}/work/far_sealed_${_part} ${_part}
+                    ${CMAKE_CURRENT_BINARY_DIR}/work/far_sealed_${_part} ${_call}
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
         set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "engine")
     endforeach()
