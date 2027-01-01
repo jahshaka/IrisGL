@@ -1615,16 +1615,19 @@ if(TARGET jahlab)
                 ${CMAKE_CURRENT_BINARY_DIR}/work/no_black_disocclusion measure
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "measure;engine")
-    # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
+    # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse, gi.sealed_prebuild_dark.whole - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
     # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off;
     # gi.sealed_two_skies: equal under two skies on the build's first eight frames, its lamp and its cards standing.
-    foreach(_part leak dark first)
+    foreach(_part leak dark first whole)
         set(_row gi.far_no_leak)
         if(_part STREQUAL first)
             set(_row gi.sealed_two_skies)
         endif()
         if(_part STREQUAL dark)
             set(_row gi.sealed_prebuild_dark.diffuse)
+        endif()
+        if(_part STREQUAL whole)
+            set(_row gi.sealed_prebuild_dark.whole)
         endif()
         jah_gpu_row(${_row} CLASS engine FRAMES 540
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/far_sealed.sh $<TARGET_FILE:jahlab>

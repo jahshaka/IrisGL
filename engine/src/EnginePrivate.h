@@ -8047,6 +8047,8 @@ public:
     void setCaptureReflectionPending(bool on) { mCaptureReflectionPending = on; }
     /// A local texture of the view's own chain (its scene node), or null.
     Ogre::TextureGpu *chainTexture(const char *name) const;
+    /// ...and the CAPTURE's own, by the same walk: the node's name map first, so an image its chain has not got is null, never a throw.
+    Ogre::TextureGpu *captureTexture(const char *name) const;
     /// A listener of this view that must NOT ride the capture's workspace (the VR
     /// session's eye submission).
     void excludeFromCapture(Ogre::CompositorWorkspaceListener *l);

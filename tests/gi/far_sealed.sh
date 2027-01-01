@@ -1,5 +1,5 @@
 #!/bin/bash
-# far_sealed.sh <jahlab> <work dir> leak|dark|first - A SEALED ROOM NEVER SHOWS THE SKY, the new Photon's (the arm photon.module; the lead repo's
+# far_sealed.sh <jahlab> <work dir> leak|dark|first|whole - A SEALED ROOM NEVER SHOWS THE SKY, the new Photon's (the arm photon.module; the lead repo's
 # SPECS/PHOTON_REWRITE_SPEC.md section 4, P3, THE LAWS OWED). photon-sealed (photon-glass's fixture in the closed shell), its diffuse
 # light alone (`photon diffuse`), in 8-bit codes, every pixel.
 # THE LAW IS EXACT: every ray from an inside point ends on the shell, so no inside probe of the far cache holds sky; every outside
@@ -11,10 +11,12 @@
 #        first, the build's included, under cards.refuse as with the cards.
 #   first (gi.sealed_two_skies, rtreflect.sky_invariant.first's law on the new Photon's diffuse light): the lamp on, its cards standing, two
 #        skies: equal on each of the build's first eight frames. THE CONTROL: photon-glass, whose opening lets the sky in, differs at the eighth.
-# leak AND dark, THE CONTROL: with the arm far.distanceOff (a read asks no plane) the same two pictures differ / the dark room is lit.
+#   whole (gi.sealed_prebuild_dark.whole): dark's two sessions on the WHOLE picture, every term of it: the gather, the rough lobe, the traced
+#        reflection and its last picture, the lamps' own light.
+# leak, dark AND whole, THE CONTROL: with the arm far.distanceOff (a read asks no plane) the same two pictures differ / the dark room is lit.
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?leak, dark or first}
-case "$PART" in leak|dark|first) ;; *) echo "FAIL: the part is leak, dark or first, not '$PART'"; exit 2 ;; esac
+LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?leak, dark, first or whole}
+case "$PART" in leak|dark|first|whole) ;; *) echo "FAIL: the part is leak, dark, first or whole, not '$PART'"; exit 2 ;; esac
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
 SKY2=$'sky brightness 4\nsky rayleigh 3'
@@ -26,6 +28,7 @@ session() {   # <name> <body> [<env>]
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; tail -5 "$WD/$1.log"; exit 1; }
 }
 ON=$'arm photon.module 1\narm cards.refuse 1\nframes 2\ngi off\nframes 4\ngi on\ncamera -1.2,1.8,3.4,0,0.5,-3\nroutes gather reflection store photon\nphoton diffuse'
+[ "$PART" != whole ] || ON=${ON%$'\nphoton diffuse'}
 if [ "$PART" = leak ]; then
     BODY=$'frames 60\nshot a\nframes 140\nshot b\nstatus s.json\narm far.distanceOff 1\nframes 60\nshot off'
     session one $'sky brightness 1.001\nsky brightness 1.002\n'"$ON"$'\n'"$BODY"
@@ -78,7 +81,7 @@ else:
     check(far("refuse")["farVisits"] > 0, "THE CONTROL: %d visits were made" % far("refuse")["farVisits"])
     d = top(img("refuse", "off"))
     check(d > 0, "THE CONTROL: with no plane asked the dark room shows %d codes" % d)
-print("%s: %s" % ({"leak": "gi.far_no_leak", "dark": "gi.sealed_prebuild_dark.diffuse"}.get(part, "gi.sealed_two_skies"), "FAILED" if fails else "PASSED"))
+print("%s: %s" % ({"leak": "gi.far_no_leak", "dark": "gi.sealed_prebuild_dark.diffuse", "whole": "gi.sealed_prebuild_dark.whole"}.get(part, "gi.sealed_two_skies"), "FAILED" if fails else "PASSED"))
 sys.exit(1 if fails else 0)
 PY
 rc=$?

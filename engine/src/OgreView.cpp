@@ -2539,6 +2539,10 @@ Ogre::TextureGpu *OgreView::chainTexture(const char *name) const {
     return chainLocal(mWorkspace, mWorkspaceDef, name);
 }
 
+Ogre::TextureGpu *OgreView::captureTexture(const char *name) const {
+    return chainLocal(mCaptureWorkspace, mCaptureDef, name);
+}
+
 namespace {
 /// One copy of `src`'s layer 0 into a fresh ticket with its own fence.
 Ogre::AsyncTextureTicket *downloadLayer0(Ogre::RenderSystem *rs, Ogre::TextureGpu *src) {

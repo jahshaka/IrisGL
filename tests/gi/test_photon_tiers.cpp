@@ -117,6 +117,8 @@ static void testSsrRow()
     const worldmodes::Row *ssr = worldmodes::row("ssr");
     CHECK(ssr != nullptr, "the SSR row exists");
     if (!ssr) return;
+    // THE LAW: reflections are on by default from Medium up. Red once: Medium's column set back to 0.
+    CHECK(ssr->tier[1] > 0 && ssr->tier[2] > 0 && ssr->tier[3] > 0, "the SSR row is on at Medium, High and Epic");
     for (PhotonTier t : kTiers) {
         const auto facts = giQualityFacts(GiQuality(worldmodes::photonQuality(t)));
         // THE RAYS ARE THE REFLECTION AT EVERY TIER (OLDWAYS-O4, the owner's Q1): every tier traces at its own

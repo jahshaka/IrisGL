@@ -370,7 +370,7 @@ std::vector<Row> buildRows()
         r.options = { { "off",  "Off",           0 },
                       { "half", "Half-Res Rays", 1 },
                       { "hq",   "Full-Res Rays", 2 } };
-        r.tier[0] = 0; r.tier[1] = 0; r.tier[2] = 1; r.tier[3] = 2;
+        r.tier[0] = 0; r.tier[1] = 1; r.tier[2] = 1; r.tier[3] = 2;   // (on from Medium up, the headset too: the owner's decision)
         // WITH PHOTON ON THE RAYS ARE THE REFLECTION, AT EVERY TIER (D4-PHOTON-TIERS; OLDWAYS-O4): the row
         // offers exactly two states — "Off", honoured at every tier (no trace, no
         // march), and "Traced" standing for every other value: the march's
@@ -1434,7 +1434,7 @@ std::string photonTierSentence(PhotonTier t)
     out += photonBounces(t) > 0 ? "; the light bounces, converged" : "; no bounce";
 
     // THE REFLECTION: traced where the SSR row is on (scenemirror.cpp: traced = the SSR row > 0, Photon on and ray
-    // query); the SSR row's Low and Medium columns are 0. No tier builds a reflection-probe grid (OLDWAYS-O4/O5).
+    // query); the SSR row's Low column is 0. No tier builds a reflection-probe grid (OLDWAYS-O4/O5).
     out += "; the reflections are traced where the SSR row is on";
     return out + ".";
 }

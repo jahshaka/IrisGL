@@ -11777,10 +11777,7 @@ void RayQueryTier::bindCapturePass(const ReflectPassListener *key, OgreView *vie
     // the capture's own screen-space resolve wrote.
     if (view->captureReflectionPending()) {
         view->setCaptureReflectionPending(false);
-        Ogre::TextureGpu *dst = nullptr;
-        JAH_TRY { dst = pass->getParentNode()->getDefinedTexture(Ogre::IdString("jahSsrReflection")); }
-        catch (const Ogre::Exception &) { dst = nullptr; }
-        Ogre::TextureGpu *src = view->chainTexture(chain::reflectionTextureName());
+        Ogre::TextureGpu *src = view->chainTexture(chain::reflectionTextureName()), *dst = view->captureTexture(chain::reflectionTextureName());
         if (src && dst && src != dst && src->getWidth() == dst->getWidth() &&
             src->getHeight() == dst->getHeight() && src->getPixelFormat() == dst->getPixelFormat() &&
             src->getNumSlices() == dst->getNumSlices()) {
