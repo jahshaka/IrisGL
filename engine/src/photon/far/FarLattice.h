@@ -81,7 +81,7 @@ constexpr uint32_t visitsAFrame(int below) { return 256u >> below; }
 /// hit that ends it.
 constexpr uint32_t kCallsARay = 4u;
 /// ...in a scene of area lights: a carded hit's lobe asks one shadow ray for each of up to three of them (jah_photon_hit.glsl
-/// photonAreaLobe). A ray has two carded hits, or one and the far copy's uncarded.
+/// photonAreaLobe; its JAH_AREA_RAYS_A_HIT is this line, read by engine/CMakeLists.txt). A ray has two carded hits, or one and the far copy's uncarded.
 constexpr uint32_t kAreaRaysAHit = 3u;
 inline uint32_t callsARay(uint32_t areaLights) {
     const uint32_t a = std::min(areaLights, kAreaRaysAHit);

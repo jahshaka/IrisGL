@@ -2181,6 +2181,8 @@ void rayTierAreaVisStatsInto(const OgreEngine *engine, const OgreScene *scene, A
     X(PhotonRefuseHits, "photon.refuseHits") /* the share of the new Photon's hits refused at random, as a hit whose map is not up is (a test door, gi.refused_hits) */ \
     X(CardsRefuse, "cards.refuse") /* 1 = no hit of the new Photon's is answered by a card: every one is shaded from its material and the far cache (a kept test arm: the uncarded gate row) */ \
     X(RaysOriginNew, "rays.originNew") /* 1 = the new Photon's rays leave a surface on their own true line, 0 = from a start lifted along its normal (jah_ray_origin_line.glsl; a comparison's other half) */ \
+    X(HitAreaFloored, "hit.areaFloored") /* 1 = the new Photon asks an area light's lobe from the light's side at every hit, at the glint floor: a defect arm (jah_photon_hit.glsl) */ \
+    X(HitLegsShared, "hit.legsShared") /* 1 = a continued ray's second leg draws with the first's numbers: a defect arm (jah_photon_ray.glsl) */ \
     X(FarOff, "far.off") /* 1 = every read of the far cache is 0: the uncarded gate row's defect arm */ \
     X(FarDistanceOff, "far.distanceOff") /* 1 = a read of the far cache asks no probe's plane, so light passes a wall: gi.far_no_leak's defect arm */ \
     X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */

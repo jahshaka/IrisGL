@@ -63,13 +63,12 @@ endforeach()
 #   indirect_d_uncarded  the stop again (indirect_d's take) with NO CARD ANSWERING A HIT (the arm cards.refuse): every hit is shaded from its
 #                      material, and every bounce after the first is the far cache's. A PRINT until its bias is inside its bar (+1.38 % against 1.29,
 #                      the left eye; +1.29 against 1.17, the right); then it gates (red once: far.off, about -21 %)
-# photon-area.indirect_d (one area light over a plate) is split by cause, each a print:
-#   indirect_d                 the picture without the plate's underside (rows 16 and below). Over on STRUCTURE by two causes: the sky
-#                              read through a cone wider than the shell's opening (jah_photon_ray.glsl skySpread; the sun's patch), and
-#                              the strip's lobe widened to the ray's cone (THE LOBE's FLOOR; the far wall). With both out it reads
-#                              2.27 % against 2.35
+# photon-area.indirect_d (one area light over a plate) is split by cause, each a print (the step law is over 1 on the strip: an area light
+# met by the continued ray alone is a rarer, larger value than one asked at the floor, jah_photon_hit.glsl):
+#   indirect_d                 the picture without the plate's underside (rows 16 and below). Inside both bars (bias +0.33 %
+#                              against 2.18, structure 2.54 % against 3.02), its takes still too noisy to judge
 #   indirect_d_underside       the plate's underside alone, seen at 4 to 5 degrees: its light falls 4 to 1 across a probe's cell
-#   indirect_d_underside_near  that underside at the product's pixel density: BIAS, most of it the widened lobe
+#   indirect_d_underside_near  that underside at the product's pixel density: STRUCTURE (its bias -0.9 %, inside)
 # photon-pane.indirect_d.blend (LIGHT ON GLASS; the left eye): a Blend pane of coverage 0.5 before a black recess, on the pane alone
 # (region: 1.05 m either side of its middle). The term is laid over the black behind it by the coverage, as the referee's path
 # passes it by a chance. A PRINT until its bias is inside its bar (-3.4 % against 1.07; structure 1.01 % against 1): the far cache's

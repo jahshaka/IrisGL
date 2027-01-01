@@ -1809,7 +1809,8 @@ public:
         if (!mTexTableSet || mMatSlots.published() < 0) return false;
         out = { mTexTableSet, mMatSlots.bind(frameNow()), mMatPoolSlots, float(armValue(ArmId::PhotonRefuseHits)),
                 float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0) +
-                      (arm(ArmId::RaysOriginNew, true) ? 0 : 8)) };
+                      (arm(ArmId::RaysOriginNew, true) ? 0 : 8) + (arm(ArmId::HitAreaFloored, false) ? 16 : 0) +
+                      (arm(ArmId::HitLegsShared, false) ? 32 : 0)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }

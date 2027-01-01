@@ -1856,6 +1856,13 @@ constexpr ArmDef kArms[] = {
       "WHERE THE NEW PHOTON's RAYS LEAVE A SURFACE (jah_ray_origin_line.glsl): 1 = shipped, on the ray's own true line, where it "
       "crosses the surface; 0 = from a start lifted along the surface's normal by the drawn surface's bound, so a sheet nearer than "
       "that is passed unseen: gi.origin_on_line must read red under it. Read each frame. Heard with photon.module 1." },
+    { ArmId::HitAreaFloored, 0.0, 0.0, 1.0,
+      "THE NARROW LOBE's DEFECT ARM (jah_photon_hit.glsl): 1 = an area light is asked from its own side at every hit, by a lobe as "
+      "wide as the ray's cone, and the continued ray meets no light: gi.card_scene.sends (area_narrow) and "
+      "reference.photon.photon-area.indirect_d must read red under it. Read each frame. 0 = shipped. Heard with photon.module 1." },
+    { ArmId::HitLegsShared, 0.0, 0.0, 1.0,
+      "THE CONTINUED RAY's DEFECT ARM (jah_photon_ray.glsl): 1 = its second leg draws with the first leg's numbers, so the two "
+      "draws move together: gi.card_scene.sends (legs). Read each frame. 0 = shipped. Heard with photon.module 1." },
     { ArmId::FarOff, 0.0, 0.0, 1.0,
       "THE FAR CACHE's DEFECT ARM (jah_photon_far.glsl): 1 = every read of it is 0, so a hit no card answers loses every "
       "bounce after the first. Read each frame. 0 = shipped. Heard with photon.module 1." },

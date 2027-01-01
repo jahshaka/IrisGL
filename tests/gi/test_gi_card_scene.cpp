@@ -45,11 +45,22 @@
 //             plane and the rectangle (reference/lobe.h's GGX, never the shader's text): the mean over the plane's cosine-weighted
 //             solid angle of L = the integral of I f( l, v ) cos cos' / d^2 over the rectangle. The mean over the receiver's middle is
 //             that within 3 SE, the store's rounding and 1 % (the roughness' 8-bit step and the quadrature).
+//   area_narrow  ...AND BY ITS TRUE LOBE WHERE THAT IS NARROWER THAN THE RAY. `area` with a strip of plane at roughness 0.3, under a card ray's
+//             floor, about the receiver's mirror point, and a smaller rectangle (the floored lobe brings 0.82 of this light; an endless
+//             plane would give back from elsewhere what it spreads): the ray is continued by a draw of the lobe, which meets the rectangle or not. The same closed form at the same bar
+//             (its quadrature finer). Red once: the arm hit.areaFloored, the lobe asked from the light's side at the floor.
 //   areas     ...AND BY WHAT IT SEES OF SEVERAL. The same rectangle cut into five lights of the same radiance, a sheet 0.1 m under them, its
 //             black face down, hiding those (and the part of one) at x < 0; the plane a strip (roughness 0.45, still over a card ray's floor)
 //             whose mirror directions end on the hidden half. THE CLOSED FORM is `area`'s over the pairs of points the sheet's edge leaves
 //             in sight. A card's stored visibility, one average over all its lights, would send on 1.37 times it (the same quadrature);
 //             the two exact and the one drawn at a hit sum to the five.
+//   legs      THE TWO LEGS OF A CONTINUED RAY DRAW APART. A black receiver looks down at a narrow plane (metal, roughness 0.3) and sees in
+//             it a second surface above (black but for its 4 % lobe, roughness 0.5) that one rectangle under it lights, its dark side to
+//             the plane. The first leg draws the plane's lobe, the second a point on the light: the mean of their product is the product
+//             of their closed forms where the draws are independent. THE CLOSED FORM, by midpoint quadrature over the receiver, the
+//             plane about each pair's mirror point, the second surface and the rectangle: printed beside 3 SE and the store's
+//             rounding, and beside the same under the arm hit.legsShared, both legs on one pair of numbers. A MEASURE: the arm moves the mean
+//             by less than its noise here, so no law of this line could fail for the legs' sake; it gates that every point is read.
 //   pair      (the row gi.feedback_facing_pair) TWO CARDED PLANES FACE EACH OTHER AND FEED EACH OTHER: 1.2 m squares 0.4 m apart, albedo
 //             0.9, no specular layer, a black world; the lower emits E. Each reads the other's stored bounce, so what they hold is the
 //             fixed point of the pair, B1 = E + rho K B2, B2 = rho K B1, K the integral of cos cos' / (pi r^2) over the other square,
@@ -87,7 +98,7 @@ static void check(bool ok, const char *what)
 }
 
 namespace {
-const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back", "area", "areas", "pair" };
+const char *const kVerdicts[] = { "object", "light", "order", "ghost", "open_lamp", "open_sun", "buried", "image", "back", "area", "area_narrow", "areas", "legs", "pair" };
 const Colour kGrey(0.6f, 0.6f, 0.6f);
 const Vec3 kSun(0.2f, -1.0f, 0.1f);
 
@@ -548,14 +559,14 @@ void back(World &w)
     check(most == 0.0, "under the back no light at any point");
 }
 
-void area(World &w, bool parted)
+void area(World &w, bool parted, bool narrow)
 {
     if (!w.open(Vec3(-0.6f, 0.7f, 2.6f), Vec3(0.4f, 0.8f, 0.0f))) return;
     w.s->removeNode(w.floor);
     const float sh[27] = {};
     w.s->setAmbientSh(sh);
-    const float top = 0.02f, side = 2.0f, lampY = 1.2f, wide = 0.8f, deep = 0.5f, under = 1.6f, at = 0.6f, rough = parted ? 0.45f : 0.6f, kI = 6.0f, plateY = 1.1f;
-    const float sideX = parted ? 0.3f : side, midX = parted ? 0.1f : 0.0f;
+    const float top = 0.02f, side = 2.0f, lampY = 1.2f, wide = narrow ? 0.4f : 0.8f, deep = 0.5f, under = 1.6f, at = 0.6f, rough = parted ? 0.45f : narrow ? 0.3f : 0.6f, kI = 6.0f, plateY = 1.1f;
+    const float sideX = parted || narrow ? 0.3f : side, midX = parted ? 0.1f : narrow ? 0.26f : 0.0f;
     const int lamps = parted ? 5 : 1;
     PbrParams metal;
     metal.albedo = Colour(1.0f, 1.0f, 1.0f);
@@ -602,7 +613,7 @@ void area(World &w, bool parted)
     m.r = rough;
     m.F0 = 1.0;
     m.diffuse = false;
-    const int nr = 6, np = 32, nl = parted ? 24 : 8;
+    const int nr = narrow ? 4 : 6, np = narrow ? 48 : 32, nl = narrow ? 32 : parted ? 24 : 8;
     const double H = under - top, D = lampY - top;
     double truth = 0.0;
     for (int k = 0; k < nr * nr; ++k)
@@ -620,8 +631,100 @@ void area(World &w, bool parted)
         }
     const double r = sum / truth, bar = 3.0 * std::sqrt(squares) / truth + 0.01;
     std::printf("   the receiver's gathered light %.5f, the lobe's integral over the light %.5f: %.4f of it (allowed %.4f off 1)\n", sum, truth, r, bar);
-    check(all && bar < (parted ? 0.2 : 0.1), parted ? "control: every point is read, the bar under a fifth" : "control: every point is read, the bar under a tenth");
+    check(all && bar < (parted ? 0.2 : narrow ? 0.18 : 0.1), parted ? "control: every point is read, the bar under a fifth" : narrow ? "control: every point is read, the bar under what the floored lobe is off by (0.18)" : "control: every point is read, the bar under a tenth");
     check(std::fabs(r - 1.0) <= bar, parted ? "the receiver holds the plane's lobe of what it sees of the five" : "the receiver holds the plane's lobe of the area light");
+}
+
+void legs(World &w)
+{
+    if (!w.open(Vec3(0.3f, 0.9f, 2.6f), Vec3(0.3f, 0.8f, 0.0f))) return;
+    w.s->removeNode(w.floor);
+    const float sh[27] = {};
+    w.s->setAmbientSh(sh);
+    const float top = 0.02f, side = 2.4f, high = 1.5f, half = 0.25f, lampY = 1.2f, wide = 0.5f, at = 0.9f, off = -0.3f, kI = 60.0f;
+    const auto surface = [&](const Vec3 &where, const Vec3 &size, float metal, float rough, float white) -> NodeId {
+        PbrParams p;
+        p.albedo = Colour(white, white, white);
+        p.metalness = metal;
+        p.roughness = rough;
+        MeshData d = enginetest::unitCubeMesh();
+        d.cards = enginetest::boxCards(0.5f);
+        const NodeId n = w.s->createNode();
+        if (!n || !w.s->attachMesh(n, w.s->createMesh(d), w.s->createPbrMaterial(p))) return 0;
+        w.s->setNodeTransform(n, where, Quat(), size);
+        return n;
+    };
+    bool up = surface(Vec3(0.3f, 0.5f * top, 0.0f), Vec3(side, top, side), 1.0f, 0.3f, 1.0f) != 0;
+    up = surface(Vec3(off, high + 0.01f, 0.0f), Vec3(2.0f * half, 0.02f, 2.0f * half), 0.0f, 0.5f, 0.0f) != 0 && up;
+    LightDesc l;
+    l.type = LightType::Area;
+    l.colour = Colour(1.0f, 1.0f, 1.0f);
+    l.intensity = kI;
+    l.range = 1000.0f;
+    l.rectWidth = l.rectHeight = wide;
+    const NodeId lamp = w.s->createNode();
+    w.s->setNodeTransform(lamp, Vec3(off, lampY, 0.0f), Quat(0.0f, 0.0f, 1.0f, 0.0f), Vec3(1.0f, 1.0f, 1.0f));   // (half a turn about z: it shines up)
+    up = lamp && w.s->setLight(lamp, l) && up;
+    const NodeId receiver = w.box(Vec3(at, high + 0.01f, 0.0f), Vec3(0.6f, 0.02f, 0.6f), Colour(0.0f, 0.0f, 0.0f));
+    check(up && receiver && w.light(true), "the plane, the second surface, the light and the receiver are up, every mean at its cap");
+    const int n = 30;
+    const auto gathered = [&](double &squares) {
+        double sum = 0.0;
+        squares = 0.0;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                CardSample c;
+                if (!w.s->readCardAt(Vec3(at - 0.25f + 0.5f * (float(i) + 0.5f) / n, high, -0.25f + 0.5f * (float(j) + 0.5f) / n), Vec3(0, -1, 0), c, receiver) ||
+                    !c.ok || !c.lit) return -1.0;
+                sum += mean3(c.bounce) / (n * n);
+                squares += (double(c.bounceSe) * c.bounceSe + cardrounds::storeVariance(std::ldexp(std::max(mean3(c.bounce), 6.1e-5), -10))) / (double(n * n) * (n * n));
+            }
+        return sum;
+    };
+    lobe::Material mirror, sheen;
+    mirror.r = 0.3;
+    mirror.F0 = 1.0;
+    sheen.r = 0.5;
+    sheen.F0 = 0.04;
+    mirror.diffuse = sheen.diffuse = false;
+    // (the plane about the mirror point of a receiver's and a surface's point: its lobe's tail is under 1e-4 past `reach`)
+    const int nr = 3, ns = 8, ng = 40, nl = 8;
+    const double H = high - top, D = high - lampY, reach = 1.6;
+    double truth = 0.0;
+    for (int k = 0; k < nr * nr; ++k)
+        for (int q = 0; q < ns * ns; ++q) {
+            const double rx = at - 0.25 + 0.5 * (k % nr + 0.5) / nr, rz = -0.25 + 0.5 * (k / nr + 0.5) / nr;
+            const double sx = off + half * (2.0 * (q % ns + 0.5) / ns - 1.0), sz = half * (2.0 * (q / ns + 0.5) / ns - 1.0);
+            for (int g = 0; g < ng * ng; ++g) {
+                const double gx = 0.5 * (rx + sx) + reach * ((g % ng + 0.5) / ng - 0.5), gz = 0.5 * (rz + sz) + reach * ((g / ng + 0.5) / ng - 0.5);
+                if (std::fabs(gx - 0.3) > 0.5 * side || std::fabs(gz) > 0.5 * side) continue;
+                const double vx = rx - gx, vz = rz - gz, v2 = vx * vx + H * H + vz * vz, lx = sx - gx, lz = sz - gz, l2 = lx * lx + H * H + lz * lz;
+                const double flat = std::sqrt((lx * lx + lz * lz) * (vx * vx + vz * vz));
+                const double f = lobe::eval(mirror, H / std::sqrt(l2), H / std::sqrt(v2), flat > 0.0 ? (lx * vx + lz * vz) / flat : 1.0);
+                if (!(f > 1e-7)) continue;
+                double L = 0.0;   // (the second surface's light toward the plane)
+                for (int a = 0; a < nl * nl; ++a) {
+                    const double ax = off + wide * ((a % nl + 0.5) / nl - 0.5) - sx, az = wide * ((a / nl + 0.5) / nl - 0.5) - sz, a2 = ax * ax + D * D + az * az;
+                    const double plan = std::sqrt((ax * ax + az * az) * (lx * lx + lz * lz));
+                    L += lobe::eval(sheen, D / std::sqrt(a2), H / std::sqrt(l2), plan > 0.0 ? -(ax * lx + az * lz) / plan : 1.0) * D * D / (a2 * a2);
+                }
+                L *= kI * wide * wide / (nl * nl);
+                truth += f * L * H * H / (l2 * l2) * (4.0 * half * half / (ns * ns)) * H * H / (3.14159265358979 * v2 * v2) * (reach * reach / (ng * ng)) / (nr * nr);
+            }
+        }
+    double squares;
+    const double sum = gathered(squares), r = sum / truth, bar = 3.0 * std::sqrt(squares) / truth;
+    std::printf("   the receiver's gathered light %.6f, the two legs' closed form %.6f: %.4f of it (3 standard errors: %.4f)\n", sum, truth, r, bar);
+    w.e->setArm("hit.legsShared", 1.0);
+    w.run(4);
+    const cardrounds::Rounds again = cardrounds::run(w.s, 128u, 1500, [&] { w.run(1); });
+    double more;
+    const double shared = gathered(more);
+    w.e->setArm("hit.legsShared", 0.0);
+    w.run(2);
+    std::printf("   both legs on one pair of numbers: %.4f of it, %.1f standard errors off (%u rounds)\n", shared / truth,
+                (shared - sum) / std::sqrt(squares + more), again.made);
+    check(sum > 0.0 && shared > 0.0, "every point is read, with the legs' own numbers and with one pair");
 }
 
 void pair(World &w)
@@ -736,8 +839,10 @@ int main(int argc, char **argv)
         else if (v == "buried") buried(w);
         else if (v == "image") image(w);
         else if (v == "back") back(w);
-        else if (v == "area") area(w, false);
-        else if (v == "areas") area(w, true);
+        else if (v == "area") area(w, false, false);
+        else if (v == "area_narrow") area(w, false, true);
+        else if (v == "areas") area(w, true, false);
+        else if (v == "legs") legs(w);
         else if (v == "pair") pair(w);
         else opened(w, v == "open_sun");
         w.close();

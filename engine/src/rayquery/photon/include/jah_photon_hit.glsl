@@ -6,13 +6,16 @@
 // THE LOBE's FLOOR: a ray stands for a cone of half angle `cone`, and a lobe narrower than the cone is found by a rare ray
 // that then carries it all (a lamp's glint in a polished pane, thousands of times the mean pixel). Its GGX alpha is at least
 // the width the lamp's own size would give it at that angle, kJahSphereLobeK x cone; more rays make a smaller cone and a
-// lower floor, so the picture still converges to the true lobe. A NAMED LIMIT: an area light's lobe takes it too, and
-// the light of a smoother surface is spread wider than it is (at its true width the gather's noise breaks its step law). The view of the card's diffuse light keeps the true one.
+// lower floor, so the picture still converges to the true lobe. The view of the card's diffuse light keeps the true one.
 //
 // AN AREA LIGHT's LOBE is one point drawn uniformly on its rectangle, SEEN BY A SHADOW RAY from the hit (photonAreaLobe): unbiased.
 // (The card's stored byte is an average over the light, weighted for diffuse light: a lobe looks at one side of it.) The two
 // strongest lights there are traced each, the others by one drawn among them over its probability: at most kAreaRaysAHit rays
-// a hit (CardSchedule.h) whatever the lights.
+// a hit (FarLattice.h, this text's JAH_AREA_RAYS_A_HIT) whatever the lights. A LOBE NARROWER THAN THE FLOOR IS NOT ASKED FROM THE
+// LIGHT's SIDE: there a point's answer is rarely very large. The ray it is continued by (below), a draw of the true lobe, meets the
+// rectangle or not (photonAreaAlong): its answer is never above the lobe's albedo x the light's radiance, and no floor widens it.
+// A NAMED LIMIT: the second hit of a continued ray, and a card before its first visit, are not continued: there a lobe narrower
+// than the floor is read from the light's side at the floor.
 //
 // A LOBE NARROWER THAN THAT FLOOR SENDS ON ITS IMAGE (PhotonNext): the stored bounce is the light arriving from every side, and a
 // polished surface returns what stands in one direction. The hit asks for the ray to be CONTINUED ONCE: one draw of the true lobe
@@ -39,6 +42,8 @@ const uint kPhotonCardDirect = 4u;	///< SurfaceCache's kGpuCardDirect: the radia
 
 /// THE ARM cards.refuse (pv.reach.w): no hit is answered by a card.
 const uint kArmNoCard = 4u;
+/// THE ARM hit.areaFloored: a narrow lobe is asked from an area light's side too, at the floor, and the continued ray meets no light.
+const uint kArmAreaFloored = 16u;
 
 /// The half angle of the cap that holds the share `share` of the sphere: the cone one ray of 1 / share stands for.
 float photonRayCone( float share ) { return acos( 1.0 - 2.0 * share ); }
@@ -96,6 +101,47 @@ bool photonAreaPoint( JahHitTableRef T, uint o, uint i, vec3 P, vec3 N, vec2 u, 
 	const float window = v1.w > 0.0 ? jahLightWindow( length( centre - P ), v1.w ) : 1.0;
 	E = v1.xyz * ( 0.318309886 * window * mu * leaves * length( cross( eu, ev ) ) / d2 );
 	return true;
+}
+
+/// The light of the area lights' rectangles a ray along `dir` crosses past `near` and before `far` (and no shadow short of a light by the
+/// strata's own end: its emitter is not its shadow), each behind the panes before it. A light's shape is no geometry, so the ray goes on
+/// past it. `emitter`: what stands at `far` is such a light's own emitter, whose light is counted here.
+vec3 photonAreaAlong( vec3 from, vec3 dir, float near, float far, JahPanes panes, out bool emitter )
+{
+	emitter = false;
+	const uvec2 a = JAH_HIT_TABLE;
+	vec3 sum = vec3( 0.0 );
+	if( ( a.x | a.y ) == 0u )
+		return sum;
+	JahHitTableRef T = JahHitTableRef( a );
+	const uint base = T.u[2], count = photonLightCount( T );
+	for( uint i = 0u; i < count; ++i )
+	{
+		const uint o = base + i * kJahHitLightWords;
+		if( int( uintBitsToFloat( T.u[o + 3u] ) + 0.5 ) != 5 )
+			continue;
+		const vec3 centre = uintBitsToFloat( uvec3( T.u[o], T.u[o + 1u], T.u[o + 2u] ) );
+		const vec4 v1 = uintBitsToFloat( uvec4( T.u[o + 4u], T.u[o + 5u], T.u[o + 6u], T.u[o + 7u] ) );
+		const vec3 faces = uintBitsToFloat( uvec3( T.u[o + 8u], T.u[o + 9u], T.u[o + 10u] ) );
+		const vec3 c0 = uintBitsToFloat( uvec3( T.u[o + 16u], T.u[o + 17u], T.u[o + 18u] ) );
+		const vec3 eu = uintBitsToFloat( uvec3( T.u[o + 20u], T.u[o + 21u], T.u[o + 22u] ) ) - c0;
+		const vec3 ev = uintBitsToFloat( uvec3( T.u[o + 28u], T.u[o + 29u], T.u[o + 30u] ) ) - c0;
+		if( !( uintBitsToFloat( T.u[o + 15u] ) > 0.5 ) && !( dot( dir, faces ) < 0.0 ) )
+			continue;
+		const vec3 n = cross( eu, ev );
+		const float nn = dot( n, n ), falls = dot( n, dir );
+		if( !( nn > 0.0 ) || falls == 0.0 )
+			continue;
+		const float t = dot( n, c0 - from ) / falls;
+		const vec3 q = from + dir * t - c0;
+		const float s = dot( cross( q, ev ), n ) / nn, r = dot( cross( eu, q ), n ) / nn;
+		if( !( t > near ) || t - kAreaLampEnd > far || !( s >= 0.0 && s <= 1.0 && r >= 0.0 && r <= 1.0 ) )
+			continue;
+		const float window = v1.w > 0.0 ? jahLightWindow( length( centre - from ), v1.w ) : 1.0;
+		sum += v1.xyz * ( 0.318309886 * window * jahPanesTransmit( panes, t ) );
+		emitter = emitter || abs( far - t ) <= kAreaLampEnd;
+	}
+	return sum;
 }
 
 /// The area lights' lobe toward V: Le x lobe x cos x cos' x area / d^2 at each light's one drawn point, Le = v1 / pi the
@@ -161,7 +207,7 @@ vec3 photonAreaLobe( vec3 P, vec3 from, vec3 N, vec3 V, float r, vec3 F0, float 
 	if( drawn.w > 0.0 )
 		drawnL *= rest / drawn.w;
 	vec3 sum = vec3( 0.0 );
-	for( int k = 0; k < 3; ++k )
+	for( int k = 0; k < JAH_AREA_RAYS_A_HIT; ++k )
 	{
 		const vec4 q = k == 0 ? first : k == 1 ? second : drawn;
 		if( !( q.w > 0.0 ) )
@@ -222,14 +268,17 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 	const float r = sqrt( max( alpha, 0.0 ) );
 	const vec4 spec = JAH_CARD_SPECULAR( pick.texel );
 	const vec3 V = normalize( toViewer );
+	const bool bounced = ( jahCards[pick.card].atlas.w & kPhotonCardBounce ) != 0u;
+	const bool narrow = bounced && !last && spec.w > 0.0 && alpha < kJahSphereLobeK * cone && dot( N, V ) > 0.0;
 	vec3 lobe = vec3( 0.0 );
 	if( !plain && spec.w > 0.0 )
 	{
 		const float floored = max( r, sqrt( kJahSphereLobeK * cone ) );
 		const vec3 F0 = spec.www * 0.04 + spec.xyz * 0.96;
 		const uvec4 lampBits = JAH_CARD_LAMP_BITS( pick.texel );
-		lobe = jahCardLightsLobe( hitPos, N, V, floored, F0, spec.w, JAH_CARD_SUN_VIS( pick.texel ), lampBits, pick.card ) +
-			   photonAreaLobe( hitPos, from, N, V, floored, F0, spec.w, u );
+		lobe = jahCardLightsLobe( hitPos, N, V, floored, F0, spec.w, JAH_CARD_SUN_VIS( pick.texel ), lampBits, pick.card );
+		if( !narrow || ( uint( pv.reach.w ) & kArmAreaFloored ) != 0u )
+			lobe += photonAreaLobe( hitPos, from, N, V, floored, F0, spec.w, u );
 	}
 	const vec4 lobes = jahCardLobe( clamp( dot( N, V ), 0.0, 1.0 ), r );
 	vec3 cut;
@@ -237,10 +286,9 @@ vec3 photonCardRadiance( uint slot, vec3 hitPos, vec3 from, vec3 facing, vec3 to
 										 spec, alpha, lobes, false, kJahCardNearMirrorAlpha, cut );
 	// THE BOUNCE: the layer holds the light arriving, the mean radiance over the hemisphere; the surface sends it on by its
 	// albedo and its lobe's directional albedo, each by this view's share (jah_card_view.glsl's coupled lobe)
-	if( ( jahCards[pick.card].atlas.w & kPhotonCardBounce ) != 0u )
+	if( bounced )
 	{
 		const vec3 es = jahCardEs( lobes.xy, spec.www * 0.04 + spec.xyz * 0.96, spec.w );
-		const bool narrow = !last && spec.w > 0.0 && alpha < kJahSphereLobeK * cone && dot( N, V ) > 0.0;
 		if( narrow )
 			next = photonLobeDraw( N, facing, V, alpha, es, lobes.x + lobes.y, fract( u.yx + vec2( 0.5545497, 0.3085170 ) ) );
 		light += JAH_CARD_INDIRECT( pick.texel ) * ( albedo.xyz * 3.141592654 * ( vec3( 1.0 ) - es ) + ( narrow ? vec3( 0.0 ) : es ) );

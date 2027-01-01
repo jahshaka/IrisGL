@@ -15,11 +15,19 @@
 // THE CONTROL: hits, far rays and sky rays all above 0, so no term of (1) and (3) is empty.
 // RED ONCE: the far query's own count (count.far, jah_photon_ray.glsl) dropped.
 // IT PRINTS the GPU time a call (the monitor's photon.cards.trace spans over the calls of as many dispatches): a MEASURE.
+// THE ROW gi.card_trace_calls.area (the command's word `area`): FOUR AREA LIGHTS over rough carded surfaces, closed by a roof, every frame on its own counts:
+//   (5) the shadow calls, calls - rays - far rays, are at most FarLattice.h's kAreaRaysAHit x the carded front hits, hits - no card
+//       - backs, and one for each of the others (gi.uncarded_calls' law: before every card is lit there are some): the shader's bound is
+//       the header's (red once: the shader's loop one longer);
+//   (6) with no card captured or relit, a frame's published charge is the schedule's bounceCharge of that frame's texels (gathered or
+//       covered) at four area lights, exact, and its calls are at most it (red once: no area light handed to the schedule). The charge is
+//       published with its own frame's calls (CardCacheStatus::traceCalls), which name the frame among the counts read back.
 // A fixture (the engine alone, one small offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/GiCards.h"
 #include "jahshaka/engine/GiParams.h"
 #include "jahshaka/engine/GiStatus.h"
+#include "jahshaka/engine/Lights.h"
 #include "jahshaka/engine/Materials.h"
 #include "jahshaka/engine/Mesh.h"
 #include "jahshaka/engine/Monitor.h"
@@ -27,7 +35,9 @@
 #include "../support/enginetesthelpers.h"
 #include "photon/cards/CardSchedule.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <string>
 #include <vector>
 using namespace jahshaka::engine;
 
@@ -47,10 +57,69 @@ void box(Scene *s, const Vec3 &at, const Vec3 &size, MaterialId mat)
     enginetest::setNodePosition(s, node, at);
     enginetest::setNodeScale(s, node, size);
 }
+/// (5) and (6): the open room closed by a roof, four area lights under it.
+int areas(Engine *e, View *view, Scene *scene)
+{
+    for (int k = 0; k < 4; ++k) {
+        LightDesc l;
+        l.type = LightType::Area;
+        l.colour = Colour(1.0f, 1.0f, 1.0f);
+        l.intensity = 2.0f + float(k);
+        l.range = 1000.0f;
+        l.rectWidth = l.rectHeight = 0.4f;
+        const NodeId lamp = scene->createNode();
+        scene->setLight(lamp, l);
+        enginetest::setNodePosition(scene, lamp, Vec3(k & 1 ? 1.0f : -1.0f, 2.7f, k & 2 ? 1.0f : -1.0f));
+    }
+    e->waitForAsyncShaders();
+    enginetest::testCameraLookAt(view, Vec3(-1.2f, 1.6f, 1.4f), Vec3(1.0f, 0.8f, -1.6f));
+    CardCacheStatus::BounceCounts last;
+    unsigned long long shadow = 0ull, most = 0ull, relights = ~0ull;
+    struct Counted { unsigned long long calls, texels; };
+    std::vector<Counted> counted;
+    int frames = 0, judged = 0, still = 0, charged = 0;
+    bool bounded = true, exact = true, within = true;
+    for (; frames < 400 && charged < 32; ++frames) {
+        enginetest::frames(e, 1);
+        const CardCacheStatus st = scene->published().gi.cards;
+        const CardCacheStatus::BounceCounts c = st.bounce;
+        const unsigned long long calls = c.calls - last.calls, own = calls - (c.traced - last.traced) - (c.farRays - last.farRays);
+        const unsigned long long others = (c.noCard - last.noCard) + (c.back - last.back), carded = (c.hits - last.hits) - others;
+        const unsigned long long texels = (c.texels - last.texels) + (c.covered - last.covered), dispatches = c.dispatches - last.dispatches;
+        const bool held = st.cardsResident && st.relights == relights;
+        still = held ? still + 1 : 0;
+        relights = st.relights;
+        last = c;
+        if (!dispatches) continue;
+        ++judged;
+        shadow += own;
+        most = std::max(most, carded && own > others ? (own - others) * 1000ull / carded : 0ull);
+        bounded = bounded && own <= (unsigned long long)far::kAreaRaysAHit * carded + others;
+        if (dispatches == 1ull) counted.push_back(Counted{ calls, texels });
+        // (a count comes back some frames after its dispatch: none of the frames before the last card's relight is judged)
+        const unsigned long long charge = st.traceCalls.charge, started = st.traceCalls.calls;
+        const auto its = std::find_if(counted.rbegin(), counted.rend(), [&](const Counted &f) { return f.calls == started; });
+        if (still < 24 || its == counted.rend()) continue;
+        ++charged;
+        exact = exact && charge == cards::bounceCharge(its->texels, 4u);
+        within = within && started <= charge;
+        if (charged == 1)
+            std::printf("   a still frame: %llu texels visited, charged %llu calls (the header's %llu), %llu counted\n", its->texels, charge,
+                        (unsigned long long)cards::bounceCharge(its->texels, 4u), started);
+    }
+    std::printf("   after %d frames, %d judged, %d charged: %llu shadow calls, at most %.3f a carded front hit in any frame, the others' one each taken off (the header's %u)\n",
+                frames, judged, charged, shadow, double(most) / 1000.0, far::kAreaRaysAHit);
+    check(judged >= 32 && charged >= 32 && most > 2000ull, "THE CONTROL: the frames are counted, and a hit asks more than two lights");
+    check(bounded, "(5) no frame's hits ask more lights than the header charges");
+    check(exact, "(6) a frame is charged the header's calls for its texels and its four area lights");
+    check(within, "(6) ...and starts no more than that");
+    return frames;
+}
 }   // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    const bool area = argc > 1 && std::string(argv[1]) == "area";
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-card-trace-calls-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
@@ -69,7 +138,7 @@ int main()
     PbrParams matte;
     matte.albedo = Colour(0.6f, 0.6f, 0.6f);
     matte.roughness = 0.9f;
-    matte.specularColour = Colour(0.0f, 0.0f, 0.0f);
+    if (!area) matte.specularColour = Colour(0.0f, 0.0f, 0.0f);   // (an area light is asked by a hit's specular lobe alone)
     const MaterialId mat = scene->createPbrMaterial(matte);
     box(scene, Vec3(0.0f, -0.2f, 0.0f), Vec3(4.8f, 0.4f, 4.8f), mat);
     box(scene, Vec3(-2.2f, 1.5f, 0.0f), Vec3(0.4f, 3.0f, 4.0f), mat);
@@ -77,14 +146,20 @@ int main()
     box(scene, Vec3(0.0f, 1.5f, -2.2f), Vec3(4.8f, 3.0f, 0.4f), mat);
     box(scene, Vec3(0.0f, 1.5f, 2.2f), Vec3(4.8f, 3.0f, 0.4f), mat);
     box(scene, Vec3(0.6f, 0.4f, -0.5f), Vec3(0.8f, 0.8f, 0.8f), mat);
+    if (area) box(scene, Vec3(0.0f, 3.2f, 0.0f), Vec3(4.8f, 0.4f, 4.8f), mat);
     GiParams gi;
     gi.mode = GiMode::Vct;
     gi.quality = GiQuality::High;
     gi.ddgi = GiToggle::Off;
     gi.cards = true;
     gi.bounces = true;
-    e->setFrameMonitor(MonitorLevel::Review);
+    if (!area) e->setFrameMonitor(MonitorLevel::Review);
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
+    if (area) {
+        const int frames = areas(e, view, scene);
+        std::printf("\n%s (%d failures, %d frames)\n", g_fail ? "FAIL" : "PASS", g_fail, frames);
+        return g_fail ? 1 : 0;
+    }
     e->waitForAsyncShaders();
     enginetest::testCameraLookAt(view, Vec3(-1.2f, 1.6f, 1.4f), Vec3(1.0f, 0.8f, -1.6f));
     // (the counts come back some frames late: 64 dispatches read back are past the room's first captures)

@@ -31,7 +31,7 @@ constexpr unsigned kBounceRays = 2u;       ///< a texel's rays a visit
 constexpr unsigned kCallsARay = 2u;        ///< a ray's trace calls as charged: the near query, and the far one or a continued ray
 /// ...and the shadow rays of a hit, to the area lights its lobe sees (jah_photon_hit.glsl photonAreaLobe): the two strongest and one
 /// drawn among the others.
-constexpr unsigned kAreaRaysAHit = 3u;
+constexpr unsigned kAreaRaysAHit = far::kAreaRaysAHit;
 /// ...so all a ray's calls at most: each of its two may be a hit.
 inline unsigned callsARay(uint32_t areaLights) { return kCallsARay * (1u + std::min(areaLights, kAreaRaysAHit)); }
 /// THE OPEN FRACTION's trace calls a texel (rq_card_movers.comp), as charged: in free space 4 sub-points, each a buried test (one

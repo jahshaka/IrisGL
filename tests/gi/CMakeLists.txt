@@ -230,7 +230,7 @@ target_include_directories(test_gi_card_scene PRIVATE ${JAH_IRISGL_DIR}/engine/s
 add_dependencies(test_gi_card_scene JahshakaEngineMedia)
 set(_verdicts_gi.card_scene.casts object light order ghost)
 set(_verdicts_gi.card_scene.follows open_lamp open_sun buried)
-set(_verdicts_gi.card_scene.sends image back area areas)
+set(_verdicts_gi.card_scene.sends image back area area_narrow areas legs)
 # (gi.feedback_facing_pair: two carded planes that light each other, at the pair's fixed point)
 set(_verdicts_gi.feedback_facing_pair pair)
 foreach(_row gi.card_scene.casts gi.card_scene.follows gi.card_scene.sends gi.feedback_facing_pair)
@@ -860,6 +860,11 @@ add_dependencies(test_gi_card_trace_calls JahshakaEngineMedia)
 jah_gpu_row(gi.card_trace_calls CLASS engine FRAMES 76 COMMAND test_gi_card_trace_calls
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_trace_calls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.card_trace_calls.area - ...BESIDE FOUR AREA LIGHTS: no frame's hits ask more lights than the schedule's header charges, and a still
+# frame's charge is the header's for its texels, exact.
+jah_gpu_row(gi.card_trace_calls.area CLASS engine FRAMES 120 COMMAND test_gi_card_trace_calls area
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.card_trace_calls.area PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
 # gi.uncarded_calls - A HIT NO CARD ANSWERS SENDS ONE SHADOW RAY AT MOST (photon.module): a carded room, a block with no cards, four
 # lamps; exact, for the cards' rays and the screen's (test_gi_uncarded_calls.cpp).

@@ -41,7 +41,7 @@ layout( std430, set = 0, binding = 17 ) readonly buffer JahGeomRows { uvec4 jahG
 #define JAH_GEOM_LANE( row, k ) jahGeomRows[( row ) * 3u + ( k )]
 #include "jah_rq_geom.glsl"
 #include "jah_rq_alpha.glsl"
-/// The job's rays (a continued one again): traced, that hit, that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
+/// The job's rays (a continued one again): traced, that hit (an area light's own emitter too), that hit no valid card, that left to the sky, that hit a one-sided surface's back, that
 /// asked the far copies; its trace calls as the seam counts them (JAH_RQ_INIT); the cards' texels gathered and covered; the rays
 /// that are no sample. (The glass job's `texels` and `covered`: its records traced, those whose sum passed its pixel's top.)
 layout( std430, set = 0, binding = 36 ) buffer Count
@@ -101,6 +101,9 @@ vec4 photonMet = vec4( 0.0 );
 /// THE ARM rays.originNew AT 0 (pv.reach.w): a ray leaves a surface from a start lifted along its normal.
 const uint kArmOriginLifted = 8u;
 
+/// THE ARM hit.legsShared: a continued ray's second leg draws with the first's numbers.
+const uint kArmLegsShared = 32u;
+
 /// Where a ray along `dir` leaves the surface point P (jah_ray_origin_line.glsl).
 JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointError, float drawn )
 {
@@ -116,6 +119,8 @@ JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointErr
 /// CONTINUED ONCE at a card's hit whose lobe is narrower than the ray's own floor (jah_photon_hit.glsl PhotonNext); past the near
 /// query's end either leg asks the far copies. So a ray's trace calls are at most FarLattice.h's callsARay.
 /// A PANE IS CROSSED, never hit (photonPanes): what stands behind it comes weighted by what it passes, its own light beside.
+/// AN AREA LIGHT IS MET by the continued ray alone (photonAreaAlong): the surface it left asked none from the light's side.
+/// Each leg draws its own numbers: a product of two draws made of one number is biased where they move together.
 /// A flat mirror keeps the ray's cone: the second hit's lobe is read at the first's.
 vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 {
@@ -126,7 +131,7 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 	photonMet = vec4( 0.0 );
 	for( int leg = 0; leg < 2; ++leg )
 	{
-		bool cut = false, hit = false, far = false;
+		bool cut = false, hit = false, far = false, emitter = false;
 		uint slot = 0u, geometry = 0u, primitive = 0u;
 		vec2 bary = vec2( 0.0 );
 		mat4x3 o2w = mat4x3( 0.0 );
@@ -158,6 +163,11 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 				bary = jahRqBary( rq, true );
 				o2w = jahRqObjectToWorld( rq, true );
 			}
+			if( !cut && leg == 1 && ( uint( pv.reach.w ) & kArmAreaFloored ) == 0u )
+			{
+				light += carried * photonAreaAlong( origin, dir, part == 0 ? 0.0 : pv.reach.x, hit ? reached : end, panes, emitter );
+				emitter = emitter && hit;
+			}
 			// (a pane the near query crossed is not crossed again: the far copies' past its end)
 			if( !cut && panes.n > 0 )
 			{
@@ -173,6 +183,8 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 			atomicAdd( count.hits, 1u );
 			sampled = false;
 		}
+		else if( emitter )
+			atomicAdd( count.hits, 1u );
 		else if( hit )
 		{
 			vec3 wound;
@@ -223,6 +235,11 @@ vec3 photonRay( JahRayStart start, vec3 dir, float share, vec2 u, out float at )
 		photonPixel.y += reached;
 		origin = from;
 		dir = next.dir;
+		if( ( uint( pv.reach.w ) & kArmLegsShared ) == 0u )
+		{
+			const uint k = photonHash( floatBitsToUint( u.x ) ^ photonHash( floatBitsToUint( u.y ) ^ 0x6a09e667u ) );
+			u = vec2( k >> 8u, photonHash( k ) >> 8u ) / 16777216.0;
+		}
 	}
 	return finite3( light ) ? clamp( light, vec3( 0.0 ), vec3( kMaxStoreRadiance ) ) : vec3( 0.0 );
 }

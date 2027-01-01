@@ -432,7 +432,15 @@ if(JAH_RAY_QUERY_OK)
     # rebuilt nothing on an edit and voided a negative control); DEPENDS keeps the source and the GENERATED inputs,
     # which a first build must order.
     set(JAH_RQ_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/include")
-    # THE NEW PHOTON's JOBS (src/rayquery/photon; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md): "<job>;<symbol>"
+    # THE NEW PHOTON's JOBS (src/rayquery/photon; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md): "<job>;<symbol>". A hit's shadow rays to
+    # the area lights at most: one constant, the header's.
+    set(_jah_far_lattice "${CMAKE_CURRENT_SOURCE_DIR}/src/photon/far/FarLattice.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_jah_far_lattice}")
+    file(STRINGS "${_jah_far_lattice}" _jah_area_rays REGEX "^constexpr uint32_t kAreaRaysAHit = [0-9]+u")
+    if(NOT _jah_area_rays MATCHES "= ([0-9]+)u")
+        message(FATAL_ERROR "FarLattice.h names no kAreaRaysAHit")
+    endif()
+    set(_jah_area_rays ${CMAKE_MATCH_1})
     foreach(_jah_photon "trace;krq_photonTraceSpv" "cards;krq_photonCardsSpv" "far;krq_photonFarSpv" "glass;krq_photonGlassSpv")
         list(GET _jah_photon 0 _jah_photon_job)
         list(GET _jah_photon 1 _jah_photon_var)
@@ -441,7 +449,7 @@ if(JAH_RAY_QUERY_OK)
         add_custom_command(
             OUTPUT "${_jah_photon_out}"
             COMMAND "${JAH_GLSLANG_VALIDATOR}" -V --depfile "${_jah_photon_out}.d" --target-env spirv1.4 -S comp -x
-                    "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery" "-I${JAH_RQ_INCLUDE}" "-I${JAH_RQ_GEN_DIR}"
+                    "-I${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery" "-I${JAH_RQ_INCLUDE}" "-I${JAH_RQ_GEN_DIR}" -DJAH_AREA_RAYS_A_HIT=${_jah_area_rays}
                     --vn ${_jah_photon_var} -o "${_jah_photon_out}" "${_jah_photon_src}"
             DEPENDS "${_jah_photon_src}" "${JAH_RQ_FORK_BRDF}" "${JAH_RQ_SPEC_ALBEDO}"
             DEPFILE "${_jah_photon_out}.d"
