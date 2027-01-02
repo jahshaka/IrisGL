@@ -745,11 +745,11 @@ private:
         unsigned long long alphaGen = 0ull, hitGen = 0ull;
         /// THE EMITTER TABLE (PHOTON-7 stage 11, 11-1a; updateEmitterTable): the reflection's NEE targets, a section of
         /// the hit table (its u[5] / u[6]). `emitterWords` the section as last derived (kEmitterWords a target, the
-        /// brightest first); the inputs it was derived from (the GPU scene's writes, slot count and mesh set, the rows' serial,
-        /// the material edits, the tier's cap) - re-derived only when one of them moved; `emitterSetKey` the SET's
+        /// brightest first); the inputs it was derived from (the GPU scene's writes, slot count and mesh set, the material
+        /// table's serial, the tier's cap) - re-derived only when one of them moved; `emitterSetKey` the SET's
         /// words (slot + radiance, never the bounds: a move is no new set) and its serial.
         std::vector<uint32_t> emitterWords, emitterSetKey;
-        unsigned long long emitterWrites = ~0ull, emitterRows = ~0ull, emitterEdits = ~0ull, emitterMeshes = ~0ull;
+        unsigned long long emitterWrites = ~0ull, emitterRows = ~0ull, emitterMeshes = ~0ull;
         uint32_t emitterSlotCount = ~0u, emitterCap = ~0u;
         bool emitterDirty = true;   ///< the section changed since the hit table last took it
         /// THE SKY's PORTALS (PHOTON-7 11-2 (6); updatePortals): the openings the voxel sides' escape shares show, as
@@ -10050,21 +10050,21 @@ void RayQueryTier::updatePortals(OgreScene *scene, SceneAs &sa) {
 
 void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
     const detail::GpuScene &gs = scene->gpuScene();
-    const Ogre::PhotonVoxelMaterial *store = scene->photon().materials();
+    // (THE MATERIAL TABLE's rows, the ones a hit reads: this frame's edits are in them, updateRayQuery)
+    const auto *pbs = static_cast<const ScenePbs *>(Ogre::Root::getSingleton().getHlmsManager()->getHlms(Ogre::HLMS_PBS));
+    const MaterialTable *table = pbs ? pbs->materialTable() : nullptr;
     const unsigned long long writes = gs.writes();
-    const unsigned long long rowsSerial = store ? store->getRowsSerial() : 0ull;
-    const unsigned long long edits = scene->photon().materialEditSerial();
+    const unsigned long long rowsSerial = table ? table->serial() : 0ull;
     const unsigned long long meshes = gs.meshSetSerial();
     const uint32_t slotCount = gs.live() ? gs.slotCount() : 0u;
     const uint32_t cap = giQualityFacts(scene->giParams().quality).emitterTargets;
-    if (writes == sa.emitterWrites && rowsSerial == sa.emitterRows && edits == sa.emitterEdits &&
+    if (writes == sa.emitterWrites && rowsSerial == sa.emitterRows &&
         meshes == sa.emitterMeshes && slotCount == sa.emitterSlotCount && cap == sa.emitterCap &&
         sa.portalSerial == sa.emitterPortalSerial)
         return;
     sa.emitterPortalSerial = sa.portalSerial;
     sa.emitterWrites = writes;
     sa.emitterRows = rowsSerial;
-    sa.emitterEdits = edits;
     sa.emitterMeshes = meshes;
     sa.emitterSlotCount = slotCount;
     sa.emitterCap = cap;
@@ -10073,22 +10073,19 @@ void RayQueryTier::updateEmitterTable(OgreScene *scene, SceneAs &sa) {
                     float gc[3] = {}; float gr = 0.0f; };
     std::vector<Target> all;
     const detail::GpuInstance *m = gs.mirrorData();
-    if (m && store) {
-        const auto &rows = store->getRowWords();
-        const uint32_t nRows = uint32_t(rows.size() / Ogre::PhotonVoxelMaterial::kRowWords);
+    if (m && table) {
         for (uint32_t i = 0; i < slotCount; ++i) {
             uint32_t f;
             std::memcpy(&f, &m[i].boundsMax[3], sizeof(f));
             if (!(f & detail::kGpuRayTraced)) continue;
-            const uint32_t word = m[i].ids[1];
-            if (word == detail::GpuScene::kNoMaterialWord) continue;
-            const uint32_t row = (word >> 16u) * Ogre::PhotonVoxelMaterial::kRowsPerBucket + (word & 0xFFFFu);
-            if (row >= nRows) continue;
+            if (m[i].raster[0] == HlmsAtom::kNoMaterialWord) continue;
+            const uint32_t row = materialRowOf(m[i].raster[0], table->slotsPerPool());
+            if (!table->live(row)) continue;
             Target t;
-            const uint32_t *rw = &rows[size_t(row) * Ogre::PhotonVoxelMaterial::kRowWords];
+            const uint32_t *emissive = &table->rows()[row].record[record::kEmissive];
             bool emits = false, finite = true;
             for (int k = 0; k < 3; ++k) {
-                std::memcpy(&t.L[k], &rw[8 + k], sizeof(float));
+                std::memcpy(&t.L[k], &emissive[k], sizeof(float));
                 finite = finite && std::isfinite(t.L[k]);
                 emits = emits || t.L[k] > 0.0f;
             }
