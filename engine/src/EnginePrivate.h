@@ -2476,6 +2476,8 @@ public:
         bool childSubmitted = false;   ///< a row inside it submitted (CacheScope::submittedInside)
         unsigned long long stagingAt = 0ull;   ///< the staging's submissions when its own stretch began
         bool staging = false;                  ///< ...and the upload staging submitted inside its own stretches
+        unsigned long long flushesAt = 0ull;   ///< the queue's flushes when it began
+        bool parent = false;                   ///< a child has begun inside it
     };
     std::vector<OpenRow> mRowStack;
     std::unordered_map<unsigned, unsigned> mRowParent;
@@ -2487,6 +2489,11 @@ public:
     /// (the same float credits summed in a row and in its child cancel exactly) - absent = no flush crossed it; < 0 = a
     /// bubble the fork could not measure.
     std::unordered_map<unsigned, double> mRowBubble;
+    /// THE BUBBLES BEFORE A ROW'S FIRST CHILD: how many flushes crossed that stretch (the fork answers a row's flushes in
+    /// their order) and their time. OwnTimeLaw.h does not count an aggregate's leading stretch as its own, so its bubble
+    /// is not its own either.
+    struct LeadBubble { unsigned left = 0u; double ms = 0.0; };
+    std::unordered_map<unsigned, LeadBubble> mRowLead;
     /// Forgets a row's nesting, submission and bubble entries (its retire, a cancel, a turnover).
     void forgetRow(unsigned id);
     /// THE UPLOAD STAGING's COUNTERS (the fork's VulkanStagingBuffer::msJahCounters, JahStagingCounters): asked once per
