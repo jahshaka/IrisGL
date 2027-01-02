@@ -1622,6 +1622,31 @@ if(TARGET jahlab)
           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
       set_tests_properties(gi.converged_bound.${_part} PROPERTIES TIMEOUT 60 LABELS "engine")
     endforeach()
+    # gi.noise_ceiling.<scene>.<tier> - A STILL PICTURE DOES NOT MOVE, ONCE `converged` (noise_ceiling.sh says the laws): the displayed picture, both eyes, 40
+    # frame pairs. photon-room GATES at every tier. mirror-hold and photon-area are PRINTS (`measure`) until the picture holds the laws there: mirror-hold's
+    # 99th percentile steps 3 to 8 codes and its worst block is at 5.0 to 7.6 of its bar; photon-area's blocks are at 6.3 to 18.6 of it (the lit plate's underside),
+    # its percentile 1 code, 2 at Low.
+    set(_frames_room high 1490 epic 1510 medium 2960 low 3940)
+    set(_frames_mirror high 1960 epic 2020 medium 3700 low 4110)
+    set(_frames_area high 4100 epic 4140 medium 8660 low 8070)
+    foreach(_part room mirror area)
+      foreach(_tier low medium high epic)
+        list(FIND _frames_${_part} ${_tier} _at)
+        math(EXPR _at "${_at} + 1")
+        list(GET _frames_${_part} ${_at} _frames)
+        set(_mode measure)
+        set(_labels "measure;engine")
+        if(_part STREQUAL room)
+          set(_mode)
+          set(_labels "engine")
+        endif()
+        jah_gpu_row(gi.noise_ceiling.${_part}.${_tier} CLASS engine FRAMES ${_frames}
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/noise_ceiling.sh $<TARGET_FILE:jahlab>
+                    ${CMAKE_CURRENT_BINARY_DIR}/work/noise_ceiling.${_part}.${_tier} ${_part} ${_tier} ${_mode}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(gi.noise_ceiling.${_part}.${_tier} PROPERTIES TIMEOUT 60 LABELS "${_labels}")
+      endforeach()
+    endforeach()
     # gi.relight_frame_budget.count - THE CARDS' WORK IS BOUNDED ON EVERY FRAME (relight_frame_budget.sh says the laws): the GPU's
     # count of its trace calls against the charge, the charge against the budget. One session.
     jah_gpu_row(gi.relight_frame_budget.count CLASS engine FRAMES 900
