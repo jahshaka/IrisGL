@@ -49,7 +49,7 @@ namespace jahshaka { namespace engine {
 // to be right (the old text claimed "a sample of its own resolution" for the
 // voxeliser and was wrong by two orders of magnitude; see OgreGi.cpp).
 //
-// THE ARRAY IS `lodBounds` AND NOT `lodErrors` SINCE ATOM-BAKE-1 (ATOM P1's
+// THE ARRAY IS `lodBounds` SINCE ATOM-BAKE-1 (ATOM P1's
 // AT-A5), and the difference is the whole point of that lane. What used to be
 // passed here was meshoptimizer's `result_error` — a running max over
 // area-weighted MEAN quadric errors, mixed with attribute deviation, documented
@@ -58,7 +58,7 @@ namespace jahshaka { namespace engine {
 // It was not, and four consumers leaned on the promise. What is passed now is a
 // sampled Hausdorff distance MEASURED at bake time between the two surfaces,
 // with the sampling-gap margin applied (irisgl/import/meshbake.cpp, the block
-// headed THE MEASURED BOUND). `lodErrors` still exists and no consumer reads it.
+// headed THE MEASURED BOUND).
 //
 // `levelsAvailable` caps the answer at the levels the consumer actually has —
 // the document's index lists, or the VAOs the engine built from them.
@@ -489,13 +489,7 @@ struct MeshData {
     //     moves its boundary with the deviation, so the fraction is small and
     //     it was measured on the picture, not argued), and
     //   * a CARD turns its own texel into it, at bake time.
-    //
-    // `lodErrors[i]` is what the SIMPLIFIER claimed about that level. NO CONSUMER
-    // READS IT: it is carried across the boundary so a diagnostic (the render
-    // monitor, a bake report) can show both numbers side by side, which is how
-    // the margin on the measurement stays honest.
     std::vector<std::vector<unsigned>> lodIndices;
-    std::vector<float>                 lodErrors;
     std::vector<float>                 lodBounds;
 
     // ---- SURFACE-CACHE phase 1: the mesh's CARD LIST -----------------------
@@ -626,9 +620,9 @@ constexpr float kLodBudgetPixels = 1.0f;
 //   * A CARD: its captured level's bound in world units (CardRec::levelBound).
 // THE BOUND IS THE STORED ERROR x kLevelDriftOverBound. What the LOD rule spends is the bake's STORED error, Nanite's
 // max(children, this step) over each step's measured deviation from its INPUT (import/atomdag/measure.h), not a
-// distance from level 0: the uniform cut's drift from level 0 measured 1.154x its stored error on the rough sheet and
-// 1.117x on the curved shell (atom2.one_step_drift_bound's fixtures, 2026-10-23), and the bake's SHIP law is that it
-// stays within 2x at every depth. That law is this constant; the row asserts it (tests/meshbake/atom2_rows.h).
+// distance from level 0. 2 IS MEASURED, as that drift (1.154x the rough sheet, 1.117x the curved shell; at every depth:
+// atom2.one_step_drift_bound). AS THE HEIGHT A LINE FROM A DRAWN POINT NEEDS TO LEAVE LEVEL 0 IT IS OPEN: curved bodies
+// pass it on some lines (SPECS/OPEN_REDS.md "(finding) the drawn bound"; atom.drawn_bound asserts the boxes alone).
 // At Epic's 1 px the view's term is 2.2 footprints on axis (the sun contact's tolerance + 1 was 2, and its "+1"
 // margin for a convex caster's sign is this term now - the float bound covers a start exactly on level 0).
 constexpr float kLevelDriftOverBound = 2.0f;

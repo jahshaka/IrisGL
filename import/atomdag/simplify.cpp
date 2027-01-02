@@ -44,6 +44,8 @@ GroupScratch makeScratch(const MeshView &mesh, const std::vector<unsigned> &tris
     sc.pos.resize(n * 3);
     for (size_t v = 0; v < n; ++v)
         for (int k = 0; k < 3; ++k) sc.pos[v * 3 + size_t(k)] = mesh.positions[size_t(sc.globalOf[v]) * size_t(mesh.posComps) + size_t(k)];
+    if (mesh.part)
+        for (unsigned g : sc.globalOf) { sc.part.push_back(mesh.part[g]); sc.shared.push_back(mesh.shared[g]); }
     if (mesh.normals) { sc.nrmAt = int(sc.attrCount); sc.attrCount += 3; }
     if (mesh.uvs) { sc.uvAt = int(sc.attrCount); sc.attrCount += 2; }
     sc.attr.resize(n * sc.attrCount);
@@ -64,6 +66,7 @@ LocalSpace makeSpace(const GroupScratch &sc, const std::vector<unsigned> &weld, 
     const size_t n = sc.size();
     s.islandCount = islandCount;
     s.pos = sc.pos;
+    s.part = sc.part;
     s.weld.resize(n);
     s.comp.resize(n);
     s.cap.resize(n);

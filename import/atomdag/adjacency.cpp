@@ -17,6 +17,8 @@ For more information see the LICENSE file
 #include <cfloat>
 #include <cmath>
 #include <limits>
+#include <set>
+#include <utility>
 
 namespace iris
 {
@@ -35,6 +37,82 @@ std::vector<unsigned> weldByPosition(const MeshView &mesh)
     std::vector<unsigned> weld(mesh.nv);
     meshopt_generatePositionRemap(weld.data(), canon.data(), mesh.nv, sizeof(float) * 3);
     return weld;
+}
+
+std::vector<std::vector<size_t>> weldedSets(const std::vector<Part> &meshes)
+{
+    std::vector<float> positions;
+    std::vector<size_t> first;
+    for (const Part &m : meshes) {
+        first.push_back(positions.size() / 3);
+        for (size_t v = 0; v < m.view.nv; ++v) {
+            const Vec3 p = m.view.position(unsigned(v));
+            positions.insert(positions.end(), { p.x(), p.y(), p.z() });
+        }
+    }
+    MeshView all;
+    all.positions = positions.data();
+    all.nv = positions.size() / 3;
+    const std::vector<unsigned> weld = weldByPosition(all);
+
+    using At = std::pair<unsigned, unsigned>;                    // (weld id, mesh)
+    std::vector<At> uses, border;
+    std::vector<std::pair<std::uint64_t, unsigned>> open;        // (directed edge, mesh)
+    for (size_t m = 0; m < meshes.size(); ++m) {
+        std::vector<unsigned> tris(meshes[m].base);
+        for (unsigned &v : tris) {
+            v += unsigned(first[m]);
+            uses.push_back({ weld[v], unsigned(m) });
+        }
+        EdgeTable table;
+        table.build(tris.data(), tris.size() / 3, weld);
+        for (const EdgeTable::Edge &e : table.edges) {
+            const unsigned wa = unsigned(e.key >> 32), wb = unsigned(e.key & 0xffffffffu);
+            bool twinned = false;
+            table.forTwins(wa, wb, [&](unsigned, unsigned) { twinned = true; });
+            if (twinned) continue;
+            open.push_back({ e.key, unsigned(m) });
+            border.push_back({ wa, unsigned(m) });
+            border.push_back({ wb, unsigned(m) });
+        }
+    }
+    const auto unique = [](auto &v) { std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); };
+    unique(uses);
+    unique(border);
+    unique(open);
+
+    std::set<At> meet, apart;   // mesh pairs, the lower first
+    for (const auto &e : open) {
+        const std::uint64_t twin = edgeKey(unsigned(e.first & 0xffffffffu), unsigned(e.first >> 32));
+        for (auto it = std::lower_bound(open.begin(), open.end(), std::make_pair(twin, 0u));
+             it != open.end() && it->first == twin; ++it)
+            if (e.second < it->second) meet.insert({ e.second, it->second });
+    }
+    const auto onBorder = [&](const At &at) { return std::binary_search(border.begin(), border.end(), at); };
+    for (size_t i = 0; i < uses.size();) {
+        size_t j = i;
+        while (j < uses.size() && uses[j].first == uses[i].first) ++j;
+        for (size_t a = i; a < j; ++a)
+            for (size_t b = a + 1; b < j; ++b)
+                if (!onBorder(uses[a]) || !onBorder(uses[b])) apart.insert({ uses[a].second, uses[b].second });
+        i = j;
+    }
+
+    std::vector<size_t> parent(meshes.size());
+    for (size_t m = 0; m < parent.size(); ++m) parent[m] = m;
+    const auto root = [&](size_t x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; };
+    for (const At &p : meet) {
+        if (apart.count(p)) continue;
+        const size_t a = root(p.first), b = root(p.second);
+        parent[std::max(a, b)] = std::min(a, b);
+    }
+    std::vector<std::vector<size_t>> sets;
+    std::vector<size_t> setOf(meshes.size());
+    for (size_t m = 0; m < meshes.size(); ++m) {
+        if (root(m) == m) { setOf[m] = sets.size(); sets.emplace_back(); }
+        sets[setOf[root(m)]].push_back(m);
+    }
+    return sets;
 }
 
 Islands findIslands(const float *positions, int posComps, size_t nv, const std::vector<unsigned> &base)

@@ -29,6 +29,7 @@ For more information see the LICENSE file
 #include <stdexcept>
 #include <functional>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -318,7 +319,11 @@ namespace
 // v38 (2026-11-23, NOQT-DOCUMENT-1 stage 5, "5a"): A BUMP FOR THE KEY's SAKE, THE OUTPUT UNCHANGED - MeshNode::meshPath is
 // a std::string now, so its two writers here (buildFragment's) and four in import/scenebuilder.cpp take
 // `filePath.toStdString()`; meshPath is never serialized. Every library re-bakes once (forward-only).
-constexpr int kFormatVersion = 39;
+// v40 (2027-01-02, ATOM_REWRITE S3): ONE DAG PER MODEL - the meshes one node places that are welded along their borders
+// (the materials of one surface) are simplified as one surface, and each carries its own clusters and a copy of every group
+// they are in, so no cut opens a seam; no level of a mesh has more clusters than the one under it. The level table drops
+// the simplifier's estimate (`lodErrors`). Every library re-bakes once.
+constexpr int kFormatVersion = 40;
 constexpr quint32 kMagic = 0x4A4D424Bu;       // 'JMBK'
 constexpr quint32 kClipMagic = 0x4A434C50u;   // 'JCLP'
 
@@ -613,17 +618,13 @@ void writeMesh(QDataStream &s, const MeshPtr &mesh)
 
     // ATOM stage 1's trailing block (format v7). `levelCount` is the number of
     // levels ABOVE level 0 — zero for every mesh that has no chain, which is
-    // most of them, and costs four bytes. Each level is {indexCount, error,
+    // most of them, and costs four bytes. Each level is {indexCount, bound,
     // indices}; the indices name the vertex buffers written above, unchanged.
-    // (format v12: each level gains its MEASURED BOUND beside the simplifier's
-    // error — the length every consumer reads. Both are written so the bake can
-    // be asked what the simplifier claimed as well as what the surface measures.)
-    const int levels = std::min(std::min(mesh->lodIndices.size(), mesh->lodErrors.size()),
-                                mesh->lodBounds.size());
+    const int levels = int(std::min(mesh->lodIndices.size(), mesh->lodBounds.size()));
     s << qint32(levels);
     for (int i = 0; i < levels; ++i) {
         const std::vector<quint32> &idx = mesh->lodIndices.at(i);
-        s << qint32(idx.size()) << float(mesh->lodErrors.at(i)) << float(mesh->lodBounds.at(i));
+        s << qint32(idx.size()) << float(mesh->lodBounds.at(i));
         s << QByteArray(reinterpret_cast<const char *>(idx.data()),
                         idx.size() * int(sizeof(quint32)));
     }
@@ -715,8 +716,8 @@ MeshPtr readMesh(QDataStream &s, bool *okOut)
     const int vertexCount = positionFloats / 3;
     float previousBound = 0.0f;
     for (qint32 i = 0; i < levels; ++i) {
-        qint32 indexCount = 0; float error = 0.0f; float bound = 0.0f;
-        s >> indexCount >> error >> bound;
+        qint32 indexCount = 0; float bound = 0.0f;
+        s >> indexCount >> bound;
         QByteArray levelBytes;
         s >> levelBytes;
         if (s.status() != QDataStream::Ok || indexCount < 3 || indexCount % 3 != 0 ||
@@ -725,8 +726,7 @@ MeshPtr readMesh(QDataStream &s, bool *okOut)
         // finite non-decreasing length is refused rather than read: the one rule
         // walks the array and stops at the first level it cannot afford, which is
         // only the right answer for a sorted array (see Mesh::lodBounds).
-        if (!std::isfinite(error) || error < 0.0f || !std::isfinite(bound) ||
-            !(bound > 0.0f) || bound < previousBound) { *okOut = false; return MeshPtr(); }
+        if (!std::isfinite(bound) || !(bound > 0.0f) || bound < previousBound) { *okOut = false; return MeshPtr(); }
         previousBound = bound;
         std::vector<quint32> idx(static_cast<size_t>(indexCount));
         std::memcpy(idx.data(), levelBytes.constData(), size_t(levelBytes.size()));
@@ -734,7 +734,6 @@ MeshPtr readMesh(QDataStream &s, bool *okOut)
         // garbage the moment the camera backs off — refuse the blob instead.
         for (quint32 v : idx) if (v >= quint32(vertexCount)) { *okOut = false; return MeshPtr(); }   // unsigned: as above
         mesh->lodIndices.push_back(idx);
-        mesh->lodErrors.push_back(error);
         mesh->lodBounds.push_back(bound);
     }
 
@@ -1469,9 +1468,6 @@ int dominantAxis(const Vec3 &n, float *dotOut)
 /// level whose BOUND is STRICTLY below what the consumer can afford. The card's
 /// consumer affords its own texel.
 ///
-/// `lodBounds` and NOT `lodErrors` since ATOM-BAKE-1 (AT-A5): the simplifier's
-/// number is an estimate and a card that trusted it captured a level whose real
-/// surface sits further from the authored one than the texel it was chosen for.
 /// AND THIS IS THE CARD'S ONLY PRODUCER (AT-CARDLOD): the capture used to
 /// re-derive the level from the card's real atlas texel and keep the baked value
 /// as a fallback, so one number had two producers that could disagree. The bake
@@ -2053,7 +2049,6 @@ void MeshBake::buildLevelTable(const MeshPtr &mesh)
 {
     if (!mesh) return;
     mesh->lodIndices.clear();
-    mesh->lodErrors.clear();
     mesh->lodBounds.clear();
     const MeshClusterDag &dag = mesh->clusterDag;
     if (dag.isEmpty()) return;
@@ -2074,15 +2069,12 @@ void MeshBake::buildLevelTable(const MeshPtr &mesh)
     for (int d : depths) {
         // THE UNIFORM CUT AT DEPTH d: every cluster born at or before d whose own group forms at or after d.
         std::vector<quint32> level;
-        float bound = 0.0f, estimate = 0.0f;
+        float bound = 0.0f;
         for (const MeshClusterDag::Cluster &c : dag.clusters) {
             const int born = c.refined < 0 ? 0 : int(dag.groups.at(c.refined).depth) + 1;
             const int dies = c.group < 0 ? born : int(dag.groups.at(c.group).depth);
             if (born > d || dies < d) continue;
-            if (c.refined >= 0) {
-                bound = std::max(bound, dag.groups.at(c.refined).error);
-                estimate = std::max(estimate, dag.groups.at(c.refined).estimate);
-            }
+            if (c.refined >= 0) bound = std::max(bound, dag.groups.at(c.refined).error);
             for (int t = 0; t < int(c.triangleCount); ++t)
                 for (int k = 0; k < 3; ++k) level.push_back(quint32(dag.vertexOf(c, t, k)));
         }
@@ -2093,7 +2085,6 @@ void MeshBake::buildLevelTable(const MeshPtr &mesh)
         previousTriangles = triangles;
         mesh->lodIndices.push_back(level);
         mesh->lodBounds.push_back(bound);
-        mesh->lodErrors.push_back(std::isfinite(estimate) && estimate >= 0.0f ? estimate : 0.0f);
     }
 }
 
@@ -2169,19 +2160,31 @@ void applyAppended(const MeshPtr &mesh, const atomdag::Appended &a)
 
 }   // namespace
 
-void MeshBake::buildClusterDag(const MeshPtr &mesh, ClusterDagStats *stats, const ClusterDagOptions &options)
+void MeshBake::buildClusterDag(const std::vector<MeshPtr> &model, ClusterDagStats *stats, const ClusterDagOptions &options)
 {
     if (stats) *stats = ClusterDagStats();
-    if (!mesh) return;
-    mesh->clusterDag = MeshClusterDag();
-    atomdag::MeshView view;
-    std::vector<unsigned> base;
-    if (!dagInput(mesh, &view, &base)) return;
-    atomdag::Appended appended;
-    if (!atomdag::build(view, base, &mesh->clusterDag, stats, options, &appended))
-        iris::log::warn(QStringLiteral("mesh bake: cluster DAG NOT BUILT (%1 triangles) — the mesh draws level 0")
-                            .arg(base.size() / 3).toStdString());
-    applyAppended(mesh, appended);   // the card quads' vertices (the DAG names them)
+    std::vector<MeshPtr> meshes;
+    std::vector<atomdag::Part> parts;
+    size_t triangles = 0;
+    for (const MeshPtr &mesh : model) {
+        if (!mesh) continue;
+        mesh->clusterDag = MeshClusterDag();
+        atomdag::Part part;
+        if (!dagInput(mesh, &part.view, &part.base)) continue;
+        triangles += part.base.size() / 3;
+        parts.push_back(std::move(part));
+        meshes.push_back(mesh);
+    }
+    if (parts.empty()) return;
+    std::vector<MeshClusterDag> dags;
+    std::vector<atomdag::Appended> appended;
+    if (!atomdag::build(parts, &dags, stats, options, &appended))
+        iris::log::warn(QStringLiteral("mesh bake: cluster DAG NOT BUILT (%1 triangles) — the model draws level 0")
+                            .arg(triangles).toStdString());
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        meshes[i]->clusterDag = std::move(dags[i]);
+        applyAppended(meshes[i], appended[i]);   // the card quads' vertices (the DAG names them)
+    }
 }
 
 QVector<MeshBake::DagDriftRow> MeshBake::dagDrift(const MeshPtr &mesh)
@@ -2339,17 +2342,48 @@ private:
     const std::atomic<bool> *mCancel;
 };
 
-/// EVERY MESH'S PRODUCTS, CONCURRENTLY (IMPORT-SPEED-1). Per mesh, two chains of
-/// work that share nothing but the mesh's read-only level 0:
-///
-///   * ATOM stage 1: the LOD chain, then SURFACE-CACHE phase 1's card list (a card
-///     names the level its texel picks), then ATOM P2's signed distance field (its
-///     cell may not be finer than level 1's measured bound) — that order is
-///     load-bearing, so the three run one after another in one task;
-///   * ATOM stage 2: the cluster DAG, which simplifies level 0 itself and reads
-///     nothing the other three write, in its own task.
-///
-/// Every task writes only its own mesh's own fields, and each stage's output is a
+/// THE MODEL's BUILDS (ATOM_REWRITE S3): every mesh once, the welded ones together (atomdag::weldedSets). Only meshes the
+/// SAME nodes place are asked: they have one transform for ever (bakeNode gives each a child at identity), so one view
+/// gives both sides of a seam one verdict; two nodes can be moved apart, and their meshes are two surfaces.
+std::vector<std::vector<size_t>> buildsOf(const MeshBake::Model &model, const aiScene *scene)
+{
+    std::vector<std::vector<unsigned>> placedBy(size_t(model.meshes.size()));
+    unsigned nodes = 0;
+    const std::function<void(const aiNode *)> walk = [&](const aiNode *node) {
+        const unsigned id = nodes++;
+        for (unsigned i = 0; i < node->mNumMeshes; ++i) placedBy[node->mMeshes[i]].push_back(id);
+        for (unsigned i = 0; i < node->mNumChildren; ++i) walk(node->mChildren[i]);
+    };
+    if (scene->mRootNode) walk(scene->mRootNode);
+    std::map<std::vector<unsigned>, std::vector<size_t>> together;
+    std::vector<std::vector<size_t>> builds;
+    for (size_t i = 0; i < placedBy.size(); ++i) {
+        if (placedBy[i].empty()) builds.push_back({ i });
+        else together[placedBy[i]].push_back(i);
+    }
+    for (const auto &node : together) {
+        std::vector<atomdag::Part> parts;
+        std::vector<size_t> of;
+        for (size_t i : node.second) {
+            atomdag::Part part;
+            if (node.second.size() > 1 && dagInput(model.meshes.at(int(i)), &part.view, &part.base)) {
+                parts.push_back(std::move(part));
+                of.push_back(i);
+            } else {
+                builds.push_back({ i });
+            }
+        }
+        if (parts.empty()) continue;
+        for (std::vector<size_t> &set : atomdag::weldedSets(parts)) {
+            for (size_t &k : set) k = of[k];
+            builds.push_back(std::move(set));
+        }
+    }
+    return builds;
+}
+
+/// EVERY MESH'S PRODUCTS, CONCURRENTLY (IMPORT-SPEED-1): one task a build (buildsOf), which
+/// writes only its own meshes' own fields, and each stage's output is a
 /// function of its inputs alone (`bakepool`), so the blob does not depend on which
 /// task ran first or on how many threads ran them. The fallback parse path (a
 /// library with no bake yet) gets none of these — the same "no LOD" behaviour the
@@ -2360,7 +2394,7 @@ private:
 /// contain a child's, is the bake correcting its own measurement, and a count that
 /// is suddenly large is the thing to see (shipped content: 0-3 per mesh, 17 spheres
 /// on the dragon).
-void bakeStages(MeshBake::Model &model, const QString &filePath, const QStringList &meshNames, int maxCards,
+void bakeStages(MeshBake::Model &model, const aiScene *scene, const QString &filePath, const QStringList &meshNames, int maxCards,
                 const std::atomic<bool> *cancel)
 {
     using Clock = std::chrono::steady_clock;
@@ -2372,35 +2406,52 @@ void bakeStages(MeshBake::Model &model, const QString &filePath, const QStringLi
     model.bakeThreads = bakepool::width();
     std::vector<MeshBake::ClusterDagStats> dagStats(meshes);
     const Clock::time_point start = Clock::now();
-    // ONE TASK PER MESH, its three products in order (ATOM-2 D10: the level table is cuts of the DAG, and the cards
-    // read the table): the DAG (its card quads' vertices appended at once — nothing else reads this mesh meanwhile),
-    // the level table, the cards. The biggest meshes are handed out first (each task is independent, so the order
-    // moves no byte).
-    std::vector<size_t> order(meshes);
-    for (size_t i = 0; i < meshes; ++i) order[i] = i;
-    const auto trianglesOf = [&](size_t i) {
-        const IndexBufferPtr ib = model.meshes.at(int(i))->getIndexBuffer();
-        return !ib || !ib->data ? size_t(0) : size_t(ib->dataSize) / 12u;
+    // ONE TASK PER BUILD (buildsOf: a mesh, or the welded meshes of one surface), its three products in order (ATOM-2
+    // D10: the level table is cuts of the DAG, and the cards read the table): the DAG (its card quads' vertices appended at
+    // once — nothing else reads these meshes meanwhile), then each mesh's level table and cards. The biggest builds are
+    // handed out first (each task is independent, so the order moves no byte).
+    std::vector<std::vector<size_t>> builds = buildsOf(model, scene);
+    const auto trianglesOf = [&](const std::vector<size_t> &build) {
+        size_t bytes = 0;
+        for (size_t i : build) {
+            const IndexBufferPtr ib = model.meshes.at(int(i))->getIndexBuffer();
+            if (ib && ib->data) bytes += size_t(ib->dataSize);
+        }
+        return bytes / 12u;
     };
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return trianglesOf(a) > trianglesOf(b); });
-    bakepool::forRange(bakepool::Range(meshes, 1), bakepool::width(),
+    std::stable_sort(builds.begin(), builds.end(), [&](const auto &a, const auto &b) { return trianglesOf(a) > trianglesOf(b); });
+    bakepool::forRange(bakepool::Range(builds.size(), 1), bakepool::width(),
                        [&](size_t, size_t begin, size_t end, int) {
         for (size_t task = begin; task < end; ++task) {
-            const size_t i = order[task];
-            const MeshPtr &mesh = model.meshes.at(int(i));
-            MeshBake::Model::StageMs &ms = model.stageMs[int(i)];
+            const std::vector<size_t> &build = builds[task];
+            std::vector<MeshPtr> welded;
+            for (size_t i : build) welded.push_back(model.meshes.at(int(i)));
             cancelPoint(cancel);
             Clock::time_point t = Clock::now();
-            MeshBake::buildClusterDag(mesh, &dagStats[i]);
-            ms.dag = msSince(t);
-            cancelPoint(cancel);
-            t = Clock::now();
-            MeshBake::buildLevelTable(mesh);
-            ms.levels = msSince(t);
-            cancelPoint(cancel);
-            t = Clock::now();
-            MeshBake::buildCards(mesh, maxCards);
-            ms.cards = msSince(t);
+            MeshBake::ClusterDagStats whole;
+            MeshBake::buildClusterDag(welded, &whole);
+            const double dagMs = msSince(t);
+            for (size_t i : build) {
+                const MeshPtr &mesh = model.meshes.at(int(i));
+                MeshBake::Model::StageMs &ms = model.stageMs[int(i)];
+                // the build's stats are its first mesh's; every mesh's counts are its own DAG's
+                MeshBake::ClusterDagStats &st = dagStats[i];
+                if (i == build.front()) { st = whole; ms.dag = dagMs; }
+                st.depthCapHit = whole.depthCapHit;
+                st.clusters = int(mesh->clusterDag.clusters.size());
+                st.groups = int(mesh->clusterDag.groups.size());
+                st.leaves = st.depth = 0;
+                for (const MeshClusterDag::Cluster &c : mesh->clusterDag.clusters) st.leaves += c.refined < 0;
+                for (const MeshClusterDag::Group &g : mesh->clusterDag.groups) st.depth = std::max(st.depth, int(g.depth));
+                cancelPoint(cancel);
+                t = Clock::now();
+                MeshBake::buildLevelTable(mesh);
+                ms.levels = msSince(t);
+                cancelPoint(cancel);
+                t = Clock::now();
+                MeshBake::buildCards(mesh, maxCards);
+                ms.cards = msSince(t);
+            }
         }
     });
     // THE DEPTH CAP, named (the chain closed with the empty top over its remaining pool — a DAG all the same).
@@ -2519,7 +2570,7 @@ MeshBake::Model MeshBake::buildFromSceneUnguarded(const aiScene *scene, const QS
     cancelPoint(cancel);   // between the mesh conversion and the stages
     QStringList meshNames;
     for (unsigned i = 0; i < scene->mNumMeshes; ++i) meshNames << QString::fromUtf8(scene->mMeshes[i]->mName.C_Str());
-    bakeStages(model, filePath, meshNames, xf.maxCards, cancel);
+    bakeStages(model, scene, filePath, meshNames, xf.maxCards, cancel);
     for (unsigned i = 0; i < scene->mNumMeshes; ++i) {
         const aiMesh *m = scene->mMeshes[i];
         const unsigned aiMatIndex = m->mMaterialIndex;

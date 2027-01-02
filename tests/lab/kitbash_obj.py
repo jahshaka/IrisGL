@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""THE KIT-BASHED BOX SET as an OBJ (LAB-1's rows): tests/meshbake/test_mesh_bake.cpp kitBash() (:2342) — 200 closed
+"""THE KIT-BASHED BOX SET as an OBJ (LAB-1's rows): tests/meshbake/test_mesh_bake.cpp kitBash() — 200 closed
 boxes of 10 cm (12 triangles, 24 vertices each: a face's own normal), on a 20 x 10 grid 30 cm apart in the XY plane —
-written with OUTWARD counter-clockwise winding (the bake's fixture ignores winding; a rendered one must not).
+written with OUTWARD counter-clockwise winding, as the bake's fixture is.
 usage: kitbash_obj.py <out.obj>"""
 import sys
 

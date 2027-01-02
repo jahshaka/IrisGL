@@ -247,12 +247,8 @@ public:
     /// against a world-space cell size it answers "is this level fine enough for a voxel of that size". The one
     /// selection rule over it is `lodLevelForWorldError` (jahshaka/engine/Mesh.h).
     ///
-    /// `lodErrors[i]` is a DIAGNOSTIC: the largest simplifier estimate of the groups that made level i+1's clusters.
-    /// Nothing reads it to choose a level.
-    ///
-    /// The three arrays have one entry per level above 0.
+    /// The two arrays have one entry per level above 0.
     std::vector<std::vector<std::uint32_t>> lodIndices;
-    std::vector<float>            lodErrors;
     std::vector<float>            lodBounds;
 
     /// SURFACE-CACHE phase 1 — the mesh's card list, built at IMPORT by

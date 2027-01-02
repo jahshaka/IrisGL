@@ -63,24 +63,41 @@ std::vector<iris::MeshPtr> loadModel(const std::string &path)
 
 bool bake(Fixture &f, iris::MeshPtr mesh, const std::string &name, const iris::MeshBake::ClusterDagOptions &options)
 {
-    f = Fixture();
-    f.name = name;
-    f.mesh = mesh;
-    if (!mesh) return false;
+    std::vector<Fixture> one;
+    const bool ok = bakeModel(one, { { name, mesh } }, options);
+    f = std::move(one.front());
+    return ok;
+}
+
+bool bakeModel(std::vector<Fixture> &out, const std::vector<std::pair<std::string, iris::MeshPtr>> &meshes,
+               const iris::MeshBake::ClusterDagOptions &options)
+{
+    out.assign(meshes.size(), Fixture());
+    std::vector<iris::MeshPtr> model;
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        out[i].name = meshes[i].first;
+        out[i].mesh = meshes[i].second;
+        if (!out[i].mesh) return false;
+        model.push_back(out[i].mesh);
+    }
     // The DAG is always rebuilt: the stats (and the provenance or the group records,
     // when asked) are what the suites read, and the build is deterministic; the level
     // table is its uniform cuts (ATOM-2 D10), rebuilt from it.
-    iris::MeshBake::buildClusterDag(mesh, &f.stats, options);
-    iris::MeshBake::buildLevelTable(mesh);
-    if (!SceneMirror::toMeshData(mesh.get(), f.data)) return false;
-    f.triangles = f.data.indices.size() / 3;
-    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
-    for (size_t v = 0; v + 2 < f.data.positions.size(); v += 3)
-        for (int k = 0; k < 3; ++k) {
-            lo[k] = std::min(lo[k], f.data.positions[v + size_t(k)]);
-            hi[k] = std::max(hi[k], f.data.positions[v + size_t(k)]);
-        }
-    f.extent = std::max(hi[0] - lo[0], std::max(hi[1] - lo[1], hi[2] - lo[2]));
+    iris::MeshBake::ClusterDagStats stats;
+    iris::MeshBake::buildClusterDag(model, &stats, options);
+    for (Fixture &f : out) {
+        f.stats = stats;
+        iris::MeshBake::buildLevelTable(f.mesh);
+        if (!SceneMirror::toMeshData(f.mesh.get(), f.data)) return false;
+        f.triangles = f.data.indices.size() / 3;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (size_t v = 0; v + 2 < f.data.positions.size(); v += 3)
+            for (int k = 0; k < 3; ++k) {
+                lo[k] = std::min(lo[k], f.data.positions[v + size_t(k)]);
+                hi[k] = std::max(hi[k], f.data.positions[v + size_t(k)]);
+            }
+        f.extent = std::max(hi[0] - lo[0], std::max(hi[1] - lo[1], hi[2] - lo[2]));
+    }
     return true;
 }
 

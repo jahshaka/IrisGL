@@ -19,8 +19,6 @@ target_compile_options(test_atom_cut_laws PRIVATE -O2)
 # (measure_agrees reads the bake's tightness literal from its source: irisgl/import/atomdag/measure.cpp)
 target_compile_definitions(test_atom_cut_laws PRIVATE JAHSHAKA_TEST_SOURCE_DIR="${JAH_IRISGL_DIR}")
 jah_document_graph(test_atom_cut_laws)
-# atom.cut_closed.multi_mesh is RED by design (SPECS/OPEN_REDS.md, homed at plan 3.5: one DAG a mesh never locks its open
-# border, so the split sphere's seam cracks from t 2.465 px; its first run: 38 of 64 t, the worst 84 unmatched edges).
 # atom.no_pop.every_tier is RED by design (SPECS/OPEN_REDS.md, homed at plan 3.4: a tier's own tolerance passes the owner's
 # 1 px).
 foreach(_row cut_partition cut_closed cut_closed.multi_mesh switch_bracket drawn_bound

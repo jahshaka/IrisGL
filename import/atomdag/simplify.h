@@ -44,6 +44,8 @@ struct GroupScratch
     std::vector<unsigned> tris;       ///< the input, in scratch ids
     std::vector<float> pos;           ///< n * 3, the positions
     std::vector<float> attr;          ///< n * attrCount, the original attributes
+    std::vector<unsigned> part;       ///< n, the vertex's mesh (MeshView::part); empty = one mesh
+    std::vector<unsigned char> shared;   ///< n, MeshView::shared; empty = one mesh
     size_t attrCount = 0;
     int nrmAt = -1, uvAt = -1;        ///< offsets in an attribute record (-1: absent)
     std::vector<float> weightOf;      ///< per attribute component
@@ -63,8 +65,10 @@ struct Simplified
     float resultError = 0.0f;     ///< meshoptimizer's own (absolute, position + attribute)
 };
 
-/// The simplification of the scratch to at most `targetTris` under `targetError` (absolute), the scratch vertices
-/// flagged in `lock` locked.
+/// The simplification of the scratch to at most `targetTris` under `targetError` (absolute). `lock`: meshoptimizer's
+/// vertex flags per scratch vertex - Lock holds it; Protect (a position two meshes share) keeps the discontinuity there,
+/// so the two sides of a seam collapse together, each along its own mesh, and no triangle takes the other mesh's vertex;
+/// a position of three or more wedges is then held.
 Simplified simplifyGroup(const GroupScratch &sc, const std::vector<unsigned char> &lock, size_t targetTris,
                          float targetError);
 

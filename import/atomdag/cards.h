@@ -18,7 +18,7 @@ For more information see the LICENSE file
 //
 // THE SETS: in the input's order, every card not yet taken seeds a set of itself and its nearest untaken cards whose
 // centres lie within E of the seed's (at most kCardsPerSet). Cards holding a locked position (the group's external
-// border) are never merged.
+// border), or one that two meshes share, are never merged; a set's cards are of one mesh (one material).
 // THE QUAD of a set: in the plane through the sources' area-weighted centre, its normal the sources' area-weighted
 // normal (each triangle's turned to the seed's side — cards are two-sided); its axes the SEED's (the set's largest
 // card: its own in-plane frame, projected onto the plane); its aspect the seed's UV rectangle's in that frame and its
@@ -71,7 +71,7 @@ struct CardMerge
 /// Whether more than half the input's triangles belong to cards (`islandTriangles` = per island its triangles).
 bool isCardGroup(const GroupScratch &sc, const LocalSpace &space, const std::vector<size_t> &islandTriangles);
 
-/// The merge of the scratch's cards under the budget `budget`; `lock` flags the locked scratch vertices. The quads may
+/// The merge of the scratch's cards under the budget `budget`; `lock` flags the scratch vertices no card may merge at. The quads may
 /// extend the level-0 box; the mesh's box and sphere are recomputed after the build.
 CardMerge mergeCards(const GroupScratch &sc, const LocalSpace &space, const std::vector<unsigned char> &lock,
                      float budget, float floorLen);

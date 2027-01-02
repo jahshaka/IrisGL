@@ -176,6 +176,8 @@ public:
         int bakeThreads = 0;        ///< the width this bake ran at (MeshBake::bakeThreads when it started)
         /// THE CLUSTER DAG's STATS per mesh (ClusterDagStats, aiScene mesh order, as `meshes`; NOQT-CORE-1 stage 2: a
         /// tool reads them here, never from the bake's log line): filled by a bake, empty on a read. Never serialized.
+        /// Clusters, groups, leaves and depth are the mesh's own; the build's times and ladder are on the FIRST mesh of a
+        /// welded set (one build), zero on the others.
         std::vector<atomdag::Stats> dagStats;
         /// "m0 99875t levels 12 cards 12 dag 567 | m1 ..." — the per-stage ms.
         QString stageSummary() const;
@@ -246,13 +248,12 @@ public:
     /// The role bakes are recorded under in the CAS (`asset_files.role`).
     static QString casRole();
 
-    /// ATOM-2 D10 — ONE SIMPLIFIER: build `mesh`'s WHOLE-MESH LEVEL TABLE (`lodIndices`, `lodBounds`, `lodErrors` —
+    /// ATOM-2 D10 — ONE SIMPLIFIER: build `mesh`'s WHOLE-MESH LEVEL TABLE (`lodIndices`, `lodBounds` —
     /// the stock casters, the voxeliser's level, the surface cache, the ray BLAS and the cards read it, unchanged) from
     /// its cluster DAG: at most kLevelTableMax UNIFORM-DEPTH CUTS — the level at depth d is every cluster born at or
     /// before d whose own group forms at or after d (the builder's pool at that level: a crack-free surface, its
     /// borders the locked ones), its triangles as one index list over the SAME vertex buffer, its bound the largest
-    /// stored error among those clusters (a length in mesh units, non-decreasing with depth), its error the largest
-    /// estimate of the groups that made them (a diagnostic). Depths 1 .. the root's, evenly spaced when there are more
+    /// stored error among those clusters (a length in mesh units, non-decreasing with depth). Depths 1 .. the root's, evenly spaced when there are more
     /// than kLevelTableMax; cleared when the mesh has no DAG. MUST RUN AFTER buildClusterDag on the same mesh.
     /// Pure CPU, no assimp, no engine; safe from any thread.
     static constexpr int kLevelTableMax = 8;
@@ -277,16 +278,17 @@ public:
     /// Pure CPU, no assimp, no engine; safe from any thread.
     static void buildCards(const MeshPtr &mesh, int maxCards);
 
-    /// ATOM-2 (SPECS/ATOM_2_SPEC.md part A): build `mesh`'s CLUSTER DAG, in place — `clusterDag`, or an empty one
+    /// ATOM-2 (SPECS/ATOM_2_SPEC.md part A): build the CLUSTER DAG of `model` - one mesh, or the meshes welded into one
+    /// surface, which one transform must place - in place: each mesh's own `clusterDag`, or an empty one
     /// when the mesh gets none (skinned, not triangles, malformed). The builder is import/atomdag/ (build.h states
-    /// D1-D9); every triangle mesh gets one, ending in an empty top. The level table and the cards follow from it.
+    /// D1-D9 and ONE DAG PER MODEL); every triangle mesh gets one. The level tables and the cards follow from it.
     /// Public for the reason the other products are: a caller that builds an iris::Mesh by other means — a
     /// procedural fixture, a suite — must get the DAG the importer would have produced, not a second implementation.
     /// Pure CPU, no assimp, no engine; safe from any thread. `options` exists for the tools and the rows (the POSONLY
     /// arm, the per-group records, the lock sets, the provenance); the bake passes the default.
     using ClusterDagStats = atomdag::Stats;
     using ClusterDagOptions = atomdag::Options;
-    static void buildClusterDag(const MeshPtr &mesh, ClusterDagStats *stats = nullptr,
+    static void buildClusterDag(const std::vector<MeshPtr> &model, ClusterDagStats *stats = nullptr,
                                 const ClusterDagOptions &options = ClusterDagOptions());
     /// THE DRIFT (a diagnostic, never stored — `test_mesh_bake --drift`): per depth d, the uniform cut at d (every
     /// cluster born at or before d whose own group forms at or after d) measured against level 0 both ways (the

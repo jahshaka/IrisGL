@@ -22,6 +22,7 @@ For more information see the LICENSE file
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <map>
 
 namespace iris
 {
@@ -48,6 +49,7 @@ struct Sphere { Vec3 c; float r = 0.0f; };
 struct Cl
 {
     std::vector<unsigned> tris;   ///< mesh vertex ids
+    unsigned part = 0;            ///< its mesh
     int refined = -1;
     int group = -1;
     float stored = 0.0f;          ///< its generating group's error (0 for a leaf)
@@ -104,6 +106,8 @@ struct Store
     bool active = false;
     size_t nv = 0;
     std::vector<float> P, N, U;
+    std::vector<unsigned> part;
+    std::vector<unsigned char> shared;
     std::vector<unsigned> source;   ///< per appended vertex: its original mesh vertex
     std::vector<CardCorner> corners;
 
@@ -118,6 +122,8 @@ struct Store
         v.normals = N.empty() ? nullptr : N.data();
         v.nrmComps = 3;
         v.uvs = U.empty() ? nullptr : U.data();
+        v.part = part.empty() ? nullptr : part.data();
+        v.shared = shared.empty() ? nullptr : shared.data();
         return v;
     }
     unsigned append(const CardCorner &c, unsigned sourceVertex)
@@ -133,6 +139,10 @@ struct Store
                     for (int k = 0; k < 3; ++k) N[v * 3 + size_t(k)] = base.normals[v * size_t(base.nrmComps) + size_t(k)];
             }
             if (base.uvs) U.assign(base.uvs, base.uvs + base.nv * size_t(base.uvComps));
+            if (base.part) {
+                part.assign(base.part, base.part + base.nv);
+                shared.assign(base.shared, base.shared + base.nv);
+            }
         }
         const unsigned id = unsigned(nv++);
         P.insert(P.end(), c.pos, c.pos + 3);
@@ -143,11 +153,79 @@ struct Store
             U[at] = c.uv[0];
             U[at + 1] = c.uv[1];
         }
+        if (!part.empty()) {
+            const unsigned p = part[sourceVertex];   // (by value: the push may move the buffer)
+            part.push_back(p);
+            shared.push_back(0u);
+        }
         source.push_back(sourceVertex < base.nv ? sourceVertex : source[sourceVertex - base.nv]);
         corners.push_back(c);
         return id;
     }
 };
+
+/// THE MODEL AS ONE VIEW: one mesh is its own view; several are copied one after another (a mesh without normals or UVs
+/// beside one with them gets zeros: every attribute's weight is tiny, simplify.h).
+struct Joined
+{
+    std::vector<float> P, N, U;
+    std::vector<unsigned> part, base;
+    std::vector<unsigned char> shared;
+    std::vector<size_t> first;   ///< per mesh: its first vertex
+    MeshView view;
+
+    explicit Joined(const std::vector<Part> &model)
+    {
+        bool normals = false, uvs = false;
+        size_t nv = 0;
+        for (const Part &m : model) {
+            first.push_back(nv);
+            nv += m.view.nv;
+            normals = normals || m.view.normals;
+            uvs = uvs || m.view.uvs;
+            for (unsigned v : m.base) base.push_back(unsigned(first.back()) + v);
+        }
+        if (model.size() == 1) { view = model[0].view; return; }
+        for (size_t p = 0; p < model.size(); ++p) {
+            const MeshView &m = model[p].view;
+            for (size_t v = 0; v < m.nv; ++v) {
+                for (size_t k = 0; k < 3; ++k) P.push_back(m.positions[v * size_t(m.posComps) + k]);
+                if (normals) for (size_t k = 0; k < 3; ++k) N.push_back(m.normals ? m.normals[v * size_t(m.nrmComps) + k] : 0.0f);
+                if (uvs) for (size_t k = 0; k < 2; ++k) U.push_back(m.uvs ? m.uvs[v * size_t(m.uvComps) + k] : 0.0f);
+            }
+            part.insert(part.end(), m.nv, unsigned(p));
+        }
+        shared.assign(nv, 0u);
+        view.positions = P.data();
+        view.nv = nv;
+        view.normals = normals ? N.data() : nullptr;
+        view.uvs = uvs ? U.data() : nullptr;
+        view.part = part.data();
+        view.shared = shared.data();
+    }
+    /// The positions two or more meshes' triangles use (`weld`: the view's weld ids).
+    void markShared(const std::vector<unsigned> &weld)
+    {
+        if (part.empty()) return;
+        constexpr unsigned kNone = ~0u, kMany = ~0u - 1u;
+        std::vector<unsigned> user(weld.size(), kNone);
+        for (unsigned v : base) {
+            unsigned &u = user[weld[v]];
+            u = u == kNone || u == part[v] ? part[v] : kMany;
+        }
+        for (size_t v = 0; v < weld.size(); ++v) shared[v] = user[weld[v]] == kMany ? 1u : 0u;
+    }
+};
+
+/// A LEVEL NEVER GROWS (build.h): whether an output of clusters of the meshes `out` is a step up from the members' `in`.
+bool levelStep(const std::vector<unsigned> &in, const std::vector<unsigned> &out, size_t inTris, size_t outTris)
+{
+    std::map<unsigned, int> left;
+    for (unsigned p : in) ++left[p];
+    for (unsigned p : out) if (--left[p] < 0) return false;
+    if (out.size() < in.size()) return true;
+    return left.size() > 1 && left.size() == in.size() && outTris * 4 <= inTris * 3;
+}
 
 /// The parent clusters of an accepted group's output (D4's re-split: the leaves' bisection on the output).
 struct Split
@@ -167,11 +245,15 @@ QVector<float> configRecord()
         float(kMaxLevels), 1e-6f /* every attribute's weight */, kFloorRel };
 }
 
-bool build(const MeshView &input, const std::vector<unsigned> &base, MeshClusterDag *out, Stats *stats,
-           const Options &options, Appended *appended)
+bool build(const std::vector<Part> &model, std::vector<MeshClusterDag> *out, Stats *stats, const Options &options,
+           std::vector<Appended> *appended)
 {
-    *out = MeshClusterDag();
-    if (appended) *appended = Appended();
+    out->assign(model.size(), MeshClusterDag());
+    if (appended) appended->assign(model.size(), Appended());
+    if (model.empty()) return false;
+    Joined joined(model);
+    const MeshView &input = joined.view;
+    const std::vector<unsigned> &base = joined.base;
     const Clock::time_point t0 = Clock::now();
     const size_t baseTris = base.size() / 3;
     if (baseTris == 0 || !input.positions || input.nv == 0) return false;
@@ -183,6 +265,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
     Store store(input);
     MeshView mesh = store.view();
     std::vector<unsigned> weld = weldByPosition(mesh);
+    joined.markShared(weld);
     Islands islands = findIslands(weld, mesh.positions, mesh.posComps, mesh.nv, base);
     // THE MESH'S OWN EXTENT (D8: the empty top is priced at the island rule on the WHOLE mesh — the level-0 box's
     // diagonal, never the last cluster's: with nothing locked at the top the extreme corners collapse away, and a
@@ -215,6 +298,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
                 x.tris.insert(x.tris.end(), { base[size_t(t) * 3], base[size_t(t) * 3 + 1], base[size_t(t) * 3 + 2] });
                 if (options.wantRegions) x.region.push_back(quint32(t));
             }
+            x.part = mesh.part ? mesh.part[x.tris[0]] : 0u;
             boundsOf(mesh, x);
             x.lod = x.cull;
         }
@@ -290,6 +374,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
         // next level, so the level re-runs here with every member asking twice its group's budget — the one place a
         // level's budgets double — and each such pass is RECORDED (GroupRecord::pass) so the law sees every doubling.
         int pass = 0;
+        bool spent = false;
         for (;; ++pass) {
             std::fill(childStored.begin(), childStored.end(), 0.0f);
             std::fill(ask.begin(), ask.end(), 0.0f);
@@ -297,9 +382,10 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
             for (Split &sp : splits) sp.parts.clear();
             bakepool::forRange(bakepool::Range(ng, 1), width, [&](size_t, size_t begin, size_t end, int) {
                 for (size_t g = begin; g < end; ++g) {
-                    std::vector<unsigned> in;
+                    std::vector<unsigned> in, inParts;
                     for (unsigned p : grouping.groups[g]) {
                         const Cl &c = cl[size_t(pool[p])];
+                        inParts.push_back(c.part);
                         in.insert(in.end(), c.tris.begin(), c.tris.end());
                         childStored[g] = std::max(childStored[g], c.stored);
                         ask[g] = std::max(ask[g], c.ask);
@@ -309,10 +395,16 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
                     // or the level would repeat itself for ever (Nanite's answer is the same: a split that fails retries
                     // at a smaller target, dossier 1.5).
                     const size_t inCount = in.size() / 3;
+                    const auto steps = [&](const MeshView &v, const std::vector<unsigned> &tris) {
+                        std::vector<unsigned> outParts;
+                        for (const std::vector<unsigned> &part : splits[g].parts)
+                            outParts.push_back(v.part ? v.part[tris[size_t(part[0]) * 3]] : 0u);
+                        return levelStep(inParts, outParts, inCount, tris.size() / 3);
+                    };
                     size_t target = parentTarget(inCount);
                     if (inCount <= target) {
                         splits[g].parts = buildClusters(mesh, weld, in, islandsOf(in));
-                        if (splits[g].parts.size() >= grouping.groups[g].size()) {
+                        if (!steps(mesh, in)) {
                             splits[g].parts.clear();
                             target = std::max<size_t>(1, inCount / 2);
                         }
@@ -338,7 +430,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
                         for (size_t t = 0; t < isl.size(); ++t) isl[t] = r.space.comp[r.out[t * 3]];
                         splits[g].parts = buildClusters(r.space.view(), r.space.weld, r.out, isl);
                         splitMs[g] += msSince(ts);
-                        if (splits[g].parts.size() < grouping.groups[g].size()) break;
+                        if (steps(r.space.view(), r.out)) break;
                         splits[g].parts.clear();
                         const size_t outCount = r.out.size() / 3;
                         if (shrink >= kMaxShrinks || outCount <= 1) { r.accepted = false; break; }
@@ -371,6 +463,11 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
                     }
                 }
             }
+            // A SPENT LEVEL: every group was carried at a budget of the whole model's extent. Nothing costs more (the
+            // island rule), so no larger budget accepts what this one did not: the chain closes here with the empty top.
+            spent = true;
+            for (const GroupResult &r : results) spent = spent && r.budget >= meshDiagonal;
+            if (spent) break;
             for (size_t g = 0; g < ng; ++g)
                 for (unsigned p : grouping.groups[g]) cl[size_t(pool[p])].ask = kLadderFactor * results[g].budget;
         }
@@ -380,6 +477,8 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
             for (double ms : splitMs) stats->msSplit += ms;
             for (const GroupResult &r : results) { stats->msSimplify += r.msSimplify; stats->msMeasure += r.msMeasure; stats->msExact += r.msExact; }
         }
+
+        if (spent) break;
 
         // The level's outcome, in group order (deterministic ids).
         std::vector<int> next;
@@ -459,6 +558,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
                 Cl c;
                 for (unsigned t : part)
                     c.tris.insert(c.tris.end(), { outGlobal[size_t(t) * 3], outGlobal[size_t(t) * 3 + 1], outGlobal[size_t(t) * 3 + 2] });
+                c.part = mesh.part ? mesh.part[c.tris[0]] : 0u;
                 c.refined = id;
                 c.stored = G.error;
                 c.ask = kLadderFactor * G.error;
@@ -498,7 +598,7 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
         ++level;
     }
 
-    // D8: THE EMPTY TOP over the last cluster — or, at the depth cap, over every cluster the pool still holds: its
+    // D8: THE EMPTY TOP over the last cluster — or, at the depth cap or a spent level, over every one the pool still holds: its
     // error the island rule on the whole mesh (at least the largest stored error it closes over), its LOD sphere the
     // one enclosing theirs.
     if (!pool.empty()) {
@@ -539,38 +639,60 @@ bool build(const MeshView &input, const std::vector<unsigned> &base, MeshCluster
         }
     }
 
-    // THE FORMAT: meshlet-local (per cluster its vertices in first-use order, three 8-bit locals per triangle).
-    MeshClusterDag dag;
-    dag.groups = std::vector<MeshClusterDag::Group>(groups.begin(), groups.end());
-    dag.clusters.resize(int(cl.size()));
     int maxDepth = 0;
     for (const MeshClusterDag::Group &g : groups) maxDepth = std::max(maxDepth, int(g.depth));
-    for (size_t c = 0; c < cl.size(); ++c) {
-        const Cl &x = cl[c];
-        MeshClusterDag::Cluster &o = dag.clusters[int(c)];
-        o.vertexOffset = quint32(dag.vertices.size());
-        o.triangleOffset = quint32(dag.triangles.size() / 3);
-        std::vector<unsigned> local;
-        for (unsigned v : x.tris) {
-            auto it = std::find(local.begin(), local.end(), v);
-            const size_t l = size_t(it - local.begin());
-            if (it == local.end()) local.push_back(v);
-            dag.triangles.push_back(char(quint8(l)));
+
+    // THE APPENDED VERTICES, each its own mesh's (ids past that mesh's own).
+    std::vector<unsigned> appendedId(store.source.size());
+    std::vector<Appended> grown(model.size());
+    for (size_t p = 0; p < model.size(); ++p) grown[p].nv0 = model[p].view.nv;
+    for (size_t i = 0; i < store.source.size(); ++i) {
+        const size_t p = input.part ? input.part[store.source[i]] : 0u;
+        Appended &a = grown[p];
+        appendedId[i] = unsigned(a.nv0 + a.count());
+        a.source.push_back(store.source[i] - unsigned(joined.first[p]));
+        a.corners.push_back(store.corners[i]);
+    }
+
+    // EACH MESH'S DAG: its clusters, and the groups they are in or come from (a mesh has an output of a group only where it
+    // has a member, so the ids keep their order: children first).
+    std::vector<std::vector<size_t>> clustersOf(model.size());
+    for (size_t c = 0; c < cl.size(); ++c) clustersOf[cl[c].part].push_back(c);
+    for (size_t p = 0; p < model.size(); ++p) {
+        MeshClusterDag &dag = (*out)[p];
+        std::vector<int> ids;
+        for (size_t c : clustersOf[p]) ids.push_back(cl[c].group);
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        for (int g : ids) dag.groups.push_back(groups[size_t(g)]);
+        const auto groupId = [&](int g) {
+            return g < 0 ? -1 : int(std::lower_bound(ids.begin(), ids.end(), g) - ids.begin());
+        };
+        // THE FORMAT: meshlet-local (per cluster its vertices in first-use order, three 8-bit locals per triangle).
+        dag.clusters.resize(clustersOf[p].size());
+        for (size_t k = 0; k < clustersOf[p].size(); ++k) {
+            const Cl &x = cl[clustersOf[p][k]];
+            MeshClusterDag::Cluster &o = dag.clusters[k];
+            o.vertexOffset = quint32(dag.vertices.size());
+            o.triangleOffset = quint32(dag.triangles.size() / 3);
+            std::vector<unsigned> local;
+            for (unsigned v : x.tris) {
+                auto it = std::find(local.begin(), local.end(), v);
+                const size_t l = size_t(it - local.begin());
+                if (it == local.end()) local.push_back(v);
+                dag.triangles.push_back(char(quint8(l)));
+            }
+            for (unsigned v : local)
+                dag.vertices.push_back(quint32(v < input.nv ? v - joined.first[p] : appendedId[v - input.nv]));
+            o.vertexCount = quint16(local.size());
+            o.triangleCount = quint16(x.tris.size() / 3);
+            o.group = groupId(x.group);
+            o.refined = groupId(x.refined);
+            o.centre[0] = x.cull.c.x(); o.centre[1] = x.cull.c.y(); o.centre[2] = x.cull.c.z();
+            o.radius = x.cull.r;
         }
-        for (unsigned v : local) dag.vertices.push_back(quint32(v));
-        o.vertexCount = quint16(local.size());
-        o.triangleCount = quint16(x.tris.size() / 3);
-        o.group = x.group;
-        o.refined = x.refined;
-        o.centre[0] = x.cull.c.x(); o.centre[1] = x.cull.c.y(); o.centre[2] = x.cull.c.z();
-        o.radius = x.cull.r;
     }
-    *out = dag;
-    if (appended && !store.source.empty()) {
-        appended->nv0 = store.base.nv;
-        appended->source = store.source;
-        appended->corners = store.corners;
-    }
+    if (appended) *appended = std::move(grown);
     if (stats) {
         stats->clusters = int(cl.size());
         stats->groups = int(groups.size());

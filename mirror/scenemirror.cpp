@@ -5899,17 +5899,14 @@ bool SceneMirror::toMeshData(iris::Mesh *mesh, MeshData &out)
     // mesh with no chain (every skinned mesh, every mesh too small to simplify,
     // and every model opened without a bake) carries empty vectors, which is
     // what the engine already does today.
-    // Each level carries BOTH lengths: `lodBounds` (the measured two-sided
-    // distance, which is what every consumer selects on — ATOM P1's AT-A5) and
-    // `lodErrors` (what the simplifier claimed, a diagnostic). A level missing
-    // either one ends the chain here rather than crossing half-described.
-    const int levels = std::min(std::min(mesh->lodIndices.size(), mesh->lodErrors.size()),
-                                mesh->lodBounds.size());
+    // Each level carries its bound (`lodBounds`: the measured two-sided
+    // distance, which is what every consumer selects on — ATOM P1's AT-A5). A
+    // level without one ends the chain here rather than crossing half-described.
+    const int levels = int(std::min(mesh->lodIndices.size(), mesh->lodBounds.size()));
     for (int i = 0; i < levels; ++i) {
         const std::vector<quint32> &level = mesh->lodIndices.at(i);
         if (level.size() < 3 || level.size() % 3 != 0) break;
         out.lodIndices.emplace_back(level.cbegin(), level.cend());
-        out.lodErrors.push_back(mesh->lodErrors.at(i));
         out.lodBounds.push_back(mesh->lodBounds.at(i));
     }
 

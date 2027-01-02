@@ -33,7 +33,8 @@ namespace iris
 namespace atomdag
 {
 
-/// What the builder reads of a mesh: positions and the two attributes the simplifier weighs.
+/// What the builder reads of a mesh: positions and the two attributes the simplifier weighs. A model of several welded
+/// meshes is one view over their vertices together, `part` naming each vertex's mesh.
 struct MeshView
 {
     const float *positions = nullptr;
@@ -43,6 +44,8 @@ struct MeshView
     int nrmComps = 3;
     const float *uvs = nullptr;       ///< null = none
     int uvComps = 2;
+    const unsigned *part = nullptr;        ///< the vertex's mesh; null = one mesh
+    const unsigned char *shared = nullptr; ///< 1 = two or more of the meshes have this position; null = one mesh
 
     Vec3 position(unsigned v) const
     {
@@ -53,6 +56,19 @@ struct MeshView
 
 /// Per vertex: the first vertex at its exact position (+0 and -0 are one position).
 std::vector<unsigned> weldByPosition(const MeshView &mesh);
+
+/// One mesh of a model as the builder takes it: its vertices and its level-0 triangle list (ids into them).
+struct Part
+{
+    MeshView view;
+    std::vector<unsigned> base;
+};
+
+/// THE WELDED SETS of `meshes` (meshes that share one placement): two meshes are in one set when they meet along a SEAM -
+/// an open edge of the one is, reversed and by position, an open edge of the other - and nowhere else: every position
+/// they share lies on both open borders. (Two coincident sheets share their inner positions too: no edge collapse keeps
+/// both, so they stay apart.) Transitive; indices into `meshes`, each set and the list of sets in ascending order.
+std::vector<std::vector<size_t>> weldedSets(const std::vector<Part> &meshes);
 
 /// THE ISLANDS OF A MESH (ATOM-LOD-BOUND-1's represented-surface rule): level-0
 /// connected components, welded by position. A removed point of an island is charged at most its island's extent
@@ -81,6 +97,7 @@ struct LocalSpace
     std::vector<unsigned> weld;     ///< n: the vertex's weld id (global)
     std::vector<unsigned> comp;     ///< n: the vertex's island (UINT_MAX: none)
     std::vector<float> cap;         ///< n: the vertex's island cap
+    std::vector<unsigned> part;     ///< n: the vertex's mesh; empty = one mesh
     size_t islandCount = 0;
     MeshView view() const
     {
@@ -88,6 +105,7 @@ struct LocalSpace
         v.positions = pos.data();
         v.posComps = 3;
         v.nv = pos.size() / 3;
+        v.part = part.empty() ? nullptr : part.data();
         return v;
     }
 };

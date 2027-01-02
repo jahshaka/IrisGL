@@ -11,6 +11,8 @@ For more information see the LICENSE file
 
 #include "import/atomdag/ladder.h"
 
+#include "meshoptimizer.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
@@ -81,7 +83,8 @@ GroupResult reduceGroup(const MeshView &mesh, const std::vector<unsigned> &weld,
     std::vector<unsigned char> lock(n, 0u);
     const auto lockMask = [&]() {
         for (size_t v = 0; v < n; ++v)
-            lock[v] = std::binary_search(locks.begin(), locks.end(), r.space.weld[v]) ? 1u : 0u;   // meshopt_SimplifyVertex_Lock
+            lock[v] = (std::binary_search(locks.begin(), locks.end(), r.space.weld[v]) ? meshopt_SimplifyVertex_Lock : 0) |
+                      (!sc.shared.empty() && sc.shared[v] ? meshopt_SimplifyVertex_Protect : 0);
     };
     lockMask();
 
@@ -146,6 +149,7 @@ GroupResult reduceGroup(const MeshView &mesh, const std::vector<unsigned> &weld,
                 r.space.weld.push_back(UINT_MAX - 1u - unsigned(r.space.weld.size()));   // a new position, its own
                 r.space.comp.push_back(UINT_MAX - 1u - unsigned((r.space.comp.size() - sc.size()) / 4));   // per quad
                 r.space.cap.push_back(c.diagonal);
+                if (!sc.part.empty()) r.space.part.push_back(sc.part[c.source]);
             }
         }
         return r;

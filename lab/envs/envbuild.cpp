@@ -225,7 +225,7 @@ Builder::Builder(const char *env, unsigned seed, bool bake)
     mHash.addData(QByteArray::number(seed));
 }
 
-iris::MeshPtr Builder::mesh(const Arrays &a)
+iris::MeshPtr Builder::unbaked(const Arrays &a)
 {
     hashFloats(mHash, a.p.data(), a.p.size());
     hashFloats(mHash, a.n.data(), a.n.size());
@@ -254,14 +254,21 @@ iris::MeshPtr Builder::mesh(const Arrays &a)
     m->aabb = box;
     m->boundingSphere = box.getMinimalEnclosingSphere();
     ++mBuilt.meshes;
-    if (mBake) {
+    return m;
+}
+
+std::vector<iris::MeshPtr> Builder::model(const std::vector<Arrays> &pieces)
+{
+    std::vector<iris::MeshPtr> out;
+    for (const Arrays &a : pieces) out.push_back(unbaked(a));
+    if (!mBake) return out;
+    const double t0 = nowMs();
+    iris::MeshBake::buildClusterDag(out);
+    for (const iris::MeshPtr &m : out) {
         // THE BAKE'S STAGES, meshbake.cpp bakeStages' calls in its order (the cluster DAG, its level table, the cards at
         // the import default) — the same product an imported mesh carries
-        const double t0 = nowMs();
-        iris::MeshBake::buildClusterDag(m);
         iris::MeshBake::buildLevelTable(m);
         iris::MeshBake::buildCards(m, iris::kDefaultMaxCards);
-        mBuilt.bakeMs += nowMs() - t0;
         // THE BAKE'S PRODUCTS, hashed: the level table and the DAG (its clusters and groups are padding-free PODs)
         for (const std::vector<quint32> &level : m->lodIndices)
             mBakeHash.addData(QByteArrayView(reinterpret_cast<const char *>(level.data()), level.size() * qsizetype(sizeof(quint32))));
@@ -274,7 +281,8 @@ iris::MeshPtr Builder::mesh(const Arrays &a)
                                          dag.vertices.size() * qsizetype(sizeof(quint32))));
         mBakeHash.addData(dag.triangles);
     }
-    return m;
+    mBuilt.bakeMs += nowMs() - t0;
+    return out;
 }
 
 iris::PbrMaterialPtr Builder::material(float r, float g, float b, float roughness, float metallic)

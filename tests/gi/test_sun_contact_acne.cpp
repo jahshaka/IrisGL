@@ -93,7 +93,6 @@ static MeshData sphereMesh(float &bound1)
     d.lodIndices.push_back(level1);
     // THE STORED BOUND, as a bake that drifted kFixtureDrift x would store it (the head of this file)
     d.lodBounds.push_back(bound1 / kFixtureDrift);
-    d.lodErrors.push_back(bound1 / kFixtureDrift);
     return d;
 }
 
