@@ -54,7 +54,11 @@ void main()
 		const vec3 G = jahGeometricNormal( px, res, raw, P, N, e.pos.w > 0.5 ? normalize( e.pos.xyz - P ) : -e.fwd.xyz );
 		const ivec2 at = px / kSide, count = ( res + kSide - 1 ) / kSide;
 		const vec2 off = vec2( px - at * kSide ) / float( kSide );
-		const float reach = 1.0 + jahReflectReach( jahPhotonFetch( tracedState, at * kSide, eye ).x ) / float( kSide );
+		// (the lobe's width over the thing it shows, in pixels: 4 alpha of a ray's length, seen from the eye's whole way)
+		const uint own = jahPhotonFetch( tracedState, at * kSide, eye ).x;
+		const float past = jahReflectPastOf( own ), pixel = length( e.rayDown.xyz ) / pv.size.y,
+					wide = 4.0 * alpha * ( e.pos.w > 0.5 ? past : jahReflectThrow( past, dist ) ) / max( pixel, 1e-9 ),
+					reach = 1.0 + jahReflectReachOf( sqrt( alpha ), wide, ( jahReflectCap( own ) - 1.0 ) / ( kReflectFrames - 1.0 ) ) / float( kSide );
 		const int stride = jahReflectStride( reach );
 		const bool counts = ( px.x & 7 ) == int( uint( pv.grid.z ) & 7u ) && ( px.y & 7 ) == int( uint( pv.grid.z ) >> 3u & 7u );
 		for( int j = kReflectTapFirst; j <= kReflectTapLast; ++j )

@@ -60,7 +60,7 @@ walk_rays|walk_hybrid|walk_rough|walk_rough_nm)
     S=-1.2,1.8,3.4; E=1.2,1.8,1.0; T=0,0.5,-3; U=$T; ENV=photon-glass
     case $PART in walk_rough*) S=-1,1.6,1.4; E=1,1.6,1.4; T=-1,0,-4; U=1,0,-4; ENV=photon-rough ;; esac; [ $PART != walk_rough_nm ] || ENV=photon-rough-nm
     { [ $PART != walk_rays ] || echo 'arm reflect.screenOff 1'
-      red 'photon.refuseHits 0.5'; echo 'photon reflections'
+      case $PART in walk_rough*) red 'photon.refuseHits 0.5' ;; *) red 'reflect.surfaceHistory 1' ;; esac; echo 'photon reflections'
       for k in 0 1 2 3 4 5 6 7; do walk w$k $S $E $T 60 $U 14 28 59; done; red 'photon.refuseHits 0'
       for k in 14 15 28 29 59 60; do
           walk pose $S $E $T 60 $U $k | sed -n 's/^move \(.*\) [0-9]*$/camera \1/p'; echo 'frames 60'; shots c${k}_

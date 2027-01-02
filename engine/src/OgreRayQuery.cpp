@@ -1819,7 +1819,7 @@ public:
                 float((arm(ArmId::FarOff, false) ? 1 : 0) + (arm(ArmId::FarDistanceOff, false) ? 2 : 0) + (arm(ArmId::CardsRefuse, false) ? 4 : 0) +
                       (arm(ArmId::RaysOriginNew, true) ? 0 : 8) + (arm(ArmId::HitAreaFloored, false) ? 16 : 0) +
                       (arm(ArmId::HitLegsShared, false) ? 32 : 0) + (arm(ArmId::LobeMainDirection, false) ? 64 : 0) + (arm(ArmId::ReflectRaw, false) ? 128 : 0) + (arm(ArmId::ReflectEmitterTwice, false) ? 256 : 0) +
-                      (arm(ArmId::ReflectNee, true) ? 0 : 512)) };
+                      (arm(ArmId::ReflectNee, true) ? 0 : 512) + (arm(ArmId::ReflectSurfaceHistory, false) ? 1024 : 0)) };
         return true;
     }
     VkDescriptorSetLayout gatherMaterialsLayout() const override { return mTexTableLayout; }
