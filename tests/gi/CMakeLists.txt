@@ -170,10 +170,8 @@ jah_gpu_row(gi.card_contact_lift CLASS engine COMMAND test_card_contact_lift
 set_tests_properties(gi.card_contact_lift PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
 set_tests_properties(gi.card_contact_lift PROPERTIES JAHSHAKA_TEST_FRAMES 108)
-# gi.card_truth — THE TWO WORLD CACHES AGAINST THE ANALYTIC DIRECT AND A BRUTE-FORCE HEMISPHERE (PHOTON-7 stage 10-3,
-# R12): a lamp-lit wall read by a small patch - each cache's answer to a gather ray against the wall's closed-form
-# radiance toward it, and the patch card's gather against the same rays and a dense hemisphere traced on the CPU through
-# the fixture's boxes (test_gi_card_truth.cpp states the laws, the declared red and the red before the kD format fix).
+# gi.card_truth - WHAT A CARD GATHERS OF A LAMP-LIT WALL AGAINST THE WALL'S EXACT RADIANCE (photon.module): each texel of a small patch's card
+# against a dense hemisphere traced on the CPU over the analytic fixture, and their mean (test_gi_card_truth.cpp says the laws).
 add_executable(test_gi_card_truth test_gi_card_truth.cpp)
 set_target_properties(test_gi_card_truth PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
@@ -185,12 +183,13 @@ target_compile_definitions(test_gi_card_truth PRIVATE
     JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
     JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
 target_link_libraries(test_gi_card_truth PRIVATE JahshakaEngine)
+target_include_directories(test_gi_card_truth PRIVATE ${JAH_IRISGL_DIR}/engine/src)
 add_dependencies(test_gi_card_truth JahshakaEngineMedia)
-jah_gpu_row(gi.card_truth CLASS engine COMMAND test_gi_card_truth
+jah_gpu_row(gi.card_truth CLASS engine COMMAND test_gi_card_truth photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_truth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                      TIMEOUT 60 LABELS "engine")
-set_tests_properties(gi.card_truth PROPERTIES JAHSHAKA_TEST_FRAMES 261)
+set_tests_properties(gi.card_truth PROPERTIES JAHSHAKA_TEST_FRAMES 440)
 # gi.card_bounce_fixed_point - THE CARDS' STORED BOUNCE IS THE RADIOSITY SOLUTION OF A SEALED ROOM, AND NOTHING OF IT REACHES
 # THE OUTSIDE (photon.module; it replaces gi.card_closed_form): a small emitting room after the visits the closed form needs,
 # counted. A SESSION, a verdict a room: `matte` (every texel holds E / (1 - rho)), `lobe` (the area's mean, the specular layer
@@ -835,42 +834,33 @@ jah_gpu_row(gi.long_hall CLASS engine FRAMES 510 COMMAND test_gi_long_hall
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.long_hall PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
-# gi.sealed_sky (PHOTON-7 stage 10; L9) — THE SKY CANNOT LIGHT A SEALED ROOM, on every store that carries it: a closed box
-# under a uniform sky at High and Epic, its control the roof (test_gi_sealed_sky.cpp says the laws; red on the base: the
-# card relight's sixteen-cone sky share passed the walls, 10-0's P1). A fixture. 10-3 item 1: the pixel's diffuse and
-# specular (two metal panels), the teleport into the box (every frame of the window read) -
-# RED where a path still leaks (10-3 item 2's table).
+# gi.sealed_sky, gi.sealed_sky_epic (L9) - THE SKY CANNOT LIGHT A SEALED ROOM, on every store of the new Photon that carries it (photon.module): a
+# closed box under a uniform sky at High and at Epic (there the captured cube too), its control the roof; the cards, the pixel's diffuse and
+# specular (two metal panels), every frame of a teleport into the box (test_gi_sealed_sky_photon.cpp says the laws).
+add_executable(test_gi_sealed_sky_photon test_gi_sealed_sky_photon.cpp)
+# the old module's row gi.sealed_sky_shift runs this one (tests/gi/CMakeLists.txt); it leaves with that module
 add_executable(test_gi_sealed_sky test_gi_sealed_sky.cpp)
-set_target_properties(test_gi_sealed_sky PROPERTIES
-    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
-    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
-    INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
-target_compile_definitions(test_gi_sealed_sky PRIVATE
-    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
-    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
-target_link_libraries(test_gi_sealed_sky PRIVATE JahshakaEngine)
-add_dependencies(test_gi_sealed_sky JahshakaEngineMedia)
-# ONE ROW A TIER (10-3, the lead's ruling: each within the fixture's 10 s with margin): gi.sealed_sky the ray tier
-# (High and Epic; the no-ray tier's gi.sealed_sky_noray archived by NO-RAY-CUT-1, 2026-10-30);
-# gi.sealed_sky_shift (VOXEL-R13 stage 1, the lead's ruling (3)) the ray tier at High with the box moved so cascade 2's
-# cells hold whole slabs - the halves' law (3) where c2 cells hold an inner and an outer face. VOXEL-R13 stage 2: the ray
-# tier SPLIT by tier (gi.sealed_sky High, gi.sealed_sky_epic Epic with the captured cube) - each within the fixture's
-# 10 s (the halves' law reads every cascade).
-foreach(_row ray epic)
-    if(_row STREQUAL "ray")
-        set(_name gi.sealed_sky)
-    else()
-        set(_name gi.sealed_sky_${_row})
-    endif()
-    jah_gpu_row(${_name} CLASS engine COMMAND test_gi_sealed_sky ${_row}
-             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-    set_tests_properties(${_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-                         TIMEOUT 60 LABELS "engine")
+foreach(_t test_gi_sealed_sky_photon test_gi_sealed_sky)
+    set_target_properties(${_t} PROPERTIES
+        AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        BUILD_RPATH   "${OGRE_NEXT_PREFIX}/lib"
+        INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+    target_compile_definitions(${_t} PRIVATE
+        JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+        JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/")
+    target_link_libraries(${_t} PRIVATE JahshakaEngine)
+    add_dependencies(${_t} JahshakaEngineMedia)
 endforeach()
-set_tests_properties(gi.sealed_sky PROPERTIES JAHSHAKA_TEST_FRAMES 160)
-set_tests_properties(gi.sealed_sky_epic PROPERTIES JAHSHAKA_TEST_FRAMES 218)
+jah_gpu_row(gi.sealed_sky CLASS engine COMMAND test_gi_sealed_sky_photon ray photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+jah_gpu_row(gi.sealed_sky_epic CLASS engine COMMAND test_gi_sealed_sky_photon epic photon
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.sealed_sky gi.sealed_sky_epic PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                     TIMEOUT 60 LABELS "engine")
+set_tests_properties(gi.sealed_sky PROPERTIES JAHSHAKA_TEST_FRAMES 3520)
+set_tests_properties(gi.sealed_sky_epic PROPERTIES JAHSHAKA_TEST_FRAMES 7380)
 
 # gi.card_trace_calls - THE CARDS' BOUNCE COUNTS ITS TRACE CALLS AND THE COUNT IS CONSERVED (photon.module): in a roofless matte
 # room every call is a ray's near query or its far one, every texel sends the schedule's rays, every ray is answered once, all

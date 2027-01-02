@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -1005,14 +1006,15 @@ inline bool photonTwin(Engine *e, int argc, char **argv)
 
 /// THE VIEW HAS CONVERGED (ViewFrames::converged), two frames in a row - the published word is a frame late. At most the view's own
 /// published bound of complete frames (600 while it publishes none; an incomplete frame is a compile's wall-clock, 4,000 of them at
-/// most). Returns the frames it ran, -1 when it did not converge; what it owed is printed either way.
-inline int converge(Engine *e, View *v, Scene *s, const char *what)
+/// most). Returns the frames it ran, -1 when it did not converge; what it owed is printed either way. `each` runs after every frame.
+inline int converge(Engine *e, View *v, Scene *s, const char *what, const std::function<void()> &each = {})
 {
     int f = 0, complete = 0, quiet = 0;
     unsigned bound = 0u;
     while (quiet < 2 && f - complete < 4000 && complete <= int(bound ? bound : 600u) + 2) {
         frames(e, 1);
         ++f;
+        if (each) each();
         complete = s->published().completeness.incomplete ? 0 : complete + 1;
         const ConvergedStatus c = v->published().converged;
         bound = std::max(bound, c.bound);

@@ -1,50 +1,28 @@
-// gi.card_truth (PHOTON-7 stage 10-3, R12: the row re-pointed at physics) - THE TWO WORLD CACHES AGAINST THE ANALYTIC
-// DIRECT AND A BRUTE-FORCE HEMISPHERE. A lamp-lit wall in a black world, read by a small reader patch: what a gather ray
-// returns from the wall, whichever cache answers it (its CARD, or the CASCADES with the hit's own direct), against the
-// wall's exact radiance toward the ray; and what the patch's card GATHERS of the wall, against the hemisphere's exact
-// integral. (It replaced a table that held both caches against the card estimator itself at 128 rays: measured against
-// physics here, the voxel route's "-8/-6/-3 % bias" of that table and R10's "+3 to +17 % at grazing" were the
-// references' - the card's 8-bit kD and a reference missing the lobe's view term and the specular integral.)
+// gi.card_truth - WHAT A CARD GATHERS OF A LAMP-LIT WALL, AGAINST THE WALL'S EXACT RADIANCE (the new Photon: the last argument `photon`). A wall in a
+// black world, read by a small reader patch's card: the bounce it holds - the mean radiance over each texel's hemisphere, by the
+// card's own rays and the wall's own card - against a brute-force hemisphere over the analytic fixture.
+// gi.card_bounce_fixed_point judges the same layer's SIZE where every direction carries the same light; here one wall alone is lit,
+// unevenly, so a wrong pattern of directions, a wrong frame or a wrong read of the wall's card turns it red.
+// (It replaced, on the same fixture, the laws of the old module's two caches: the cascades' answer, the frozen gather's readback and the
+// cards' fixed ray set, none of which the new module has.)
 // THE FIXTURE: a wall 4 x 8 m (its +x face at x = 0.2: albedo 0.6, roughness 1, the default dielectric's lobe) lit by a
 // point lamp (I 4 at (1.5, 2, 0), range 12, source 0.05 m); the reader, a 0.2 m matte patch (albedo 0.1) at x = 3.2
 // facing the wall, shaded from the lamp by a matte black blocker (0.24 m square at x = 2.0-2.1); the sky black. The
 // wall's hemisphere sees the void, the blocker's dark side and the patch (its feedback onto the wall 0.004 % of the
-// wall's radiance: under the store's quantum), so the wall's radiance is the lamp's direct alone, in closed form:
-//     L(P -> V) = I mu atten(d) [ rho g(N.L, N.V) + F0 A(mu) + w B(mu) ]
-// - HlmsPbs's BRDF_Default diffuse lobe toward V (Form B, the coupled diffuse: g = (1 - Es(N.L)) (1 - Es(N.V)) /
-// (1 - Es-bar), Es = F0 A + w B) and, for a GATHER ray, the specular lobe's integral (the lead's ruling:
-// jah_rq_hit_direct.glsl's JAH_HIT_LOBE_INTEGRAL), A and B integrated here from the GGX lobe (irisgl/lab/ggx_albedo.h's
-// CoupledLobe), never read from the engine's tables. The ray tier at High.
-// THE BAR IS THE STORE'S QUANTUM q (the lead's ruling, R12): one half-float step at the reference R,
-// 2^(floor(log2 R) - 10) - every store and readback here is RGBA16F.
-// THE LAWS:
-//   (T1) THE DIRECT A GATHER RAY RETURNS: the screen gather frozen with its ray readback (gather.freezeFrame +
-//        gather.hitsReadback), every ray from the patch that hit the wall's +x face, its V known to the patch's size
-//        (the ray's origin on the patch's plane at the hit's distance, the circle's point nearest the patch's centre);
-//        in 0.5 m bands of the distance from the lamp's foot (N.V 0.99 down to 0.62), each band's mean against the
-//        mean of L(P -> V) within q of it. (a) THE CASCADES' ANSWER (a scene of its own, the wall uncarded: the hit's
-//        own direct, jahHitDirect) - measured +0.002..+0.034 % (at most 0.51 q). (b) THE CARD'S ANSWER, against L at
-//        the TEXEL's centre (the read is texel-exact: 1/64 m texels on this face) - measured -0.009..+0.031 % (at most
-//        0.58 q; REDS-1). Its -0.06..-0.18 % before had two causes, neither the lamp term: the rgba16f store
-//        TRUNCATES on NVIDIA 595.x (every stored texel half a step low; jahRoundHalf now), and the hit readback held
-//        the hit's position in half precision, so 3-14 hits a band named the wrong texel (now floats). RED before R12's
-//        format fix: +0.6 % in every band - the albedo layer stored kD = albedo / pi in a byte.
-//   (T2) WHAT THE PATCH'S CARD GATHERS (the Gather layer at its centre texel: the mean of its N fixed cosine rays,
-//        jah_ray_set.glsl's Vogel set in jahConeBasisWorld - the cards' indirect gather through the TLAS) against the
-//        SAME N directions traced on the CPU through the fixture's analytic boxes with L(P -> V) at each hit: within q,
-//        at the tier's 16 rays and at the truth door's 128 (gi.truthRays, set before its scene is built: a cache at
-//        rest re-gathers nothing). (a) the cascades answering (the uncarded wall) - DECLARED RED at 1.13 q (16 rays;
-//        0.29 q at 128; the lead's ruling, REDS-1): a store-answered hit adds the voxel's bounce part DERIVED as total -
-//        direct, two half floats of nearly equal size, which carries half a step of the total (+0.05 % here, against a
-//        physical 0.004 %; measured: the bounce part off reads 0.13 q) - the voxel route's residues block, its fix
-//        costed for the next spec; (b) the wall's card answering - 0.28 q at 16 rays, 0.18 q at 128 (REDS-1). The
-//        patch's cards held resident (cards.force: nothing else reads them - the door now offers its node whatever its
-//        demand). PRINTED beside it: the same quantity by a BRUTE-FORCE HEMISPHERE (512 x 512 stratified cosine
-//        directions on the CPU), the fixed set's own quadrature error - +9.0 % at 16 rays, -1.3 % at 128 here (the
-//        one set every surface shares: the optimisation list's stratified-sides item). THE DEVIATION, the lead's
-//        acceptance: the brute-force hemisphere is traced on the CPU against the fixture's analytic geometry, not
-//        through the TLAS - no engine code is in the truth.
-// A fixture (the engine alone, one 192 x 192 offscreen view; 10 s budget). Counted in frames.
+// wall's radiance), so the wall's radiance is the lamp's direct alone, in closed form:
+//     L(P -> V) = E [ rho g(N.L, N.V) + Vis ( F0 (1 - Fc) + w Fc ) ],   E = I mu atten(d), Vis = 1 / ( 2 (N.L + N.V) ), Fc = (1 - V.H)^5
+// - HlmsPbs's BRDF_Default toward V: the coupled diffuse lobe (g = (1 - Es(N.L)) (1 - Es(N.V)) / (1 - Es-bar), A and B integrated here
+// from the GGX lobe, irisgl/lab/ggx_albedo.h's CoupledLobe, never read from the engine's tables) and the GGX lobe itself at
+// roughness 1 (alpha 1: D = 1 / pi, the height-correlated visibility as above). The wall's F0 and w are its card's, read back.
+// THE LAWS, over the patch's texels (each at its own point, CardSample::position), where the view has converged:
+//   (1) EACH TEXEL's bounce is its own hemisphere's within z(n) errors: the published SE (CardSample::bounceSe) and the store's rounding
+//       (card_rounds.h storeVariance) in quadrature, z the normal's two-sided quantile at 0.01 over the n texels; and the old light the wait
+//       leaves, 1 / 255 of it (ConvergedStatus).
+//   (2) THEIR MEAN is the hemispheres' mean within 3 SE of that mean, and the same old light.
+//   THE READ's OWN ERROR, in both: the wall's card is read at its texel's centre (1/64 m texels: a premise), not at the hit: the
+//       hemisphere is traced both ways and the difference is granted.
+// RED ONCE: the lamp's intensity in the closed form 5 % high, a flipped input.
+// A fixture (the engine alone, one 192 x 192 offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Photon.h"
@@ -55,6 +33,7 @@
 #include "lab/ggx_albedo.h"
 #include "../support/lightfalloff.h"
 #include "referee/lawline.h"
+#include "card_rounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,21 +64,29 @@ void norm3(double a[3])
     for (int i = 0; i < 3; ++i) a[i] /= l;
 }
 
-/// THE WALL'S EXACT RADIANCE from P (on its +x face) toward the unit V, as a gather ray takes it
+/// THE WALL'S EXACT RADIANCE from P (on its +x face) toward the unit V
 double wallRadiance(const double P[3], const double V[3])
 {
     double L[3] = { kLamp[0] - P[0], kLamp[1] - P[1], kLamp[2] - P[2] };
     const double d = std::sqrt(dot3(L, L));
     norm3(L);
-    const double mu = std::max(0.0, L[0]);
-    if (!(mu > 0.0) || !(V[0] > 0.0)) return 0.0;
+    const double mu = std::max(0.0, L[0]), v = V[0];
+    if (!(mu > 0.0) || !(v > 0.0)) return 0.0;
     const double E = kI * mu * lightFalloff(d, kRange, kSrc);
-    // the lobe's A and B at r = 1, integrated once at 257 cosines (linear between), the wall's stored lobe as read back
+    // (A and B at r = 1, integrated once at 257 cosines, the wall's stored lobe as read back)
     static ggxalbedo::CoupledLobe lobe = ggxalbedo::coupledLobe(1.0, gF0, gW, 257);
-    lobe.f0kS = gF0;
-    lobe.kS = gW;
-    const ggxalbedo::AB ab = lobe.at(mu);
-    return E * (kAlb * lobe.g(mu, V[0]) + gF0 * ab.A + gW * ab.B);
+    double H[3] = { L[0] + V[0], L[1] + V[1], L[2] + V[2] };
+    norm3(H);
+    const double fc = std::pow(1.0 - dot3(V, H), 5.0);
+    return E * (kAlb * lobe.g(mu, v) + (gF0 * (1.0 - fc) + gW * fc) / (2.0 * (mu + v)));
+}
+
+/// the normal's two-sided quantile: erfc( z / sqrt 2 ) = p
+double twoSided(double p)
+{
+    double lo = 0.0, hi = 20.0;
+    for (int i = 0; i < 60; ++i) (std::erfc(0.5 * (lo + hi) / std::sqrt(2.0)) > p ? lo : hi) = 0.5 * (lo + hi);
+    return hi;
 }
 
 /// a ray against an axis-aligned box: its entry distance, or -1
@@ -149,31 +136,8 @@ double traceFromPatch(const double O[3], const double D[3], bool snap)
     return wallRadiance(P, V);
 }
 
-/// jah_ray_set.glsl: jahRayCosineDir in jahConeBasisWorld's frame, for the patch's world normal (-1, 0, 0)
-void cacheRay(int i, int n, double D[3])
-{
-    const double u = (double(i) + 0.5) / double(n), rr = std::sqrt(u);
-    const double phi = 6.2831853 * (double(i) * 0.38196601 - std::floor(double(i) * 0.38196601));
-    const double l[3] = { rr * std::cos(phi), rr * std::sin(phi), std::sqrt(std::max(1.0 - u, 0.0)) };
-    // the cubemap frame (z negated): n_c = (-1, 0, 0), Frisvad's t = (0, 0, 1), b = (0, 1, 0); z negated back
-    const double t[3] = { 0.0, 0.0, -1.0 }, b[3] = { 0.0, 1.0, 0.0 }, nn[3] = { -1.0, 0.0, 0.0 };
-    for (int k = 0; k < 3; ++k) D[k] = t[k] * l[0] + b[k] * l[1] + nn[k] * l[2];
-    norm3(D);
-}
-
-double cacheEstimate(const double O[3], int n, bool snap)
-{
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i) {
-        double D[3];
-        cacheRay(i, n, D);
-        sum += traceFromPatch(O, D, snap);
-    }
-    return sum / double(n);
-}
-
 /// THE BRUTE-FORCE HEMISPHERE: the cosine-weighted mean radiance over m x m stratified directions (Malley)
-double hemisphere(const double O[3], int m)
+double hemisphere(const double O[3], int m, bool snap)
 {
     double sum = 0.0;
     for (int a = 0; a < m; ++a)
@@ -181,12 +145,12 @@ double hemisphere(const double O[3], int m)
             const double u = (double(a) + 0.5) / double(m), ph = 6.283185307179586 * (double(c) + 0.5) / double(m);
             const double rr = std::sqrt(u);
             const double D[3] = { -std::sqrt(std::max(1.0 - u, 0.0)), rr * std::sin(ph), rr * std::cos(ph) };
-            sum += traceFromPatch(O, D, false);
+            sum += traceFromPatch(O, D, snap);
         }
     return sum / double(m) / double(m);
 }
 
-NodeId box(Scene *s, const Vec3 &at, const Vec3 &size, float alb, bool matte, bool carded = true)
+NodeId box(Scene *s, const Vec3 &at, const Vec3 &size, float alb, bool matte)
 {
     PbrParams p;
     p.albedo = Colour(alb, alb, alb);
@@ -198,211 +162,115 @@ NodeId box(Scene *s, const Vec3 &at, const Vec3 &size, float alb, bool matte, bo
     }
     const NodeId n = s->createNode();
     MeshData d = enginetest::unitCubeMesh();
-    if (carded) d.cards = enginetest::boxCards(0.5f);
+    d.cards = enginetest::boxCards(0.5f);
     s->attachMesh(n, s->createMesh(d), s->createPbrMaterial(p));
     enginetest::poseRegistry()[s][n] = enginetest::NodePose{};
     enginetest::setNodePosition(s, n, at);
     enginetest::setNodeScale(s, n, size);
     return n;
 }
-
-struct Band { double got = 0.0, ref = 0.0; unsigned n = 0; };
 }   // namespace
 
-int main(int, char **)
+int main(int argc, char **argv)
 {
     std::string err;
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-card-truth-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    int frames = 1;
-    const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
-    bool premise = true, t1Cascades = true, t1Card = true, t2Cascades = true, t2Card = true;
-    // FOUR ARMS, each its own scene (a cache at rest re-gathers nothing, so the ray count is set before it is built): the
-    // wall CARDED (its card answers) or UNCARDED (the cascades answer, the hit's own direct), at the tier's 16 rays and
-    // at the truth door's 128; in each the patch's cards held resident (cards.force: nothing else reads the patch)
-    for (int arm = 0; arm < 4; ++arm) {
-        const bool card = (arm & 1) == 0;
-        const int rays = arm < 2 ? 16 : 128;
-        e->setArm("gi.truthRays", rays == 16 ? 0.0 : double(rays));
-        View *view = e->createOffscreenView(card ? "card_truth_card" : "card_truth_cascades", 192, 192, Colour(0, 0, 0),
-                                            OffscreenContract::StillPicture);
-        Scene *s = e->createScene(card ? "card_truth_card" : "card_truth_cascades");
-        if (!view || !s) { std::printf("FAIL: view/scene\n"); return 1; }
-        view->setScene(s);
-        if (!enginetest::requireRays(e, "the gather and the cards' gather are traced")) return 1;
-        {
-            PostFxDesc fx;
-            fx.allowOffscreen = true;
-            fx.ssr = 1;
-            fx.hdrReadback = true;
-            view->setPostFx(fx);
-        }
-        float sh[27] = { 0 };
-        s->setAmbientSh(sh);   // a black world
-        const NodeId wall = box(s, Vec3(0.0f, 2.0f, 0.0f), Vec3(0.4f, 4.0f, 8.0f), float(kAlb), false, card);
-        const NodeId patch =
-            box(s, Vec3(3.4f, 2.0f, 0.0f), Vec3(0.4f, 2.0f * float(kHalf), 2.0f * float(kHalf)), 0.1f, true);
-        box(s, Vec3(2.05f, 2.0f, 0.0f), Vec3(0.1f, 0.24f, 0.24f), 0.0f, true);   // the blocker (kBlockMn / kBlockMx)
-        {
-            const NodeId lamp = s->createNode();
-            LightDesc l;
-            l.type = LightType::Point;
-            l.intensity = float(kI);
-            l.range = float(kRange);
-            l.sourceRadius = float(kSrc);
-            l.colour = Colour(1, 1, 1);
-            l.castShadows = true;
-            s->setNodeTransform(lamp, Vec3(float(kLamp[0]), float(kLamp[1]), float(kLamp[2])), Quat(), Vec3(1, 1, 1));
-            s->setLight(lamp, l);
-        }
-        enginetest::testCameraLookAt(view, Vec3(2.75f, 2.0f, 0.0f), Vec3(3.2f, 2.0f, 0.0f));
-        e->setArm("cards.force", double(unsigned(patch) * 64u + 63u));
-        GiParams gi;
-        gi.mode = GiMode::Vct;
-        gi.quality = GiQuality::High;
-        gi.ddgi = GiToggle::On;
-        gi.cards = true;
-        gi.bounces = true;
-        gi.updateBudget = 0;
-        if (!s->setGlobalIllumination(gi)) { std::printf("FAIL: GI\n"); return 1; }
-        const auto settle = [&]() {
-            unsigned long long rl = ~0ull, ad = ~0ull;
-            int q = 0, f = 0;
-            for (; f < 400 && q < 30; ++f) {
-                run(1);
-                const GiStatus g = s->published().gi;
-                const bool still = g.cards.relights == rl && g.cards.admitted == ad && g.cards.queueLength == 0u;
-                rl = g.cards.relights;
-                ad = g.cards.admitted;
-                q = (!g.cascades.empty() && !g.chainOwed && !g.feedbackOwed && !g.ifdWorking && still) ? q + 1 : 0;
-            }
-            return q >= 30 ? f - q : -1;
-        };
-        {
-            const int rest = settle();
-            if (rays == 16) {
-                // THE PREMISES: the wall's stored lobe and its card's texel grid (the card arm), the patch lit by the
-                // bounce alone
-                CardSample pc;
-                const bool okPatch = s->readCardAt(Vec3(3.2f, 2.0f, 0.0f), Vec3(-1, 0, 0), pc, patch) && pc.ok;
-                // (the Indirect layer is RGBA16F like the radiance since REDS-1, both rounded to nearest: the bounce-lit
-                // texel's radiance and its cached half agree to one half-float step)
-                const double qInd = pc.indirect[1] > 0.0f
-                                        ? std::ldexp(1.0, int(std::floor(std::log2(double(pc.indirect[1])))) - 10) : 0.0;
-                bool ok = rest >= 0 && okPatch && std::fabs(pc.radiance[1] - pc.indirect[1]) <= qInd;
-                std::printf("   %s: at rest after %d frames; the patch's centre texel: radiance %.6f, its indirect "
-                            "alone %.6f\n", card ? "THE CARDED WALL" : "THE UNCARDED WALL", rest,
-                            okPatch ? pc.radiance[1] : -1.0, okPatch ? pc.indirect[1] : -1.0);
-                if (card) {
-                    CardSample cs;
-                    const bool okLobe = s->readCardAt(Vec3(0.2f, 2.0f, 0.0f), Vec3(1, 0, 0), cs, wall) && cs.ok;
-                    if (okLobe) { gF0 = cs.specularF0[1]; gW = cs.specularWeight; }
-                    double gridMiss = 0.0;
-                    unsigned gridN = 0;
-                    for (const float y : { 0.71f, 1.333f, 2.5f, 3.31f })
-                        for (const float z : { -3.1f, -0.77f, 0.42f, 2.9f }) {
-                            CardSample c;
-                            if (!s->readCardAt(Vec3(0.2f, y, z), Vec3(1, 0, 0), c, wall) || !c.ok) continue;
-                            ++gridN;
-                            const double P[3] = { kWallX, y, z };
-                            double Q[3];
-                            texelCentre(P, Q);
-                            gridMiss = std::max(gridMiss, std::max(std::fabs(c.position[1] - Q[1]),
-                                                                   std::fabs(c.position[2] - Q[2])));
-                        }
-                    std::printf("   the wall's lobe F0 %.4f w %.4f; %u of 16 texel centres on the 1/64 m grid within "
-                                "%.6f m\n", gF0, gW, gridN, gridMiss);
-                    ok = ok && okLobe && gridN == 16u && gridMiss < 1e-4;
-                }
-                premise = premise && ok;
-                // (T1) THE DIRECT A GATHER RAY RETURNS
-                e->setArm("gather.freezeFrame", 1.0);
-                e->setArm("gather.hitsReadback", 1.0);
-                run(12);
-                const GatherStatus &gs = s->published().gi.gather;
-                Band band[8];
-                unsigned hits = 0, wrong = 0, off = 0;
-                double worst = 0.0;
-                for (const GatherRay &r : gs.rays) {
-                    if (r.distance < 0.0f || std::fabs(r.hitPos[0] - float(kWallX)) > 0.03f || r.hitNormal[0] < 0.9f) continue;
-                    if (r.source != (card ? GatherRay::Card : GatherRay::Voxel)) { ++wrong; continue; }
-                    double P[3] = { kWallX, r.hitPos[1], r.hitPos[2] };
-                    // the origin: on the patch's plane at the hit's distance, nearest the patch's centre
-                    const double dx = kPatchX - kWallX, d = r.distance;
-                    const double rho = std::sqrt(std::max(0.0, d * d - dx * dx));
-                    double cy = 2.0 - P[1], cz = -P[2];
-                    const double cl = std::sqrt(cy * cy + cz * cz);
-                    if (std::fabs(rho - cl) > 1.5 * kHalf) { ++off; continue; }   // not the patch's ray
-                    if (cl > 1e-9) { cy /= cl; cz /= cl; }
-                    const double O[3] = { kPatchX, P[1] + cy * rho, P[2] + cz * rho };
-                    if (card) texelCentre(P, P);
-                    double V[3] = { O[0] - P[0], O[1] - P[1], O[2] - P[2] };
-                    norm3(V);
-                    const double a = wallRadiance(P, V);
-                    if (!(a > 1e-3)) continue;
-                    const int b = std::min(7, int(std::hypot(P[1] - 2.0, P[2]) / 0.5));
-                    band[b].got += r.radiance[1];
-                    band[b].ref += a;
-                    ++band[b].n;
-                    ++hits;
-                    worst = std::max(worst, std::fabs(r.radiance[1] / a - 1.0));
-                }
-                e->setArm("gather.hitsReadback", 0.0);
-                e->setArm("gather.freezeFrame", 0.0);
-                std::printf("   (T1) %s: %u wall hits (%u answered by another source, %u not the patch's); the worst "
-                            "single hit %.4f (V known to the patch's size)\n",
-                            card ? "THE CARD'S ANSWER" : "THE CASCADES' ANSWER", hits, wrong, off, worst);
-                bool within = wrong == 0u && hits >= 800u;
-                for (int b = 0; b < 8; ++b) {
-                    if (!band[b].n) continue;
-                    const double got = band[b].got / band[b].n, ref = band[b].ref / band[b].n, q = quantumOf(ref);
-                    std::printf("        rho %.1f-%.1f m: %4u hits, mean %.6f against the analytic %.6f (%+.4f %%, %.2f q)\n",
-                                0.5 * b, 0.5 * b + 0.5, band[b].n, got, ref, 100.0 * (got / ref - 1.0),
-                                std::fabs(got - ref) / q);
-                    within = within && std::fabs(got - ref) <= q;
-                    // THE LAW LINE (HARNESS-3 (b); irisgl/referee/lawline.h): the band's mean against the analytic, in q
-                    enginetest::lawLine((std::string(card ? "t1_card" : "t1_cascades") + ".band" + std::to_string(b)).c_str(),
-                                        std::fabs(got - ref) / q, "q", "<=", 1.0);
-                }
-                (card ? t1Card : t1Cascades) = within;
-            }
-            // (T2) the patch's centre texel: its Gather layer against the same rays on the CPU and the hemisphere
-            CardSample pc;
-            const bool ok = s->readCardAt(Vec3(3.2f, 2.0f, 0.0f), Vec3(-1, 0, 0), pc, patch) && pc.ok;
-            const double O[3] = { pc.position[0], pc.position[1], pc.position[2] };
-            const double same = ok ? cacheEstimate(O, rays, card) : -1.0, truth = ok ? hemisphere(O, 512) : -1.0;
-            const double q = quantumOf(same), g = ok ? pc.gather[1] : -1.0;
-            std::printf("   (T2) %s, %d rays (rest after %d frames): the patch's gather %.6f; the same %d rays on the CPU "
-                        "%.6f (%.2f q); the brute-force hemisphere %.6f - the set's quadrature error %+.3f %%\n",
-                        card ? "card-answered" : "cascade-answered", rays, rest, g, rays, same,
-                        q > 0.0 ? std::fabs(g - same) / q : -1.0, truth, truth > 0.0 ? 100.0 * (same / truth - 1.0) : 0.0);
-            enginetest::lawLine((std::string(card ? "t2_card" : "t2_cascades") + ".rays" + std::to_string(rays)).c_str(),
-                                q > 0.0 ? std::fabs(g - same) / q : -1.0, "q", "<=", 1.0);
-            bool &t2 = card ? t2Card : t2Cascades;
-            t2 = t2 && ok && rest >= 0 && same > 0.0 && std::fabs(g - same) <= q;
-        }
-        e->setArm("gi.truthRays", 0.0);
-        e->setArm("cards.force", 0.0);
-        GiParams offGi;
-        offGi.mode = GiMode::Off;
-        s->setGlobalIllumination(offGi);
-        run(2);
-        view->setScene(nullptr);
-        e->destroyView(view);
-        e->destroyScene(s);
-        run(2);
+    if (!enginetest::photonTwin(e, argc, argv)) { std::printf("FAIL: the last argument is photon\n"); return 2; }
+    View *view = e->createOffscreenView("card_truth", 192, 192, Colour(0, 0, 0), OffscreenContract::StillPicture);
+    Scene *s = e->createScene("card_truth");
+    if (!view || !s) { std::printf("FAIL: view/scene\n"); return 1; }
+    view->setScene(s);
+    if (!enginetest::requireRays(e, "the cards' bounce is traced")) return 1;
+    {
+        PostFxDesc fx;
+        fx.allowOffscreen = true;
+        view->setPostFx(fx);
     }
-    CHECK(premise, "premise: at rest; the wall's lobe read; its card's texels on the 1/64 m grid; the patch lit by the "
-                   "bounce alone");
-    CHECK(t1Cascades, "(T1a) the cascades' answer at a lamp-lit wall: every band's mean within q of the analytic direct "
-                      "toward V");
-    CHECK(t1Card, "(T1b) the card's answer at a lamp-lit wall: every band's mean within q of the analytic direct toward V "
-                  "at its texel's centre");
-    // (DECLARED RED at 1.13 q - REDS-1, the lead's ruling: the store's derived bounce part, the header's (T2a))
-    CHECK(t2Cascades, "(T2a) the patch's card gathers what its rays see, the cascades answering: within q of the same rays "
-                      "traced through the analytic fixture, at 16 and 128 rays");
-    CHECK(t2Card, "(T2b) ...the wall's card answering: within q of the same rays, at 16 and 128 rays");
-    std::printf("\ngi.card_truth: %d frames, %d failure(s)\n", frames, failures);
+    float sh[27] = { 0 };
+    s->setAmbientSh(sh);   // a black world
+    const NodeId wall = box(s, Vec3(0.0f, 2.0f, 0.0f), Vec3(0.4f, 4.0f, 8.0f), float(kAlb), false);
+    const NodeId patch =
+        box(s, Vec3(3.4f, 2.0f, 0.0f), Vec3(0.4f, 2.0f * float(kHalf), 2.0f * float(kHalf)), 0.1f, true);
+    box(s, Vec3(2.05f, 2.0f, 0.0f), Vec3(0.1f, 0.24f, 0.24f), 0.0f, true);   // the blocker (kBlockMn / kBlockMx)
+    {
+        const NodeId lamp = s->createNode();
+        LightDesc l;
+        l.type = LightType::Point;
+        l.intensity = float(kI);
+        l.range = float(kRange);
+        l.sourceRadius = float(kSrc);
+        l.colour = Colour(1, 1, 1);
+        l.castShadows = true;
+        s->setNodeTransform(lamp, Vec3(float(kLamp[0]), float(kLamp[1]), float(kLamp[2])), Quat(), Vec3(1, 1, 1));
+        s->setLight(lamp, l);
+    }
+    // THE PATCH's CARDS ARE HELD RESIDENT (cards.force: nothing else reads them); its gather's rays read the wall's
+    enginetest::testCameraLookAt(view, Vec3(2.75f, 2.0f, 0.0f), Vec3(3.2f, 2.0f, 0.0f));
+    e->setArm("cards.force", double(unsigned(patch) * 64u + 63u));
+    GiParams gi;
+    gi.mode = GiMode::Vct;
+    gi.quality = GiQuality::High;
+    gi.ddgi = GiToggle::Off;
+    gi.cards = true;
+    gi.bounces = true;
+    gi.updateBudget = 0;
+    if (!s->setGlobalIllumination(gi)) { std::printf("FAIL: GI\n"); return 1; }
+    e->waitForAsyncShaders();
+    enginetest::declareRoutes(view, s, enginetest::Routes().gather().cards().photon().paused(), "gi.card_truth");
+    const int rest = enginetest::converge(e, view, s, "the patch");
+    // THE PREMISES: the wall's stored lobe and its card's texel grid
+    CardSample wallAt;
+    const bool okLobe = s->readCardAt(Vec3(0.2f, 2.0f, 0.0f), Vec3(1, 0, 0), wallAt, wall) && wallAt.ok;
+    if (okLobe) { gF0 = wallAt.specularF0[1]; gW = wallAt.specularWeight; }
+    double gridMiss = 0.0;
+    unsigned gridN = 0;
+    for (const float y : { 0.71f, 1.333f, 2.5f, 3.31f })
+        for (const float z : { -3.1f, -0.77f, 0.42f, 2.9f }) {
+            CardSample c;
+            if (!s->readCardAt(Vec3(0.2f, y, z), Vec3(1, 0, 0), c, wall) || !c.ok) continue;
+            ++gridN;
+            const double P[3] = { kWallX, y, z };
+            double Q[3];
+            texelCentre(P, Q);
+            gridMiss = std::max(gridMiss, std::max(std::fabs(c.position[1] - Q[1]), std::fabs(c.position[2] - Q[2])));
+        }
+    std::printf("   the wall's lobe F0 %.4f w %.4f; %u of 16 texel centres on the 1/64 m grid within %.6f m\n", gF0, gW, gridN, gridMiss);
+    CHECK(rest >= 0 && okLobe && gridN == 16u && gridMiss < 1e-4, "premise: converged; the wall's lobe read; its card's texels on the 1/64 m grid");
+    // THE PATCH's TEXELS, a centimetre in from its edges, each once
+    struct Texel { double got, truth, snapped, se; };
+    std::vector<Texel> texels;
+    std::vector<std::pair<unsigned, unsigned>> seen;
+    for (int a = 0; a < 24; ++a)
+        for (int b = 0; b < 24; ++b) {
+            CardSample c;
+            if (!s->readCardAt(Vec3(3.2f, 1.91f + 0.18f * (float(a) + 0.5f) / 24.0f, -0.09f + 0.18f * (float(b) + 0.5f) / 24.0f), Vec3(-1, 0, 0), c, patch) ||
+                !c.ok || !(c.bounceSe >= 0.0f)) continue;
+            const std::pair<unsigned, unsigned> at(c.texelX, c.texelY);
+            if (std::find(seen.begin(), seen.end(), at) != seen.end()) continue;
+            seen.push_back(at);
+            const double O[3] = { c.position[0], c.position[1], c.position[2] };
+            texels.push_back({ double(c.bounce[1]), hemisphere(O, 256, false), hemisphere(O, 256, true), double(c.bounceSe) });
+        }
+    const double n = double(std::max<size_t>(texels.size(), 1u)), z = twoSided(0.01 / n);
+    double got = 0.0, truth = 0.0, snap = 0.0, squares = 0.0, worst = 0.0;
+    for (const Texel &x : texels) {
+        const double error = std::sqrt(x.se * x.se + cardrounds::storeVariance(quantumOf(x.truth)));
+        const double granted = std::fabs(x.snapped - x.truth) + x.truth / 255.0;
+        worst = std::max(worst, std::max(std::fabs(x.got - x.truth) - granted, 0.0) / error);
+        got += x.got / n;
+        truth += x.truth / n;
+        snap += x.snapped / n;
+        squares += error * error;
+    }
+    const double se = std::sqrt(squares) / n, granted = std::fabs(snap - truth) + truth / 255.0;
+    std::printf("   the patch: %zu texels; their bounce's mean %.6f, the hemispheres' %.6f (%+.3f %%), its error %.6f, the texel-exact read's "
+                "%+.6f\n", texels.size(), got, truth, truth > 0.0 ? 100.0 * (got / truth - 1.0) : 0.0, se, snap - truth);
+    enginetest::lawLine("card_truth.texel", worst, "errors", "<=", z);
+    CHECK(texels.size() >= 50u && worst <= z, "(1) each texel of the patch's card holds its own hemisphere's mean radiance");
+    enginetest::lawLine("card_truth.mean", std::max(std::fabs(got - truth) - granted, 0.0) / se, "errors", "<=", 3.0);
+    CHECK(truth > 0.0 && std::fabs(got - truth) <= 3.0 * se + granted, "(2) ...and so does their mean");
+    std::printf("\ngi.card_truth: %d frames, %d failure(s)\n", rest, failures);
     return failures ? 1 : 0;
 }
