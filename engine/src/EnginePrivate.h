@@ -4753,17 +4753,17 @@ public:
 
     bool setGlobalIllumination(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGlobalIllumination(p); })) return true;   // U3 4a: a message
-        latchPhotonModule();
+        latchPhotonModule(p.mode);
         return mPhoton.setGlobalIllumination(p);
     }
     bool setGiTuning(const GiParams &p) override {
         if (postScene([=](OgreScene &s) { return s.setGiTuning(p); })) return true;   // U3 4a: a message
-        latchPhotonModule();
+        latchPhotonModule(mPhoton.giParams().mode);   // (a tuning moves no mode)
         return mPhoton.setGiTuning(p);
     }
     void refreshGlobalIllumination(GiRefreshReason reason) override {
         if (postScene([=](OgreScene &s) { s.refreshGlobalIllumination(reason); return true; })) return;   // U3 4a: a message
-        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); latchPhotonModule(); return mPhoton.refreshGlobalIllumination(reason); }
+        JAH_HOST_CALL("Scene::refreshGlobalIllumination"); latchPhotonModule(mPhoton.giParams().mode); return mPhoton.refreshGlobalIllumination(reason); }
     /// OPEN_COVER_SPEC §2 A — see the boundary's note. Sticky, per scene.
     void setLoading(bool loading) override {
         if (postScene([=](OgreScene &s) { s.setLoading(loading); return true; })) return;   // U3 4a: a message
@@ -6984,8 +6984,13 @@ public:
     void bindGiVct(Ogre::PhotonVoxelLighting *vct);
     void bindGiIfd(Ogre::PhotonIrradianceField *ifd);
     void bindGiFar(const FarCacheBinding &far) { mGiBinding.far = far; }
-    /// The arm's value taken; the old module's passes bind no far cache.
-    void latchPhotonModule() { mPhotonModule.latch(mEngine); passRecord().photonModule = mPhotonModule.on(); if (!mPhotonModule.on()) bindGiFar(FarCacheBinding()); }
+    /// The arm's value taken with the GI's mode. A pass is the new module's only where its light runs: with the GI off nothing stands in
+    /// for the material's sky cube, which is the pass's own again. The old module's passes, and those, bind no far cache.
+    void latchPhotonModule(GiMode mode) {
+        mPhotonModule.latch(mEngine);
+        passRecord().photonModule = mPhotonModule.on() && mode != GiMode::Off;
+        if (!passRecord().photonModule) bindGiFar(FarCacheBinding());
+    }
     bool demoteDragMover(NodeId id);
     bool sceneLoading() const { return mSceneLoading; }
     FramePace framePace() const { return mFramePace; }
