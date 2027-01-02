@@ -19,8 +19,8 @@
 //       twin's = the level's coverage (= level 0's, 1/2) within one texel of the level at every one. (RED at ATOM-3's
 //       base: the cut-out was on the stock route (no id pixel), and the one-level mask drew 0 % or 100 % from 2x on.)
 //   (c) THE ADDRESS MODE (the lead's clause, 2026-11-22): the mask's coverage equals the material's OWN alpha test - its
-//       sampler's address mode included - at texel centres across the whole quad. The mask is read NEAREST and WRAPPED
-//       whatever the slot's mode (irisgl/engine/src/rayquery/include/jah_alpha_mask.glsl:82-95, `fract`); the material's
+//       sampler's address mode included - at texel centres across the whole quad. The mask is read NEAREST, in the slot's mode
+//       (jah_alpha_mask.glsl jahMaskBit); the material's
 //       sampler takes the slot's mode (OgreMaterials.cpp materialSamplerblock). The fixture: a 16 x 16 texture, columns
 //       0-7 holes and 8-15 solid (its opposite edges differ), the albedo slot CLAMP, uvScale 1.5, an orthographic quad of
 //       24 x 24 texel cells at 8 px each. At a texel centre a bilinear sample is that texel exactly, so the law is closed
@@ -176,8 +176,7 @@ static void checkPyramid(const AlphaMaskStore::Mask &m, const std::vector<uint32
 int main(int argc, char **argv)
 {
     // TWO ROWS, one per proof (the lead's ruling 2026-11-22): atom.masked_coverage = (a), (b) and the printed residue;
-    // atom.masked_coverage.clamp (`clamp`) = (c) alone (DECLARED RED, SPECS/OPEN_REDS.md, 3.6: the mask wraps where a CLAMP
-    // slot clamps).
+    // atom.masked_coverage.clamp (`clamp`) = (c) alone.
     const bool clampRow = argc > 1 && std::string(argv[1]) == "clamp";
     std::printf("== atom.masked_coverage: the cut-out's mask pyramid keeps level 0's coverage on the device and in the "
                 "id pass at 1x / 2x / 4x / 8x\n");

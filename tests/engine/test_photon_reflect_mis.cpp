@@ -7,6 +7,8 @@
 //     over the same draws, the mean of (the pair - the lobe's draw alone) is 0 within 4 of its own standard errors, at alpha 0.01 to 0.6 x
 //     N.V 0.05 to 1, the surface's plane on the normal and tilted 15 degrees. The table holds two emitters whose cones overlap, and an opening
 //     and a lamp's image, which this draw never takes. CONTROL: with the emission whole in both (the arm reflect.emitterTwice) it reads high.
+//     NO FLASH: of an emitter far down the lobe's tail no sample of the pair is over twice the emitter's solid angle times the lobe's most toward it
+//     (each of the two weights is at most the lobe there over the draw's density, 1 / the solid angle); the lobe's draw alone is over 20 times that.
 //   furnace: under a white field each part's gain has the mean 1: what it is divided by is the part's own reflectance, here by a quadrature
 //     independent of the draw. Within 4 standard errors and the quadrature's own error (its change when its grid is halved).
 // usage: test_photon_reflect_mis mis|furnace
@@ -100,7 +102,7 @@ void sample(const View &s, float alpha, vec2 ab, vec2 u, vec2 a, vec2 b, bool tw
     vec2 gain(0.0f, 0.0f), toward(0.0f, 0.0f);
     const vec3 L = jahReflectLobeDraw(s.N, s.G, s.V, alpha, ab, u, gain);
     float share = 1.0f;
-    const PhotonEmitterPick pick = photonEmitterPick(x, s.G, reflect(-s.V, s.N), alpha, L, a, b);
+    const PhotonEmitterPick pick = photonEmitterPick(x, s.N, s.G, s.V, alpha, L, a, b);
     if (pick.pdf > 0.0f) {
         const float q = jahReflectFoldedPdf(s.N, s.G, s.V, L, alpha);
         share = twice ? 1.0f : q / max(q + pick.beside, 1e-9f);
@@ -112,6 +114,43 @@ void sample(const View &s, float alpha, vec2 ab, vec2 u, vec2 a, vec2 b, bool tw
     const double E = emission(s, L), Ew = pick.pdf > 0.0f ? emission(s, pick.way) : 0.0;
     alone[0] = gain.x * E; alone[1] = gain.y * E;
     pair[0] = gain.x * share * E + toward.x * Ew; pair[1] = gain.y * share * E + toward.y * Ew;
+}
+
+// the far emitter: a cone of 10 degrees, 95 degrees off the mirror direction of a lobe of roughness 0.3, toward the eye's side
+void flash()
+{
+    const View s = viewAt(0.7f, 0.0f);
+    const float alpha = 0.09f;
+    double r[2];
+    reflectance(alpha, 0.7, 1024, r);
+    const vec2 ab = vec2(float(r[0]), float(r[1]));
+    setTable(s.N);
+    const double t = 50.0 * kPi / 180.0, half = 10.0 * kPi / 180.0;
+    const float c[4] = { 3.0f * float(std::sin(t)), 0.0f, 3.0f * float(std::cos(t)), 3.0f * float(std::sin(half)) };
+    for (int k = 0; k < 2; ++k)
+        for (int i = 0; i < 4; ++i) gTable[8 + 12 * k + i] = gTable[16 + 12 * k + i] = floatBitsToUint(c[i]);
+    gTable[6] = 1u;
+    gCone[0] = gCone[1] = jahEmitterConeFrom(jahEmitterAt(0u, false), vec3(0.0f, 0.0f, 0.0f));
+    std::mt19937 rng(7u);
+    std::uniform_real_distribution<float> U(0.0f, 0.9999999f);
+    double lobe = 0.0, most = 0.0, alone = 0.0;
+    vec3 X, Y;
+    jahReflectFrame(gCone[0].axis, X, Y);
+    for (int i = 0; i < 20000; ++i) {
+        float q = 0.0f;
+        const vec2 f = jahReflectLobeAt(s.N, s.G, s.V, jahConeDraw(gCone[0].axis, X, Y, gCone[0].cosMax, U(rng), U(rng)), alpha, ab, q);
+        lobe = std::fmax(lobe, f.x);
+    }
+    for (long i = 0; i < 1L << 20; ++i) {
+        double pair[2], one[2];
+        const vec2 u(U(rng), U(rng)), a(U(rng), U(rng)), b(U(rng), U(rng));
+        sample(s, alpha, ab, u, a, b, false, pair, one);
+        most = std::fmax(most, pair[0]); alone = std::fmax(alone, one[0]);
+    }
+    const double bar = 2.0 * gCone[0].omega * lobe * kLight[0];
+    std::printf("  the far emitter: the pair's largest sample %.3e within %.3e, the lobe's draw alone %.3e\n", most, bar, alone);
+    check(most > 0.0 && most <= bar * 1.02, "no sample of the pair is a flash (2 %: the lobe's most is itself drawn)");
+    check(alone > 20.0 * bar, "CONTROL: the lobe's draw alone is one");
 }
 
 int run(bool furnace)
@@ -171,6 +210,7 @@ int run(bool furnace)
         const View s = viewAt(0.5f, 0.0f);
         const vec3 L = jahReflectLobeDraw(s.N, s.G, s.V, kMirrorPackAlpha, vec2(0.5f, 0.5f), vec2(0.3f, 0.9f), gain), R = reflect(-s.V, s.N);
         check(gain.x == 1.0f && gain.y == 1.0f && dot(L - R, L - R) == 0.0f, "a mirror's draw is its mirror direction, whole");
+        flash();
     }
     std::printf("engine.%s: %s\n", furnace ? "reflect_white_furnace_photon" : "reflect_mis_expectation_photon", gFail ? "FAILED" : "PASSED");
     return gFail ? 1 : 0;

@@ -17,9 +17,12 @@
 //       materials' hits stand.
 //   (7) THE CUT-OUT AND THE SHEET's BACK: a ray passes a hole; at a solid texel it reads that texel from both sides, and N
 //       stands on the ray's side.
+//   (8) THE ADDRESS MODE: a 16-texel map laid from -1 to 2 each way, read at 64 texels' centres in each of the four modes: the texel
+//       Vulkan's own rule names (wrap i mod 16, clamp to 0 .. 15, mirror -1 - i and 31 - i, border black outside), within (2)'s bar; the mode
+//       moved on a live material is read moved; and a clamped cut-out passes a ray where the clamped texel is a hole.
 // A CONTROL: the plain quad's texel is not its neighbour's (a comparison that can fail).
 // RED ONCE (spikes/photon-rewrite/red-once/gi.hit_reads_table.txt): the written mask not asked (law 6 alone fails), and the
-// tangent's handedness dropped (law 4 alone fails).
+// tangent's handedness dropped (law 4 alone fails); (8) every map read through the wrap sampler, and the mask wrapped (law 8 alone fails).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Materials.h"
 #include "../support/enginetesthelpers.h"
@@ -143,9 +146,16 @@ int main()
     const TextureId tilt = scene->createTexture(8u, 8u, np.data(), false);
     CHECK(map && holes && tilt, "the three maps (%s)", e->lastError().c_str());
 
-    enum { Plain, Other, Metal, Fresnel, Tilted, Turned, UnlitMap, Sheet, Count };
+    // (8)'s: a texel says its place
+    std::vector<unsigned char> sp(16u * 16u * 4u, 255u);
+    for (int j = 0; j < 16; ++j)
+        for (int i = 0; i < 16; ++i) { unsigned char *s = &sp[(size_t(j) * 16u + i) * 4u]; s[0] = (unsigned char)(i * 15 + 20); s[1] = (unsigned char)(j * 15 + 20); s[2] = 99; }
+    const TextureId small = scene->createTexture(16u, 16u, sp.data(), false);
+
+    enum { Plain, Other, Metal, Fresnel, Tilted, Turned, UnlitMap, Sheet, Wrap, Clamp, Mirror, Border, ClampSheet, Count };
     const char *const name[Count] = {"textured", "textured, its own map", "metal, uv transform", "fresnel, emissive",
-                                     "normal map", "normal map, w -1", "unlit", "cut-out sheet"};
+                                     "normal map", "normal map, w -1", "unlit", "cut-out sheet", "wrap", "clamp", "mirror",
+                                     "border", "clamped cut-out"};
     PbrParams p[Count];
     for (PbrParams &q : p) { q.albedo = Colour(1, 1, 1); q.metalness = 0.0f; q.roughness = 0.5f; }
     p[Metal].metalness = 0.7f; p[Metal].albedo = Colour(0.3f, 0.6f, 0.9f); p[Metal].roughness = 0.2f;
@@ -159,6 +169,12 @@ int main()
     p[UnlitMap].albedo = Colour(0.5f, 0.25f, 0.75f);
     p[UnlitMap].emissive = Colour(3, 3, 3);   // (not shown)
     p[Sheet].alphaMode = PbrAlphaMode::Cutout; p[Sheet].alphaCutoff = 0.5f;
+    for (int k = Wrap; k < Count; ++k) {
+        p[k].uvScale[0] = p[k].uvScale[1] = 3.0f;
+        p[k].uvOffset[0] = p[k].uvOffset[1] = -1.0f;
+        p[k].address[size_t(PbrTextureSlot::Albedo)] = k == ClampSheet ? PbrParams::AddressMode::Clamp : PbrParams::AddressMode(k - Wrap);
+    }
+    p[ClampSheet].alphaMode = PbrAlphaMode::Cutout; p[ClampSheet].alphaCutoff = 0.5f;
     // (its own array: `Other`'s texture is outside Ogre's pools, so withholding one material's map withholds no other's)
     const TextureId second = scene->createTexture(kSide, kSide, px.data(), false);
     MaterialId id[Count] = {};
@@ -176,8 +192,10 @@ int main()
          scene->setPbrTexture(id[UnlitMap], PbrTextureSlot::Albedo, second) &&
          scene->setPbrTexture(id[Sheet], PbrTextureSlot::Albedo, holes) &&
          scene->setPbrTexture(id[Tilted], PbrTextureSlot::Normal, tilt) &&
-         scene->setPbrTexture(id[Turned], PbrTextureSlot::Normal, tilt);
-    CHECK(up, "eight quads and their materials (%s)", e->lastError().c_str());
+         scene->setPbrTexture(id[Turned], PbrTextureSlot::Normal, tilt) &&
+         scene->setPbrTexture(id[ClampSheet], PbrTextureSlot::Albedo, holes);
+    for (int k = Wrap; k <= Border; ++k) up = up && small && scene->setPbrTexture(id[k], PbrTextureSlot::Albedo, small);
+    CHECK(up, "the quads and their materials (%s)", e->lastError().c_str());
 
     // THE QUESTIONS: 64 texels a textured quad, spread over it; one ray on each of the others; the sheet from both sides
     std::vector<HitMaterialAsk> q;
@@ -195,6 +213,12 @@ int main()
     for (const auto &t : at)
         for (bool below : {false, true}) q.push_back(ask(X(Sheet), t.first % 64, t.second % 64, 64, 0.0f, below));
 
+    const size_t modes = q.size();
+    for (int k = Wrap; k <= Border; ++k)
+        for (const auto &t : at) q.push_back(ask(X(k), t.first % 48, t.second % 48, 48));
+    const size_t clamped = q.size();
+    for (const auto &t : at) q.push_back(ask(X(ClampSheet), t.first % 192, t.second % 192, 192));
+
     // A BOUNDED SETTLE: the structure, the tables, and the cut-out's mask (pending, it lets every ray through)
     std::vector<HitMaterialAnswer> a;
     unsigned refused = 0u, frames = 0u;
@@ -204,22 +228,23 @@ int main()
         enginetest::frames(e, 1);
         ++frames;
         ready = scene->hitMaterials(q, 0, a, refused);
-        for (size_t i = 0; ready && i < q.size(); ++i) ready = i >= sheet || a[i].hit;
-        bool any = false;
-        for (size_t i = sheet; ready && i < q.size(); ++i) any = any || a[i].hit;
-        ready = ready && any && refused == 0u;
+        for (size_t i = 0; ready && i < q.size(); ++i) ready = (i >= sheet && i < modes) || i >= clamped || a[i].hit;
+        bool any = false, edge = false;
+        for (size_t i = sheet; ready && i < modes; ++i) any = any || a[i].hit;
+        for (size_t i = clamped; ready && i < q.size(); ++i) edge = edge || a[i].hit;
+        ready = ready && any && edge && refused == 0u;
     }
     CHECK(ready, "every quad answers after %u frame(s), none refused (%u; bound %u; %s)", frames, refused, kMost,
           e->lastError().c_str());
     if (!ready || a.size() != q.size()) { engine.reset(); return finish(); }
 
     // (1) the row
-    const size_t rayOf[Count] = {0, 64, others, others + 1, others + 2, others + 3, 128, sheet};
+    const size_t rayOf[Count] = {0, 64, others, others + 1, others + 2, others + 3, 128, sheet, modes, modes + 64, modes + 128, modes + 192, clamped};
     for (int k = 0; k < Count; ++k) {
         MaterialRowFields host, reference;
         const bool read = scene->materialTableParity(id[k], host, reference);
         size_t r = rayOf[k];
-        while (k == Sheet && r + 1 < q.size() && !a[r].hit) ++r;
+        while ((k == Sheet || k == ClampSheet) && r + 1 < q.size() && !a[r].hit) ++r;
         const int n = read ? differ(name[k], a[r].row, host) : -1;
         CHECK(n == 0, "(1) %s: the card's decode is the host's on every field (%d off)", name[k], n);
     }
@@ -276,6 +301,42 @@ int main()
     CHECK(solid > 0 && wrongHole == 0 && wrongSide == 0 && texel <= bar,
           "(7) LAW hit_table.cutout %d solid answers, %d wrong at a hole, %d with N on the wrong side, the texel within %.3g of a code <= %.3g",
           solid, wrongHole, wrongSide, texel, bar);
+
+    // (8) the address mode
+    const auto texelOf = [](int i, int n, int mode) {   // (i from -n to 2 n - 1; -1 the border)
+        return mode == 0 ? (i + n) % n : mode == 1 ? std::min(std::max(i, 0), n - 1) : mode == 2 ? (i < 0 ? -1 - i : i >= n ? 2 * n - 1 - i : i)
+               : i < 0 || i >= n ? -1 : i;
+    };
+    const auto offOf = [&](const std::vector<HitMaterialAnswer> &x, int k, int mode) {
+        double off = 0.0;
+        for (size_t t = 0; t < at.size(); ++t) {
+            const HitMaterialAnswer &r = x[modes + 64u * size_t(k - Wrap) + t];
+            const int i = texelOf(at[t].first % 48 - 16, 16, mode), j = texelOf(at[t].second % 48 - 16, 16, mode);
+            const bool out = i < 0 || j < 0;
+            const int want[3] = {out ? 0 : i * 15 + 20, out ? 0 : j * 15 + 20, out ? 0 : 99};
+            for (int c = 0; c < 3; ++c) off = std::max(off, std::fabs(255.0 * double(r.albedo[c]) - want[c]));
+        }
+        return off;
+    };
+    for (int k = Wrap; k <= Border; ++k) {
+        const double off = offOf(a, k, k - Wrap);
+        CHECK(off <= bar, "(8) LAW hit_table.address %s: within %.3g of a code <= %.3g", name[k], off, bar);
+    }
+    CHECK(offOf(a, Wrap, 1) > 10.0 && offOf(a, Mirror, 0) > 10.0, "control: the modes read other texels");
+    int edges = 0, edgeWrong = 0;
+    for (size_t t = 0; t < at.size(); ++t) {
+        const bool solidThere = !(texelOf(at[t].first % 192 - 64, 64, 1) & 8);
+        edges += solidThere;
+        edgeWrong += a[clamped + t].hit != solidThere;
+    }
+    CHECK(edges > 0 && edges < 64 && edgeWrong == 0, "(8) LAW hit_table.address_mask: %d of 64 rays wrong at a clamped cut-out (%d solid)", edgeWrong, edges);
+    p[Clamp].address[size_t(PbrTextureSlot::Albedo)] = PbrParams::AddressMode::Mirror;
+    std::vector<HitMaterialAnswer> moved;
+    unsigned none = 0u;
+    bool live = scene->setPbrMaterial(id[Clamp], p[Clamp]);
+    enginetest::frames(e, 2);
+    live = live && scene->hitMaterials(q, 0, moved, none) && moved.size() == q.size();
+    CHECK(live && offOf(moved, Clamp, 2) <= bar, "(8) LAW hit_table.address_moved: the clamp made a mirror is read mirrored");
 
     // (6) no sample
     std::vector<HitMaterialAnswer> w;

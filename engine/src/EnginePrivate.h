@@ -2175,6 +2175,7 @@ bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key
     X(HitAreaFloored, "hit.areaFloored") /* 1 = the new Photon asks an area light's lobe from the light's side at every hit, at the glint floor: a defect arm (jah_photon_hit.glsl) */ \
     X(HitLegsShared, "hit.legsShared") /* 1 = a continued ray's second leg draws with the first's numbers: a defect arm (jah_photon_ray.glsl) */ \
     X(ReflectEmitterTwice, "reflect.emitterTwice") /* 1 = an emitter's light is counted by the new Photon's reflection ray and by its light sampling both: a defect arm (rq_photon_reflect.comp) */ \
+    X(ReflectSurfaceHistory, "reflect.surfaceHistory") /* 1 = the new Photon's reflection finds its mean at the surface's own point, not where the reflected thing stood: a defect arm (rq_photon_reflect.comp) */ \
     X(ReflectScreenEverywhere, "reflect.screenEverywhere") /* 1 = the eye's last picture answers every hit of the new Photon's reflection that it holds a place for, its vouch untested: a defect arm (jah_reflect_screen.glsl) */ \
     X(ReflectRaw, "reflect.raw") /* 1 = the new Photon's reflection shows one frame's rays, no memory and no filter: a measure's arm (rq_photon_reflect.comp) */ \
     X(LobeMainDirection, "lobe.mainDirection") /* 1 = the new Photon's rough lobe reads its main direction alone: a defect arm (JahPhotonIntegrate_cs.glsl) */ \

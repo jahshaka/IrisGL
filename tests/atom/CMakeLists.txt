@@ -165,8 +165,7 @@ jah_atom_engine_target(test_atom_masked_coverage)
 jah_gpu_row(atom.masked_coverage CLASS engine FRAMES 88 COMMAND test_atom_masked_coverage
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 # atom.masked_coverage.clamp - the mask's coverage equals the material's own alpha test, its sampler's address mode included,
-# at every texel centre of a CLAMP quad with UVs to 1.5. RED by design (SPECS/OPEN_REDS.md, homed at plan 3.6): the mask
-# wraps (jah_alpha_mask.glsl:95) where the slot clamps - covered 0.33333 against the law's 0.66667, 192 of 576 cells.
+# at every texel centre of a CLAMP quad with UVs to 1.5: 0.66667 covered (a mask that wraps covers 0.33333).
 jah_gpu_row(atom.masked_coverage.clamp CLASS engine FRAMES 28 COMMAND test_atom_masked_coverage clamp
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(atom.masked_coverage atom.masked_coverage.clamp PROPERTIES TIMEOUT 60 LABELS "engine")

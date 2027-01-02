@@ -1879,6 +1879,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::ReflectEmitterTwice, 0.0, 0.0, 1.0,
       "THE TRACED REFLECTION's DEFECT ARM (rq_photon_reflect.comp): 1 = an emitter's light is counted by the lobe's ray and by the light sampling "
       "both: rtreflect.decode_emitter must read red under it" },
+    { ArmId::ReflectSurfaceHistory, 0.0, 0.0, 1.0,
+      "THE TRACED REFLECTION's DEFECT ARM (rq_photon_reflect.comp): 1 = its mean is found at the surface's own point, not where the reflected "
+      "thing stood in it: rtreflect.walk_world_photon must read red under it" },
     { ArmId::ReflectScreenEverywhere, 0.0, 0.0, 1.0,
       "THE SCREEN SOURCE's DEFECT ARM (jah_reflect_screen.glsl): 1 = the eye's last picture answers every hit it holds a place for, whether it "
       "shows that surface or not and whatever the hit's lobe: rtreflect.screen_source_unbiased must read red under it" },

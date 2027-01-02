@@ -140,9 +140,10 @@ bool alphaTestKeeps(Ogre::CompareFunction cmp, float threshold, float alpha);
 ///     the UV transform's (scale x, scale y, bias x, bias y), float bits,
 ///     its rotation, row-major (m00, m01, m10, m11), float bits.
 ///   flags: kMaskConstant = no mask, the constant answer is kMaskConstantSolid; kMaskPending = the mask is still
-///   being made.
+///   being made; bits 3-4 = the albedo slot's address mode (mapAddressOf), kMaskBorderSolid = the test keeps its border's alpha, 0.
 constexpr uint32_t kMaskNone = 0xFFFFFFFFu;
 constexpr uint32_t kMaskConstant = 1u, kMaskConstantSolid = 2u, kMaskPending = 4u;
+constexpr uint32_t kMaskAddressShift = 3u, kMaskBorderSolid = 32u;
 constexpr uint32_t kMaskRecordWords = 12u;
 constexpr uint32_t kMaskAllLevels = 0xFFFFu;
 constexpr uint32_t kMaskHeaderWords = 4u;

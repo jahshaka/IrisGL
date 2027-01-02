@@ -31,6 +31,14 @@ static_assert(kMaterialBaseMaps[0] == Ogre::PBSM_DIFFUSE && kMaterialBaseMaps[1]
               kMaterialBaseMaps[4] == Ogre::PBSM_NORMAL, "the base maps");
 // (the record's size, HlmsPbsDatablock::MaterialSizeInGpu, is a constant defined in Ogre's .cpp: checked at the copy)
 
+uint32_t mapAddressOf(const Ogre::HlmsPbsDatablock *db, uint32_t map) {
+    const Ogre::HlmsSamplerblock *s = db->getSamplerblock(Ogre::uint8(map));
+    const Ogre::TextureAddressingMode m = s ? s->mU : Ogre::TAM_WRAP;
+    return uint32_t(m == Ogre::TAM_CLAMP    ? PbrParams::AddressMode::Clamp
+                    : m == Ogre::TAM_MIRROR ? PbrParams::AddressMode::Mirror
+                    : m == Ogre::TAM_BORDER ? PbrParams::AddressMode::Border : PbrParams::AddressMode::Wrap);
+}
+
 void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *record, uint32_t slotsPerPool) {
     const uint32_t word = HlmsAtom::materialWordOf(db);   // GpuInstance::raster.x's one source
     // (PBS writes MaterialSizeInGpu bytes, 270 at this pin, into its 272-byte slot: the rest of the row's record is 0)
@@ -43,6 +51,7 @@ void MaterialTable::uploaded(const Ogre::HlmsPbsDatablock *db, const char *recor
     for (uint32_t i = 0; i < kMaterialMaps; ++i) {
         Ogre::TextureGpu *map = db->getTexture(Ogre::uint8(i));
         r.arrayIds[i] = map && mTextures ? mTextures->enter(map).arrayId : kMaterialNoArray;
+        if (map) r.permutation[3] |= mapAddressOf(db, i) << (2u * i);
     }
     r.permutation[0] = (uint32_t(db->getWorkflow()) & kPermWorkflowMask) |
                        (db->hasSeparateFresnel() ? kPermSeparateF0 : 0u) |
@@ -110,7 +119,7 @@ void MaterialTable::syncUnlit(uint32_t slotsPerPool) {
         const Unlit &u = mUnlit[i];
         if (!u.held) continue;
         const TextureRef ref = u.map && mTextures ? mTextures->enter(u.map) : TextureRef();
-        const MaterialTableRow r = unlitMaterialRow(u.colour, ref.arrayId, ref.slice, u.cutout, u.alphaCutoff);
+        const MaterialTableRow r = unlitMaterialRow(u.colour, ref.arrayId, ref.slice, u.address, u.cutout, u.alphaCutoff);
         const uint32_t row = materialRowOf(unlitWordAt(i), slotsPerPool);
         if (!live(row) || std::memcmp(&mRows[row], &r, sizeof r) != 0) write(row, r);
     }
@@ -129,6 +138,7 @@ void OgreScene::noteUnlitRow(MaterialRec &rec, bool leaving) {
     u.colour[0] = rec.params.albedo.r;
     u.colour[1] = rec.params.albedo.g;
     u.colour[2] = rec.params.albedo.b;
+    u.address = uint32_t(rec.params.address[size_t(PbrTextureSlot::Albedo)]);
     u.cutout = rec.params.alphaMode == PbrAlphaMode::Cutout;
     u.alphaCutoff = rec.params.alphaCutoff;
     const auto t = mTextures.find(rec.boundTextures[size_t(PbrTextureSlot::Albedo)]);

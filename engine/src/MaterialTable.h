@@ -19,7 +19,7 @@
 //   word  84     the permutation flags (kPerm* below);
 //   words 85-86  the uv set of each of the 14 uv-sourced maps (NUM_PBSM_SOURCES), 4 bits each, map i at
 //                word 85 + i / 8, bits 4 (i % 8);
-//   word  87     0.
+//   word  87     each map's address mode (PbrParams::AddressMode's values: wrap, clamp, mirror, border), 2 bits, map i at bits 2 i.
 // WHAT A READER OF THE RECORD MUST KNOW (HlmsPbsDatablock::uploadToConstBuffer, the fork):
 //   - kD (words 4-6) is the diffuse colour / pi (setDiffuse), and IN THE Transparent AND Refractive MODES IT IS
 //     PRE-MULTIPLIED BY alpha^2 at upload (alpha = word 15, the transparency); F0 (words 12-14) is pre-multiplied by
@@ -112,10 +112,10 @@ inline uint32_t materialUvSourceOf(const MaterialTableRow &r, uint32_t map) {
 constexpr uint32_t kMaterialBaseMaps[5] = {0u, 13u, 3u, 2u, 1u};
 
 /// AN UNLIT MATERIAL's ROW: nothing reflected (kD, kS and F0 0), its colour emitted, times the map of `arrayId` / `slice`
-/// at the mesh's own uv (HlmsUnlit reads it untransformed); no map under a black colour, whose emissive map would stand
+/// at the mesh's own uv (HlmsUnlit reads it untransformed) in the address mode `address`; no map under a black colour, whose emissive map would stand
 /// alone (the raster's emissive_constant rule). Its alpha test's compare and threshold are kept.
-inline MaterialTableRow unlitMaterialRow(const float colour[3], uint32_t arrayId, uint32_t slice, bool cutout,
-                                         float alphaCutoff) {
+inline MaterialTableRow unlitMaterialRow(const float colour[3], uint32_t arrayId, uint32_t slice, uint32_t address,
+                                         bool cutout, float alphaCutoff) {
     MaterialTableRow r;
     const auto set = [&r](uint32_t w, float v) { std::memcpy(&r.record[w], &v, sizeof v); };
     for (uint32_t c = 0; c < 3u; ++c) set(record::kEmissive + c, colour[c]);
@@ -132,6 +132,7 @@ inline MaterialTableRow unlitMaterialRow(const float colour[3], uint32_t arrayId
         r.arrayIds[map] = arrayId;
         if (arrayId != kMaterialNoArray) r.record[record::kSlices + map / 2u] = (slice & 0xFFFFu) << (16u * (map & 1u));
     }
+    r.permutation[3] = address << (2u * map);
     r.permutation[0] = kWorkflowSpecular | ((cutout ? kCmpGreater : kCmpAlwaysPass) << kPermAlphaCmpShift);
     return r;
 }

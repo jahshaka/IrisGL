@@ -12,8 +12,9 @@
 // THE SCREEN FIRST (jah_reflect_screen.glsl): where the eye's own last picture shows the hit, the picture gives the part of its light that
 // leaves alike toward every side, the ray's shading the rest.
 // ONE RAY A BLOCK of glass.list.x pixels across, at its first pixel; the filter (JahPhotonReflect_cs.glsl) answers the others.
-// ITS MEAN (jah_reflect_memory.glsl) is kept here: the history is found through last frame's camera of the same eye and accepted by its
-// distance off the pixel's plane, never clamped to its neighbours and never tonemapped: both move a mean.
+// ITS MEAN (jah_reflect_memory.glsl) is kept here: the history is found through last frame's camera of the same eye WHERE THE REFLECTED THING STOOD
+// IN THE SURFACE (reflectedFrom), else at the surface's own point, and accepted by its distance off the pixel's plane, never clamped to its
+// neighbours and never tonemapped: both move a mean.
 // Out: the mean's two words and its state (16 bytes a pixel an eye with the last frame's, 8 more the filtered picture).
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require
@@ -48,6 +49,8 @@ const uint kArmReflectRaw = 128u;
 const uint kArmEmitterTwice = 256u;
 /// THE ARM reflect.nee at 0: no light sampling, every emitter found by the lobe's ray alone.
 const uint kArmNoNee = 512u;
+/// THE ARM reflect.surfaceHistory: the mean is found at the surface's own point alone: a judge row's defect.
+const uint kArmSurfaceHistory = 1024u;
 
 int gnEye = 0;
 #define JAH_GN_RAW( q ) texelFetch( sceneDepth, ivec3( ( q ), gnEye ), 0 ).x
@@ -58,6 +61,88 @@ int gnEye = 0;
 vec3 normalAt( ivec2 q ) { return photonWorldNormal( texelFetch( gBufNormals, ivec3( q, gnEye ), 0 ).xyz ); }
 /// The lobe's width, as the packing holds it.
 float alphaAt( ivec2 q ) { return texelFetch( shadowRough, ivec3( q, gnEye ), 0 ).y * 0.999 + 0.001; }
+
+/// The last frame's four texels about the point `at`, of the surface through P alone: their sums.
+struct Kept { mat2x3 light; float n, spread, past, W; };
+Kept keptAt( PhotonEye b, vec3 at, vec3 P, vec3 G, float dist, int side, ivec2 res )
+{
+	Kept o = Kept( mat2x3( 0.0 ), 0.0, 0.0, 0.0, 0.0 );
+	vec2 uv;
+	if( !photonProject( b, at, uv ) )
+		return o;
+	const vec2 h = ( uv * pv.size.xy - 0.5 ) / float( side );
+	const ivec2 h0 = ivec2( floor( h ) );
+	for( int k = 0; k < 4; ++k )
+	{
+		const ivec2 corner = ivec2( k & 1, k >> 1 ), q = ( h0 + corner ) * side;
+		if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, res ) ) )
+			continue;
+		const uvec2 held = texelFetch( lastMean, ivec3( q, gnEye ), 0 ).xy;
+		const vec3 then = photonWorldAt( b, ( vec2( q ) + 0.5 ) / pv.size.xy, texelFetch( lastSurface, ivec3( q, gnEye ), 0 ).y );
+		const float w = photonCellWeight( h.x - float( h0.x ), h.y - float( h0.y ), corner.x, corner.y );
+		if( held.x == kJahRgbNone || !( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ) )
+			continue;
+		const uint st = texelFetch( lastState, ivec3( q, gnEye ), 0 ).x;
+		o.light += mat2x3( jahRgbSharedOf( held.x ), jahRgbSharedOf( held.y ) ) * w;
+		o.n += jahReflectHeld( st ) * w;
+		o.spread += jahReflectSpread( st ) * w;
+		o.past += jahReflectPastOf( st ) * w;
+		o.W += w;
+	}
+	return o;
+}
+/// The pixel q of this frame is the surface of the plane (P, G) and of the lobe alpha.
+bool sameSurface( ivec2 q, vec3 P, vec3 G, float dist, float alpha, out vec3 there )
+{
+	there = P;
+	if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, ivec2( pv.size.xy ) ) ) )
+		return false;
+	const float raw = JAH_GN_RAW( q );
+	if( !( raw > 0.0 && raw < 1.0 ) )
+		return false;
+	there = JAH_GN_WORLD( q, raw );
+	return photonPlaneWeight( dot( G, there - P ), dist ) > 0.0 && abs( alphaAt( q ) - alpha ) < 0.25 * alpha + 0.004;
+}
+/// THE POINT OF THE SURFACE IN WHICH THE LAST CAMERA SAW WHAT P SHOWS NOW. A flat mirror's image stands behind P on the eye's own line, as far as the
+/// thing is from P: the last eye's line to it meets the plane in `flat`. A CURVED one's image is nearer its surface: from P to `flat` the last
+/// eye's mirrored ray turns from the thing by less, or past it, as the normal turns; the point is where it does not miss (the secant's, exact for
+/// a sphere at small angles). The normal's turn is read over 4 pixels or the way itself. P where the surface there is another.
+const float kCurveTap = 4.0;
+vec3 reflectedFrom( PhotonEye e, PhotonEye b, ivec2 px, vec3 P, vec3 N, vec3 G, float dist, float alpha, float past )
+{
+	const bool perspective = e.pos.w > 0.5, wasPerspective = b.pos.w > 0.5;
+	const vec3 see = perspective ? ( P - e.pos.xyz ) / dist : e.fwd.xyz, image = P + see * jahReflectThrow( past, dist );
+	const vec3 line = wasPerspective ? image - b.pos.xyz : b.fwd.xyz;
+	const float down = dot( G, line );
+	if( !( down < -1e-6 * length( line ) ) )
+		return P;
+	const vec3 way = image - line * ( dot( G, image - P ) / down ) - P;
+	vec2 uv;
+	if( !photonProject( e, P + way, uv ) )
+		return P;
+	const vec2 moved = uv * pv.size.xy - vec2( px ) - 0.5;
+	const float pixels = length( moved );
+	if( !( pixels > 1e-2 ) )
+		return P;
+	vec3 there;
+	const vec2 tap = moved * ( max( pixels, kCurveTap ) / pixels );
+	float side = 1.0;
+	if( !sameSurface( px + ivec2( round( tap ) ), P, G, dist, alpha, there ) )
+	{
+		side = -1.0;
+		if( !sameSurface( px - ivec2( round( tap ) ), P, G, dist, alpha, there ) )
+			return P;
+	}
+	const vec3 turned = normalAt( px + ivec2( side * round( tap ) ) ) - N, old = normalize( line ), was = wasPerspective ? normalize( P - b.pos.xyz ) : b.fwd.xyz;
+	const vec3 miss = reflect( was, N ) - reflect( see, N );
+	const vec3 left = reflect( old, normalize( N + turned * ( side * length( way ) / max( length( there - P ), 1e-9 ) ) ) ) - reflect( old, N );
+	const vec3 apart = miss - left;
+	const vec3 at = P + way * clamp( dot( miss, apart ) / max( dot( apart, apart ), 1e-20 ), 0.0, 1.0 );
+	// (outside this picture its lobe is not known: the last one's plane is asked alone)
+	const ivec2 q = photonProject( e, at, uv ) ? ivec2( floor( uv * pv.size.xy ) ) : ivec2( -1 );
+	const bool seen = all( greaterThanEqual( q, ivec2( 0 ) ) ) && all( lessThan( q, ivec2( pv.size.xy ) ) );
+	return !seen || sameSurface( q, P, G, dist, alpha, there ) ? at : P;
+}
 
 void main()
 {
@@ -99,7 +184,7 @@ void main()
 		photonEmitShare = 1.0;
 		if( alpha > kMirrorPackAlpha && ( uint( pv.reach.w ) & kArmNoNee ) == 0u )
 		{
-			pick = photonEmitterPick( P, G, reflect( -Vn, N ), alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
+			pick = photonEmitterPick( P, N, G, Vn, alpha, L, photonSample( key + 0x3c6ef372u, frame ), photonSample( key + 0xdaa66d2bu, frame ) );
 			if( pick.pdf > 0.0 )
 			{
 				const bool twice = ( uint( pv.reach.w ) & kArmEmitterTwice ) != 0u;
@@ -140,47 +225,36 @@ void main()
 		const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
 		const bool raw1 = ( uint( pv.reach.w ) & kArmReflectRaw ) != 0u;
 		const float mirror = alpha <= kMirrorPackAlpha ? 1.0 : 0.0, N12 = raw1 ? 1.0 : jahReflectMemory( mirror, photonHitExact ), y = dot( lum * mean, ab );
-		const float wide = jahReflectFootprint( alpha, thrown, perspective ? dist : 0.0, pixel, perspective );
-		float n = 0.0, spread = 0.0, var = 0.0, W = 0.0, reach = raw1 ? 0.0 : jahReflectReachOf( sqrt( alpha ), wide, ( N12 - 1.0 ) / ( kReflectFrames - 1.0 ) ), wasReach = 0.0;
-		vec2 uv;
-		const PhotonEye b = photonLastEye( gnEye );
-		if( glass.list.y > 0.5 && pv.history.y > 0.5 && photonProject( b, P, uv ) )
+		float n = 1.0, var = 0.0, past = jahReflectPast( max( thrown, 0.0 ), dist );
+		if( glass.list.y > 0.5 && pv.history.y > 0.5 && N12 > 1.0 )
 		{
-			const vec2 h = ( uv * pv.size.xy - 0.5 ) / float( side );
-			const ivec2 h0 = ivec2( floor( h ) );
-			for( int k = 0; k < 4; ++k )
+			const PhotonEye b = photonLastEye( gnEye );
+			Kept k = keptAt( b, P, P, G, dist, side, res );
+			if( ( uint( pv.reach.w ) & kArmSurfaceHistory ) == 0u )
 			{
-				const ivec2 corner = ivec2( k & 1, k >> 1 ), q = ( h0 + corner ) * side;
-				if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, res ) ) )
-					continue;
-				const uvec2 held = texelFetch( lastMean, ivec3( q, gnEye ), 0 ).xy;
-				const vec3 then = photonWorldAt( b, ( vec2( q ) + 0.5 ) / pv.size.xy, texelFetch( lastSurface, ivec3( q, gnEye ), 0 ).y );
-				const float w = photonCellWeight( h.x - float( h0.x ), h.y - float( h0.y ), corner.x, corner.y );
-				if( held.x == kJahRgbNone || !( photonPlaneWeight( dot( G, then - P ), dist ) > 0.0 ) )
-					continue;
-				const uint st = texelFetch( lastState, ivec3( q, gnEye ), 0 ).x;
-				was += mat2x3( jahRgbSharedOf( held.x ), jahRgbSharedOf( held.y ) ) * w;
-				n += jahReflectHeld( st ) * w;
-				spread += jahReflectSpread( st ) * w;
-				wasReach += jahReflectReach( st ) * w;
-				W += w;
+				const vec3 at = reflectedFrom( e, b, px, P, N, G, dist, alpha, k.W > 1e-3 ? k.past / k.W : past );
+				if( any( notEqual( at, P ) ) )
+				{
+					const Kept there = keptAt( b, at, P, G, dist, side, res );
+					if( there.W > 1e-3 )
+						k = there;
+				}
+			}
+			if( k.W > 1e-3 )
+			{
+				was = k.light / k.W;
+				const float kept = dot( lum * was, ab ), spread = k.spread / k.W;
+				n = jahReflectFrames( k.n / k.W, 1.0, N12 );
+				var = jahReflectVarFold( spread * spread * kept * kept, y, kept, 1.0 / n );
+				mean = was + ( mean - was ) / n;
+				past = thrown > 0.0 ? mix( k.past / k.W, past, 1.0 / n ) : k.past / k.W;	// (a draw under the surface has no length)
 			}
 		}
-		if( W > 1e-3 )
-		{
-			was /= W;
-			const float kept = dot( lum * was, ab );
-			n = jahReflectFrames( n / W, 1.0, N12 );
-			var = jahReflectVarFold( spread * spread * kept * kept / ( W * W ), y, kept, 1.0 / n );
-			mean = was + ( mean - was ) / n;
-			reach = thrown > 0.0 ? mix( wasReach / W, reach, 1.0 / n ) : wasReach / W;	// (a draw under the surface has no length)
-		}
-		else
-			n = 1.0;
 		const float now = dot( lum * mean, ab );
 		const vec2 round = photonSample( key + 0x9e3779b9u, frame );
 		words = uvec2( jahRgbShared( mean[0], round.x ), jahRgbShared( mean[1], round.y ) );
-		state = jahReflectPack( n, N12, reach, now > 0.0 ? sqrt( var ) / now : 0.0, photonSample( key + 0x5851f42du, frame ).x );
+		const vec2 kept = photonSample( key + 0x5851f42du, frame );
+		state = jahReflectPack( n, N12, past, now > 0.0 ? sqrt( var ) / now : 0.0, kept.x, kept.y );
 		atomicAdd( count.texels, 1u );
 	}
 	imageStore( meanOut, ivec3( px, gnEye ), uvec4( words, 0u, 0u ) );
