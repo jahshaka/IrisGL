@@ -1647,6 +1647,11 @@ if(TARGET jahlab)
         set_tests_properties(gi.noise_ceiling.${_part}.${_tier} PROPERTIES TIMEOUT 60 LABELS "${_labels}")
       endforeach()
     endforeach()
+    # gi.lamp_step_no_reversal.coldopen - THE LIGHT OF A SCENE THAT OPENS COMES AND DOES NOT GO BACK (cold_open.sh): a PRINT, its largest fall is the noise at rest's.
+    jah_gpu_row(gi.lamp_step_no_reversal.coldopen CLASS engine FRAMES 1900
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cold_open.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/cold_open measure
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.lamp_step_no_reversal.coldopen PROPERTIES TIMEOUT 60 LABELS "measure;engine")
     # gi.relight_frame_budget.count - THE CARDS' WORK IS BOUNDED ON EVERY FRAME (relight_frame_budget.sh says the laws): the GPU's
     # count of its trace calls against the charge, the charge against the budget. One session.
     jah_gpu_row(gi.relight_frame_budget.count CLASS engine FRAMES 900
