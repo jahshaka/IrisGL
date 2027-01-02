@@ -208,6 +208,7 @@ ClusterCutView viewOf(const CityItem &item, const Camera &c, float tolerance)
 {
     ClusterCutView v = item.view;
     std::memcpy(v.eye, c.eye, sizeof v.eye);
+    v.axis[0] = c.forward.x(); v.axis[1] = c.forward.y(); v.axis[2] = c.forward.z();
     v.tolerance = tolerance;
     v.projScaleY = 1.0f / c.tanY;
     v.viewportHeight = c.height;
@@ -315,8 +316,9 @@ PairReading readPair(const std::vector<CityItem> &items, const iris::Vec3 &eye, 
         const Sum own = cutOf(items, eyes[e], 1.0f);
         law(pair.list.whole >= own.whole, at + ": the pair's cut is coarser than an eye's own");
         r.over[e] = double(pair.eyes[e].triangles) / double(std::max(1ull, own.triangles)) - 1.0;
-        // the other eye stands kIpd away: a sphere grown by it is as near to this eye as the sphere is to the other, or
-        // nearer (+ 0.1 mm, the float's own at this city's size)
+        // the other eye stands kIpd away on a parallel axis: seen from it, a group's sphere is this eye's moved by kIpd,
+        // which lies inside this eye's grown by kIpd; the rule's least depth and least cosine over a sphere are never more
+        // than over one inside it (+ 0.1 mm, the float's own at this city's size)
         law(pair.list.whole <= cutOf(items, eyes[e], 1.0f, kIpd + 1e-4f).whole,
             at + ": the pair spends more than the eye distance explains");
     }

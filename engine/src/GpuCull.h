@@ -32,7 +32,7 @@ namespace jahshaka {
 namespace engine {
 namespace detail {
 
-/// THE REQUEST, as the shaders read it: 224 bytes, std430, all lanes vec4-sized
+/// THE REQUEST, as the shaders read it: std430, all lanes vec4-sized
 /// so C++ and GLSL agree with no padding rule to remember. The rows of the
 /// view-projection are ROWS (row i in element i) for the same reason the
 /// instance table's world transform is — a GLSL matrix in std430 is
@@ -63,8 +63,11 @@ struct GpuCullParams {
     float    viewProjNowRow[16] = {};
     uint32_t viewRect[4] = {};
     uint32_t occl[4] = {};
+    /// THE CUT'S OWN VIEW TERMS (Mesh.h ClusterCutView): xyz the view's forward axis (unit, world space), w the picture's
+    /// height over the pass's. Read by the cut job alone.
+    float    axis[4] = {};
 };
-static_assert(sizeof(GpuCullParams) == 352, "the cull request's layout is a shader contract");
+static_assert(sizeof(GpuCullParams) == 368, "the cull request's layout is a shader contract");
 
 class GpuCull {
 public:

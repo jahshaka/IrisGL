@@ -30,14 +30,14 @@
 // a CPU sweep over EVERY flip of EVERY group of the harness meshes (the closed sphere, the round bar, the procedural shell
 // at the 4,936-triangle class), judged by THE INDEPENDENT MEASURE (irisgl/tests/support/surfacedistance.h: never the bake's
 // measure.h). For each finite group g and view v the instance is placed so g flips at t: its sphere's centre on the ray
-// through the view's aim at D_c = r_g + error_g P11 H / (2 t) (Types.h:314-325, :342-344: t*_g = error_g s / F_g,
-// F_g = 2 max(0, D_c - r_g s) / (P11 H); s = 1), and switch_px(g, v) is read over the points that project within the
+// through the view's aim at the D_c where the rule's distance - the sphere's least depth x its least cosine (Mesh.h
+// clusterGroupDistance) - is error_g P11 H / (2 t) (placeFlip solves it on its own: t*_g = error_g s / F_g; s = 1), and switch_px(g, v) is read over the points that project within the
 // WINDOW: a disc of radius kWindowFraction x the half-height about the aim's pixel.
 // THE BOUND, DERIVED (the spec's premise): a point at distance D and angle theta off the axis, moved delta across its ray,
-// moves (P11 H / 2) delta / (D cos^2 theta) px; the rule spends delta <= error_g at the footprint of the group's NEAREST
-// point, D_c - r: switch_px / t <= (D_c - r) / (D cos^2 theta) <= 1 + tan^2 theta (D >= D_c - r). At the frame's centre
-// theta ~ 0: switch_px <= t. At the corner of a vertical fov phi, aspect a: 1 + tan^2(phi/2)(1 + a^2) = 1.714 at 45 deg,
-// 16:9; at an eye corner of tangents (tx, ty): 1 + tx^2 + ty^2 = 3.0 at kEyeCornerTan. A tier of tolerance t_k flips at
+// moves (P11 H / 2) delta / (D cos^2 theta) px, and D cos^2 theta = z cos theta (z its depth); the rule spends delta <=
+// error_g at the least z cos theta of the group's sphere: switch_px <= t at every point of it, at the centre and at every
+// corner. (The rule before the Atom rebuild's S2 spent it at the sphere's NEAREST point, D_c - r: 1 + tan^2 theta over at
+// the corner, 1.714 at 45 deg 16:9, 3.0 at kEyeCornerTan.) A tier of tolerance t_k flips at
 // t_k px, so the switch reaches t_k = 4 / 3 / 2 / 1 px at Low / Medium / High / Epic against the owner's 1 px.
 //   atom.no_pop.centre      the centre view, t = 1: switch_px <= t at every flip. Every no-pop row runs the measure's own
 //                           checks first (two parallel planes at d read d; the flush shutter without its dropped-island
@@ -46,7 +46,17 @@
 //                           bound (Switch::upper; a replaced island's own upper), never its attained value (a lower bound).
 //   atom.no_pop.measure_agrees  the bake's step beside the measure's own world reading, as the bake's stated contract
 //                           (rowMeasureAgrees): the bake misses no term, and is within its own tightness of the measure.
-//   atom.no_pop.corner      the same at the desktop's 45-deg 16:9 corner and at the eye corner. RED by design (plan 3.4).
+//   atom.no_pop.corner      the same at the desktop's 45-deg 16:9 corner and at the eye corner.
+//   atom.drawn_bound        the DRAWN surface against LEVEL 0 (the rays trace level 0: Mesh.h rayOriginDrawnFootprints, the
+//                           term every ray origin is lifted by). Every finite group with an output is placed at its flip
+//                           (t = 1 px: the farthest it may be drawn from its bound) in the centre, corner and eye corner
+//                           views, and at every sampled point p of its output: (a) THE RULE: error_g (P11 H / 2) / (z_p
+//                           cos theta_p) <= t; (b) THE BOUND: p's distance from level 0 <=
+//                           rayOriginDrawnFootprints(t, 0) x one pixel's footprint at p's EUCLIDEAN distance. (a) gives
+//                           (b) with the bake's drift law (kLevelDriftOverBound); both are read, so neither rests on the
+//                           other. An upscaled frame (outputScale 2) is the same flip at twice the distance, and its bound
+//                           in the pass's own samples is read too. Control: the rule's nearest-point distance breaks (a)
+//                           at the corners.
 //   atom.no_pop.every_tier  the centre view at each tier's tolerance (worldmodes::row("atomPixelError")->tier[]):
 //                           switch_px <= 1 px. RED by design at Low/Medium/High (plan 3.4: its deletion of the tier row
 //                           breaks this row's build - the fold into centre/corner is forced there).
@@ -657,6 +667,106 @@ static void rowNoPopCorner()
     check(over == 0, "THE NO-POP LAW AT THE CORNERS (desktop 45 deg 16:9, the eye's): every flip's switch at most its t");
 }
 
+/// Points of one output triangle the drawn surface is read at: its corners are level-0 vertices (the bake moves none), so
+/// the centroid, the edges' middles and the three points half way from the centroid to a corner.
+static void samplePoints(const sd::Tri &t, std::vector<sd::V3> &out)
+{
+    const sd::V3 c = sd::mul(sd::add(sd::add(t.p[0], t.p[1]), t.p[2]), 1.0 / 3.0);
+    out.push_back(c);
+    for (int k = 0; k < 3; ++k) {
+        out.push_back(sd::mul(sd::add(t.p[k], t.p[(k + 1) % 3]), 0.5));
+        out.push_back(sd::mul(sd::add(c, t.p[k]), 0.5));
+    }
+}
+
+static void rowDrawnBound()
+{
+    const Lens *lenses[3] = { &kCentre, &kCorner, &kEyeCorner };
+    std::vector<std::pair<std::string, enginetest::ShellMesh>> meshes;
+    meshes.push_back({ "closed-sphere", clustermesh::closedSphere() });
+    meshes.push_back({ "shell-4936", enginetest::proceduralShell(4936) });
+    const double zero[3] = { 0.0, 0.0, 0.0 };
+    for (const auto &m : meshes) {
+        clusterfix::Fixture f;
+        if (!bakeShell(f, m.second, m.first)) continue;
+        const MeshData &d = f.data;
+        // Each group's output points and their distance from level 0 (mesh units): one reading a group, whatever the view.
+        // Against ALL of level 0, what a ray can meet - the group's provenance region is a partition by count, and a point
+        // by its border lies over a neighbour's region.
+        std::vector<sd::Tri> level0;
+        sd::V3 lo = { 1e300, 1e300, 1e300 }, hi = { -1e300, -1e300, -1e300 };
+        for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
+            sd::Tri tri;
+            for (size_t k = 0; k < 3; ++k)
+                for (size_t a = 0; a < 3; ++a) {
+                    tri.p[k][a] = double(d.positions[size_t(d.indices[i + k]) * 3 + a]);
+                    lo[a] = std::min(lo[a], tri.p[k][a]);
+                    hi[a] = std::max(hi[a], tri.p[k][a]);
+                }
+            level0.push_back(tri);
+        }
+        sd::Soup soup;   // (every output's corner is a level-0 vertex: the box holds every sampled point)
+        soup.build(std::move(level0), lo, hi);
+        struct Group { int g = -1; std::vector<sd::V3> points; std::vector<double> off; };
+        std::vector<Group> groups;
+        for (size_t g = 0; g < d.clusterGroups.size(); ++g) {
+            const MeshClusterGroup &gr = d.clusterGroups[g];
+            if (!(gr.error > 0.0f) || gr.error >= kClusterTerminal) continue;
+            const std::vector<sd::Tri> outputs = groupTris(d, int(g), true, zero);
+            if (outputs.empty()) continue;   // an empty top draws nothing
+            Group out;
+            out.g = int(g);
+            for (const sd::Tri &t : outputs) samplePoints(t, out.points);
+            for (const sd::V3 &p : out.points) out.off.push_back(soup.nearest(p).d);
+            groups.push_back(std::move(out));
+        }
+        check(!groups.empty(), m.first + ": the DAG holds finite groups with an output");
+        for (const Lens *l : lenses) {
+            for (const double upscale : { 1.0, 2.0 }) {
+                // the pass's rows; the picture has `upscale` times as many, and the flip is placed on the picture's pixel
+                const Lens picture = sized(*l, l->width * upscale, l->height * upscale);
+                const double bound = double(rayOriginDrawnFootprints(1.0f, 0.0f));
+                const double perPixel = 2.0 * l->tanY / picture.height, perSample = 2.0 * l->tanY / l->height;
+                double worstRule = 0.0, worstDrawn = 0.0, worstNearest = 0.0, worstFlip = 0.0;
+                size_t points = 0;
+                for (const Group &gp : groups) {
+                    const MeshClusterGroup &gr = d.clusterGroups[size_t(gp.g)];
+                    const Placement pl = placeFlip(gr, picture, 1.0);
+                    // the product at the pass's own rows with the picture's factor flips there too
+                    ClusterCutView v = cutView(*l, pl.translate, 1.0f, 0.0f);
+                    v.outputScale = float(upscale);
+                    worstFlip = std::max(worstFlip, std::fabs(double(gr.error) / double(clusterGroupFootprint(gr, v)) - 1.0));
+                    double c2 = 0.0;
+                    for (int a = 0; a < 3; ++a) c2 += std::pow(double(gr.centre[a]) + pl.translate[a], 2.0);
+                    // THE CONTROL's distance: the sphere's nearest point, where the old rule would have flipped the group
+                    const double nearest = double(gr.error) / perPixel / (std::sqrt(c2) - double(gr.radius));
+                    for (size_t i = 0; i < gp.points.size(); ++i) {
+                        sd::V3 p = gp.points[i];
+                        for (int a = 0; a < 3; ++a) p[size_t(a)] += pl.translate[a];
+                        const double D = sd::len(p), z = -p[2], zcos = z * z / D;
+                        const double rule = double(gr.error) / (perPixel * zcos);
+                        worstRule = std::max(worstRule, rule);
+                        worstNearest = std::max(worstNearest, rule / nearest);
+                        worstDrawn = std::max(worstDrawn, gp.off[i] / (bound * perSample * D));
+                        ++points;
+                    }
+                }
+                const std::string at = m.first + " " + l->name + (upscale > 1.0 ? " upscaled" : "");
+                std::printf("   %-34s %3zu groups, %7zu points: the stored error at most %.4f px, the drawn surface off level "
+                            "0 at most %.4f of the bound (%.1f footprints); the nearest-point rule's %.4f px\n", at.c_str(),
+                            groups.size(), points, worstRule, worstDrawn, bound, worstNearest);
+                enginetest::lawLine(enginetest::lawName(at + ":rule_px").c_str(), worstRule, "px", "<=", 1.0);
+                enginetest::lawLine(enginetest::lawName(at + ":drawn").c_str(), worstDrawn, "x", "<=", 1.0);
+                check(worstFlip < 1e-3, at + ": the product flips every group where the rule stated here does");
+                check(worstRule <= 1.0 + 1e-3, at + ": a stored error moves no drawn point more than its pixel");
+                check(worstDrawn <= 1.0, at + ": the drawn surface lies within the ray origin's bound of level 0");
+                if (l != &kCentre)
+                    check(worstNearest > 1.05, at + ": the control - the nearest-point rule passes the pixel here");
+            }
+        }
+    }
+}
+
 static void rowNoPopEveryTier()
 {
     measureChecks();
@@ -686,11 +796,12 @@ int main(int argc, char **argv)
     else if (row == "atom.no_pop.centre") rowNoPopCentre();
     else if (row == "atom.no_pop.corner") rowNoPopCorner();
     else if (row == "atom.no_pop.every_tier") rowNoPopEveryTier();
+    else if (row == "atom.drawn_bound") rowDrawnBound();
     else if (row.rfind("atom.no_pop.measure_agrees", 0) == 0)
         rowMeasureAgrees(row.size() > 27 ? row.substr(27) : std::string("(a fixture)"));
     else {
         std::printf("usage: test_atom_cut_laws <atom.cut_partition | atom.cut_closed | atom.cut_closed.multi_mesh | "
-                    "atom.switch_bracket | atom.no_pop.centre | atom.no_pop.corner | atom.no_pop.every_tier | "
+                    "atom.switch_bracket | atom.drawn_bound | atom.no_pop.centre | atom.no_pop.corner | atom.no_pop.every_tier | "
                     "atom.no_pop.measure_agrees.<closed_sphere | round_bar | shell_4936>>\n");
         return 2;
     }

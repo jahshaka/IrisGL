@@ -87,6 +87,7 @@ struct CullParams
 	uvec4 viewRect;         // the pass's viewport in its target's pixels (x0, y0, w, h; w 0 = no pixel test)
 	uvec4 occl;             // x the cluster test's footprint (texels; 0 = no test), y the pixel-centre cull, z the
 	                        // rejected budget, w 1 = first list
+	vec4  axis;             // the rule's: xyz the view's forward axis (unit), w the picture's height over the pass's
 };
 
 struct GpuMesh
@@ -360,8 +361,8 @@ uint jahClusterOcclusion( uint global, vec4 sphere, out bool slack, out bool sky
 bool jahCutEvaluate( uint g )
 {
 	JahClusterGroup gr = groups[g];
-	return jahClusterGroupVerdict( gr, gRow0, gRow1, gRow2, gScale, params.eye.xyz, params.lod.x, params.lod.y,
-								   params.lod.z, params.lod.w > 0.5 );
+	return jahClusterGroupVerdict( gr, gRow0, gRow1, gRow2, gScale, params.eye.xyz, params.axis,
+								   params.lod.x, params.lod.y, params.lod.z, params.lod.w > 0.5 );
 }
 
 bool jahCutAffordable( uint g )
@@ -453,9 +454,9 @@ void main()
 	{
 		JahClusterGroup gr = groups[dag.z + g];
 		float allowed = jahClusterGroupAllowed( gr.sphere, gRow0, gRow1, gRow2, gScale, params.eye.xyz,
-												params.lod.x, params.lod.y, params.lod.z, params.lod.w > 0.5 );
+												params.axis, params.lod.x, params.lod.y, params.lod.z, params.lod.w > 0.5 );
 		float d = jahClusterGroupDistance( gr.sphere, gRow0, gRow1, gRow2, gScale, params.eye.xyz,
-										   params.lod.w > 0.5 );
+										   params.axis, params.lod.w > 0.5 );
 		uint verdict = ( jahCutEvaluate( dag.z + g ) ? 1u : 0u ) | ( gr.error.x >= JAH_TERMINAL ? 2u : 0u );
 		uint r = atomicAdd( probe[0].x, 1u );
 		if( r < probe[0].y )

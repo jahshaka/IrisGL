@@ -106,6 +106,7 @@ bool OgreEngine::fillCullView(View *view, GpuCullRequest &out) const {
     Ogre::Camera *cam = v->camera();
     if (!cam) return false;
     fillCullFrustum(cam, float(v->renderHeight()), out);   // (the HZB's pixels: the 3D frame's size)
+    out.outputScale = float(v->height()) / float(std::max(1u, v->renderHeight()));
     // THE PYRAMID IS ONLY OFFERED WHEN IT HOLDS SOMETHING. A pyramid that has
     // been BUILT but never written is an uninitialised allocation, and a cull
     // against it would reject geometry on the strength of another texture's
@@ -142,6 +143,10 @@ void fillCullFrustum(const Ogre::Camera *cam, float viewportHeight, GpuCullReque
     out.eye[0] = float(eye.x);
     out.eye[1] = float(eye.y);
     out.eye[2] = float(eye.z);
+    const Ogre::Vector3 axis = cam->getDerivedDirection();
+    out.axis[0] = float(axis.x);
+    out.axis[1] = float(axis.y);
+    out.axis[2] = float(axis.z);
     // The currency's two terms come from the ORDINARY projection: proj[1][1] is
     // the same in both (the RS-depth form differs in the z row only), and the
     // height is the pass's target.

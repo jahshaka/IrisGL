@@ -421,6 +421,8 @@ bool OgreScene::recordGpuCull(GpuCull &cull, const GpuCullRequest &req, Ogre::Te
         p.occl[1] = occlusion && req.pixelCentreCull ? 1u : 0u;
         p.occl[2] = prior ? prior->rejectedBudget() : cull.rejectedBudget();
         p.occl[3] = appendRejected ? 1u : 0u;
+        for (int i = 0; i < 3; ++i) p.axis[i] = req.axis[i];
+        p.axis[3] = req.outputScale;
         cull.params()->upload(&p, 0, 1u);
         // [20..22] and [26..28] are dispatch triples (the late cut's, the drawn reduce's): x counted, y z preset 1.
         const uint32_t reset[GpuCull::kCountElements] = { 0u, 0u, 1u, 1u, 0u, 0u, 1u, 1u, 0u, 1u,

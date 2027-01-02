@@ -147,6 +147,7 @@ struct ParityView
     float row[3][4];
     float eyeScale[4];
     float lod[4];
+    float axis[4];
 };
 struct GpuGroup { float sphere[4]; float error[4]; };
 struct GpuCluster { unsigned range[4]; float sphere[4]; };
@@ -213,6 +214,7 @@ bool GpuCut::run(const std::vector<MeshClusterGroup> &groups, const std::vector<
         p.eyeScale[0] = s.eye[0]; p.eyeScale[1] = s.eye[1]; p.eyeScale[2] = s.eye[2];
         p.eyeScale[3] = 0.0f;   // unused (the device derives the scale from the rows)
         p.lod[0] = s.tolerance; p.lod[1] = s.projScaleY; p.lod[2] = s.viewportHeight; p.lod[3] = s.orthographic ? 1.0f : 0.0f;
+        p.axis[0] = s.axis[0]; p.axis[1] = s.axis[1]; p.axis[2] = s.axis[2]; p.axis[3] = s.outputScale;
         v[i] = p;
     }
     const unsigned total = unsigned(clusters.size() * views.size());

@@ -72,12 +72,14 @@ inline ClusterCutView cutView(const Lens &l, const double t[3], float tolerance,
     return v;
 }
 
-/// The translation that puts the mesh's box centre `c` at distance `dist` along the lens's aim.
+/// The translation that puts the mesh's box centre `c` at the RULE's distance `dist` along the lens's aim: a point at D on
+/// a ray theta off the axis is judged at D cos^2 theta (Mesh.h clusterGroupDistance), so D = dist / cos^2 theta and one
+/// sweep of tolerances reaches the same flips at the centre and at a corner.
 inline void placeAt(const Lens &l, const float c[3], double dist, double t[3])
 {
     double d[3];
     aimDirection(l, d);
-    for (int k = 0; k < 3; ++k) t[k] = d[k] * dist - double(c[k]);
+    for (int k = 0; k < 3; ++k) t[k] = d[k] * dist / (d[2] * d[2]) - double(c[k]);
 }
 
 namespace sd = surfacedistance;
@@ -135,8 +137,11 @@ struct Flip
 };
 
 /// Where one group flips at `tol` in a lens: the translation carrying mesh space into the eye's (the instance at the
-/// origin, identity, scale 1; its sphere's centre on the aim's ray at D_c = r + error P11 H / (2 tol)), and the flip's t by
-/// the product's own footprint (Mesh.h clusterGroupFootprint: t*_g = error x s / F_g).
+/// origin, identity, scale 1; its sphere's centre on the aim's ray at D_c), and the flip's t by the product's own footprint
+/// (Mesh.h clusterGroupFootprint: t*_g = error x s / F_g). D_c SOLVES THE RULE, stated here on its own: the group flips where
+/// (the least depth of its sphere) x (the least cosine of its points) = error P11 H / (2 tol); with the centre at D on a ray
+/// at angle a off the axis, the least depth is D cos a - r and the least cosine cos(a + asin(r / D)). Both grow with D, so
+/// the root is bracketed and halved to the double's own precision.
 struct Placement
 {
     double translate[3] = { 0.0, 0.0, 0.0 };
@@ -147,7 +152,17 @@ inline Placement placeFlip(const MeshClusterGroup &gr, const Lens &l, double tol
     Placement p;
     double dir[3];
     aimDirection(l, dir);
-    const double dc = double(gr.radius) + double(gr.error) * (1.0 / l.tanY) * l.height / (2.0 * tol);
+    const double want = double(gr.error) * (1.0 / l.tanY) * l.height / (2.0 * tol), r = double(gr.radius);
+    const double a = std::acos(std::min(1.0, -dir[2]));
+    const auto rule = [&](double D) { return (D * std::cos(a) - r) * std::cos(a + std::asin(std::min(1.0, r / D))); };
+    double lo = r / std::cos(a), hi = 2.0 * lo + want;
+    while (rule(hi) < want) hi *= 2.0;
+    for (int i = 0; i < 200 && lo < hi; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        (rule(mid) < want ? lo : hi) = mid;
+        if (mid == lo && mid == hi) break;
+    }
+    const double dc = hi;
     for (int k = 0; k < 3; ++k) p.translate[k] = dir[k] * dc - double(gr.centre[k]);
     const ClusterCutView cv = cutView(l, p.translate, float(tol), 0.0f);
     const float F = clusterGroupFootprint(gr, cv);

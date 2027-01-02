@@ -174,25 +174,16 @@ inline size_t lodLevelForWorldError(const std::vector<float> &bounds, float allo
 //     a cluster is DRAWN iff its own group is NOT affordable
 //                        and (it is level 0, or its `refined` group IS affordable)
 //
-// and a group is AFFORDABLE when its measured error is STRICTLY below what the
-// consumer can afford at that group — `allowedWorldError` at the group's own
-// distance, exactly the level walk's comparison (`lodLevelForWorldError`), so a
-// mesh whose DAG and chain agree on an error agree on the answer. The distance
-// is the currency's: from the eye to the group's SPHERE (centre transformed by
-// the instance, radius times the instance's largest axis scale), clamped at 0.
+// and a group is AFFORDABLE when its measured error is STRICTLY below what the consumer can afford at that group
+// (`allowedWorldError`, the level walk's own comparison: `lodLevelForWorldError`) at the group's RULE DISTANCE: its
+// SPHERE's least view depth x least cosine off the view's axis, 0 when it reaches the eye's plane (clusterGroupDistance).
 //
-// WHY IT IS ONE CUT: the bake makes every group's error at least every child
-// group's, and every group's sphere contain every child group's — so a group
-// that is affordable has only affordable children, and the drawn clusters are
-// exactly one frontier through the DAG. `atom.cut_partition` asserts it of
-// `clusterCut` over the harness meshes (no drawn cluster under a drawn one,
-// every level-0 triangle covered once); `engine.lod_rule_parity` holds the
-// device's cut equal to `clusterCut`'s.
-//
-// THE GLSL TWIN is media/Hlms/Jahshaka/JahClusterCut.glsl (`jahClusterGroupAllowed`,
-// `jahClusterDrawn`); `engine.lod_rule_parity`'s fourth copy runs it on the device
-// over the harness meshes' DAGs and compares the drawn set with `clusterCut`'s.
-// A change here that is not made there fails that suite.
+// WHY IT IS ONE CUT: the bake makes every group's error at least every child group's, and every group's sphere contain
+// every child group's (a least depth and a least cosine over a sphere are never more than over one inside it) — so a
+// group that is affordable has only affordable children, and the drawn clusters are exactly one frontier through the
+// DAG. `atom.cut_partition` asserts it of `clusterCut` (no drawn cluster under a drawn one, every level-0 triangle
+// covered once); `engine.lod_rule_parity` holds the GLSL twin (media/Hlms/Jahshaka/JahClusterCut.glsl) and the product's
+// cut equal to `clusterCut`'s on the device: a change made in one half alone fails it.
 
 /// One cluster of a mesh's DAG. `firstIndex`/`indexCount` are the cluster's
 /// contiguous range of `MeshData::clusterIndices` (and of the engine's uploaded
@@ -228,9 +219,11 @@ struct ClusterCutView {
                              { 0.0f, 0.0f, 1.0f, 0.0f } };
     float scale = 1.0f;
     float eye[3] = { 0.0f, 0.0f, 0.0f };
-    float tolerance = 0.0f;       ///< samples (the view's pixel budget)
+    float axis[3] = { 0.0f, 0.0f, -1.0f };   ///< the view's forward axis, unit, world space
+    float tolerance = 0.0f;       ///< OUTPUT pixels (the view's budget)
     float projScaleY = 0.0f;      ///< proj[1][1]
     float viewportHeight = 0.0f;  ///< the pass's target height
+    float outputScale = 1.0f;     ///< the picture's height over the pass's (above 1 where the frame is upscaled)
     bool  orthographic = false;   ///< no distance term: one metre (the level walk's ortho case)
     /// THE REQUEST'S SIX PLANES (SPEED-VR-MEM, the cut's per-cluster frustum test,
     /// JahCullCut_cs.glsl `jahClusterInFrustum`): inward, normalised (a, b, c, d), world
@@ -260,10 +253,15 @@ inline bool clusterInFrustum(const MeshCluster &c, const ClusterCutView &v) {
     return true;
 }
 
-/// ONE SAMPLE'S WORLD SIZE AT ONE GROUP (the currency's footprint at the group's own
-/// distance). The arithmetic is spelled operation for operation the way the GLSL twin
-/// spells it (JahClusterCut.glsl jahClusterGroupDistance + jahSampleFootprint).
-inline float clusterGroupFootprint(const MeshClusterGroup &g, const ClusterCutView &v) {
+/// THE DISTANCE THE RULE JUDGES A GROUP AT: THE WORST POINT OF ITS SPHERE. A point at view depth z, theta off the view's
+/// axis, moved by delta in the worst direction moves (P11 H / 2) delta / (z cos theta) pixels (the projection's largest
+/// singular value), so "no point moves more than t pixels" is error < t x 2 d / (P11 H), d = (the sphere's least depth) x
+/// (its least cosine). Centre at depth z, rho off the axis, radius r, T = sqrt(D^2 - r^2): the least depth is z - r, the
+/// least cosine cos(theta_c + asin(r / D)) = (z T - rho r) / D^2 = (z^2 - r^2) / (z T + rho r) (this form's one difference
+/// is z - r). 0 (level 0) when the sphere reaches the eye's plane. ORTHOGRAPHIC: one metre (a sample is one world length
+/// everywhere). Spelled operation for operation as the GLSL twin (JahClusterCut.glsl jahClusterGroupDistance).
+inline float clusterGroupDistance(const MeshClusterGroup &g, const ClusterCutView &v) {
+    if (v.orthographic) return 1.0f;
     const float cx = v.worldRow[0][0] * g.centre[0] + v.worldRow[0][1] * g.centre[1] +
                      v.worldRow[0][2] * g.centre[2] + v.worldRow[0][3];
     const float cy = v.worldRow[1][0] * g.centre[0] + v.worldRow[1][1] * g.centre[1] +
@@ -271,9 +269,21 @@ inline float clusterGroupFootprint(const MeshClusterGroup &g, const ClusterCutVi
     const float cz = v.worldRow[2][0] * g.centre[0] + v.worldRow[2][1] * g.centre[1] +
                      v.worldRow[2][2] * g.centre[2] + v.worldRow[2][3];
     const float dx = cx - v.eye[0], dy = cy - v.eye[1], dz = cz - v.eye[2];
-    const float d = v.orthographic ? 1.0f
-                                   : std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - g.radius * v.scale);
-    return sampleFootprintPerspective(d, v.projScaleY, v.viewportHeight);
+    const float r = g.radius * v.scale;
+    const float z = v.axis[0] * dx + v.axis[1] * dy + v.axis[2] * dz;
+    const float zMin = z - r;
+    if (!(zMin > 0.0f)) return 0.0f;
+    const float lx = dx - v.axis[0] * z, ly = dy - v.axis[1] * z, lz = dz - v.axis[2] * z;
+    const float rho2 = lx * lx + ly * ly + lz * lz;
+    const float zz = zMin * (z + r);   // z^2 - r^2
+    const float den = z * std::sqrt(zz + rho2) + std::sqrt(rho2) * r;
+    return zMin * zz / den;
+}
+
+/// ONE OUTPUT PIXEL'S WORLD SIZE AT ONE GROUP (the currency's footprint at the group's rule distance; an upscaled frame's
+/// pass has fewer rows than the picture, and the pixel is the picture's).
+inline float clusterGroupFootprint(const MeshClusterGroup &g, const ClusterCutView &v) {
+    return sampleFootprintPerspective(clusterGroupDistance(g, v), v.projScaleY, v.viewportHeight * v.outputScale);
 }
 
 /// What the consumer can afford AT ONE GROUP, in mesh units (jahClusterGroupAllowed).
@@ -336,7 +346,7 @@ inline size_t clusterCutFromAffordable(const std::vector<MeshCluster> &clusters,
     return triangles;
 }
 
-/// THE CUT FOR ONE INSTANCE IN ONE VIEW — each group's own distance.
+/// THE CUT FOR ONE INSTANCE IN ONE VIEW — each group at its own rule distance.
 inline size_t clusterCut(const std::vector<MeshClusterGroup> &groups,
                          const std::vector<MeshCluster> &clusters, const ClusterCutView &view,
                          std::vector<unsigned> &out) {
@@ -354,17 +364,6 @@ inline size_t clusterCut(const std::vector<MeshClusterGroup> &groups,
         }
     out.resize(kept);
     return keptTris;
-}
-
-/// THE CUT AT ONE ALLOWED ERROR FOR EVERY GROUP (a threshold sweep, and the
-/// comparison with the chain at the same `allowed`).
-inline size_t clusterCutAtAllowed(const std::vector<MeshClusterGroup> &groups,
-                                  const std::vector<MeshCluster> &clusters, float allowed,
-                                  std::vector<unsigned> &out) {
-    std::vector<unsigned char> affordable(groups.size(), 0);
-    for (size_t g = 0; g < groups.size(); ++g)
-        affordable[g] = clusterGroupAffordable(groups[g].error, allowed) ? 1 : 0;
-    return clusterCutFromAffordable(clusters, affordable, out);
 }
 
 /// ONE SURFACE CARD, in the MESH'S OWN SPACE — the engine-facing copy of the
@@ -617,12 +616,13 @@ constexpr float kLodBudgetPixels = 1.0f;
 // LEVEL 0, measured the way the LOD rule measures it:
 //   * A VIEW'S PIXEL: the tolerance (Scene::pixelTolerance x the LOD bias - what the id pass's cut and the stock
 //     thresholds both take) x one sample's footprint per metre (sampleFootprintPerspective at 1 m: |rayDown| / H) x the
-//     point's EUCLIDEAN distance from the eye. The strategy (OgreMesh.cpp) and the cut (JahClusterCut.glsl) both judge
-//     an object at its bounding sphere's nearest distance |centre - eye| - radius, and every point of the object is at
-//     least that far; the forward depth the old lifts used is 1.24x short at a 16:9 45-degree frame's side edge and
-//     1.31x at its corner. A STOCK level is HELD down to (1 - band) of its threshold on a watched view
-//     (OgreLodStrategyPrivate.inl: finer only once the value falls under threshold - band), so the bound is over
-//     (1 - band); Atom's cut has no band (OgreAtomIdPass.cpp, D4) and lies inside the same bound.
+//     point's EUCLIDEAN distance D from the eye. ATOM'S CUT (clusterGroupDistance) spends a stored error only below the
+//     tolerance x an output pixel's footprint at the group's least z cos theta, and a drawn point p lies in the sphere:
+//     that is at most D cos^2 theta_p <= D, tight on the axis (atom.drawn_bound); an upscaled frame's output pixel is
+//     smaller than the sample this term counts in. A STOCK item's strategy (OgreMesh.cpp) judges the object at its
+//     bounding sphere's nearest distance, never more than D (the forward depth is 1.31x short at a 16:9 45-degree
+//     corner), and HOLDS a level down to (1 - band) of its threshold on a watched view (OgreLodStrategyPrivate.inl), so
+//     the bound is over (1 - band); Atom's cut has no band and lies inside the same bound.
 //   * A CARD: its captured level's bound in world units (CardRec::levelBound).
 // THE BOUND IS THE STORED ERROR x kLevelDriftOverBound. What the LOD rule spends is the bake's STORED error, Nanite's
 // max(children, this step) over each step's measured deviation from its INPUT (import/atomdag/measure.h), not a

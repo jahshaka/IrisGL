@@ -11,11 +11,6 @@ namespace jahshaka { namespace engine {
 /// predicates an instance must satisfy, optionally the depth pyramid to test
 /// against, and how much of the chain to run. The answer is device buffers the
 /// consumer binds — no host ever learns the survivor count unless it asks.
-///
-/// ITS FIRST READER IS A SUITE, deliberately (contract section 3): the substrate
-/// is written once, before the programs that stand on it (Photon's ray tiles at
-/// GA-2, Atom's own clustered draw at stage 3). Nothing shipped reads a cull
-/// result today, which is why this lane moves no pixel.
 struct GpuCullRequest {
     /// THE MATRIX THAT MATCHES THE PYRAMID. Row-major, row i in element i (the
     /// GPU scene's own convention — a column-major read is silently right for a
@@ -26,17 +21,18 @@ struct GpuCullRequest {
     /// The six frustum planes, INWARD-pointing and normalised: (a, b, c, d) with
     /// a point inside satisfying dot(n, p) + d >= 0.
     float planes[24] = {};
-    /// The camera position the level rule measures distances from.
+    /// The camera: its position and its forward axis (unit, world space). The cut (mode 3) judges a group at its sphere's
+    /// worst point, by view depth and by angle off the axis (Mesh.h clusterGroupDistance); the level rule by distance.
     float eye[3] = {};
-    /// proj[1][1] and the pass's target height — the two terms the quality
-    /// currency needs to turn a distance into a sample footprint (Types.h,
-    /// `sampleFootprintPerspective`).
+    float axis[3] = { 0.0f, 0.0f, -1.0f };
+    /// proj[1][1] and the pass's target height: the currency's two terms (Types.h `sampleFootprintPerspective`).
     float projScaleY = 0.0f;
     float viewportHeight = 0.0f;
-    /// AN ORTHOGRAPHIC VIEW: one sample is the same world length at every depth,
-    /// so the level rule takes no distance term (the CPU strategy's ortho case,
-    /// OgreMesh.cpp): the footprint is 2 / (projScaleY * viewportHeight), i.e. the
-    /// ortho window's height over the target's.
+    /// The picture's height over the pass's: above 1 where the frame is drawn smaller and upscaled. The cut's tolerance is
+    /// in OUTPUT pixels (mode 3 only; the level rule of modes 1-2 counts the pass's own).
+    float outputScale = 1.0f;
+    /// AN ORTHOGRAPHIC VIEW: one sample is the same world length at every depth, so neither rule takes a distance term
+    /// (the CPU strategy's ortho case, OgreMesh.cpp): the footprint is 2 / (projScaleY * viewportHeight).
     bool orthographic = false;
     /// THE VIEW'S LOD SWITCH BAND (fork 5230c9390+8282f6d70 (was 0075)'s `hysteresis`, the fraction of
     /// the threshold being crossed): 0 = the exact level. A banded request holds each

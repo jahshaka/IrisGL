@@ -282,7 +282,7 @@ struct AtomCutProbeGroup {
     bool     late = false;        ///< judged by the disocclusion pass's list (ATOM-OCCLUSION-1)
     float    error = 0.0f;    ///< the bake's measured error, mesh units
     float    allowed = 0.0f;  ///< what the view affords at the group, mesh units (jahClusterGroupAllowed)
-    float    distance = 0.0f; ///< d: the eye to the transformed sphere minus its radius, metres (1 orthographic)
+    float    distance = 0.0f; ///< d: the rule's distance, metres (Mesh.h clusterGroupDistance: least depth x least cosine; 1 orthographic)
     float    radius = 0.0f;   ///< the sphere's radius x the instance's largest axis scale, metres
 };
 /// What one list's instance depth test read for one object (ATOM-6 stage 3; JahCullTest_cs.glsl `hzbProbe`):

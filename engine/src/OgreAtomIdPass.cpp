@@ -820,6 +820,8 @@ void recordIdPass(AtomPassContext &ctx, bool late) {
         // (Viewport::getActualHeight, what the CPU strategy reads for the casters and the
         // remainder: OgreMesh.cpp's worldPerPixel) — never the whole target's.
         fillCullFrustum(cam, float(std::max(1, int(vpRect.mVpHeight * float(th)))), req);
+        // ONE PIXEL IS THE OUTPUT PIXEL: below render scale 1 the pass has fewer rows than the picture.
+        req.outputScale = float(view->height()) / float(std::max(1u, view->renderHeight()));
         if (!late) {
             // THE PREVIOUS FRAME'S PYRAMID, while the history still names it.
             const bool usable = !capture && hzb && hist.valid &&

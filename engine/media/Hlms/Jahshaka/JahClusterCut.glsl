@@ -44,14 +44,18 @@ struct JahCluster
 	vec4  sphere;
 };
 
-// The distance the rule judges a group at: from the eye to the group's sphere,
-// transformed by the instance, minus its radius at the instance's scale (never
-// below zero), spelled operation for operation as clusterGroupAllowed spells it.
-// ORTHOGRAPHIC: no distance term (the level walk's own ortho case,
-// JahCullTest_cs.glsl) - one metre makes the footprint the window over the target.
+// The distance the rule judges a group at: the least view depth of its sphere (the
+// centre transformed by the instance, the radius at the instance's scale) times the
+// least cosine of any of its points off the view's axis, 0 when the sphere reaches the
+// eye's plane (Mesh.h clusterGroupDistance derives it; spelled operation for operation
+// as that one spells it). `axis` = xyz the view's forward axis (unit), w the picture's
+// height over the pass's. ORTHOGRAPHIC: no distance term (the level walk's own ortho
+// case, JahCullTest_cs.glsl) - one metre makes the footprint the window over the target.
 float jahClusterGroupDistance( vec4 sphere, vec4 row0, vec4 row1, vec4 row2, float scale, vec3 eye,
-							   bool orthographic )
+							   vec4 axis, bool orthographic )
 {
+	if( orthographic )
+		return 1.0;
 	// PRECISE: no fused multiply-add the compiler chooses per call site — one group
 	// judged at two places must give one answer (the cut job judges each group once
 	// anyway; this keeps the inline fallback, the parity job and the cut probe to the
@@ -62,26 +66,28 @@ float jahClusterGroupDistance( vec4 sphere, vec4 row0, vec4 row1, vec4 row2, flo
 	precise float dx = cx - eye.x;
 	precise float dy = cy - eye.y;
 	precise float dz = cz - eye.z;
-	precise float d = orthographic ? 1.0 : max( 0.0, sqrt( dx * dx + dy * dy + dz * dz ) - sphere.w * scale );
+	precise float r = sphere.w * scale;
+	precise float z = axis.x * dx + axis.y * dy + axis.z * dz;
+	precise float zMin = z - r;
+	if( !( zMin > 0.0 ) )
+		return 0.0;
+	precise float lx = dx - axis.x * z;
+	precise float ly = dy - axis.y * z;
+	precise float lz = dz - axis.z * z;
+	precise float rho2 = lx * lx + ly * ly + lz * lz;
+	precise float zz = zMin * ( z + r );
+	precise float den = z * sqrt( zz + rho2 ) + sqrt( rho2 ) * r;
+	precise float d = zMin * zz / den;
 	return d;
 }
 
-// One sample's world size at the group's distance (Types.h clusterGroupFootprint).
-float jahClusterGroupFootprint( vec4 sphere, vec4 row0, vec4 row1, vec4 row2, float scale, vec3 eye,
-								float projScaleY, float viewportHeight, bool orthographic )
+// What the consumer can afford AT ONE GROUP, in the mesh's units: one OUTPUT pixel's
+// footprint at the group's distance (Mesh.h clusterGroupFootprint, clusterGroupAllowed).
+float jahClusterGroupAllowed( vec4 sphere, vec4 row0, vec4 row1, vec4 row2, float scale, vec3 eye, vec4 axis,
+							  float tolerance, float projScaleY, float viewportHeight, bool orthographic )
 {
-	precise float d = jahClusterGroupDistance( sphere, row0, row1, row2, scale, eye, orthographic );
-	return jahSampleFootprint( d, projScaleY, viewportHeight );
-}
-
-// What the consumer can afford AT ONE GROUP: one sample's footprint at the group's
-// distance, in the mesh's units.
-float jahClusterGroupAllowed( vec4 sphere, vec4 row0, vec4 row1, vec4 row2, float scale,
-							  vec3 eye, float tolerance, float projScaleY, float viewportHeight,
-							  bool orthographic )
-{
-	precise float d = jahClusterGroupDistance( sphere, row0, row1, row2, scale, eye, orthographic );
-	return jahAllowedWorldError( tolerance, jahSampleFootprint( d, projScaleY, viewportHeight ), scale );
+	precise float d = jahClusterGroupDistance( sphere, row0, row1, row2, scale, eye, axis, orthographic );
+	return jahAllowedWorldError( tolerance, jahSampleFootprint( d, projScaleY, viewportHeight * axis.w ), scale );
 }
 
 // THE COMPARISON, once: allowed of zero affords nothing (the cut is level 0).
@@ -92,12 +98,12 @@ bool jahClusterGroupAffordable( float error, float allowed )
 
 // ONE GROUP'S VERDICT IN ONE VIEW (Types.h clusterGroupVerdict): THE EXACT RULE, error < allowed —
 // the cut job, the parity job and the probe judge a group by this.
-bool jahClusterGroupVerdict( JahClusterGroup gr, vec4 row0, vec4 row1, vec4 row2, float scale, vec3 eye,
+bool jahClusterGroupVerdict( JahClusterGroup gr, vec4 row0, vec4 row1, vec4 row2, float scale, vec3 eye, vec4 axis,
 							 float tolerance, float projScaleY, float viewportHeight, bool orthographic )
 {
-	float footprint = jahClusterGroupFootprint( gr.sphere, row0, row1, row2, scale, eye, projScaleY,
-												viewportHeight, orthographic );
-	return jahClusterGroupAffordable( gr.error.x, jahAllowedWorldError( tolerance, footprint, scale ) );
+	return jahClusterGroupAffordable( gr.error.x,
+									  jahClusterGroupAllowed( gr.sphere, row0, row1, row2, scale, eye, axis, tolerance,
+															  projScaleY, viewportHeight, orthographic ) );
 }
 
 // THE RENDER TEST over the two answers a cluster needs.
