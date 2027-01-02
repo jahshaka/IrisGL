@@ -792,6 +792,26 @@ set_tests_properties(engine.bindless_nonuniform PROPERTIES TIMEOUT 60 LABELS "en
     ENVIRONMENT "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation;JAH_EXPECT_VALIDATION=1"
     FAIL_REGULAR_EXPRESSION "Validation Error;Validation Warning")
 
+# engine.indirect_draw_gpu_written (ATOM_REWRITE G1; test_engine_indirect_draw.cpp says the laws) - THE FORK's _drawIndirect:
+# a draw whose command a compute job wrote, its barrier inside, no vertex buffer, into a two-layer uint target in one
+# multiview pass with an integer clear, read back with no stall. Under the validation layer with synchronization validation
+# on (the settings file the test writes); its negative control, the draw with no barrier, is the layer's hazard. 10 frames at most.
+add_executable(test_engine_indirect_draw test_engine_indirect_draw.cpp)
+set_target_properties(test_engine_indirect_draw PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BUILD_RPATH "${OGRE_NEXT_PREFIX}/lib" INSTALL_RPATH "${OGRE_NEXT_PREFIX}/lib")
+target_compile_definitions(test_engine_indirect_draw PRIVATE
+    JAHSHAKA_TEST_PLUGIN_DIR="${OGRE_NEXT_PLUGIN_DIR}"
+    JAHSHAKA_TEST_MEDIA_DIR="${JAHSHAKA_MEDIA_DIR}/"
+    INDIRECT_DRAW_MEDIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/media")
+target_link_libraries(test_engine_indirect_draw PRIVATE JahshakaEngine OgreNext)
+add_dependencies(test_engine_indirect_draw JahshakaEngineMedia)
+jah_gpu_row(engine.indirect_draw_gpu_written CLASS engine FRAMES 10 COMMAND test_engine_indirect_draw
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(engine.indirect_draw_gpu_written PROPERTIES TIMEOUT 60 LABELS "engine"
+    ENVIRONMENT "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation;JAH_EXPECT_VALIDATION=1")
+
 # gi.removal_restart — A LIGHTING WRITE THE GATHER's HITS READ RESTARTS ITS SETTLE (GATHER-TRUTH-1 stages 9a, 9a2; the
 # laws in test_gi_removal_restart.cpp): at rest, removeLight -> the next frame's gather.sinceRestart is 0; a late
 # roughness map on a carded material -> a restart by the frame after its landing; control: setLight.
