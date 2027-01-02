@@ -59,6 +59,10 @@ public:
     };
     bool recordGlass(const void *key, detail::OgreScene *scene, const HitSetSources &hits, const GlassJob &job);
     void forget(const void *key);
+    /// The view's images stand, black where new, and its passes bind them (bind) though no light of it was made yet.
+    void hold(const void *key, const GatherInputs &in);
+    /// Its sky's share, for the fog of its blended pass; null: it holds none.
+    Ogre::TextureGpu *skyVisOf(const void *key) const;
     void forgetScene(const detail::OgreScene *scene);
     void close();
 
@@ -201,6 +205,8 @@ private:
     void land(Cards &c, unsigned ring);
     void drop(Cards &c);
     bool ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err);
+    /// The view's own, made whole for `in`; null with `err` where that failed, null alone past kMaxViews.
+    View *viewOf(const void *key, const GatherInputs &in, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
     static void unbind(const View &v);

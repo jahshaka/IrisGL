@@ -1792,7 +1792,10 @@ public:
     /// ends — the gather's binding is PASS-scoped (GATHER-0's D2).
     void releaseGatherBinding(const ReflectPassListener *key);
     /// The view's measured sky visibility (PHOTON-7 10-4 R11: the blended pass's fog), or null.
-    Ogre::TextureGpu *gatherSkyVis(const ReflectPassListener *key) const { return mGather ? mGather->skyVisOf(key) : nullptr; }
+    Ogre::TextureGpu *gatherSkyVis(const ReflectPassListener *key) const {
+        if (Ogre::TextureGpu *t = mPhotonGather ? mPhotonGather->skyVisOf(key) : nullptr) return t;
+        return mGather ? mGather->skyVisOf(key) : nullptr;
+    }
     /// The last measured numbers for a scene, for `GiStatus::gather`.
     void gatherStatsInto(const OgreScene *scene, GatherStatus &out) const;
     bool cardReadersRestComplete(const OgreScene *scene, unsigned restFrames[2], bool active[2]) const;
@@ -11333,12 +11336,9 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         // and stopped must give its atlases back and stop binding its texture
         // to the shader.
         if (mGather && mGather->holds(key)) mGather->forget(key);
+        if (mPhotonGather) mPhotonGather->forget(key);
         return;
     }
-    SceneAs *saP = asOf(scene);
-    if (!saP) return;
-    SceneAs &sa = *saP;
-    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) return;
     // TWO EYES, ONE GATHER (PHOTON-GA-VR — the reflection trace's REFLECT-VR-1
     // rule, below where the basis is built): a stereo target is gathered per eye
     // in the same dispatches, each eye's layer through its own located basis,
@@ -11346,11 +11346,6 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     // not been pushed yet DECLINES — gathering the head's frustum across a
     // two-eye target would place every probe at a wrong world point.
     const bool stereo = view->stereo();
-    const CameraRecord &record = view->cameraRecord();
-    if (stereo && record.eyes < 2u) {
-        if (mGather && mGather->holds(key)) mGather->forget(key);
-        return;
-    }
 
     // THE CHAIN'S TEXTURES, by the names OgreChain.cpp declares them under —
     // the same two the reflection trace reads, and for the same reason: a
@@ -11450,6 +11445,23 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         if (arm(ArmId::GatherIrradianceReadback, false)) in.tuning.readback = true;
         if (arm(ArmId::GatherHistoryReadback, false)) in.tuning.historyReadback = true;
     }
+    // THE NEW MODULE's IMAGES STAND AND ARE BOUND FROM THE VIEW's FIRST FRAME, black, whatever its light still waits for (a structure, a
+    // pipeline, the eyes): a pass that binds them only later is a second permutation of every material
+    if (scene->photonModule().on()) {
+        if (const ChainDesc &cd = view->chainDesc(); cd.rayReflect && cd.ssr > 0) in.reflect = cd.ssr >= 2 ? 1u : 2u;
+        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);
+        mPhotonGather->hold(key, in);
+    }
+    SceneAs *saP = asOf(scene);
+    if (!saP) return;
+    SceneAs &sa = *saP;
+    if (!sa.tlas || !sa.live || sa.instanceCount == 0u) return;
+    const CameraRecord &record = view->cameraRecord();
+    if (stereo && record.eyes < 2u) {
+        if (mGather && mGather->holds(key)) mGather->forget(key);
+        return;
+    }
+
     // THE RESUME'S INPUTS (PHOTON-7 stage 8B, B1; GatherRestInputs): the frame's changed-region list as it closed before
     // the render (its buffer, read by the cells' tests on the device), each cascade's brick mask this frame's light work
     // wrote (in the hit set's order: the cascades the hits read), and whether the field is at work. The view-wide rest key,
@@ -11564,7 +11576,6 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
         launchAhead(kAheadPhotonFar);
         if (const ChainDesc &cd = view->chainDesc(); cd.rayReflect && cd.ssr > 0) {
             launchAhead(kAheadPhotonReflect);
-            in.reflect = cd.ssr >= 2 ? 1u : 2u;
             scene->fogAlong(in.reflectFog, in.reflectAir);
             in.reflectAirView = in.reflectAir ? textureView(in.reflectAir, RayViewKind::Sampled) : mDummyVolume.view;
             // THE SCREEN FIRST (ReflectChainRules.h): the view's own last picture, an eye a layer
@@ -11589,7 +11600,6 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     // makes the rough specular.
     if (scene->photonModule().on()) {
         OgreScene *owner = view ? view->ogreScene() : nullptr;
-        if (!mPhotonGather) mPhotonGather = new PhotonGather(*this);   // (a launch that was refused made none)
         if (aheadReady(kAheadPhotonTrace, owner)) {
             if (mAhead[kAheadPhotonTrace].started && !mAhead[kAheadPhotonTrace].ok)
                 mPhotonGather->notePipelineFailed(mAhead[kAheadPhotonTrace].err);

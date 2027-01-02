@@ -517,14 +517,14 @@ bool PhotonGather::stillOf(const void *key, unsigned &still, unsigned &gatherCap
 
 void PhotonGather::bind(const void *key, unsigned w, unsigned h) {
     const auto it = mViews.find(key);
-    if (it == mViews.end() || !it->second.frame || it->second.w != w || it->second.h != h) return;
+    if (it == mViews.end() || !it->second.irradiance || it->second.w != w || it->second.h != h) return;
     it->second.boundFrame = mHost.gatherFrameNow();
     bindAgain(key);
 }
 
 void PhotonGather::bindAgain(const void *key) const {
     const auto it = mViews.find(key);
-    if (it == mViews.end() || !it->second.frame || it->second.boundFrame != mHost.gatherFrameNow()) return;
+    if (it == mViews.end() || !it->second.irradiance || it->second.boundFrame != mHost.gatherFrameNow()) return;
     const View &v = it->second;
     detail::FogHlmsListener::ProbeGatherBind b;
     b.irradiance = v.irradiance;
@@ -556,6 +556,73 @@ bool PhotonGather::inputMoved(const View &v, const GatherInputs &in, unsigned lo
     return moved;
 }
 
+PhotonGather::View *PhotonGather::viewOf(const void *key, const GatherInputs &in, std::string &err) {
+    if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return nullptr;
+    View &v = mViews[key];
+    Ogre::RenderSystem *rs = mHost.gatherRenderSystem();
+    const Ogre::TextureGpu *had = v.irradiance;
+    const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
+    if (!ensure(v, in, std::max(stride, 1u), err)) { drop(v); return nullptr; }
+    v.sceneMgr = in.sceneMgr;
+    // WHAT A PASS READS OF A NEW IMAGE: no light, the whole sky seen
+    std::vector<std::pair<Ogre::TextureGpu *, uint32_t>> made;
+    if (v.irradiance != had) {
+        const float whole = 1.0f;
+        uint32_t sky;
+        std::memcpy(&sky, &whole, sizeof(sky));
+        made = { { v.irradiance, 0u }, { v.skyVis, sky }, { v.rough[0], kRgbNone }, { v.rough[1], kRgbNone } };
+    }
+    // THE TRACED REFLECTION's OWN, held while the view traces one
+    if (!in.reflect && v.traced) dropReflect(v);
+    if (in.reflect && !v.traced) {
+        static unsigned sSerial = 0u;
+        for (unsigned i = 0; i < kRing; ++i) {
+            if (!fit(v.reflectCounts[i], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err) ||
+                !fit(v.reflectMedia[i], sizeof(GlassJob::Block), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) || !makeSet(v.reflectSets[i], err)) {
+                drop(v);
+                return nullptr;
+            }
+            std::memset(v.reflectCounts[i].mapped, 0, sizeof(Rays));
+        }
+        for (Ogre::TextureGpu **t : { &v.traced, &v.tracedMean[0], &v.tracedMean[1], &v.tracedState[0], &v.tracedState[1] }) {
+            *t = rs->getTextureGpuManager()->createTexture("JahPhotonTraced/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
+                                                           Ogre::TextureFlags::Uav,
+                                                           in.stereo ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
+            (*t)->setResolution(v.w, v.h, v.layers);
+            (*t)->setPixelFormat(t == &v.tracedState[0] || t == &v.tracedState[1] ? Ogre::PFG_R32_UINT : Ogre::PFG_RG32_UINT);
+            (*t)->setNumMipmaps(1u);
+            (*t)->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
+        }
+        made.push_back({ v.traced, kRgbNone });
+    }
+    VkCommandBuffer cmd = made.empty() ? VK_NULL_HANDLE : mHost.gatherFrameCmd();
+    if (!cmd) return &v;
+    rs->endRenderPassDescriptor();
+    const auto all = [&](Ogre::ResourceLayout::Layout layout, Ogre::ResourceAccess::ResourceAccess access, Ogre::GpuProgramType stage) {
+        Ogre::ResourceTransitionArray trans;
+        for (const auto &t : made) rs->getBarrierSolver().resolveTransition(trans, t.first, layout, access, 1u << stage);
+        rs->executeResourceTransition(trans);
+    };
+    all(Ogre::ResourceLayout::Uav, Ogre::ResourceAccess::Write, Ogre::GPT_COMPUTE_PROGRAM);
+    cmd = mHost.gatherFrameCmd();
+    for (const auto &t : made) clearWords(cmd, t.first, t.second);
+    all(Ogre::ResourceLayout::Texture, Ogre::ResourceAccess::Read, Ogre::GPT_FRAGMENT_PROGRAM);
+    return &v;
+}
+
+void PhotonGather::hold(const void *key, const GatherInputs &in) {
+    std::string err;
+    if (mFailed) return;
+    detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
+    if (!makeShared(err) || !viewOf(key, in, err))
+        if (!err.empty()) notePipelineFailed(err);
+}
+
+Ogre::TextureGpu *PhotonGather::skyVisOf(const void *key) const {
+    const auto it = mViews.find(key);
+    return it == mViews.end() ? nullptr : it->second.skyVis;
+}
+
 bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweighted) {
     std::string err;
     if (mFailed) return true;
@@ -576,35 +643,12 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     Ogre::UavBufferPacked *instances = gs.live() ? gs.instanceBuffer() : nullptr;
     GatherHost::MaterialTableAt materials;
     if (!in.normals || !in.depth || !in.shadowRough || !instances || !mHost.gatherMaterials(materials)) return true;
-    if (mViews.find(key) == mViews.end() && mViews.size() >= kMaxViews) return true;
-    View &v = mViews[key];
-    const unsigned stride = in.tuning.probeStride ? in.tuning.probeStride : in.facts.stride;
-    if (!ensure(v, in, std::max(stride, 1u), err)) { drop(v); return fail(err); }
+    View *held = viewOf(key, in, err);
+    if (!held) return err.empty() ? true : fail(err);
+    View &v = *held;
     detail::PhotonComponent::GiRegion region(detail::PhotonComponent::RegionKind::Graphics);
     Far *far = farOf(in.scene);
     if (!far) return true;
-    // THE TRACED REFLECTION's OWN, held while the view traces one
-    if (!in.reflect && v.traced) dropReflect(v);
-    if (in.reflect && !v.traced) {
-        static unsigned sSerial = 0u;
-        for (unsigned i = 0; i < kRing; ++i) {
-            if (!fit(v.reflectCounts[i], sizeof(Rays), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, err) ||
-                !fit(v.reflectMedia[i], sizeof(GlassJob::Block), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, err) || !makeSet(v.reflectSets[i], err)) {
-                drop(v);
-                return fail(err);
-            }
-            std::memset(v.reflectCounts[i].mapped, 0, sizeof(Rays));
-        }
-        for (Ogre::TextureGpu **t : { &v.traced, &v.tracedMean[0], &v.tracedMean[1], &v.tracedState[0], &v.tracedState[1] }) {
-            *t = rs->getTextureGpuManager()->createTexture("JahPhotonTraced/" + std::to_string(++sSerial), Ogre::GpuPageOutStrategy::Discard,
-                                                           Ogre::TextureFlags::Uav,
-                                                           in.stereo ? Ogre::TextureTypes::Type2DArray : Ogre::TextureTypes::Type2D);
-            (*t)->setResolution(v.w, v.h, v.layers);
-            (*t)->setPixelFormat(t == &v.tracedState[0] || t == &v.tracedState[1] ? Ogre::PFG_R32_UINT : Ogre::PFG_RG32_UINT);
-            (*t)->setNumMipmaps(1u);
-            (*t)->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
-        }
-    }
     if (in.reflect && in.reflectReady && !mPipeline[4] && !makePipeline(Job::Reflect, err)) return fail(err);
     const bool reflect = in.reflect && in.reflectReady;
     integrate->setProperty("jah_traced", in.reflect ? 1 : 0);

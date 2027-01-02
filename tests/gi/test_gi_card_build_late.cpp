@@ -24,6 +24,8 @@
 // the same explicit ids), cards > 0:
 //   late      - the two card readers' builds (the reflection's, the gather's) held. RED before the fix: decided on 32 of 61
 //               held frames on an empty demand, 0 cards for ever (spikes/cold-boot-1/build-late-red/).
+//               The new Photon, (3): each pass binds in the hold what it binds at rest - a gather's image bound only when its
+//               build lands is a second permutation of every material.
 //   pso       - every object's own graphics permutation held (placeholders only): the readers ready, the picture not.
 //   texture   - the floor's roughness map awaited (what the reflection traces follows it).
 //   texture_lands - A MAP THAT LANDS AFTER ITS WEARER's CARDS WERE CAPTURED RE-CAPTURES THEM (REDS-C2, the lead's red at
@@ -78,7 +80,8 @@
 //   landing_gather - A ROUTE JOINS A FRAME ONLY WHEN ITS PIPELINE AND ITS LANDED SET ARE BOTH BUILT (SHADER-SYSTEM-1
 //               stage 7, P3; row gi.route_landing.gather; COLD: the room's permutations must be unbuilt in the process):
 //               the gather's build held while the room draws - (0) THE CONTROLS: while held, ahead passes prepared and
-//               permutations requested (both above 0) and the frames INCOMPLETE by bit 2; (1) NOT HERE: the picture
+//               permutations requested (both above 0) and the frames INCOMPLETE by bit 2; on the new Photon NO ahead pass: its
+//               gather's images are bound while it is held, so the room's own passes are the landed ones; (1) NOT HERE: the picture
 //               with the ahead pass running equals it off - ahead_picture's law (this room's picture with the reflection
 //               running never held still across an A/B/A compare: spikes/shader-system/ss7/p3/hold2-green.log); (2)
 //               released once the background compiler is quiet: over the landing frame and kLandingWatch
@@ -150,6 +153,8 @@
 #include "jahshaka/engine/Shaders.h"
 #include "../support/enginetesthelpers.h"
 
+#include <map>
+#include <set>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -234,6 +239,15 @@ NodeId slab(Scene *s, NodeId id, const Vec3 &at, const Vec3 &size, MaterialId ma
 /// dielectric) - psofail's control; and the floor's map: none, a roughness texture, or a corrupt albedo file.
 enum class Floor { Plain, Texture, Corrupt };
 struct Look { bool placeholder = false; Floor floor = Floor::Plain; };
+
+/// What each pass binds (photonPassBindings), by its name and host
+using PassImages = std::map<std::string, std::set<std::string>>;
+PassImages passImages()
+{
+    PassImages out;
+    for (const PhotonPassBindingRecord &r : photonPassBindings()) out[r.pass + " / " + r.host].insert(r.bound.begin(), r.bound.end());
+    return out;
+}
 
 struct Room { View *view = nullptr; Scene *scene = nullptr; MaterialId floor = 0; };
 Room buildRoom(Engine *e, const char *name, const Look &look = Look())
@@ -548,7 +562,7 @@ int main(int argc, char **argv)
         std::snprintf(w, sizeof(w), "(0) the hold: the compiler quiet after %d frames (pending %u, ray builds in flight %u), "
                       "%llu permutations requested, %llu ahead passes, %d frames INCOMPLETE by bit 2", f, held.pending,
                       held.rayBuildsInFlight, held.submitted - submittedAt, held.aheadPasses - aheadAt, withTerm);
-        check(f < kQuietCap && held.submitted > submittedAt && held.aheadPasses > aheadAt &&
+        check(f < kQuietCap && held.submitted > submittedAt && (held.aheadPasses > aheadAt) == !gPhoton &&
                   (r.scene->published().completeness.terms & 4u) != 0u, w);
         // THE RELEASE: the landing and the frames after it
         const AsyncShaderStats before = shaders();
@@ -941,6 +955,7 @@ int main(int argc, char **argv)
                     "at frame %d); placeholder draws in the hold %llu, materials awaiting a texture (most) %u\n", builtAt,
                     heldFrames, decidedInHold, atRestInHold, firstBad, phHeld, awaitingSeen);
         check(builtAt > 0, "the cache is built while the frame is held incomplete");
+        const PassImages heldImages = passImages();
         {
             // the hold's own term on the published record (bit 0 a placeholder, 1 a skip, 2 a refused reader, 3 a texture)
             const unsigned want = mode == "late" ? 4u : mode == "pso" ? 1u : 8u;
@@ -961,6 +976,24 @@ int main(int argc, char **argv)
         std::printf("   at rest %d frames after the release\n", restH);
         checkComplete("H", h.scene);
         photonRoute(h);
+        if (gPhoton && mode == "late") {
+            // (3) ONE PERMUTATION: every pass of the held frames bound the textures it binds at rest (the gather's, black till its build lands)
+            const PassImages rest = passImages();
+            int passes = 0, light = 0, differ = 0;
+            for (const auto &p : heldImages) {
+                const auto at = rest.find(p.first);
+                if (at == rest.end()) continue;
+                ++passes;
+                light += int(p.second.count("jahProbeIrradiance"));
+                if (p.second == at->second) continue;
+                ++differ;
+                for (const std::string &b : at->second) if (!p.second.count(b)) std::printf("   %s: %s at rest alone\n", p.first.c_str(), b.c_str());
+                for (const std::string &b : p.second) if (!at->second.count(b)) std::printf("   %s: %s in the hold alone\n", p.first.c_str(), b.c_str());
+            }
+            std::snprintf(w, sizeof(w), "(3) a pass binds from the first frame what it binds at rest: %d of %d passes differ, %d bind the gather's light",
+                          differ, passes, light);
+            check(passes > 0 && light > 0 && differ == 0, w);
+        }
         drop(e, h);
         // RUN C: the same room, everything landed before its first frame
         Room c = buildRoom(e, "build_late_control", look);
