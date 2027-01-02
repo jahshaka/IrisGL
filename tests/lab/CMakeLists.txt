@@ -349,3 +349,9 @@ if(UNIX AND NOT APPLE)
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(lab.stereo_view PROPERTIES TIMEOUT 60 LABELS "lab")
 endif()
+
+# vr.eye_agreement - BOTH EYES SEE ONE LIGHT (eye_agreement.sh says the laws): photon-room in a stereo view, the diffuse light at the same world points.
+jah_gpu_row(vr.eye_agreement CLASS engine FRAMES 1700
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/eye_agreement.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/eye_agreement
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(vr.eye_agreement PROPERTIES TIMEOUT 60 LABELS "engine;vr")
