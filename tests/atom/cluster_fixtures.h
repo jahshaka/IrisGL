@@ -45,4 +45,8 @@ std::vector<iris::MeshPtr> loadModel(const std::string &path);
 bool bake(Fixture &f, iris::MeshPtr mesh, const std::string &name,
           const iris::MeshBake::ClusterDagOptions &options = iris::MeshBake::ClusterDagOptions());
 
+/// The same of a MODEL: meshes welded into one surface, one DAG over them, a fixture each (f.stats: the whole build's).
+bool bakeModel(std::vector<Fixture> &out, const std::vector<std::pair<std::string, iris::MeshPtr>> &meshes,
+               const iris::MeshBake::ClusterDagOptions &options = iris::MeshBake::ClusterDagOptions());
+
 }   // namespace clusterfix

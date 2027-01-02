@@ -182,7 +182,6 @@ void casesScene(Fixture &f)
         mesh.blendWeights = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
         mesh.dynamic = true;
         mesh.lodIndices = {{0, 1, 2}, {0, 0, 0}};
-        mesh.lodErrors = {0.5f, 1.0f};
         mesh.lodBounds = {0.25f, 0.75f};
         mesh.cards = {MeshCardDesc{3, 1, Vec3(1, 2, 3), 0.5f, 0.25f, 0.125f}};
         mesh.cardCoverage = 0.75f;

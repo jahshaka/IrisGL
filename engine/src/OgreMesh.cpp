@@ -383,7 +383,7 @@ MeshId OgreScene::createMesh(const MeshData &data, MeshId id) {
     // (SurfaceCache::passPreExecute -> Item::_setCurrentMeshLod), and the render queue
     // indexes the Item's VAO lists with it — a level past the chain reads past the
     // list's end. ATOM-SHADOWS-1's F1 was that input: a BAKED MeshData with its chain
-    // stripped (lodIndices / lodErrors / lodBounds cleared) and its cards kept crashed
+    // stripped (lodIndices / lodBounds cleared) and its cards kept crashed
     // Ogre's caster queue (RenderQueue::addRenderable, RQ 10, the capture's shadow node
     // then). NOT the DAG's depth: a product bake's DAG is routinely deeper than its
     // chain (atom.dag_chain_validate prints both) and nothing indexes a VAO list by it.

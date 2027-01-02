@@ -14,8 +14,8 @@
 //                        reversed twin — a crack is an edge with none. Negative control: one interior triangle removed
 //                        from a level-0 cut leaves exactly its three neighbours' edges unmatched.
 //   atom.cut_closed.multi_mesh  the same law over TWO meshes welded along one seam (the split sphere), ONE view, the 64 t:
-//                        every seam edge of one half's cut matched by welded position in the other's. Control: at
-//                        level 0 (nothing affordable) 0 unmatched.
+//                        baked as one model, every seam edge of one half's cut matched by welded position in the
+//                        other's. Controls: at level 0 (nothing affordable) 0 unmatched; the halves baked apart crack.
 //   atom.switch_bracket  every finite group g whose flip t*_g = error_g x s / F_g has no other group's flip within
 //                        [t*_g (1 - 1e-3), t*_g (1 + 1e-3)]: the cuts at the bracket's two ends differ by exactly g's
 //                        members (below) <-> g's outputs (above), and at t*_g itself (a tolerance whose allowed error
@@ -309,51 +309,69 @@ static void rowCutClosed()
     }
 }
 
+/// The union of two fixtures' cuts over the 64 t, in one vertex space (the second's ids offset by the first's count) welded
+/// by position: how many t leave an unmatched edge, the worst count and its t; level 0's own count.
+struct SeamReading { size_t redT = 0, worst = 0, atLevel0 = 0, parted = 0; float worstT = 0.0f; };
+static SeamReading readSeam(const clusterfix::Fixture &a, const clusterfix::Fixture &b, bool print)
+{
+    std::vector<float> positions = a.data.positions;
+    positions.insert(positions.end(), b.data.positions.begin(), b.data.positions.end());
+    const unsigned offset = unsigned(a.data.positions.size() / 3);
+    const float c[3] = { 0.0f, 0.0f, 0.0f };   // the split sphere is centred on the origin
+    const float extent = std::max(a.extent, b.extent);
+    double t[3];
+    placeAt(kCentre, c, 4.0 * double(extent), t);
+    SeamReading r;
+    std::vector<float> ts = sweep();
+    ts.push_back(0.0f);   // level 0: no group is affordable
+    for (float tol : ts) {
+        const ClusterCutView v = cutView(kCentre, t, tol, 4.0f * extent);
+        std::vector<unsigned> ca, cb;
+        clusterCut(a.data.clusterGroups, a.data.clusters, v, ca);
+        clusterCut(b.data.clusterGroups, b.data.clusters, v, cb);
+        std::vector<unsigned> tris = cutTriangles(a.data, ca);
+        for (unsigned i : cutTriangles(b.data, cb)) tris.push_back(i + offset);
+        const size_t u = tris.empty() ? 0 : unmatchedEdges(positions, tris);
+        if (tol == 0.0f) { r.atLevel0 = u; continue; }
+        if (print) {
+            std::printf("   t %8.4f px: north %4zu clusters, south %4zu: %zu unmatched edges\n", double(tol), ca.size(),
+                        cb.size(), u);
+            enginetest::lawLine(enginetest::lawName("t" + std::to_string(tol) + ":unmatched").c_str(), double(u), "q",
+                                "==", 0.0);
+        }
+        bool coarse = false;
+        for (unsigned k : ca) coarse = coarse || a.data.clusters[k].refined >= 0;
+        if (coarse) ++r.parted;
+        if (u > 0) ++r.redT;
+        if (u > r.worst) { r.worst = u; r.worstT = tol; }
+    }
+    return r;
+}
+
 static void rowCutClosedMultiMesh()
 {
     const clustermesh::SplitSphere split = clustermesh::splitSphere();
+    std::vector<clusterfix::Fixture> halves;
+    const bool baked = clusterfix::bakeModel(halves, { { "north-half", clusterfix::meshFromShell(split.north) },
+                                                       { "south-half", clusterfix::meshFromShell(split.south) } });
+    check(baked && !halves[0].data.clusters.empty() && !halves[1].data.clusters.empty(), "the two halves bake to one DAG");
+    if (!baked) return;
+    for (const clusterfix::Fixture &f : halves)
+        std::printf("   fixture %-14s %7zu triangles, %5zu clusters, %4zu groups of the model's %d\n", f.name.c_str(),
+                    f.triangles, f.data.clusters.size(), f.data.clusterGroups.size(), f.stats.groups);
+    const SeamReading r = readSeam(halves[0], halves[1], true);
+    std::printf("   level 0 (t = 0): %zu unmatched edges; the sweep: %zu of 64 t with a crack, the worst %zu (t %.3g px); %zu "
+                "t draw a simplified cluster\n", r.atLevel0, r.redT, r.worst, double(r.worstT), r.parted);
+    check(r.atLevel0 == 0, "the two halves at level 0 close along their seam");
+    check(r.parted >= 3u, "at least 3 t draw the north half simplified");
+    check(r.worst == 0, "every t: every seam edge of one half's cut is matched by welded position in the other's");
+    // THE CONTROL: the same halves, each baked as a model of its own, crack.
     clusterfix::Fixture north, south;
-    if (!bakeShell(north, split.north, "north-half") || !bakeShell(south, split.south, "south-half")) return;
-    // ONE vertex space for the two halves (the second's ids offset by the first's count), welded by position: the
-    // seam's ring is in both at bit-identical positions.
-    std::vector<float> positions = north.data.positions;
-    positions.insert(positions.end(), south.data.positions.begin(), south.data.positions.end());
-    const unsigned offset = unsigned(north.data.positions.size() / 3);
-    float c[3] = { 0.0f, 0.0f, 0.0f };   // the split sphere is centred on the origin
-    const float extent = std::max(north.extent, south.extent);
-    double t[3];
-    placeAt(kCentre, c, 4.0 * double(extent), t);
-    size_t worst = 0, atLevel0 = SIZE_MAX, redT = 0;
-    float worstT = 0.0f;
-    for (float tol : sweep()) {
-        const ClusterCutView v = cutView(kCentre, t, tol, 4.0f * extent);
-        std::vector<unsigned> cn, cs;
-        clusterCut(north.data.clusterGroups, north.data.clusters, v, cn);
-        clusterCut(south.data.clusterGroups, south.data.clusters, v, cs);
-        std::vector<unsigned> tris = cutTriangles(north.data, cn);
-        for (unsigned i : cutTriangles(south.data, cs)) tris.push_back(i + offset);
-        const size_t u = tris.empty() ? 0 : unmatchedEdges(positions, tris);
-        std::printf("   t %8.4f px: north %4zu clusters, south %4zu: %zu unmatched edges\n", double(tol), cn.size(),
-                    cs.size(), u);
-        enginetest::lawLine(enginetest::lawName("t" + std::to_string(tol) + ":unmatched").c_str(), double(u), "q",
-                            "==", 0.0);
-        if (u > 0) ++redT;
-        if (u > worst) { worst = u; worstT = tol; }
-    }
-    // THE CONTROL: level 0 (no group affordable: tolerance 0) is the split sphere itself, closed along its seam.
-    {
-        const ClusterCutView v0 = cutView(kCentre, t, 0.0f, 4.0f * extent);
-        std::vector<unsigned> cn, cs;
-        clusterCut(north.data.clusterGroups, north.data.clusters, v0, cn);
-        clusterCut(south.data.clusterGroups, south.data.clusters, v0, cs);
-        std::vector<unsigned> tris = cutTriangles(north.data, cn);
-        for (unsigned i : cutTriangles(south.data, cs)) tris.push_back(i + offset);
-        atLevel0 = unmatchedEdges(positions, tris);
-    }
-    std::printf("   the control, level 0 (t = 0): %zu unmatched edges; the sweep: %zu of 64 t with a crack, the worst %zu "
-                "(t %.3g px)\n", atLevel0, redT, worst, double(worstT));
-    check(atLevel0 == 0, "the control: the two halves at level 0 close along their seam");
-    check(worst == 0, "every t: every seam edge of one half's cut is matched by welded position in the other's");
+    if (!bakeShell(north, split.north, "north-alone") || !bakeShell(south, split.south, "south-alone")) return;
+    const SeamReading apart = readSeam(north, south, false);
+    std::printf("   the control, baked apart: %zu of 64 t with a crack, the worst %zu (t %.3g px)\n", apart.redT, apart.worst,
+                double(apart.worstT));
+    check(apart.worst > 0, "the control: the halves baked apart crack along their seam");
 }
 
 // ---- atom.switch_bracket -------------------------------------------------------------------------------------------

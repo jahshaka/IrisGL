@@ -68,9 +68,9 @@ inline Mesh closedSphere(int seg = 100, int ring = 100, float radius = 0.5f, int
 }
 
 /// THE SPLIT SPHERE (atom.cut_closed.multi_mesh): the closed sphere cut at its equator into TWO MESHES, each its own
-/// vertex buffer and its own DAG; the equator ring is in both, at bit-identical positions (spherePoint), so the halves
-/// weld by position along one seam. One mesh's DAG never locks its open border (irisgl/import/atomdag/groups.h:21-23):
-/// the seam is free to move in each half on its own.
+/// vertex buffer; the equator ring is in both, at bit-identical positions (spherePoint), so the halves weld by position
+/// along one seam. Baked as one model they share one DAG; baked apart each half's open border moves on its own (the
+/// row's control).
 struct SplitSphere
 {
     Mesh north;   ///< rings 0 .. ring/2

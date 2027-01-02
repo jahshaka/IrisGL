@@ -58,7 +58,9 @@ public:
     Builder(const char *env, unsigned seed, bool bake);
     /// tests/meshbake meshFromArrays (:2285), COPIED: the arrays as an iris::Mesh (its bounds set), then — when the build
     /// bakes — the bake's stages in meshbake.cpp bakeStages' order. Hashed.
-    iris::MeshPtr mesh(const Arrays &a);
+    iris::MeshPtr mesh(const Arrays &a) { return model({ a }).front(); }
+    /// ...the meshes of ONE WELDED SURFACE (one DAG; the instances of them all must share a placement).
+    std::vector<iris::MeshPtr> model(const std::vector<Arrays> &pieces);
     iris::PbrMaterialPtr material(float r, float g, float b, float roughness = 0.9f, float metallic = 0.0f);
     /// An EMITTER (PHOTON-2 fix F2/F4's fixtures): a matte material glowing white at `intensity`. Hashed.
     iris::PbrMaterialPtr emitter(float intensity);
@@ -91,6 +93,7 @@ private:
     std::vector<std::pair<const void *, MatFacts>> mMatFacts;
     std::vector<iris::SceneNodePtr> mNodes;   ///< per object, its node
     bool mBake;
+    iris::MeshPtr unbaked(const Arrays &a);
     double mStartMs;
 };
 

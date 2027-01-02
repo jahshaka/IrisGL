@@ -49,7 +49,7 @@ namespace jahshaka { namespace engine {
 // to be right (the old text claimed "a sample of its own resolution" for the
 // voxeliser and was wrong by two orders of magnitude; see OgreGi.cpp).
 //
-// THE ARRAY IS `lodBounds` AND NOT `lodErrors` SINCE ATOM-BAKE-1 (ATOM P1's
+// THE ARRAY IS `lodBounds` SINCE ATOM-BAKE-1 (ATOM P1's
 // AT-A5), and the difference is the whole point of that lane. What used to be
 // passed here was meshoptimizer's `result_error` — a running max over
 // area-weighted MEAN quadric errors, mixed with attribute deviation, documented
@@ -58,7 +58,7 @@ namespace jahshaka { namespace engine {
 // It was not, and four consumers leaned on the promise. What is passed now is a
 // sampled Hausdorff distance MEASURED at bake time between the two surfaces,
 // with the sampling-gap margin applied (irisgl/import/meshbake.cpp, the block
-// headed THE MEASURED BOUND). `lodErrors` still exists and no consumer reads it.
+// headed THE MEASURED BOUND).
 //
 // `levelsAvailable` caps the answer at the levels the consumer actually has —
 // the document's index lists, or the VAOs the engine built from them.
@@ -489,13 +489,7 @@ struct MeshData {
     //     moves its boundary with the deviation, so the fraction is small and
     //     it was measured on the picture, not argued), and
     //   * a CARD turns its own texel into it, at bake time.
-    //
-    // `lodErrors[i]` is what the SIMPLIFIER claimed about that level. NO CONSUMER
-    // READS IT: it is carried across the boundary so a diagnostic (the render
-    // monitor, a bake report) can show both numbers side by side, which is how
-    // the margin on the measurement stays honest.
     std::vector<std::vector<unsigned>> lodIndices;
-    std::vector<float>                 lodErrors;
     std::vector<float>                 lodBounds;
 
     // ---- SURFACE-CACHE phase 1: the mesh's CARD LIST -----------------------

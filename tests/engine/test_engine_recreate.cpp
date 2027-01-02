@@ -40,7 +40,6 @@ static void shadowVaoArm(Engine *engine, Scene *s, int iteration) {
     // which is what the reader, `createMesh`'s validation and the strategy require.
     for (int L = 1; L <= 5; ++L) {
         chained.lodIndices.push_back(chained.indices);
-        chained.lodErrors.push_back(0.01f * float(L));
         chained.lodBounds.push_back(0.02f * float(L));
     }
     const MeshId cm = s->createMesh(chained);
@@ -68,7 +67,6 @@ static void shadowVaoArm(Engine *engine, Scene *s, int iteration) {
     {
         MeshData bad = enginetest::unitCubeMesh();
         bad.lodIndices.push_back(std::vector<unsigned>{ 0u, 1u, 99999u });
-        bad.lodErrors.push_back(0.01f);
         bad.lodBounds.push_back(0.02f);
         std::snprintf(msg, sizeof msg,
                       "iteration %d: a LOD level naming a vertex the mesh has not is REFUSED",

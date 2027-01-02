@@ -59,7 +59,8 @@ constexpr int kLocalityWeight = 1;
 
 /// D2: the clusters of a triangle list (`tris`: vertex ids into the mesh, three per triangle). Returns per cluster
 /// its triangle indices into `tris`, sorted. `islandOfTri` = the island of each triangle (the locality links go to a
-/// different island only).
+/// different island only). A cluster's triangles are of ONE mesh (MeshView::part): each mesh's are partitioned alone, in
+/// mesh order.
 std::vector<std::vector<unsigned>> buildClusters(const MeshView &mesh, const std::vector<unsigned> &weld,
                                                  const std::vector<unsigned> &tris,
                                                  const std::vector<unsigned> &islandOfTri);

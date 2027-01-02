@@ -126,10 +126,10 @@ Built build(const char *name, int columns, int rows, unsigned seed, bool bake)
 {
     Builder b(name, seed, bake);
     Lcg rng(seed);
-    std::array<std::array<iris::MeshPtr, kPieces>, kVariants> meshes;
+    std::array<std::vector<iris::MeshPtr>, kVariants> meshes;
     for (int v = 0; v < kVariants; ++v) {
         const std::array<Arrays, kPieces> pieces = tower(variantSeed(seed, v));
-        for (int k = 0; k < kPieces; ++k) meshes[size_t(v)][size_t(k)] = b.mesh(pieces[size_t(k)]);
+        meshes[size_t(v)] = b.model({ pieces.begin(), pieces.end() });
     }
     Arrays cards;
     cardSoup(cards, kTreeCards, 0.4f, 2.0f, iris::Vec3(0, 4.0f, 0), seed * 31u + 1u);

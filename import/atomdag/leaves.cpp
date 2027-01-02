@@ -16,6 +16,7 @@ For more information see the LICENSE file
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <queue>
 #include <tuple>
 
@@ -246,6 +247,25 @@ std::vector<std::vector<unsigned>> buildClusters(const MeshView &mesh, const std
                                                  const std::vector<unsigned> &tris,
                                                  const std::vector<unsigned> &islandOfTri)
 {
+    if (mesh.part) {
+        std::map<unsigned, std::vector<unsigned>> byPart;
+        for (size_t t = 0; t < tris.size() / 3; ++t) byPart[mesh.part[tris[t * 3]]].push_back(unsigned(t));
+        MeshView one = mesh;
+        one.part = nullptr;
+        std::vector<std::vector<unsigned>> all;
+        for (const auto &p : byPart) {
+            std::vector<unsigned> sub, island;
+            for (unsigned t : p.second) {
+                sub.insert(sub.end(), { tris[size_t(t) * 3], tris[size_t(t) * 3 + 1], tris[size_t(t) * 3 + 2] });
+                island.push_back(islandOfTri[t]);
+            }
+            for (std::vector<unsigned> &c : buildClusters(one, weld, sub, island)) {
+                for (unsigned &t : c) t = p.second[t];
+                all.push_back(std::move(c));
+            }
+        }
+        return all;
+    }
     const size_t triCount = tris.size() / 3;
     std::vector<std::vector<unsigned>> out;
     if (triCount == 0) return out;

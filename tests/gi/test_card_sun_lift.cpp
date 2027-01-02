@@ -74,7 +74,6 @@ static MeshData capMesh(float &bound1)
     const float dth1 = 2.0f * kHalfAngle * float(kStride1) / float(kSegments0);
     bound1 = kRadius * (1.0f - std::cos(0.5f * dth1));
     d.lodBounds.push_back(bound1);
-    d.lodErrors.push_back(bound1);
     const float sag = kRadius * (1.0f - std::cos(kHalfAngle));
     MeshCardDesc c;
     c.axis = 2;                                   // +Y: u = +x, v = -z

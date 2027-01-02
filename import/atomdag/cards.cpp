@@ -37,6 +37,7 @@ struct Card
     std::vector<unsigned> tris;   ///< triangle indices into the scratch's input
     Vec3 centre, normal, lo, hi;  ///< area-weighted centre, summed (unnormalised) normal, box
     float area = 0.0f;
+    unsigned part = 0;            ///< its mesh
     bool locked = false;
     bool taken = false;
 };
@@ -256,7 +257,7 @@ CardMerge mergeCards(const GroupScratch &sc, const LocalSpace &space, const std:
         const unsigned c = space.comp[sc.tris[t * 3]];
         if (c >= space.islandCount) continue;
         const auto it = cardOf.emplace(c, unsigned(cards.size())).first;
-        if (it->second == cards.size()) { cards.emplace_back(); cards.back().comp = c; }
+        if (it->second == cards.size()) { cards.emplace_back(); cards.back().comp = c; cards.back().part = sc.part.empty() ? 0u : sc.part[sc.tris[t * 3]]; }
         cards[it->second].tris.push_back(unsigned(t));
         triCard[t] = int(it->second);
     }
@@ -309,7 +310,7 @@ CardMerge mergeCards(const GroupScratch &sc, const LocalSpace &space, const std:
                     const auto it = grid.find(Cell { k.x + dx, k.y + dy, k.z + dz });
                     if (it == grid.end()) continue;
                     for (unsigned c : it->second) {
-                        if (c == s || cards[c].taken) continue;
+                        if (c == s || cards[c].taken || cards[c].part != cards[s].part) continue;
                         const float d = (cards[c].centre - cards[s].centre).length();
                         if (d <= budget) near.push_back({ d, c });
                     }

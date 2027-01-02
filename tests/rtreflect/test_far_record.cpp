@@ -75,7 +75,6 @@ static MeshData twoLevelSphere()
     // level 1's two-sided distance from level 0: the doubled step's sagitta
     const float bound = kSphereR * (1.0f - std::cos(pi / float(kRings)));
     d.lodBounds.push_back(bound);
-    d.lodErrors.push_back(bound);
     return d;
 }
 

@@ -25,6 +25,15 @@ For more information see the LICENSE file
 //   D8 the chain runs until one cluster remains, then an EMPTY TOP group (no output) whose error is the box diagonal
 //      of what remains (the island rule on the whole): a thing under a pixel stops drawing. Every triangle mesh gets
 //      a DAG (a mesh of at most 128 triangles: one leaf + the empty top).
+//   ONE DAG PER MODEL (ATOM_REWRITE S3): the meshes of a model that are welded along their borders (adjacency.h
+//      weldedSets: the materials of one surface) are ONE build. A group spans them; a cluster never does; the simplifier
+//      holds a seam to one line on both sides (simplify.h). Each mesh then gets its own DAG: its clusters and a COPY of
+//      every group one of them is in or comes from, the same sphere and the same error bit for bit - so at one placement
+//      a view gives both sides of a seam one verdict and no cut opens it. A mesh whose clusters end before the model's do
+//      has no output of its last group: the rest of the model stands for it, at that group's measured error.
+//   A LEVEL NEVER GROWS: a group is accepted only when no mesh has more clusters in its output than in its input, and the
+//      whole has fewer - or, where every mesh is down to one cluster, at most three quarters of the triangles. So any cut
+//      of a mesh draws at most as many clusters as its level 0.
 // The level of a group = the loop iteration that formed it; children always have lower group ids.
 
 #include "document/assets/mesh.h"   // MeshClusterDag
@@ -75,6 +84,8 @@ struct GroupRecord
     std::vector<unsigned> external;   ///< wantLocks: its external positions (weld ids)
 };
 
+/// Of one build: for a model of several meshes the counts, the records' cluster and group ids and the regions' triangles
+/// are the whole build's (its meshes' one after another), not one mesh's.
 struct Stats
 {
     int clusters = 0, groups = 0, leaves = 0;
@@ -108,12 +119,12 @@ struct Appended
     size_t count() const { return source.size(); }
 };
 
-/// Builds `out` for the triangle list `base` (vertex ids into `mesh`). False (and `out` empty) when the input is
-/// unusable; a chain at the depth cap closes with the empty top over its pool (stats->depthCapHit). The DAG's
-/// indices may name APPENDED vertices (ids >= mesh.nv, the card quads): the caller grows the mesh's buffers from
-/// `appended` before the DAG is read.
-bool build(const MeshView &mesh, const std::vector<unsigned> &base, MeshClusterDag *out, Stats *stats,
-           const Options &options, Appended *appended);
+/// Builds the DAG of `model` (its meshes, welded into one surface; one mesh is a model of one): `out` and `appended` get
+/// one entry a mesh. False (and every `out` empty) when the input is unusable; a chain at the depth cap closes with the
+/// empty top over its pool (stats->depthCapHit). A DAG's indices may name APPENDED vertices (ids >= its mesh's nv, the
+/// card quads): the caller grows the mesh's buffers from `appended` before the DAG is read.
+bool build(const std::vector<Part> &model, std::vector<MeshClusterDag> *out, Stats *stats, const Options &options,
+           std::vector<Appended> *appended);
 
 /// THE CONFIG RECORD the blob carries (the builder's constants): a blob written under any other is refused.
 QVector<float> configRecord();

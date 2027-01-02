@@ -25,7 +25,7 @@ JAH_RECORD_COUNT(ShadowDesc, 3);
 JAH_RECORD_COUNT(MeshCardDesc, 6);
 JAH_RECORD_COUNT(MeshCluster, 6);
 JAH_RECORD_COUNT(MeshClusterGroup, 5);
-JAH_RECORD_COUNT(MeshData, 16);
+JAH_RECORD_COUNT(MeshData, 15);
 
 /// engine.mesh.create's bounds (fields_scene.cpp): a mesh of at most kMeshVertices vertices and kMeshIndices indices a
 /// level - each flat array at most 2^20 values (a converted call's element bound, Host::Options::callBounds) - at most

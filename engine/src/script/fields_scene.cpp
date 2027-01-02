@@ -146,7 +146,7 @@ const Table<MeshClusterGroup> &Record<MeshClusterGroup>::table()
 
 /// MeshData (Mesh.h) FROM FLAT ARRAYS: xyz per vertex (positions, normals), uv, xyzw tangents, the indices; four bone
 /// indices and weights per vertex; level i+1's indices (lodIndices: each level's indices as bytes, uint32 in this
-/// machine's byte order) with their claimed errors and bounds; the cards and the cluster DAG. Bounded by
+/// machine's byte order) with their measured bounds; the cards and the cluster DAG. Bounded by
 /// records_scene.h's kMesh*; the engine judges the rest (Scene::createMesh: lengths that do not agree are refused).
 const Table<MeshData> &Record<MeshData>::table()
 {
@@ -160,7 +160,6 @@ const Table<MeshData> &Record<MeshData>::table()
         JAH_FIELD(MeshData, blendWeights).range(0, 1).upTo(4 * kMeshVertices),
         JAH_FIELD(MeshData, dynamic),
         JAH_FIELD(MeshData, lodIndices).upTo(kMeshLevels),
-        JAH_FIELD(MeshData, lodErrors).upTo(kMeshLevels),
         JAH_FIELD(MeshData, lodBounds).atLeast(0).upTo(kMeshLevels),
         JAH_FIELD(MeshData, cards).upTo(kMeshCards),
         JAH_FIELD(MeshData, cardCoverage).range(0, 1),
