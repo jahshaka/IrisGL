@@ -213,16 +213,19 @@ int main(int argc, char **argv)
         };
         // (each point's three channels; -1 where the card does not answer) - and its INDIRECT half beside (the worst
         // point's breakdown: which half of the card's value disagrees)
-        std::vector<double> lastIndirect;
+        // (the new module keeps its bounce in a layer of its own, its `indirect` 0: CardSample::bounce, and that mean's published error)
+        std::vector<double> lastIndirect, lastError;
         const auto read = [&](std::vector<double> &out, size_t &okCount) {
             out.assign(pts.size() * 3u, -1.0);
             lastIndirect.assign(pts.size() * 3u, -1.0);
+            lastError.assign(pts.size(), 0.0);
             okCount = 0;
             for (size_t i = 0; i < pts.size(); ++i) {
                 CardSample s;
                 if (!scene->readCardAt(pts[i], Vec3(0, 1, 0), s) || !s.ok || !s.lit) continue;
                 for (int c = 0; c < 3; ++c) out[i * 3u + c] = double(s.radiance[c]);
-                for (int c = 0; c < 3; ++c) lastIndirect[i * 3u + c] = double(s.indirect[c]);
+                for (int c = 0; c < 3; ++c) lastIndirect[i * 3u + c] = double(photon ? s.bounce[c] : s.indirect[c]);
+                if (photon) lastError[i] = std::max(double(s.bounceSe), 0.0);
                 ++okCount;
             }
         };
@@ -427,21 +430,39 @@ int main(int argc, char **argv)
         // the mover before A4) within 1.5 m of the mover's footprint, against the same floor with the mover hidden: the
         // mean change over those points past four codes of the indirect. RED before A4 (measured by a committed arm:
         // 1.06 codes mean - the rays passed through the mover); 99.0 with it.
+        // THE NEW MODULE's cards: a mean of random rays, read where the view has converged in both states, and the same four
+        // codes asked of the floor's MEAN there past three of its errors (one texel's mean is known to a fifth of itself). Red once: the
+        // cards' rays pass through the mover.
         {
+            const auto converge = [&]() {
+                unsigned n = 0u, bound = 600u;
+                while (photon && n < bound && !view->published().converged.converged) {
+                    run(1);
+                    ++n;
+                    if (const unsigned said = view->published().converged.bound) bound = std::max(said, n);
+                }
+                return n < bound;
+            };
+            bool stood = converge();
             std::vector<double> rm, rh;
             size_t okM = 0, okH = 0;
             read(rm, okM);
+            const std::vector<double> em = lastError;
             rm = lastIndirect;   // THE INDIRECT HALF: the cards' gather (the cache rays' subject); the direct half is the lamp's
             scene->setNodeVisible(mover, false);
             const int rest3 = settle();
+            stood = converge() && stood;
             read(rh, okH);
             rh = lastIndirect;
             size_t near = 0;
             double sum = 0.0, worstB = 0.0;
+            double with = 0.0, without = 0.0, error = 0.0;   // the floor's mean bounce beside the mover, and that mean's error (a texel's draws are its own)
             for (size_t i = 0; i < pts.size(); ++i) {
                 if (rm[i * 3u] < 0.0 || rh[i * 3u] < 0.0) continue;
                 if (std::fabs(pts[i].x - blockerAt[1].x) > 1.5f || std::fabs(pts[i].z - blockerAt[1].z) > 1.5f) continue;
                 ++near;
+                for (int c = 0; c < 3; ++c) { with += rm[i * 3u + c] / 3.0; without += rh[i * 3u + c] / 3.0; }
+                error += em[i] * em[i] + lastError[i] * lastError[i];
                 double codes = 0.0;
                 for (int c = 0; c < 3; ++c) {
                     const double o = std::max(rh[i * 3u + c], 5.9604645e-6);
@@ -453,8 +474,11 @@ int main(int argc, char **argv)
             const double meanB = near ? sum / double(near) : 0.0;
             std::printf("   (2b) the mover hidden: at rest in %d frames, %zu floor points within 1.5 m of it: the mover changes their "
                         "cards' INDIRECT by %.2f codes of it on average, %.2f at the most\n", rest3, near, meanB, worstB);
-            // (the new module's cards do not carry it yet - printed, and on the lane's list of its reds; its twin judges the lamps' rays)
-            if (!photon) CHECK(rest3 >= 0 && near > 100 && meanB > 4.0,
+            const double change = 100.0 * std::fabs(with / without - 1.0), changeError = 100.0 * std::sqrt(error) / without;
+            std::printf("   (2b) the floor's mean bounce beside it %.6f with the mover, %.6f without: %.2f codes of it, +- %.2f\n",
+                        with / double(std::max<size_t>(near, 1u)), without / double(std::max<size_t>(near, 1u)), change, changeError);
+            CHECK(stood, "(2b) the view converges by its published bound in both states");
+            CHECK(rest3 >= 0 && near > 100 && (photon ? change - 3.0 * changeError : meanB) > 4.0,
                   "(2b) A MOVER'S BOUNCE IS IN THE CARDS AT REST: the floor's cards beside it read it");
             scene->setNodeVisible(mover, true);
         }
