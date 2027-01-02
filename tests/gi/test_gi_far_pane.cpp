@@ -19,8 +19,10 @@
 // pane stands in the lattice's finest level (within 21 to 23 m of the head), in cells no probe was in; it walks back to 26 m over that
 // level's edge; then the lamp doubles.
 // THE LAW: from one frame to the next no pixel of the pane moves by more than a code beyond its published error. AFTER THE LAMP's
-// STEP, which raises every light, the worst fall is printed against the same bar and NOT judged (a restarted mean's second sample moves
-// it by its whole error: the largest of many passes one). THE ERROR: a visit moves a mean of n samples by a deviation of
+// STEP, which raises every light, a fall is the next visit's own noise, and the law is asked of the LARGEST of n of them: no fall is more
+// than a code beyond E( n ) published errors, E( n ) the expected largest of n normal draws of deviation 1, the integral over x > 0 of
+// 1 - F( x )^n less that over x < 0 of F( x )^n, F the normal law's. NORMAL: a pixel's light is a sum over 8 probes of 24 directions
+// each. n IS COUNTED: the probes before the pane that its points weigh, times the visits each was given since the step. THE ERROR: a visit moves a mean of n samples by a deviation of
 // s / sqrt( n( n - 1 ) ), at most the mean's own; the cache publishes a DIRECTION's over its light (farSe), and an irradiance is the
 // cosine's sum over 64 directions, ( sum c )^2 / sum c^2 = 24 of them alone. A frame's error comes back some frames late, and a mean
 // of one sample has none before its second: a frame's is the largest told in the 8 after it. THE CODE is the display's, at the light.
@@ -35,6 +37,10 @@
 #include "photon_stage.h"
 
 #include "jahshaka/engine/PhotonStatus.h"
+#include "photon/far/FarLattice.h"
+
+#include <set>
+#include <tuple>
 
 namespace {
 /// The width of the display's 8-bit sRGB code at the linear light `v`.
@@ -42,6 +48,17 @@ double codeAt(double v)
 {
     const double s = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
     return (v <= 0.0031308 ? 1.0 / 12.92 : 2.4 / 1.055 * std::pow((s + 0.055) / 1.055, 1.4)) / 255.0;
+}
+/// The expected largest of `n` normal draws of deviation 1.
+double largestOf(double n)
+{
+    double sum = 0.0;
+    const double dx = 1e-3;
+    for (double x = 0.5 * dx; x < 8.0; x += dx) {
+        const double up = 0.5 * std::erfc(-x / std::sqrt(2.0));
+        sum += (1.0 - std::pow(up, n) - std::pow(1.0 - up, n)) * dx;
+    }
+    return sum;
 }
 int mirror(Engine *e);
 int step(Engine *e, bool opaque);
@@ -263,6 +280,8 @@ int step(Engine *e, bool opaque)
     constexpr int kLeap = 40, kWalk = 110, kLast = 170, kLate = 8;
     std::vector<std::vector<double>> seen = { read(26.0f) };
     std::vector<double> told = { 0.0 };
+    unsigned long long visitsAt = 0ull;
+    double visitsEach = 0.0;
     double still = 0.0;
     for (int f = 0; opaque && f < 60; ++f) {
         const std::vector<double> was = read(26.0f);
@@ -278,6 +297,7 @@ int step(Engine *e, bool opaque)
     seen[0] = read(26.0f);
     for (int f = 1; f <= kLast + kLate; ++f) {
         if (f == kWalk + 1) {
+            visitsAt = g.s->published().gi.gather.farVisits;
             l.intensity = 80.0f;
             g.s->setLight(lamp, l);
         }
@@ -286,6 +306,7 @@ int step(Engine *e, bool opaque)
         run(e, 1);
         seen.push_back(read(z));
         const GatherStatus s = g.s->published().gi.gather;
+        if (f == kLast) visitsEach = double(s.farVisits - visitsAt) / std::max(s.farInUse, 1u);
         told.push_back(opaque ? std::max(double(s.photonSe), 0.0) : std::max(double(s.farSe), 0.0) / std::sqrt(24.0));
     }
     const auto mean = [](const std::vector<double> &v) {
@@ -293,6 +314,19 @@ int step(Engine *e, bool opaque)
         for (double x : v) sum += x / double(v.size());
         return sum;
     };
+    // THE DRAWS of the falls: the probes before the pane its points weigh from where the walk ends, a visit each
+    std::set<std::tuple<int, int, int, int>> probes;
+    const far::Point head = { 0.0, 4.0, 26.0 };
+    for (int i = 0; i < kAcross * kAcross; ++i) {
+        const far::Point at = { -3.3 + 6.6 * (i % kAcross) / (kAcross - 1), 4.0 - 3.3 + 6.6 * (i / kAcross) / (kAcross - 1), 0.02 };
+        for (int l = 0; l < far::kLevels; ++l) {
+            if (!(far::levelWeight(at, head, l) > 0.0)) continue;
+            const far::Cell c = far::cellOf(at, l);
+            for (int k = 0; k < 8; ++k)
+                if (far::probeAt(c.z + (k >> 2), l) > at.z) probes.insert({ l, c.x + (k & 1), c.y + (k >> 1 & 1), c.z + (k >> 2) });
+        }
+    }
+    const double draws = std::max(double(probes.size()) * visitsEach, 1.0), largest = largestOf(draws);
     double worst[3] = {}, moved[3] = {}, bar[3] = {}, code[3] = {}, error[3] = {};
     int at[3] = { -1, -1, -1 };
     for (int f = 1; f <= kLast && !seen[f].empty() && seen[f].size() == seen[f - 1].size(); ++f) {
@@ -300,7 +334,7 @@ int step(Engine *e, bool opaque)
         const double se = *std::max_element(told.begin() + f, told.begin() + f + kLate + 1);
         for (size_t i = 0; i < seen[f].size(); ++i) {
             const double now = seen[f][i], was = seen[f - 1][i], step = k == 2 ? was - now : std::abs(now - was), v = std::max(now, was);
-            const double most = codeAt(v) + v * se;
+            const double most = codeAt(v) + v * se * (k == 2 ? largest : 1.0);
             if (step / most > worst[k]) { worst[k] = step / most; moved[k] = step; bar[k] = most; code[k] = codeAt(v); error[k] = v * se; at[k] = f; }
         }
     }
@@ -308,8 +342,10 @@ int step(Engine *e, bool opaque)
     for (int k = 0; k < 2; ++k)
         std::printf("%s %s.%s %.6f <= %.6f (the worst step against its own bar, frame %d; the pane %.6f)\n", opaque ? "   PRINTED, NOT JUDGED:" : "LAW", row, k ? "walk" : "leap",
                     moved[k], bar[k], at[k], light0);
-    std::printf("   PRINTED, NOT JUDGED: %s.lamp %.6f, %.1f codes, %.2f published errors (the worst fall, frame %d; the pane %.6f)\n",
-                row, moved[2], moved[2] / std::max(code[2], 1e-12), moved[2] / std::max(error[2], 1e-12), at[2], light1);
+    std::printf("%s %s.lamp %.6f <= %.6f (the worst fall, frame %d: %.1f codes, %.2f published errors; the largest of %.0f draws, %zu probes by %.1f "
+                "visits, is %.2f; the pane %.6f)\n", opaque ? "   PRINTED, NOT JUDGED:" : "LAW", row, moved[2], bar[2], at[2], moved[2] / std::max(code[2], 1e-12),
+                moved[2] / std::max(error[2], 1e-12), draws, probes.size(), visitsEach, largest, light1);
+    check(opaque || worst[2] <= 1.0, "nor does one fall after the lamp's step by more than the largest of its visits' draws");
     check(light0 > 0.01 && light1 > 1.8 * light0, "the pane is lit, and takes the lamp's step");
     check(opaque || worst[0] <= 1.0, "no pixel of the pane pops as new probes take it over");
     check(opaque || worst[1] <= 1.0, "none pops as the head walks over a level's edge");
