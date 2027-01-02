@@ -6,8 +6,9 @@
 # THE SCENE: photon-room (closed about the view: every pixel is a surface), the diffuse light alone, 480x270, in the lab's
 # WINDOW, drawing idle frames: asynchronous (a headless lab builds in the frame and cannot see the law).
 # THE HOLD: the two ray jobs' builds count as in flight from the open, where every ray build is launched (rays.buildHold, by
-# its ids 64 and 128); the old gather runs; then every background build is held 1000 ms before it starts (the door
-# shaders.serviceSlow) and the arm comes on. FOUR STAGES: A both
+# its ids 64 and 128); the old gather runs; the arm comes on, and the surfaces' own shaders, which it changes (a surface's lamp ray starts
+# on its true line), are built: a capture waits for them, and they are not what is held. Then every background build is held 1000 ms
+# before it starts (the door shaders.serviceSlow). FOUR STAGES: A both
 # ray jobs held, 3N frames; B the trace let go, so the gather's Ogre jobs are asked for the first time and build late, 6N
 # frames; C the gather's light there and the cards' rays still held, N frames; D the cards' rays let go, so their fold is
 # asked for and builds late, N frames.
@@ -46,7 +47,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
 {
   printf 'photon diffuse\nuntil gi.gather.probes >= 1 20000\nframes 30\n'
-  printf 'arm shaders.serviceSlow 1000\narm photon.module 1\ngi off\nframes 2\ngi on\n'
+  printf 'arm photon.module 1\ngi off\nframes 2\ngi on\nframes 3\nuntil lab.incomplete == 4 6000\narm shaders.serviceSlow 1000\n'
   stage $((3 * N))
   printf 'arm rays.buildHoldIds 384\n'
   stage $((6 * N))
