@@ -10,8 +10,7 @@
 // THE FOOTPRINT: a ray stands for a cone; its width where it lands, over the surface's slope, in the map's texels is the
 // level the map is read at (one isotropic read, linear between texels and levels).
 //
-// WHAT IT DOES NOT READ: the detail maps, and a map's address mode (the row names none: every map repeats, as the alpha
-// mask does). A map is read at the mesh's uv set 0, the only one a mesh has.
+// WHAT IT DOES NOT READ: the detail maps. A map is read at the mesh's uv set 0, the only one a mesh has, in its slot's own address mode.
 //
 // Included after jah_rq_geom.glsl. The caller defines JAH_MATERIAL_SET (the texture table's set, RayQueryTier
 // texTableBindings), JAH_MATERIAL_ROWS (a uvec2, the published rows' device address, 0 none), JAH_MATERIAL_SLOTS (a pool's
@@ -19,14 +18,29 @@
 #ifndef JAH_PHOTON_MATERIAL_GLSL
 #define JAH_PHOTON_MATERIAL_GLSL
 layout( std430, set = JAH_MATERIAL_SET, binding = 0 ) readonly buffer JahWrittenArrays { uint jahWrittenArrays[]; };
-layout( set = JAH_MATERIAL_SET, binding = 1 ) uniform sampler jahMaterialSampler;
+layout( set = JAH_MATERIAL_SET, binding = 1 ) uniform sampler jahMapWrap;
+layout( set = JAH_MATERIAL_SET, binding = 2 ) uniform sampler jahMapClamp;
+layout( set = JAH_MATERIAL_SET, binding = 3 ) uniform sampler jahMapMirror;
+layout( set = JAH_MATERIAL_SET, binding = 4 ) uniform sampler jahMapBorder;
 #define JAH_BINDLESS_SET JAH_MATERIAL_SET
-#define JAH_BINDLESS_BINDING 2
+#define JAH_BINDLESS_BINDING 5
 #include "jah_bindless.glsl"
 
 layout( buffer_reference, std430, buffer_reference_align = 4 ) readonly buffer JahMaterialRowsRef { uint u[]; };
 
 const uint kPhotonRowWords = 88u, kPhotonNoWord = 0xFFFFFFFFu;
+
+/// The map of array `id` at `at`, `lod` its footprint, in the address mode `mode`. (A branch a mode: WebGPU has no array of samplers.)
+vec4 photonMapAt( uint id, vec3 at, float lod, uint mode )
+{
+	if( mode == 0u )
+		return jahBindlessSample( id, at, lod, jahMapWrap );
+	if( mode == 1u )
+		return jahBindlessSample( id, at, lod, jahMapClamp );
+	if( mode == 2u )
+		return jahBindlessSample( id, at, lod, jahMapMirror );
+	return jahBindlessSample( id, at, lod, jahMapBorder );
+}
 
 /// A row decoded: MaterialRowFields' members, and the permutation word.
 struct PhotonMaterial
@@ -156,7 +170,7 @@ bool photonSurface( uint slot, uint geometryIndex, uint primitive, vec2 bary, ma
 		const uint slice = ( R.u[b + 60u + map / 2u] >> ( 16u * ( map & 1u ) ) ) & 0xFFFFu;
 		// (a lightmap is read at the mesh's own uv: MaterialTable.h kPermEmissiveAsLightmap)
 		const vec2 uv = k == 1u && ( s.m.perm & ( 1u << 11u ) ) != 0u ? raw : s.uv;
-		const vec4 c = jahBindlessSample( R.u[b + 68u + map], vec3( uv, float( slice ) ), s.lod, jahMaterialSampler );
+		const vec4 c = photonMapAt( R.u[b + 68u + map], vec3( uv, float( slice ) ), s.lod, ( R.u[b + 87u] >> ( 2u * map ) ) & 3u );
 		if( k == 0u )
 			s.m.albedo *= ( s.m.perm & ( 1u << 10u ) ) != 0u ? c.rrr : c.rgb;
 		else if( k == 1u )

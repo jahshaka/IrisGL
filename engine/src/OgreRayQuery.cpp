@@ -590,7 +590,7 @@ public:
                               const TextureTableIds &ids, uint32_t slotsPerPool, std::vector<HitMaterialAnswer> &out,
                               unsigned &refused, std::string &err);
     /// THE SCENE TEXTURE TABLE's BINDLESS SET (PHOTON-S1 b; TextureTable.h): the set jah_bindless.glsl's unsized binding
-    /// reads - ITS OWN SET, binding 2 (below it the ids it wrote, a bit each, and the maps' sampler): entry i = the pool master holding logical id i, an id with no pool unwritten
+    /// reads - ITS OWN SET, binding 5 (below it the ids it wrote, a bit each, and the maps' sampler in each address mode): entry i = the pool master holding logical id i, an id with no pool unwritten
     /// (partially bound). Called once a frame before the frame's ray jobs; when the table's generation moved, a NEW pool and
     /// set are made and written, and the old pair goes to the bin (destroyed after the frames in flight: a command buffer
     /// of an earlier frame may still bind it). The table is told the set's bound (its out-of-set count).
@@ -1313,13 +1313,13 @@ private:
     VkDescriptorSet mTexTableSet = VK_NULL_HANDLE;
     RawBuffer mTexTableMask;   ///< the set's binding 0: the ids it wrote, a bit each (host-visible, written once)
     /// The set's three bindings: the written ids, the maps' sampler, the arrays (`arrays` of them, the variable count).
-    static void texTableBindings(uint32_t arrays, VkDescriptorSetLayoutBinding (&b)[3]) {
-        const VkDescriptorType types[3] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_SAMPLER,
-                                            VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE };
-        for (uint32_t i = 0u; i < 3u; ++i) {
+    static constexpr uint32_t kTexTableBindings = 6u, kTexTableArrays = 5u;   // (the written ids, the four address modes' samplers, the arrays)
+    static void texTableBindings(uint32_t arrays, VkDescriptorSetLayoutBinding (&b)[kTexTableBindings]) {
+        for (uint32_t i = 0u; i < kTexTableBindings; ++i) {
             b[i].binding = i;
-            b[i].descriptorType = types[i];
-            b[i].descriptorCount = i == 2u ? arrays : 1u;
+            b[i].descriptorType = i == 0u ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                  : i < kTexTableArrays ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+            b[i].descriptorCount = i == kTexTableArrays ? arrays : 1u;
             b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
     }
@@ -1763,6 +1763,8 @@ private:
     /// FAR-SUN-2: trilinear and WRAPPED - the material maps a hit samples at its own UV (the
     /// voxeliser's pool) and the cloud field (which tiles).
     VkSampler             mWrapSampler = VK_NULL_HANDLE;
+    /// ...and in the two address modes only a material's map asks for (the texture table's set holds the four).
+    VkSampler             mMirrorSampler = VK_NULL_HANDLE, mBorderSampler = VK_NULL_HANDLE;
     /// FAR-SUN-2: the flat stand-in seen as a one-layer 2D ARRAY (the texture pool's binding).
     VkImageView           mDummyFlatArrayView = VK_NULL_HANDLE;
     /// The pipeline could not be made on this device; say so ONCE and take the
@@ -3136,18 +3138,18 @@ bool RayQueryTier::open(Ogre::RenderSystem *rs, std::string &err) {
     // THE TEXTURE TABLE's SET LAYOUT (PHOTON-S1 b): one partially bound, variable-count binding of sampled texture
     // arrays at its fixed bound (mTexTableBound says why); each set's pool is planned when the set is built.
     mTexTableBound = std::min<uint32_t>(65536u, props.limits.maxPerStageDescriptorSampledImages / 2u);
-    // Below it the ids written, a bit each, and the maps' filtering sampler (jah_photon_material.glsl declares the three).
+    // Below it the ids written, a bit each, and the maps' filtering samplers, one an address mode (jah_photon_material.glsl declares them).
     {
-        VkDescriptorSetLayoutBinding b[3] = {};
+        VkDescriptorSetLayoutBinding b[kTexTableBindings] = {};
         texTableBindings(mTexTableBound, b);
-        const VkDescriptorBindingFlags flags[3] = {
-            0u, 0u, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT };
+        VkDescriptorBindingFlags flags[kTexTableBindings] = {};
+        flags[kTexTableArrays] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{};
         bfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-        bfi.bindingCount = 3u;
+        bfi.bindingCount = kTexTableBindings;
         bfi.pBindingFlags = flags;
         DescriptorPoolPlan layoutOnly;   // (no set planned here: syncTextureTable plans each set's own pool)
-        if (!layoutOnly.makeLayout(mVk, b, 3u, 0u, mTexTableLayout, err, "rayquery/texture-table", &bfi)) {
+        if (!layoutOnly.makeLayout(mVk, b, kTexTableBindings, 0u, mTexTableLayout, err, "rayquery/texture-table", &bfi)) {
             close();
             return false;
         }
@@ -3783,7 +3785,9 @@ void RayQueryTier::close() {
     if (mPointSampler) vkDestroySampler(mVk, mPointSampler, nullptr);
     if (mLinearSampler) vkDestroySampler(mVk, mLinearSampler, nullptr);
     if (mWrapSampler) vkDestroySampler(mVk, mWrapSampler, nullptr);
-    mWrapSampler = VK_NULL_HANDLE;
+    if (mMirrorSampler) vkDestroySampler(mVk, mMirrorSampler, nullptr);
+    if (mBorderSampler) vkDestroySampler(mVk, mBorderSampler, nullptr);
+    mWrapSampler = mMirrorSampler = mBorderSampler = VK_NULL_HANDLE;
     mReflectPool = VK_NULL_HANDLE; mReflectPipeline = VK_NULL_HANDLE; mReflectCompactPipeline = VK_NULL_HANDLE;
     mReflectPipeLayout = VK_NULL_HANDLE; mReflectSetLayout = VK_NULL_HANDLE;
     mReflectModule = VK_NULL_HANDLE;
@@ -7118,10 +7122,10 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     }
     // The set's count: the ids handed out, within the bound; at least one entry (an empty table's set exists, unwritten)
     const uint32_t count = std::max(1u, std::min(ids.slotCount(), mTexTableBound));
-    VkDescriptorSetLayoutBinding b[3] = {};
+    VkDescriptorSetLayoutBinding b[kTexTableBindings] = {};
     texTableBindings(count, b);
     DescriptorPoolPlan plan;
-    plan.add(mTexTableLayout, b, 3u, 1u, count);
+    plan.add(mTexTableLayout, b, kTexTableBindings, 1u, count);
     VkDescriptorPool pool = VK_NULL_HANDLE;
     std::string err;
     RawBuffer mask;   // (a bit an id below the count, whole words)
@@ -7175,7 +7179,7 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     for (size_t i = 0; i < images.size(); ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
-        writes[i].dstBinding = 2u;
+        writes[i].dstBinding = kTexTableArrays;
         writes[i].dstArrayElement = at[i];
         writes[i].descriptorCount = 1u;
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -7188,10 +7192,13 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
     VkDescriptorBufferInfo maskInfo{};
     maskInfo.buffer = mask.buffer;
     maskInfo.range = VK_WHOLE_SIZE;
-    VkDescriptorImageInfo samplerInfo{};
-    samplerInfo.sampler = mWrapSampler;
-    VkWriteDescriptorSet own[2] = {};
-    for (uint32_t i = 0u; i < 2u; ++i) {
+    VkDescriptorImageInfo samplerInfo[4] = {};   // (PbrParams::AddressMode's order)
+    samplerInfo[0].sampler = mWrapSampler;
+    samplerInfo[1].sampler = mLinearSampler;
+    samplerInfo[2].sampler = mMirrorSampler;
+    samplerInfo[3].sampler = mBorderSampler;
+    VkWriteDescriptorSet own[kTexTableArrays] = {};
+    for (uint32_t i = 0u; i < kTexTableArrays; ++i) {
         own[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         own[i].dstSet = set;
         own[i].dstBinding = i;
@@ -7199,8 +7206,8 @@ void RayQueryTier::syncTextureTable(TextureTable &table) {
         own[i].descriptorType = b[i].descriptorType;
     }
     own[0].pBufferInfo = &maskInfo;
-    own[1].pImageInfo = &samplerInfo;
-    writes.insert(writes.end(), own, own + 2);
+    for (uint32_t i = 1u; i < kTexTableArrays; ++i) own[i].pImageInfo = &samplerInfo[i - 1u];
+    writes.insert(writes.end(), own, own + kTexTableArrays);
     vkUpdateDescriptorSets(mVk, uint32_t(writes.size()), writes.data(), 0u, nullptr);
     // WHAT THIS SET WROTE is what a reader may name (TextureTableIds law 4': in the set = written in the set it binds)
     ids.setBuilt(at);
@@ -7872,7 +7879,7 @@ void put3(float *dst, const Ogre::Vector3 &v, float w) {
 // gather-only chain that no longer asks the reflection anything bound a NULL
 // sampler (a driver segfault in vkUpdateDescriptorSets).
 bool RayQueryTier::ensureSamplers(std::string &err) {
-    if (mPointSampler && mLinearSampler && mWrapSampler) return true;
+    if (mPointSampler && mLinearSampler && mWrapSampler && mMirrorSampler && mBorderSampler) return true;
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_NEAREST;
@@ -7896,6 +7903,17 @@ bool RayQueryTier::ensureSamplers(std::string &err) {
         mWrapSampler = VK_NULL_HANDLE;
         err = "rayquery: vkCreateSampler (wrap) failed";
         return false;
+    }
+    // (the border transparent black, as the fork's samplers leave it)
+    si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+    for (VkSampler *s : {&mMirrorSampler, &mBorderSampler}) {
+        si.addressModeU = si.addressModeV = si.addressModeW =
+            s == &mMirrorSampler ? VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+        if (!*s && vkCreateSampler(mVk, &si, nullptr, s) != VK_SUCCESS) {
+            *s = VK_NULL_HANDLE;
+            err = "rayquery: vkCreateSampler (mirror, border) failed";
+            return false;
+        }
     }
     return true;
 }
