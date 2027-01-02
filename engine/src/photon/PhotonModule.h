@@ -10,7 +10,7 @@ class OgreEngine;
 
 class PhotonModule {
 public:
-    /// Takes the arm's value: where the scene's light is built or refreshed, never in a per-frame path.
+    /// Takes the arm's value, the one the next frame runs with: where the scene's light is built or refreshed, never in a per-frame path.
     void latch(const OgreEngine *engine);
     bool on() const { return mOn; }
     /// A frame of the module's light or of its cards' bounce was put off by a compute job still building: the frame drew

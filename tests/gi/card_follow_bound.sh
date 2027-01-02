@@ -31,7 +31,7 @@ N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$(dirname "$
 rm -rf "${WD:?}"; mkdir -p "$WD"
 settled() { printf 'converged\nshot %s\nstatus s.json\n' "$1"; }
 {
-  printf 'hdr\narm photon.module 1\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
+  printf 'hdr\nframes 2\ngi off\n'"$TIER"'frames 4\ngi on\nenvcam 0\n'
   echo "$ROUTE"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'
   settled before

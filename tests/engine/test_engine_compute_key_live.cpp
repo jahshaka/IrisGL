@@ -264,8 +264,8 @@ static int lightingsMain(bool photon)
         kBounce = "Jahshaka/PhotonIntegrate";
         kVct = "Jahshaka/Photon";
         gBounceOut = 4u;   // (JahPhotonIntegrate_cs.glsl irradianceOut)
-        e->setArm("photon.module", 1.0);
-        enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
+    } else {
+        e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     }
     Scene *a = vctScene(e, "compute-lightings-a");
     CHECK(a != nullptr, "scene A: the VCT cascades with a bounce (%s)", e->lastError().c_str());

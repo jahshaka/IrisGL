@@ -312,7 +312,7 @@ bool runOnce(Engine *e, bool walk, Run &out, int &frames, bool crowded = false, 
     // THE DECLARED ROUTE (URGENT #146, source.testing_rules R16; the five rows left tests/hygiene/routes_pending.txt with the
     // split, V2 plan 0.2): a StillPicture view with the post chain and ssr 1 GATHERS and runs the ray REFLECTION; the scene's
     // CARDS and the voxel STORE live; updateBudget 0 = GI PAUSED - asserted on the first frame against the frame's own record
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards().store().paused(),
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards().store().photon().paused(),
                               (std::string("gi.card_residency's ") + name + " view").c_str());
     // (6)'s ARM: cascades 1 and 2 pinned to the walk's final placement (built there, no scroll history), 0 and 3 free
     if (pinTo && pinTo->size() >= 4u) {

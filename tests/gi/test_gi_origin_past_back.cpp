@@ -320,7 +320,6 @@ int main()
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-origin-past-back-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     run(e, 1);
     check(gatherPart(e, box6.data, 0, "boxes", true), "the boxes' rays are read");
     check(gatherPart(e, shell.data, 0, "shell", false), "the shell's rays are read");

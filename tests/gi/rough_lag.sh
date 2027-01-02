@@ -328,7 +328,7 @@ if [ "$PART" = starts ]; then   # gi.walk_rough.nm_starts (the header): one sess
     WD=$WALK; rm -rf "$WD"; mkdir -p "$WD"
     S=-1,1.6,1.4; T=-1,0,-4; E=1,1.6,1.4; F=1,0,-4
     {
-        printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store photon\n'
+        printf 'frames 2\ngi off\nframes 4\ngi on\narm reflect.handover 0\nrow aaDesktop 0\nroutes gather reflection field cards store photon\n'
         printf 'camera %s,%s\nconverged\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=nm-walk\n' "$S" "$T" "$S" "$T" "$E" "$F"
         for s in 45 55 65 75; do printf 'material rough-%s normalmap off\n' "$s"; done
         printf 'camera %s,%s\nconverged\nstillness teleport:%s,%s/hold:1/walk:%s,%s:60 8 trail=60 out=ctl-walk\nquit\n' "$S" "$T" "$S" "$T" "$E" "$F"
@@ -370,7 +370,7 @@ DUMP=$WALK/data/stillness/dump-rough-walk
 lab() {   # name, work dir, [jahlab args...]: one jahlab session (its script <work dir>/<name>.lab)
     local name=$1 wd=$2 rc
     shift 2
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$wd/data" --env "$ENV_NAME" --tier epic "$@" \
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$wd/data" --env "$ENV_NAME" --tier epic "$@" \
         --script "$wd/$name.lab" > "$wd/$name.log" 2>&1
     rc=$?
     grep -E '^LAB CONVERGED' "$wd/$name.log"

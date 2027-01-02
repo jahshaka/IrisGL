@@ -51,7 +51,7 @@ case "$PART" in
     *) echo "usage: hold_after_stop.sh <jahlab> <work dir> room|court|firefly|rest" >&2; exit 64 ;;
 esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
-on() { printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nrow aaDesktop 0\n'; }   # (the route it measures, asserted on the next frame: R16)
+on() { printf 'frames 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nrow aaDesktop 0\n'; }   # (the route it measures, asserted on the next frame: R16)
 each() { for k in $(seq 1 40); do printf 'frames 1\nstatus %s.json\nshot %s%d\n' "$1" "$1" "$k"; done; }   # <name>: 40 frames, each one
 session() {   # <name>: the script on the standard input
   { on; cat; echo quit; } > "$WD/$1.lab"

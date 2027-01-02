@@ -482,7 +482,7 @@ add_dependencies(test_gi_card_lamp_shadow JahshakaEngineMedia)
 # every bar unchanged.)
 jah_gpu_row(gi.card_lamp_shadow CLASS engine COMMAND test_gi_card_lamp_shadow lamp
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-jah_gpu_row(gi.card_lamp_shadow_area CLASS engine COMMAND test_gi_card_lamp_shadow area
+jah_gpu_row(gi.card_lamp_shadow_area CLASS engine COMMAND test_gi_card_lamp_shadow area photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.card_lamp_shadow gi.card_lamp_shadow_area PROPERTIES
                      ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")

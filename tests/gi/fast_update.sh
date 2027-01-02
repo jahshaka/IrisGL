@@ -30,7 +30,7 @@ N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$SRC")
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
 {
-  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
+  printf 'frames 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   [ "$MODE" = smoothed ] || echo "row aaDesktop 0"
   printf 'photon diffuse\nconverged\nshot before\n'

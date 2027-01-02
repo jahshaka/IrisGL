@@ -22,7 +22,7 @@
 set -u
 LAB=${1:?jahlab}; WD=${2:?work dir}; ARM=''; FOLLOW=ifd.follow; ROW=lab.no_self_drain
 if [ "${3:-}" = photon ]; then
-    ARM=$'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nframes 1'; FOLLOW=photon.far.trace; ROW=lab.no_self_drain_photon
+    ARM=$'frames 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nframes 1'; FOLLOW=photon.far.trace; ROW=lab.no_self_drain_photon
 fi
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "$WD"; mkdir -p "$WD"
@@ -33,7 +33,8 @@ monitor 40 $WD/boot.txt
 monitor 80 $WD/walk.txt 0,1.6,-3.0,0,0.5,-6
 quit
 S
-"$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/w.lab" > "$WD/w.log" 2>&1
+OLD=(); [ "${3:-}" = photon ] || OLD=(--arm photon.module=0)   # the side with no `photon` judges the old Photon
+"$LAB" "${OLD[@]}" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/w.lab" > "$WD/w.log" 2>&1
 rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: jahlab exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/w.log" | head; tail -5 "$WD/w.log"; exit 1; }
 python3 -I - "$WD" "$FOLLOW" "$ROW" <<'PY'

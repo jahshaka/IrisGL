@@ -14,6 +14,7 @@
 // than 4 SE of that pair (else the law would hold with no light behind glass).
 // RED ONCE (spikes/reflect-estimator-1/red-once/rtreflect.nee_pane_pair.txt): the NEE ray's throughput and the BRDF
 // share's left out (stage 3's text: the light behind the pane read whole by the NEE, the sample clamped at 0).
+host.check({ok: engine.arm({name: "photon.module", value: 0}), what: "the old Photon: this row judges it, and leaves with it"});
 const W = 320, H = 180, FRAMES = 1200;
 host.check({ok: engine.arm({name: "reflect.screenOff", value: 1}), what: "the rays alone (reflect.screenOff)"});
 host.check({ok: engine.arm({name: "reflect.restReference", value: 1}), what: "the rest reference"});

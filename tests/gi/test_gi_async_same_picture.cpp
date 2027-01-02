@@ -169,7 +169,7 @@ static Run runOnce(bool slowAsync)
     if (!buildScene(scene)) { std::printf("FAIL: the scene (%s)\n", e->lastError().c_str()); return r; }
     // THE SITES THIS SCENE REACHES (declared, asserted on frame 1): the gather (a ray scene's every view), the store;
     // the voxel GI's arm and record, the atmosphere's tables and the convolution.
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().store(),
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().store().photon(),
                               slowAsync ? "gi.async_same_picture S's view" : "gi.async_same_picture R's view");
     if (slowAsync) e->setArm("shaders.serviceSlow", kServiceSlowMs);
     Image prev;

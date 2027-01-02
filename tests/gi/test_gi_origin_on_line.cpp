@@ -61,7 +61,6 @@ int main()
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-origin-on-line-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     run(e, 1);
     Stage g;
     g.view = e->createStereoView("line", kSide, kSide, Colour(0, 0, 0), OffscreenContract::Live);

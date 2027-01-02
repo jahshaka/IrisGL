@@ -580,8 +580,7 @@ int main(int argc, char **argv)
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-photon-twins-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
-    run(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
+    run(e, 1);
     if (row == "refused") refused(e); else if (row == "bus") bus(e); else if (row == "cardless") cardless(e);
     else if (row == "far_copy") farCopy(e); else if (row == "rigged") rigged(e); else if (row == "anchored") anchored(e); else window(e);
     std::printf("\n%s: %s (%d failures, %d frames)\n", row == "refused" ? "gi.refused_hits" : row == "bus" ? "gi.mover_sky" : row == "cardless" ? "gi.cardless_scene" :

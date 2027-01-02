@@ -989,17 +989,17 @@ private:
     bool mArmed = false;
 };
 
-/// A ROW's TWIN ON THE NEW PHOTON (its last argument `photon`; the switch-over gives it the row's name): the arm photon.module, and the frame it is
-/// taken at; the routes it declares then hold the new job. `photon:<arm>=<value>` sets one arm more (its red once). False, and nothing set, for the row itself.
+/// A ROW WITH TWO SIDES: its last argument `photon` is THE NEW PHOTON's, the default (the switch-over gives it the row's name); without it the row judges
+/// the old one and the arm photon.module is set to 0. `photon:<arm>=<value>` sets one arm more (its red once). True for the new side.
 inline bool photonTwin(Engine *e, int argc, char **argv)
 {
     const std::string last = argc > 1 ? argv[argc - 1] : "";
     const size_t is = last.find('=');
-    if (last.compare(0, 6, "photon") != 0) return false;
-    e->request([&](Engine &x) {
-        x.setArm("photon.module", 1.0);
-        if (is != std::string::npos) x.setArm(last.substr(7, is - 7).c_str(), std::atof(last.c_str() + is + 1));
-    });
+    if (last.compare(0, 6, "photon") != 0) {
+        e->request([](Engine &x) { x.setArm("photon.module", 0.0); });
+        return false;
+    }
+    if (is != std::string::npos) e->request([&](Engine &x) { x.setArm(last.substr(7, is - 7).c_str(), std::atof(last.c_str() + is + 1)); });
     frames(e, 1);
     return true;
 }

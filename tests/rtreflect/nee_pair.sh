@@ -42,7 +42,7 @@ status
 quit
 EOF
     sed -i '1i row aaDesktop 0' "$WD/$run.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
-    "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-rough --tier epic \
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 480x270 --data-root "$WD/data" --env photon-rough --tier epic \
         --script "$WD/$run.lab" > "$WD/$run.log" 2>&1
     rc=$?
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($run) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$run.log" | head -5; tail -3 "$WD/$run.log"; exit 1; }

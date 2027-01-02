@@ -13,7 +13,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 {
   for t in low medium; do
     printf 'arm photon.module 0\nframes 2\ngi off\ntier %s\nframes 4\ngi on\nframes 30\nstatus s.json\n' "$t"
-    printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\nphoton diffuse\n'
+    printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\nphoton diffuse\n'   # (back from the old one above)
     [ $t = low ] && reflects= || reflects=reflection   # (the traced reflection is on from Medium up: worldmodes.cpp, the row ssr)
     echo "routes gather $reflects field store photon"   # the tier's route, asserted on the next frame (R16)
     printf 'frames 300\nstatus s.json\nframes 30\nstatus s.json\n'

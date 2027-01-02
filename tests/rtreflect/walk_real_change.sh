@@ -21,7 +21,7 @@ V=-1.2,1.8,3.4,0,0.5,-3
 K=720   # the step's window frame: well inside the rest (photon-7 0941b25b4: the rest stops at 693)
 N=$((K + 420))
 { for l in "$@" "atframe $K lamp lamp intensity 32"; do printf '%s\n' "$l"; done
-  printf 'row aaDesktop 0\nroutes gather reflection store\ncamera %s\nstillness teleport:%s/hold:12 %d out=rel\nquit\n' "$V" "$V" "$N"; } > "$WD/step.lab"
+  printf 'row aaDesktop 0\nroutes gather reflection store photon\ncamera %s\nstillness teleport:%s/hold:12 %d out=rel\nquit\n' "$V" "$V" "$N"; } > "$WD/step.lab"
 "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/step" --env photon-sealed --script "$WD/step.lab" > "$WD/step.log" 2>&1
 RC=$?
 grep -E '^LAB (ROUTES|END|FAILED|REFUSED|ATFRAME)' "$WD/step.log" | sed "s/^/  step: /"

@@ -12080,7 +12080,7 @@ void RayQueryTier::recordAreaVis(const ReflectPassListener *key, OgreView *view,
         decline("the scene's top-level structure is empty");
         return;
     }
-    const bool bits = arm(ArmId::PhotonAreaBits, false);
+    const bool bits = arm(ArmId::PhotonModule, false) && arm(ArmId::PhotonAreaBits, false);
     if (bits != av.bits) {
         dropAreaVis(av);
         mDirect.forgetArea(key);

@@ -2139,7 +2139,7 @@ bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key
     X(GatherJitter, "gather.jitter") /* the probes' jitter: 0 shipped (the grid's one offset a frame), 1 off (the centre) */ \
     X(GatherFilterOff, "gather.filterOff") /* the probe-space filter off (the measuring arm, decision 20) */ \
     X(GatherIrradianceReadback, "gather.irradianceReadback") /* the gather's E/pi copied to the host (world.gatherIrradiance) */ \
-    X(PhotonAreaBits, "photon.areaBits") /* 1 = the area lights' visibility a bit a stratum (photon/direct/PhotonDirect.h); a scratch arm, until photon.module takes it */ \
+    X(PhotonAreaBits, "photon.areaBits") /* the area lights' visibility a bit a stratum (photon/direct/PhotonDirect.h), with photon.module: 1 shipped */ \
     X(ConvergedVisits, "converged.visits") /* the visits `converged` asks of a card and a far probe in place of n* (a test's control) */ \
     X(AreaVisReadback, "area.visReadback") /* the pixel's area light visibility copied to the host (ScenePublished::areaVis, a test door; 7-A) */ \
     X(GlassEscapeOff, "rq.glassEscapeOff") /* the blended passes' escapes lit by the environment, no record (a test door, gi.glass_escape) */ \
@@ -2181,7 +2181,7 @@ bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key
     X(LobeMainDirection, "lobe.mainDirection") /* 1 = the new Photon's rough lobe reads its main direction alone: a defect arm (JahPhotonIntegrate_cs.glsl) */ \
     X(FarOff, "far.off") /* 1 = every read of the far cache is 0: the uncarded gate row's defect arm */ \
     X(FarDistanceOff, "far.distanceOff") /* 1 = a read of the far cache asks no probe's plane, so light passes a wall: gi.far_no_leak's defect arm */ \
-    X(PhotonModule, "photon.module") /* 1 = the new Photon's built parts answer (photon/PhotonModule.h); dies at the switch-over */
+    X(PhotonModule, "photon.module") /* the new Photon answers (photon/PhotonModule.h): 1 shipped; dies with the old one */
 
 enum class ArmId : unsigned {
 #define JAH_ARM_ENUM(e, n) e,

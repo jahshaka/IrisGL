@@ -14,7 +14,6 @@ int main()
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-far-shut-box-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     e->setArm("cards.refuse", 1.0);
     run(e, 1);
     Stage g;

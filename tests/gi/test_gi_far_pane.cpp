@@ -71,7 +71,6 @@ int main(int argc, char **argv)
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-far-pane-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     run(e, 1);
     if (mode == "mirror") return mirror(e);
     if (mode == "step" || mode == "opaque") return step(e, mode == "opaque");

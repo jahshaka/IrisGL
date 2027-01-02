@@ -382,6 +382,7 @@ int main(int argc, char **argv)
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     // ONE PART on this boot: its view and scene, its laws, both destroyed after it
     const auto runPart = [&](const std::string &part) {
     const std::string scene = part.substr(0, part.find('.'));

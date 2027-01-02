@@ -203,7 +203,7 @@ int main(int argc, char **argv)
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
     // THE ROUTES MEASURED (URGENT #146): both views gather and reflect by rays; the field, the cards and the store are
     // read; the GI paused
-    const enginetest::Routes measured = enginetest::Routes().gather().reflection().field().cards().store().paused();
+    const enginetest::Routes measured = enginetest::Routes().gather().reflection().field().cards().store().photon().paused();
     enginetest::declareRoutes(viewA, scene, measured, "view A (the floor)");
     enginetest::declareRoutes(viewB, scene, measured, "view B (the mirror)");
     const Vec3 atA(-1.25f, 0.0f, 0.45f);

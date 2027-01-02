@@ -259,6 +259,7 @@ int main()
     const auto cfg = enginetest::testEngineConfig("test-ssr-ogre.log");
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
+    engine->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
 
     View *view = engine->createOffscreenView("ssr", 256, 256, Colour(0, 0, 0), jahshaka::engine::OffscreenContract::Live);
     Scene *s = engine->createScene("ssr");

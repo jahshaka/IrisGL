@@ -81,7 +81,7 @@ SETTLED='until reflect.restFrames >= 134 200'   # the seed's weight under half a
     echo 'quit'
 } > "$WD/pan.lab"
 sed -i '1i row aaDesktop 0' "$WD/pan.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
-"$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/pan.lab" \
+"$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/pan.lab" \
     > "$WD/pan.log" 2>&1
 LABRC=$?
 # THE MEASURE (the verdicts' shared product): per pose the control, the mirror, the screen share and the seam pairs, into

@@ -43,7 +43,7 @@ session() {   # name env size
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$1.log" | head -5; tail -3 "$WD/$1.log"; exit 1; }
     grep -E '^LAB END' "$WD/$1.log" | cut -c1-120 | sed "s/^/  $1: /"
 }
-printf 'routes gather reflection\ncamera %s\nframes 300\nstatus\nquit\n' "$P" > "$WD/sealed.lab"
+printf 'routes gather reflection photon\ncamera %s\nframes 300\nstatus\nquit\n' "$P" > "$WD/sealed.lab"
 session sealed photon-sealed 160x90
 for run in on off; do
     v=1; [ "$run" = off ] && v=0
@@ -58,7 +58,7 @@ hdr
 material pane-r0.3 roughness 1
 material pane-r0.1 roughness 1
 sky brightness 10
-routes gather reflection
+routes gather reflection photon
 arm reflect.handover 1
 arm reflect.screenOff 1
 arm reflect.restReference 1

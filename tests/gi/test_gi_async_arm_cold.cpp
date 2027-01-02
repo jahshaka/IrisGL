@@ -75,8 +75,7 @@ int main(int argc, char **argv)
     CHECK(engine != nullptr, "engine created (%s)", err.c_str());
     if (!engine) return 1;
     Engine *e = engine.get();
-    if (photon) e->setArm("photon.module", 1.0);
-    if (photon) enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
+    if (!photon) e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     View *view = e->createOffscreenView("arm", 64, 64, Colour(0, 0, 0), OffscreenContract::Live);
     Scene *scene = e->createScene("arm");
     if (!view || !scene) { std::printf("FAIL: view/scene (%s)\n", e->lastError().c_str()); return 1; }

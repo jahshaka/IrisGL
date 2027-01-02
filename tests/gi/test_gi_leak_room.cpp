@@ -149,6 +149,7 @@ int main(int argc, char **argv)
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    if (argc < 2 || std::string(argv[1]) != "cards") e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
 
     View *view = e->createOffscreenView("leak", 128, 128, Colour(0, 0, 0), jahshaka::engine::OffscreenContract::Live);
     // Offscreen views ship with shadows OFF; without them the outside lamp
@@ -553,7 +554,7 @@ int main(int argc, char **argv)
         s->setGlobalIllumination(gi);
         // THE DECLARED ROUTE (URGENT #146, R16): a StillPicture view with the rays on and ssr 1 GATHERS and runs the ray
         // REFLECTION; the CARDS and the voxel STORE live; budget 0 = PAUSED - asserted on the next frame
-        enginetest::declareRoutes(cv, s, enginetest::Routes().gather().reflection().cards().store().paused(),
+        enginetest::declareRoutes(cv, s, enginetest::Routes().gather().reflection().cards().store().photon().paused(),
                                   "gi.leak_room.cards's view");
         e->waitForAsyncShaders();
         // THE LOBE ARM's queries: the panel's face toward the room, head-on (the read's viewer along its facing)

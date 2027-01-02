@@ -61,7 +61,7 @@ function gi(name, scene, view) {
                                           cascades: [{halfSize: 16, resolution: 64, stepCells: 0}]}),
                 what: name + ": GI builds"});
     engine.view.setPostFx(view, {allowOffscreen: true, ssr: 2});
-    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true});
+    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true, photon: true});
 }
 // THE ROOM: inside x -2..2, y 0..3, z -6..0; the quad the +z wall, a little wider than the opening (into the walls)
 function room(name, emissive, twoSided) {

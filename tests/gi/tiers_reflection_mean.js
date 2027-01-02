@@ -85,7 +85,7 @@ function build(name, quality, ssr, behind) {
                 what: name + ": the lamp"});
     engine.view.setPostFx(view, {allowOffscreen: true, ssr, hdrReadback: true});
     engine.view.lookAt(view, {eye: [0, 0.8, 3.5], target: [0, 0.8, 0]});
-    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true});
+    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true, photon: true});
     return view;
 }
 const BLUE = [0.1, 0.2, 0.8, 1], WHITE = [0.9, 0.9, 0.9, 1];

@@ -21,7 +21,7 @@ swing() {   # <file> <there and back, times> <frames a way> <step>
   done; done; done
 }
 {
-  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
+  printf 'frames 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\nconverged\nslide mover -1.5,0,0 0\nstatus far.json\n'
   swing far.json 1 30 '%s0.025,0,0'

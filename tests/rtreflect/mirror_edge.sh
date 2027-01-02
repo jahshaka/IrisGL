@@ -11,7 +11,7 @@ case "$PART" in pair) ROW=rtreflect.mirror_edge_subpixel; MORE='camera -0.6,1.3,
     true) ROW=rtreflect.mirror_edge_true; MORE='' ;; *) echo "FAIL: no part $PART"; exit 1 ;; esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
 # (the cards at rest as reference_measure.sh waits for them: their bounce is still moving, a texel of it by a third, before)
-printf 'row aaDesktop 0\narm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nconverged\nframes 60\nshot real\n'"$MORE"'quit\n' > "$WD/row.lab"
+printf 'row aaDesktop 0\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nconverged\nframes 60\nshot real\n'"$MORE"'quit\n' > "$WD/row.lab"
 "$LAB" --headless --no-stdin --stereo --size 480x270 --camera -0.6,1.3,1.6,0,1.0,-1 --data-root "$WD/data" --env flat-mirror --script "$WD/row.lab" > "$WD/row.log" 2>&1
 rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: jahlab exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/row.log" | head -5; echo "$ROW: FAILED (1)"; exit 1; }

@@ -74,7 +74,7 @@ S
 fails=0
 for run in shells:photon-shells roof:photon-roof; do
     name=${run%%:*}; env=${run#*:}
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" \
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" \
         > "$WD/$name.log" 2>&1
     rc=$?
     grep -E '^LAB (VOXELS|PIN)' "$WD/$name.log" | cut -c1-220 | sed "s/^/  $name: /"

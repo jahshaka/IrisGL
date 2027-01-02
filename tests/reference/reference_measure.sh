@@ -22,7 +22,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 # THE NEW PHOTON ANSWERS EVERY TAKE (the arm photon.module, read when the scene's light is built again: gi off, on).
 # THE WAIT: `converged`, the view's own word (ViewFrames::converged: every card and far probe read has had the visits that leave under
 # 1 / 255 of a bounce old, the gather's mean is at its cap), to its published bound.
-ARM='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\n'
+ARM='frames 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\n'
 [ -z "$REFUSE" ] || ARM="arm cards.refuse 1\n$ARM"
 # (`hdr` before the rest: the radiance readback rebuilds the view's chain, so turned on by the comparison it would start the
 # gather's mean again two frames before the first take)

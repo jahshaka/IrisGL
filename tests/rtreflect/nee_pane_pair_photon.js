@@ -5,7 +5,7 @@
 // (a picture gives one number) and a half float's half step. AND THE PANE TAKES ITS SHARE: what the emitter adds through it is half of what it adds
 // without, so by the same error. CONTROL: the emitter shows behind the pane, by over 5 of those bars.
 const W = 320, H = 180, READS = 16;
-host.check({ok: engine.arm({name: "photon.module", value: 1}) && engine.arm({name: "reflect.screenOff", value: 1}), what: "the arms photon.module, reflect.screenOff"});
+host.check({ok: engine.arm({name: "reflect.screenOff", value: 1}), what: "the arm reflect.screenOff"});
 engine.frames(1);   // (an arm is taken at the next frame's top)
 function run(name, nee, pane, light) {
     host.check({ok: engine.arm({name: "reflect.nee", value: nee}), what: name + ": reflect.nee " + nee});

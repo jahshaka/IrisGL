@@ -26,7 +26,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 FRAMES=60; REST='until gi.cards.bounceVisitsLeast >= 1 600\n'; AGAIN=$REST; [ "$CASE" = spread ] || AGAIN=''
 [ "$CASE" = stereo ] && FRAMES=20
 {
-  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
+  printf 'frames 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'"$REST"
   for k in 1 2 3; do printf 'monitor %d still%d.txt\n' "$FRAMES" "$k"; done

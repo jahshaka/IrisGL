@@ -12,7 +12,7 @@ LAB=${1:?jahlab}; WD=${2:?work dir}
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "${WD:?}"; mkdir -p "$WD"
 {
-  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\n'
+  printf 'frames 2\ngi off\nframes 4\ngi on\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   for to in 150,1.8,3.4,150,0.5,-3 50,1.8,3.4,50,0.5,-3 0,1.8,3.4,4,1.8,3.4; do
     printf 'camera 0,1.8,3.4,0,0.5,-3\nframes 20\nstatus s.json\ncamera %s\nframes 3\nstatus s.json\n' "$to"

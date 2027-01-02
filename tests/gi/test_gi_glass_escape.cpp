@@ -152,10 +152,7 @@ int main(int argc, char **argv)
     scene->setNodeVisible(occluder, false);
     float sh[27] = { 0 };   // no sky
     scene->setAmbientSh(sh);
-    if (photon) {
-        e->setArm("photon.module", 1.0);
-        run(1);   // (an arm is taken at a frame's start)
-    }
+    if (!photon) e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     GiParams gi;
     gi.mode = GiMode::Vct;
     gi.quality = GiQuality::High;

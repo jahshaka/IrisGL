@@ -13,8 +13,8 @@
 const W = 257, H = 145;
 // ITS TWIN ON THE NEW PHOTON (rtreflect.odd_size_photon: CMakeLists.txt puts `const PHOTON = true;` before this text; the switch-over gives it the name): the same laws under the arm photon.module.
 const twin = typeof PHOTON !== "undefined";
-if (twin) {
-    host.check({ok: engine.arm({name: "photon.module", value: 1}), what: "the arm photon.module"});
+if (!twin) {   // the old Photon: this row judges it, and leaves with it
+    host.check({ok: engine.arm({name: "photon.module", value: 0}), what: "the arm photon.module"});
     engine.frames(1);   // (an arm is taken at the next frame's top)
 }
 

@@ -1694,9 +1694,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::GatherIrradianceReadback, 0.0, 0.0, 1.0,
       "THE GATHER'S E/PI TO THE HOST (an instrument): GatherTuning::readback for every scene - the verb "
       "world.gatherIrradiance reads it. One image copy a frame while on." },
-    { ArmId::PhotonAreaBits, 0.0, 0.0, 1.0,
-      "THE NEW PHOTON's AREA VISIBILITY, ALONE: 1 = the pixel's area lights are shadowed by a bit a stratum (both eyes, nothing "
-      "averaged) in place of the two sums over time. 0 = the sums, and no area shadow in a view of two eyes." },
+    { ArmId::PhotonAreaBits, 1.0, 0.0, 1.0,
+      "THE NEW PHOTON's AREA VISIBILITY (heard with photon.module 1): 1 = shipped: the pixel's area lights are shadowed by a bit a "
+      "stratum (both eyes, nothing averaged) in place of the two sums over time. 0 = the sums, and no area shadow in a view of two eyes." },
     { ArmId::ConvergedVisits, 0.0, 0.0, 65536.0,
       "THE VISITS A CONVERGED VIEW ASKS of every card and far probe since the last change (a test's control, gi.converged_bound): a count "
       "in place of the derived one. 0 = the derived count." },
@@ -1897,10 +1897,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::FarDistanceOff, 0.0, 0.0, 1.0,
       "THE FAR CACHE's LEAK ARM (jah_photon_far.glsl): 1 = a read asks no probe's stored plane, so a probe outside a wall lights "
       "the room inside it. Read each frame. 0 = shipped. Heard with photon.module 1." },
-    { ArmId::PhotonModule, 0.0, 0.0, 1.0,
-      "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = every part the new module has built "
-      "replaces its old part, the parts not yet built stay old. Read when a scene's light is built or refreshed, never per "
-      "frame. 0 = shipped. Dies at the switch-over." },
+    { ArmId::PhotonModule, 1.0, 0.0, 1.0,
+      "THE NEW PHOTON (photon/PhotonModule.h), while the old one stands beside it: 1 = shipped: the new module answers. "
+      "0 = the old one. Read when a scene's light is built or refreshed, never per frame. Dies with the old module." },
 };
 static_assert(sizeof(kArms) / sizeof(kArms[0]) == unsigned(ArmId::Count),
               "ArmId grew: give the new arm its row in kArms, in the same order");

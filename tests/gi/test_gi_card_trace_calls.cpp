@@ -123,8 +123,7 @@ int main(int argc, char **argv)
     auto engine = Engine::create(enginetest::testEngineConfig("test-gi-card-trace-calls-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
-    enginetest::frames(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
+    enginetest::frames(e, 1);
     View *view = e->createOffscreenView("card_trace_calls", 256, 256, Colour(0, 0, 0), OffscreenContract::StillPicture);
     Scene *scene = e->createScene("card_trace_calls");
     if (!view || !scene) { std::printf("FAIL: view/scene\n"); return 1; }

@@ -371,7 +371,6 @@ int main(int argc, char **argv)
     auto engine = Engine::create(enginetest::testEngineConfig("test-photon-mirror-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     e->setArm("reflect.screenOff", 1.0);   // (the ray's own answer; the screen's is rtreflect.screen_source_unbiased's)
     if (red && (row == "share" || row == "half")) e->setArm("reflect.emitterTwice", 1.0);
     if (red && row == "mirror") e->setArm("reflect.nee", 0.0);   // ((5): every emitter is left to the lobe's ray)

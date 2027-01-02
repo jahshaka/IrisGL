@@ -15,7 +15,7 @@ LAB=${1:?jahlab}; WD=${2:?work dir}
 rm -rf "${WD:?}"; mkdir -p "$WD"
 python3 -I - > "$WD/f.lab" <<'PY'
 import math
-print("arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0")
+print("frames 2\ngi off\nframes 4\ngi on\nenvcam 0")
 print("routes gather reflection store photon\nphoton diffuse")   # (the route it measures, asserted on the next frame)
 print("converged\nstatus rest.json")
 for _ in range(60): print("slide mover -0.025,0,0 1\nstatus slide.json")

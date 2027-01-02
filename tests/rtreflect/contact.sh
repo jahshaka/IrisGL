@@ -126,7 +126,7 @@ converged 500
 shot crease-3p4
 quit
 S
-ON='arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nVISITS'
+ON='frames 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nVISITS'
 if [ -n "$NEW" ]; then
     [ "$PART" = crease ] && ON="${ON/VISITS/converged}" || ON="${ON/\\nVISITS/}"
     sed -i "s/^routes .*/$ON/; s/^converged 500/converged/" "$WD"/*.lab
@@ -135,7 +135,8 @@ fi
 for run in $RUNS; do
     name=${run%%:*}; env=${run#*:}
     sed -i '1i row aaDesktop 0' "$WD/$name.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
-    "$LAB" --headless --no-stdin --size 1920x1080 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" \
+    old=(); [ -n "$NEW" ] || old=(--arm photon.module=0)   # the side with no `photon` judges the old Photon
+    "$LAB" "${old[@]}" --headless --no-stdin --size 1920x1080 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" \
         > "$WD/$name.log" 2>&1
     rc=$?
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($name) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$name.log" | head; tail -5 "$WD/$name.log"; exit 1; }

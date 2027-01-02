@@ -48,7 +48,7 @@ rm -rf "${WD:?}"; mkdir -p "$WD"
 stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
 {
   printf 'photon diffuse\nuntil gi.gather.probes >= 1 20000\nframes 30\n'
-  printf 'arm photon.module 1\ngi off\nframes 2\ngi on\nframes 3\nuntil lab.incomplete == 4 6000\narm shaders.serviceSlow 1000\n'
+  printf 'gi off\nframes 2\ngi on\nframes 3\nuntil lab.incomplete == 4 6000\narm shaders.serviceSlow 1000\n'
   stage $((3 * N))
   printf 'arm rays.buildHoldIds 384\n'
   stage $((6 * N))

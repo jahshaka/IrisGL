@@ -96,7 +96,7 @@ LAGK=17,24,32,48,64,96   # (a2)'s frames after the stop: from the rest's hand-ov
 WINP=450
 if [ "$PART" = path ]; then
 cat > "$WD/run.lab" <<S
-routes gather reflection store
+routes gather reflection store photon
 stillness teleport:0.3,1.8,3.4,0.3,0.5,-3/hold:200/walk:$POSE:30 $WINP path trail=1 out=still
 status
 quit
@@ -119,7 +119,8 @@ for run in run; do
     # SCREEN is still when the engine says settled, AA included" is the arbiter's law (settled waits for the AA's own
     # bound) and its row - not this one.
     sed -i '1i row aaDesktop 0' "$WD/$run.lab"
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/$run.lab" \
+    old=(); [ "$PART" = path ] || old=(--arm photon.module=0)   # hold judges the old Photon (the new one: .hold_photon)
+    "$LAB" "${old[@]}" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/$run.lab" \
         > "$WD/$run.log" 2>&1
     rc=$?
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($run) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$run.log" | head; tail -5 "$WD/$run.log"; exit 1; }

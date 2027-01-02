@@ -225,7 +225,7 @@ int main(int argc, char **argv)
     gi.mode = GiMode::Vct;
     gi.quality = GiQuality::High;
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store(), "gi.pane_stack, its GI on");
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().cards().store().photon(), "gi.pane_stack, its GI on");
     unsigned long long after = before;
     for (int f = 0; f < 240 && after == before; ++f) {
         run(1);

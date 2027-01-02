@@ -36,7 +36,7 @@ WIN=60   # the window's frames from the stop: the rest's first frame + 40 must f
 LIST=$(seq -s, 0 "$WIN")
 printf 'row aaDesktop 0\nroutes gather reflection store\nstillness teleport:0.3,1.8,3.4,0.3,0.5,-3/hold:200/walk:%s:30 %d trail=1 dump=stop dumpwin=%s out=stop\nstatus\nquit\n' \
     "$POSE" "$WIN" "$LIST" > "$WD/run.lab"
-"$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/run.lab" > "$WD/run.log" 2>&1
+"$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-glass --script "$WD/run.lab" > "$WD/run.log" 2>&1
 RC=$?
 grep -E '^LAB (ROUTES|END|FAILED|REFUSED)' "$WD/run.log"
 [ $RC -eq 0 ] || { echo "FAIL: jahlab exited $RC"; tail -5 "$WD/run.log"; }

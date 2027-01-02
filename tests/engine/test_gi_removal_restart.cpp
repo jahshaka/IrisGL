@@ -91,7 +91,7 @@ int main()
     gi.cards = true;
     if (!scene->setGlobalIllumination(gi)) { std::printf("FAIL: the GI builds\n"); return 1; }
     // THE DECLARED ROUTE (CODING_RULES § 6): the view runs the GATHER over the voxel store and the cards, on frame 1.
-    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().store().cards(), "gi.removal_restart's view");
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().store().cards().photon(), "gi.removal_restart's view");
     e->waitForAsyncShaders();
 
     const auto step = [&] {

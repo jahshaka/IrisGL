@@ -7,7 +7,7 @@ namespace jahshaka {
 namespace engine {
 namespace detail {
 
-void PhotonModule::latch(const OgreEngine *engine) { mOn = engine && engine->armRegistry().on(ArmId::PhotonModule); }
+void PhotonModule::latch(const OgreEngine *engine) { mOn = engine && engine->armRegistry().pending(ArmId::PhotonModule) != 0.0; }
 
 }   // namespace detail
 }   // namespace engine

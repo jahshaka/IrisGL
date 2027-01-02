@@ -58,6 +58,7 @@ int main()
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     View *view = e->createOffscreenView("reattach", 320, 180, Colour(0, 0, 0), OffscreenContract::Live);
     // (the post chain on the offscreen view, jahlab's opt-in: its prepass carries the hit decode the arm feeds)
     if (view) {

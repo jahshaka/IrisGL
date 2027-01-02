@@ -17,7 +17,7 @@ LAB=${1:?jahlab}; WD=${2:?work dir}
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "$WD"; mkdir -p "$WD"
 session() {   # <name> <camera>
-    { printf 'row aaDesktop 0\nsky brightness 1.001\nsky brightness 1.002\nroutes gather reflection store\ncamera %s\n' "$2"
+    { printf 'row aaDesktop 0\nsky brightness 1.001\nsky brightness 1.002\nroutes gather reflection store photon\ncamera %s\n' "$2"
       for k in 1 2 3 4 5 6 7 8; do printf 'frames 1\nshot k%s\n' "$k"; done
       printf 'quit\n'; } > "$WD/$1.lab"
     "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/$1" --env photon-sealed --script "$WD/$1.lab" > "$WD/$1.log" 2>&1

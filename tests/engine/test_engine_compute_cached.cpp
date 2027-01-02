@@ -69,10 +69,7 @@ static Run runEngine(const char *name, const std::string &cacheDir, bool backgro
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: %s: engine (%s)\n", name, err.c_str()); return r; }
     Engine *e = engine.get();
-    if (gPhoton) {
-        e->setArm("photon.module", 1.0);
-        enginetest::frames(e, 1);   // (an arm is taken at a frame's start)
-    }
+    if (!gPhoton) e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     // THE REPORT IS THE PROCESS's (the fork's RenderSystem keeps one since the library's load, never reset:
     // OgreRenderSystem.cpp sJahReport): this engine's entries are those after its create
     const size_t reportBase = e->compileReport().entries.size();

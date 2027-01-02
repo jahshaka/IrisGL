@@ -38,6 +38,7 @@ int main()
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine create: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     int frames = 1;
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
     View *view = e->createOffscreenView("order", 64, 64, Colour(0, 0, 0), jahshaka::engine::OffscreenContract::Live);

@@ -74,10 +74,7 @@ int main(int argc, char **argv)
     Engine *e = engine.get();
     int frames = 1;
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
-    if (photon) {
-        e->setArm("photon.module", 1.0);
-        run(1);   // (an arm is taken at a frame's start)
-    }
+    if (!photon) e->setArm("photon.module", 0.0);   // the old Photon: this row judges it, and leaves with it
     View *view = e->createOffscreenView("opaque_bindings", 256, 256, Colour(0, 0, 0), OffscreenContract::StillPicture);
     Scene *scene = e->createScene("opaque_bindings");
     if (!view || !scene) { std::printf("FAIL: view/scene\n"); return 1; }

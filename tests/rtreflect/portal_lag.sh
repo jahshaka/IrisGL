@@ -30,7 +30,7 @@ for run in early late; do
         for _ in $(seq 40); do printf 'frames 1\nstatus\n'; done
         echo "quit"
     } > "$WD/$run.lab"
-    "$LAB" --headless --no-stdin --size 160x90 --data-root "$WD/data" --env photon-area --tier epic \
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 160x90 --data-root "$WD/data" --env photon-area --tier epic \
         --script "$WD/$run.lab" > "$WD/$run.log" 2>&1
     rc=$?
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($run) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$run.log" | head -5; tail -3 "$WD/$run.log"; exit 1; }

@@ -30,7 +30,7 @@ session() {   # <name> <sky lines>
     { printf '%s\nroutes gather reflection store\ncamera %s\nframes 12\n' "$2" "$V"
       for c in 1 2 3; do printf 'voxels %s halves c%s.bin %s\n' "$c" "$c" "$BOX"; done
       printf 'quit\n'; } > "$WD/$1.lab"
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/$1" --env photon-sealed --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$WD/$1" --env photon-sealed --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
     local rc=$?
     grep -E '^LAB (ROUTES|VOXELS|END|FAILED|REFUSED)' "$WD/$1.log" | sed "s/^/  $1: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; tail -5 "$WD/$1.log"; exit 1; }

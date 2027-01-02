@@ -20,7 +20,7 @@ LAB=${1:?jahlab}; FOLLOW=${2:?card_follow}; WD=${3:?work dir}
 rm -rf "${WD:?}"; mkdir -p "$WD"
 each() { for _ in $(seq "$1"); do printf "$2\nstatus f.json\n"; done; }
 {
-  printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
+  printf 'frames 2\ngi off\nframes 4\ngi on\nenvcam 0\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   printf 'photon diffuse\n'; each 150 'frames 1'
   printf 'converged\nstatus s.json\n'

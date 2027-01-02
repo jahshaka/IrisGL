@@ -30,9 +30,10 @@ printf 'camera 0,3,22,0,3,-400\nframes 400\nstatus %s/s.txt\ncamera 0,3,-150,0,3
     "$WD" "$WD" "$WD" "$WD" "$WD" > "$WD/b.lab"
 if [ "$ARM" = photon ]; then
     sed -i -e 's/^frames 400$/converged/' -e 's/^frames 401$/converged\nframes 1/' "$WD/b.lab"
-    sed -i '1i arm photon.module 1\narm converged.visits 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store cards photon\nframes 1' "$WD/b.lab"
+    sed -i '1i arm converged.visits 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store cards photon\nframes 1' "$WD/b.lab"
 fi
-"$LAB" --headless --no-stdin --data-root "$WD/data" --env atom-street --script "$WD/b.lab" > "$WD/b.log" 2>&1
+OLD=(); [ "${3:-}" = photon ] || OLD=(--arm photon.module=0)   # the side with no `photon` judges the old Photon
+"$LAB" "${OLD[@]}" --headless --no-stdin --data-root "$WD/data" --env atom-street --script "$WD/b.lab" > "$WD/b.log" 2>&1
 rc=$?
 grep -E '^LAB (SCRIPT STOPPED|END)' "$WD/b.log"
 [ $rc -eq 0 ] || { echo "FAIL: jahlab exited $rc"; tail -5 "$WD/b.log"; exit 1; }

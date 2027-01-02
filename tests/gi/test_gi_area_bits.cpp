@@ -73,7 +73,6 @@ int main()
     gi.cards = true;
     gi.updateBudget = 0;
     check(plate && s->setGlobalIllumination(gi), "the scene builds");
-    e->setArm("photon.areaBits", 1.0);
     e->setArm("area.visReadback", 1.0);
     const CameraDesc at = enginetest::testCameraDescLookAt(Vec3(2.0f, 1.4f, 2.5f), Vec3(0.0f, 0.0f, -1.5f));
     EyePair pair;
@@ -86,7 +85,7 @@ int main()
     }
     check(v->setEyePair(pair), "the two eyes");
     enginetest::frames(e, 120);
-    enginetest::declareRoutes(v, s, enginetest::Routes().gather().cards().store().paused(), "gi.area_bits_still");
+    enginetest::declareRoutes(v, s, enginetest::Routes().gather().cards().store().photon().paused(), "gi.area_bits_still");
 
     const AreaVisStatus a = s->published().areaVis;
     const unsigned strata = a.strata * a.strata;

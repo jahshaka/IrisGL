@@ -169,9 +169,8 @@ int main(int argc, char **argv)
     auto engine = Engine::create(enginetest::testEngineConfig("test-screen-source-moves-ogre.log"), err);
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
-    e->setArm("photon.module", 1.0);
     if (argc > 2) check(e->setArm(argv[2], 0.0), argv[2]);   // (the red once)
-    run(e, 1);   // (an arm is taken at the next frame's top, and a scene reads this one when its light is built)
+    run(e, 1);
     moves(e, row == "posed");
     std::printf("\nrtreflect.screen_source_moves.%s: %s (%d failures, %d frames)\n", row.c_str(), failures ? "FAILED" : "PASSED", failures, frames);
     return failures ? 1 : 0;

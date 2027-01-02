@@ -41,7 +41,7 @@ function sealedRoom(quality) {
     engine.view.lookAt(view, {eye: [0, 1.7, 6], target: [0, 1.2, 0]});
     host.check({ok: engine.gi.set(s, {mode: "vct", quality, bounces: true, updateBudget: 0}),
                 what: quality + ": GI builds"});
-    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true, paused: true});
+    engine.view.declareRoutes(view, {gather: true, reflection: true, store: true, photon: true, paused: true});
     engine.frames(10);
     console.log("-- " + quality + ": the declared routes (gather, reflection, store) judged from frame 1");
     engine.scene.destroy(s);

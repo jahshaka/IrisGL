@@ -28,7 +28,7 @@ lab() {   # <name> <script>
     [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$1.log" | head; exit 1; }
 }
 {
-  printf 'hdr\nrow aaDesktop 0\narm photon.module 1\nframes 2\ngi off\ntier epic\nframes 4\ngi on\nenvcam 0\nroutes gather reflection store photon\nphoton diffuse\n'
+  printf 'hdr\nrow aaDesktop 0\nframes 2\ngi off\ntier epic\nframes 4\ngi on\nenvcam 0\nroutes gather reflection store photon\nphoton diffuse\n'
   echo converged
   case "$PART" in
     control)

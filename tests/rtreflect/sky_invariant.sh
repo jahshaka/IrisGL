@@ -52,7 +52,7 @@ sky rayleigh 3'
 session() {   # <name> <env> <sky lines or ''> <body>
     { [ -n "$3" ] && printf '%s\n' "$3"; printf 'routes gather reflection store\ncamera %s\n%s\nquit\n' "$V" "$4"; } > "$WD/$1.lab"
     sed -i '1i row aaDesktop 0' "$WD/$1.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/$1" --env "$2" --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 960x540 --data-root "$WD/$1" --env "$2" --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
     local rc=$?
     grep -E '^LAB (ROUTES|REST|END|FAILED|REFUSED)' "$WD/$1.log" | sed "s/^/  $1: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($1) exited $rc"; tail -5 "$WD/$1.log"; exit 1; }

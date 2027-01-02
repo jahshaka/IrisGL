@@ -52,7 +52,7 @@ if [ "$PART" = clean ]; then
     exit 0
 fi
 session() {   # <data root> <name> (the script is $WD/<name>.lab)
-    "$LAB" --headless --no-stdin --size 480x270 --data-root "$1" --env flat-mirror --script "$WD/$2.lab" > "$WD/$2.log" 2>&1
+    "$LAB" --arm photon.module=0 --headless --no-stdin --size 480x270 --data-root "$1" --env flat-mirror --script "$WD/$2.lab" > "$WD/$2.log" 2>&1
     rc=$?
     grep -E '^LAB CONVERGED' "$WD/$2.log" | sed "s/^/  $2: /"
     [ $rc -eq 0 ] || { echo "FAIL: jahlab ($2) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$2.log" | head -5; exit 1; }
