@@ -5,7 +5,8 @@
 // plate's light is the gather's, another estimator), within a code of 255 of it: the half floats' step is an eighth of a code, and no sample
 // has a variance here. IT HOLDS ON EVERY FRAME while the camera travels 3 m, across three of the lattice's 1 m cells: a probe that
 // has not answered yet darkens nothing, or the pane would blink.
-// THE BINDING: the blended pass binds the cache's two textures and neither the voxel cascades nor the field.
+// THE BINDING: the blended pass binds the cache's two textures and neither the voxel cascades nor the field, FROM THE LIGHT's FIRST FRAME:
+// a frame bound to the old stores is a second permutation of every material.
 // THE CONTROL (red once): with every read of the cache 0 (the arm far.off) the pane is black and the plate is not.
 //
 // `mirror`, gi.far_pane_eyes: THE PANE's REFLECTION, AND BOTH EYES. The same pane as a metal mirror in a view of two eyes. Under one
@@ -77,7 +78,19 @@ int main(int argc, char **argv)
     }
     const auto look = [&](float z) { enginetest::testCameraLookAt(g.view, Vec3(0.0f, 2.0f, z), Vec3(0.0f, 2.0f, 0.0f)); };
     look(3.2f);
+    const auto bindsFarAlone = [&]() {
+        resetPhotonPassBindings();
+        run(e, 1);
+        bool far = false, store = false;
+        for (const PhotonPassBindingRecord &r : photonPassBindings())
+            for (const std::string &b : r.bound) {
+                far = far || b == "jahFarAtlas";
+                store = store || b.rfind("vctProbe", 0) == 0 || b.rfind("ifd", 0) == 0;
+            }
+        return far && !store;
+    };
     check(light(e, g), "the light");
+    check(bindsFarAlone(), "the light's first frame binds the far cache and neither store");
     enginetest::declareRoutes(g.view, g.s, kRoutes, "gi.far_pane");
     // (the middle of each: the mean of 9 x 9 pixels, the farthest of them from it)
     struct Read { double mean = 0.0, off = 0.0; };
@@ -96,15 +109,7 @@ int main(int argc, char **argv)
         return r;
     };
     run(e, 200);
-    resetPhotonPassBindings();
-    run(e, 1);
-    bool far = false, store = false;
-    for (const PhotonPassBindingRecord &r : photonPassBindings())
-        for (const std::string &b : r.bound) {
-            far = far || b == "jahFarAtlas";
-            store = store || b.rfind("vctProbe", 0) == 0 || b.rfind("ifd", 0) == 0;
-        }
-    check(far && !store, "the passes that read the world's light bind the far cache and neither store");
+    check(bindsFarAlone(), "the passes that read the world's light bind the far cache and neither store");
     const Read plate = read(false), rest = read(true);
     const double code = plate.mean / 255.0;
     std::printf("LAW far_pane.rest %.6g <= %.6g (the plate %.6f, the pane %.6f)\n", std::abs(rest.mean - plate.mean), code, plate.mean, rest.mean);

@@ -7168,6 +7168,7 @@ void PhotonComponent::updateSurfaceCacheFrame(bool &built) {
         return;
     }
     if (!mSceneMgr) return;
+    if (mGi.mode != GiMode::Off && mScene.photonModule().on()) mScene.bindFarCache();
     if (!mSurfaceCache) {
         mSurfaceCache.reset(new SurfaceCache());
         std::string err;

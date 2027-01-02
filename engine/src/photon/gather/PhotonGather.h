@@ -45,6 +45,9 @@ public:
     /// THE FAR CACHE's FRAME, before any ray of the frame: the marks of some frames ago into its pool (FarPool.h), the visits it
     /// owes, their rays and their fold. Once a frame for the scene and for both eyes.
     void recordFar(detail::OgreScene *scene, const HitSetSources &hits, const FarTrace &job);
+    /// The scene's passes bind its far cache FROM ITS FIRST FRAME, before a build or a visit: with no probe yet it reads as no light, and no
+    /// material is built twice, for the old stores' passes and for the cache's.
+    void bindFarCache(detail::OgreScene *scene);
     /// THE BLENDED PASSES' REFLECTIONS (rq_photon_glass.comp), after the pass that appended `job`'s records and before their add: the
     /// tier's own buffers, the caller's barriers about them. False: nothing was dispatched and the sums stay as they were.
     struct GlassJob {

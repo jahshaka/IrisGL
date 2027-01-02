@@ -1189,6 +1189,16 @@ PhotonGather::FarStatus PhotonGather::farStatus(const detail::OgreScene *scene) 
     return f == mFar.end() ? FarStatus() : f->second.sum;
 }
 
+void PhotonGather::bindFarCache(detail::OgreScene *scene) {
+    Far *f = mFailed ? nullptr : farOf(scene);
+    if (!f || scene->giBinding().far.atlas == f->atlas) return;
+    f->scene = scene;
+    detail::FarCacheBinding bound{ f->atlas, f->index };
+    f->marksInto(bound.head);
+    bound.head[3] = float(f->pool->levels());
+    scene->bindGiFar(bound);
+}
+
 // ---- THE FAR CACHE -------------------------------------------------------------------------------------------------------------
 // Once a frame for the scene, before any ray of the frame: last frame's marks into the pool, the frame's visits, their rays, their
 // fold. A frame an input is missing visits no probe; the marks and the pool move all the same.
