@@ -357,7 +357,7 @@ set_tests_properties(engine.custom_piece_cached PROPERTIES TIMEOUT 60 LABELS "en
 # engine.card_relight_asked (SHADER-REDS, the in-frame compile class) - THE CARDS' FIRST RELIGHT COMPILES NOTHING IN ITS
 # FRAMES: one scene on the shared warm cache - phase A in the background with no card read (the
 # sky in view: none relit), phase B blocking with the floor in view until the first relight; phase B compiled no card job
-# in its frames (the relight's jobs and the card-to-card accumulation asked ahead: SurfaceCache::requestRelightJobs),
+# in its frames (the relight's jobs, the card-to-card accumulation and a visit's fold asked ahead: SurfaceCache::requestRelightJobs, bounceCards),
 # phase A built them in the background (the control) (test_engine_card_relight_asked.cpp).
 add_executable(test_engine_card_relight_asked test_engine_card_relight_asked.cpp)
 set_target_properties(test_engine_card_relight_asked PROPERTIES
@@ -370,7 +370,7 @@ target_compile_definitions(test_engine_card_relight_asked PRIVATE
 target_link_libraries(test_engine_card_relight_asked PRIVATE JahshakaEngine)
 add_dependencies(test_engine_card_relight_asked JahshakaEngineMedia)
 jah_gpu_row(engine.card_relight_asked CLASS engine FRAMES 9
-         COMMAND test_engine_card_relight_asked
+         COMMAND test_engine_card_relight_asked photon
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(engine.card_relight_asked PROPERTIES TIMEOUT 60 LABELS "engine")
 # engine.compute_switch_cached / engine.compute_inframe_marked (SHADER-REDS (5) and (6), the in-frame compile class) - A

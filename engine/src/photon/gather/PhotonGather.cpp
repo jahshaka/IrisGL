@@ -497,6 +497,7 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.se = std::max(s.se, v.se);
         s.restarts = std::max(s.restarts, v.restarts);
         s.unlit = std::max(s.unlit, v.unlit);
+        s.cuts = std::max(s.cuts, v.cuts);
         s.farPixels += v.farPixels;
         s.roughSe = std::max(s.roughSe, v.roughSe);
         s.reflectSe = std::max(s.reflectSe, v.reflectSe);
@@ -686,6 +687,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     const bool moved = inputMoved(v, in, restartKey, close) || !v.frame || std::memcmp(v.eyes, p.eye, sizeof(v.eyes)) != 0;
     const auto &was = v.eyes[0], &now = p.eye[0];
     const bool follows = v.frame && !isCameraCut(was[0], was[2], was[3], was[4], now[0], now[2], now[3], now[4]);
+    if (v.frame && !follows) ++v.cuts;
     std::memcpy(p.last, v.eyes, sizeof(p.last));
     // THE MEAN's VARIANCE over one frame's, as if no pixel had lost its history since the last cut: 1 at its first frame, 1 / n
     // up to the cap, then down to the cap's own 1 / ( 2N - 1 ). Published as the count h that jahProbeRelSe reads it from.
@@ -921,7 +923,7 @@ const float *PhotonGather::farthestReach(const detail::OgreScene *scene) const {
 bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job) {
     const float *reach = farthestReach(scene);
     GatherHost::MaterialTableAt materials;
-    if (mFailed || !reach || !job.count || !hits.cardsBound() || !mHost.gatherMaterials(materials)) return false;
+    if (mFailed || !reach || !hits.cardsBound() || !mHost.gatherMaterials(materials)) return false;
     std::string err;
     if (!mPipeline[1] && !(makeShared(err) && makePipeline(Job::Cards, err))) {
         notePipelineFailed(err);
@@ -962,11 +964,13 @@ bool PhotonGather::recordCards(detail::OgreScene *scene, const HitSetSources &hi
     if (scene->computeOnService()) {   // (the cards' work runs outside the fork's deferring region: asked by the scene)
         bool ready = true;
         runFold(JobRun{ hc, rs, scene, job.count, &ready, Access::ReadWrite });
+        if (!job.count) return ready;
         if (!ready) {
             scene->photonModule().noteDeferred();
             return false;
         }
     }
+    if (!job.count) return false;
     unsigned geomSlots = 0u;
     if (hits.geomRows && hits.geomRowOfSlot && !hits.geomRowOfSlot->empty()) {
         const VkDeviceSize bytes = VkDeviceSize(hits.geomRowOfSlot->size()) * sizeof(uint32_t);

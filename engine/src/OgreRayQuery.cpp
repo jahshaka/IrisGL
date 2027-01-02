@@ -11254,6 +11254,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonUnlit = s.unlit;
         out.photonFarPixels = s.farPixels;
         out.photonRan = s.ran;
+        if (s.ran) out.cameraCuts = s.cuts;   // (the old gather beside it tests the same cut: its count is not this module's)
         const PhotonGather::FarStatus f = mPhotonGather->farStatus(scene);
         out.farProbes = f.probes;
         out.farInUse = f.inUse;

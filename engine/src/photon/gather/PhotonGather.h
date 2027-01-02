@@ -41,6 +41,7 @@ public:
     /// THE CARDS' BOUNCE, once a frame for the scene and for both eyes: the visits' rays, then their fold into the Indirect
     /// layer and its moments. False: nothing was dispatched and no visit is made (no view of the scene has recorded yet - its
     /// far plane ends the rays - or an input or a pipeline is missing); its fold still building is told to the scene.
+    /// A job of no visit asks for the fold alone, ahead of the first (true: it is built).
     bool recordCards(detail::OgreScene *scene, const HitSetSources &hits, const CardBounceTrace &job);
     /// THE FAR CACHE's FRAME, before any ray of the frame: the marks of some frames ago into its pool (FarPool.h), the visits it
     /// owes, their rays and their fold. Once a frame for the scene and for both eyes.
@@ -86,6 +87,7 @@ public:
         Rays rays, reflect;   ///< (the reflection's: `texels` its traced pixels)
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
+        unsigned cuts = 0u;           ///< the camera cuts a view restarted on, the gather's mean and the reflection's
         unsigned framesAtCap = 0u;
         unsigned reflectAtCap = 0u;   ///< (of the traced reflection's own memory)
         float se = -1.0f, roughSe = -1.0f, reflectSe = -1.0f;   ///< (the rough lobe's, the traced reflection's as shown: the root of the pixels' mean square)
@@ -129,7 +131,7 @@ private:
         Ogre::AsyncTicketPtr errorTickets[kRing];
         float se = -1.0f, roughSe = -1.0f, reflectSe = -1.0f;
         unsigned long long restarts = 0ull;
-        unsigned unlit = 0u, farPixels = 0u;
+        unsigned unlit = 0u, farPixels = 0u, cuts = 0u;
         float eyes[2][5][4] = {};          ///< the last recorded frame's
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)

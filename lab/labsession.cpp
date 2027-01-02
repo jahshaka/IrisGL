@@ -802,7 +802,7 @@ std::string Session::statusJson()
       << ",\"adaptive\":" << gi.gather.adaptive << ",\"adaptiveCap\":" << gi.gather.adaptiveCap
       << ",\"adaptiveRequested\":" << gi.gather.adaptiveRequested
       << ",\"photonFramesAtCap\":" << gi.gather.photonFramesAtCap << ",\"photonSe\":" << gi.gather.photonSe << ",\"photonUnlit\":" << gi.gather.photonUnlit
-      << ",\"photonFarPixels\":" << gi.gather.photonFarPixels
+      << ",\"photonFarPixels\":" << gi.gather.photonFarPixels << ",\"cameraCuts\":" << gi.gather.cameraCuts
       << ",\"photonHits\":" << gi.gather.photonHits << ",\"photonHitsNoCard\":" << gi.gather.photonHitsNoCard
       << ",\"photonRays\":" << gi.gather.photonRays << ",\"photonHitsBack\":" << gi.gather.photonHitsBack << ",\"photonShadowRays\":" << gi.gather.photonShadowRays
       << ",\"photonReflectRays\":" << gi.gather.photonReflectRays << ",\"photonReflectCalls\":" << gi.gather.photonReflectCalls
