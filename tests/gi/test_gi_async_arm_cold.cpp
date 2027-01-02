@@ -13,7 +13,7 @@
 // KNOWN, so before fix D each deferred dispatch of one built its pipeline in the frame (law 2's pipeline count), and with
 // it the pipeline is requested on the background compiler like any other permutation (law 1's deferrals then > 0).
 // A SECOND ARGUMENT `photon` (gi.async_arm_cold_photon: cold, the arm photon.module): the same laws over THE NEW MODULE's per-frame jobs,
-// and it lands too: the view's new gather ran.
+// and it lands too: the view's new gather ran and its far cache was visited, within law 3's frames of the ray pipelines they wait for.
 // THE SCRIPT: one engine on the arm's cache, an offscreen
 // Live view in asynchronous mode, every frame on the Streaming pace; one scene - a floor, a box, a shadowing sun - with
 // the voxel GI on (High, bounces on). The scene traces, so the view GATHERS (detail::chainGiRoutes, GiChainRules.h: every
@@ -120,7 +120,11 @@ int main(int argc, char **argv)
         const bool term = (pub.completeness.terms & 64u) != 0u;
         termFrames += term ? 1 : 0;
         if (outstanding == 0u && pub.gi.vctBound && !term && (!photon || (pub.gi.gather.photonRan && pub.gi.gather.farVisits))) { settled = true; break; }
-        emptyFrames = outstanding == 0u ? emptyFrames + 1 : 0;
+        // (the new module's gather and far cache land with its ray pipelines, built on the ray tier's workers: once those alone are left they
+        // are waited for, an event, and the frames after it are the arm's to answer for)
+        const bool rays = photon && outstanding == 0u && as.rayBuildsInFlight;
+        if (rays) e->waitForAsyncShaders();
+        emptyFrames = outstanding == 0u && !rays ? emptyFrames + 1 : 0;
         if (emptyFrames > kSettleFrames) break;   // law 3 has failed: nothing on the compiler, the arm still owed
     }
     const AsyncShaderStats as = e->published().shaders;
