@@ -42,5 +42,11 @@ float jahReflectSe2( float var, float n, float N )
 		return 0.0;
 	return n >= N ? var / ( 2.0 * ( n - 1.0 ) ) : var / ( n - 1.0 );
 }
+/// IS THAT ERROR KNOWN: one sample of a lobe that draws says nothing of its own error (the 0 above is not one); a mirror, its cap
+/// 1, draws nothing and its 0 is true.
+bool jahReflectSeKnown( float n, float N )
+{
+	return n > 1.0 || N <= 1.0;
+}
 
 #endif

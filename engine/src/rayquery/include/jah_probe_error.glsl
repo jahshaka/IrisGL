@@ -37,5 +37,11 @@ float jahProbeRelSe( float w2Var, float w2Measured, float w2All, float W, float 
 	const float frameVar = w2Var * ( w2All / w2Measured ) / ( W * W );
 	return sqrt( max( frameVar, 0.0 ) / ( 2.0 * max( h, 1.0 ) - 1.0 ) ) / E;
 }
+/// A SQUARED ERROR AS ITS SUM's WORD: 1/1024ths, at most 16, rounded to one of its two nearest by the pixel's draw in [0, 1). Its
+/// mean is the error at any size; rounded to the nearest, an error under 2.2 % (squared, half a step) is a 0 at every pixel.
+float jahErrorWord( float se2, float draw )
+{
+	return floor( min( se2, 16.0 ) * 1024.0 + draw );
+}
 
 #endif

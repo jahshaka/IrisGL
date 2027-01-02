@@ -1325,6 +1325,7 @@ add_custom_command(OUTPUT "${_hlms_stamp}"
             -DIN1=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_reflect_texels.glsl
             -DIN2=${CMAKE_CURRENT_SOURCE_DIR}/src/rayquery/photon/include/jah_photon_interp.glsl
             -DIN3=${JAH_VOXEL_READER_INCLUDE}/jah_reflect_ema.glsl
+            -DIN4=${JAH_VOXEL_READER_INCLUDE}/jah_probe_error.glsl
             -P "${JAH_WRAP_HLMS_PIECE}"
     COMMAND ${CMAKE_COMMAND} -DPIECE=JahPhotonSurface -DSTRIP_INCLUDES=1
             -DOUT=${JAHSHAKA_MEDIA_DIR}/Hlms/Jahshaka/JahPhotonSurface_piece_all.any

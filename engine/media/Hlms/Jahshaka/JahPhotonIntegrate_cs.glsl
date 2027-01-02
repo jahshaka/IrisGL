@@ -296,7 +296,8 @@ void main()
 				if( held > 1e-6 )
 				{
 					const float of = n > pv.history.x - 0.5 ? 1.0 / ( 2.0 * pv.history.x ) : n / ( ( n + 1.0 ) * ( n + 1.0 ) );
-					atomicAdd( roughSum, uint( min( off * off / ( held * held ) * of, 16.0 ) * 1024.0 ) );
+					const uint d = jahRestHash( uint( px.x ) * 83492791u ^ uint( px.y ) * 73856093u ^ ( uint( pv.grid.z ) * 2u + uint( eye ) ) * 2654435761u );
+					atomicAdd( roughSum, uint( jahErrorWord( off * off / ( held * held ) * of, float( d >> 8u ) / 16777216.0 ) ) );
 					atomicAdd( roughCount, 1u );
 				}
 			}

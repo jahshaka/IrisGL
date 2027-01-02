@@ -47,6 +47,8 @@ void main()
 	const vec3 N = photonWorldNormal( jahPhotonNormals( px, eye ) );
 	mat2x3 light = mat2x3( 0.0 );
 	float W = 0.0, err = 0.0;
+	bool known = true;	// (every frame's mean under the filter has an error of its own)
+	const uint s = photonHash( uint( px.y * res.x + px.x ) * 2u + uint( eye ) + photonHash( uint( pv.grid.z ) + 0x1b873593u ) );
 	if( raw > 0.0 && raw < 1.0 && dot( N, N ) > 0.5 )
 	{
 		const float dist = photonViewDistance( e, raw );
@@ -80,19 +82,19 @@ void main()
 				{
 					const float spread = jahReflectSpread( state );
 					err += w * w * jahReflectSe2( spread * spread, jahReflectHeld( state ), jahReflectCap( state ) );
+					known = known && jahReflectSeKnown( jahReflectHeld( state ), jahReflectCap( state ) );
 				}
 			}
 		if( W > 0.0 )
 		{
 			light /= W;
-			if( counts )
+			if( counts && known )
 			{
-				atomicAdd( reflectSum, uint( min( err / ( W * W ), 16.0 ) * 1024.0 + 0.5 ) );
+				atomicAdd( reflectSum, uint( jahErrorWord( err / ( W * W ), float( photonHash( photonHash( s ) ) >> 8u ) / 16777216.0 ) ) );
 				atomicAdd( reflectCount, 1u );
 			}
 		}
 	}
-	const uint s = photonHash( uint( px.y * res.x + px.x ) * 2u + uint( eye ) + photonHash( uint( pv.grid.z ) + 0x1b873593u ) );
 	imageStore( filteredOut, jahPhotonAt( px, eye ), W > 0.0 ? uvec4( jahRgbShared( light[0], float( s >> 8u ) / 16777216.0 ),
 																	  jahRgbShared( light[1], float( photonHash( s ) >> 8u ) / 16777216.0 ), 0u, 0u )
 															 : uvec4( kJahRgbNone, kJahRgbNone, 0u, 0u ) );

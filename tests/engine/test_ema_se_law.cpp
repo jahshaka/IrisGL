@@ -19,6 +19,10 @@
 // 2 ( N - 1 ) / ( 2N - 1 ) sigma^2); under the cap the cap's form v / ( 2 ( n - 1 ) ) (half the law) - each outside (B)'s
 // bound.
 // AND THE GATHER's PER-PROBE ERROR (jah_probe_error.glsl, compiled too): laws G1-G3 at probeRun below.
+// AND THE NEW PHOTON's PUBLISHED WORDS (jahErrorWord, jahReflectSeKnown): (W1) at squared errors from 1e-6 (0.1 %) to 15 the words'
+// mean over R draws is 1024 times the error within 5 of its standard errors (the word's variance is f ( 1 - f ), f the fraction of
+// a step). Red once: rounded to the nearest, where every error under 2.2 % reads 0; (W2) one frame of a lobe's mean has no known
+// error, a mirror's has; (W3) the two passes write their sums by it. usage: two more files, the passes.
 // The streams are a fixed sequence (splitmix64, Box-Muller): the row's numbers are the same on every run.
 // usage: test_ema_se_law <rq_reflect_temporal.comp>
 #include <algorithm>
@@ -31,6 +35,7 @@
 
 // THE SHADERS' HEADERS, compiled: GLSL's float is this row's double, its min / max / sqrt std's.
 namespace glsl {
+using std::floor;
 using std::max;
 using std::min;
 using std::sqrt;
@@ -221,6 +226,22 @@ int main(int argc, char **argv)
     }
 
     const int R = 100000;
+    for (const double se2 : { 1e-6, 1e-5, 1e-4, 4.8e-4, 2.5e-3, 0.3, 15.0 }) {
+        Gauss draws(0x0A40ull);
+        double sum = 0.0;
+        for (int i = 0; i < R; ++i) sum += glsl::jahErrorWord(se2, draws.uniform() * (1.0 - 1e-12));
+        const double at = se2 * 1024.0, f = at - std::floor(at), got = sum / R, allowed = 5.0 * std::sqrt(f * (1.0 - f) / R) + 1e-9;
+        char say[200];
+        std::snprintf(say, sizeof say, "(W1) the squared error %g is published as %.6g of its word %.6g, allowed %.2g", se2, got, at, allowed);
+        check(std::fabs(got - at) <= allowed, say);
+    }
+    check(!glsl::jahReflectSeKnown(1.0, 12.0) && glsl::jahReflectSeKnown(2.0, 12.0) && glsl::jahReflectSeKnown(1.0, 1.0),
+          "(W2) one frame of a lobe has no known error; two have, and a mirror's one");
+    for (int i = 2; i < argc; ++i) {
+        const std::string text = slurp(argv[i]);
+        check(text.find("Sum, uint( jahErrorWord( ") != std::string::npos, std::string("(W3) the sum is written by the word: ") + argv[i]);
+    }
+    check(argc == 4, "(W3) the two passes read");
     const double mu = 3.0, sigma = 0.5, z = 5.0;
     const double k = double(R - 1);
     const double wh = 2.0 / (9.0 * k);

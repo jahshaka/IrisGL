@@ -1464,7 +1464,9 @@ add_executable(test_ema_se_law test_ema_se_law.cpp)
 set_target_properties(test_ema_se_law PROPERTIES CXX_STANDARD 17 AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_include_directories(test_ema_se_law PRIVATE ${JAH_IRISGL_DIR}/engine/src/rayquery/include)
 add_test(NAME engine.ema_se_law COMMAND test_ema_se_law
-    ${JAH_IRISGL_DIR}/engine/src/rayquery/rq_reflect_temporal.comp)
+    ${JAH_IRISGL_DIR}/engine/src/rayquery/rq_reflect_temporal.comp
+    ${JAH_IRISGL_DIR}/engine/media/Hlms/Jahshaka/JahPhotonReflect_cs.glsl
+    ${JAH_IRISGL_DIR}/engine/media/Hlms/Jahshaka/JahPhotonIntegrate_cs.glsl)
 set_tests_properties(engine.ema_se_law PROPERTIES TIMEOUT 60 LABELS "engine")
 jah_no_display(engine.ema_se_law)
 jah_builds(test_ema_se_law ROWS engine.ema_se_law)
