@@ -89,7 +89,7 @@ void main()
 			if( dot( dir, G ) > 0.0 )
 			{
 				float away;
-				sum += photonRay( photonStart( P, G, dir, depth, v.rect.w, 0.0 ), dir, share, photonSample( key + j, done ), away );
+				sum += photonRay( photonStart( P, G, N, dir, depth, v.rect.w, 0.0 ), dir, share, photonSample( key + j, done ), away );
 				taken -= away <= kPhotonNoSample ? 1u : 0u;
 			}
 		}

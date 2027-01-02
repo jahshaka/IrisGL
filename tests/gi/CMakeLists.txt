@@ -925,6 +925,21 @@ jah_gpu_row(gi.origin_on_line CLASS engine FRAMES 156 COMMAND test_gi_origin_on_
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.origin_on_line PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 
+# gi.origin_past_back - a ray from a level drawn inside the traced body begins past the face it leaves by, in both eyes (photon.module;
+# test_gi_origin_past_back.cpp says the laws; the bodies are baked by the product's bake, the document graph's).
+add_executable(test_gi_origin_past_back test_gi_origin_past_back.cpp ../atom/cluster_fixtures.cpp
+    ${JAH_IRISGL_DIR}/mirror/scenemirror.cpp)
+set_target_properties(test_gi_origin_past_back PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(test_gi_origin_past_back PRIVATE ${JAH_IRISGL_DIR}/engine/src ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+target_link_libraries(test_gi_origin_past_back PRIVATE IrisGL Qt6::Gui)
+target_compile_options(test_gi_origin_past_back PRIVATE -O2)
+jah_document_graph(test_gi_origin_past_back)
+jah_gpu_row(gi.origin_past_back CLASS engine FRAMES 526 COMMAND test_gi_origin_past_back
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.origin_past_back PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+
 # gi.far_shut_box - no light enters a shut box the far cache's coarse probes hardly see (photon.module; test_gi_far_shut_box.cpp says the law).
 add_executable(test_gi_far_shut_box test_gi_far_shut_box.cpp)
 set_target_properties(test_gi_far_shut_box PROPERTIES

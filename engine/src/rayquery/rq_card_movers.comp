@@ -217,11 +217,11 @@ CardRec gnCard;
 
 /// WHAT THE CASTERS PASS of the light along L from the texel's point P (its error `pointError` beyond its float's), over `reach`, on the
 /// ray's own true line: the new module's form of the still sun's and the lamps' rays.
-float cardLine( vec3 P, vec3 Ng, vec3 L, float carried, float pointError, float reach )
+float cardLine( vec3 P, vec3 Ng, vec3 N, vec3 L, float carried, float pointError, float reach )
 {
 	if( !( dot( Ng, L ) > 0.0 ) )
 		return 0.0;	// (behind the texel's own face)
-	const JahRayStart s = jahRayLineStart( P, Ng, L, carried, pointError, 0.0, 0x0Fu );
+	const JahRayStart s = jahRayLineStart( P, Ng, N, L, carried, pointError, 0.0, 0x0Fu );
 	const float end = s.back + reach;
 	JahRq rq;
 	JAH_RQ_INIT( rq, tlas, jahAlphaRayFlags( JAH_RQ_FLAGS_FIRST_HIT ), uint( p.knobs.x ), s.origin, min( s.tMin, end ), L, end );
@@ -317,7 +317,7 @@ void main()
 							float reachQ;
 							f = jahAreaStratumAt( P, Ng, Ncone, 0.0, c0, eu, ev, emit, twoSided, n, k, key, kAreaLampEnd, unusedDir,
 												  unusedCl, unusedO, d, reachQ );
-							vq = f > 0.0 && reachQ > 0.0 ? cardLine( P, Ng, d, depth, r.rect.w, reachQ ) : 1.0;
+							vq = f > 0.0 && reachQ > 0.0 ? cardLine( P, Ng, N, d, depth, r.rect.w, reachQ ) : 1.0;
 						}
 						else
 							f = jahAreaStratum( P, Ng, Ncone, lift, c0, eu, ev, emit, twoSided, n, k, key,
@@ -351,7 +351,7 @@ void main()
 				{
 					const float far = d - max( l.attenuation.y, 0.0 ) - kLampEnd;
 					if( far > 0.0 )
-						v = cardLine( P, Ng, L, depth, r.rect.w, far );
+						v = cardLine( P, Ng, N, L, depth, r.rect.w, far );
 				}
 				else if( reach > 0.0 )
 				{
@@ -464,7 +464,7 @@ void main()
 			// geometric normal - facing the capture camera, which looks down -axisD.
 			gnCard = r;
 			if( p.start.x != 0u && p.knobs.y > 0.5 )
-				vis *= cardLine( P, jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, P, N, r.axisD.xyz ), L, depth,
+				vis *= cardLine( P, jahGeometricNormal( ivec2( t ), ivec2( int( size ) ), depth, P, N, r.axisD.xyz ), N, L, depth,
 								 r.rect.w, p.toSun.w );
 			else
 			{
