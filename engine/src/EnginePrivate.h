@@ -2175,6 +2175,7 @@ bool rayTierPhotonStill(const OgreEngine *engine, const ReflectPassListener *key
     X(HitAreaFloored, "hit.areaFloored") /* 1 = the new Photon asks an area light's lobe from the light's side at every hit, at the glint floor: a defect arm (jah_photon_hit.glsl) */ \
     X(HitLegsShared, "hit.legsShared") /* 1 = a continued ray's second leg draws with the first's numbers: a defect arm (jah_photon_ray.glsl) */ \
     X(ReflectEmitterTwice, "reflect.emitterTwice") /* 1 = an emitter's light is counted by the new Photon's reflection ray and by its light sampling both: a defect arm (rq_photon_reflect.comp) */ \
+    X(ReflectSurfaceHistory, "reflect.surfaceHistory") /* 1 = the new Photon's reflection finds its mean at the surface's own point, not where the reflected thing stood: a defect arm (rq_photon_reflect.comp) */ \
     X(ReflectScreenEverywhere, "reflect.screenEverywhere") /* 1 = the eye's last picture answers every hit of the new Photon's reflection that it holds a place for, its vouch untested: a defect arm (jah_reflect_screen.glsl) */ \
     X(ReflectRaw, "reflect.raw") /* 1 = the new Photon's reflection shows one frame's rays, no memory and no filter: a measure's arm (rq_photon_reflect.comp) */ \
     X(LobeMainDirection, "lobe.mainDirection") /* 1 = the new Photon's rough lobe reads its main direction alone: a defect arm (JahPhotonIntegrate_cs.glsl) */ \
@@ -2476,6 +2477,8 @@ public:
         bool childSubmitted = false;   ///< a row inside it submitted (CacheScope::submittedInside)
         unsigned long long stagingAt = 0ull;   ///< the staging's submissions when its own stretch began
         bool staging = false;                  ///< ...and the upload staging submitted inside its own stretches
+        unsigned long long flushesAt = 0ull;   ///< the queue's flushes when it began
+        bool parent = false;                   ///< a child has begun inside it
     };
     std::vector<OpenRow> mRowStack;
     std::unordered_map<unsigned, unsigned> mRowParent;
@@ -2487,6 +2490,11 @@ public:
     /// (the same float credits summed in a row and in its child cancel exactly) - absent = no flush crossed it; < 0 = a
     /// bubble the fork could not measure.
     std::unordered_map<unsigned, double> mRowBubble;
+    /// THE BUBBLES BEFORE A ROW'S FIRST CHILD: how many flushes crossed that stretch (the fork answers a row's flushes in
+    /// their order) and their time. OwnTimeLaw.h does not count an aggregate's leading stretch as its own, so its bubble
+    /// is not its own either.
+    struct LeadBubble { unsigned left = 0u; double ms = 0.0; };
+    std::unordered_map<unsigned, LeadBubble> mRowLead;
     /// Forgets a row's nesting, submission and bubble entries (its retire, a cancel, a turnover).
     void forgetRow(unsigned id);
     /// THE UPLOAD STAGING's COUNTERS (the fork's VulkanStagingBuffer::msJahCounters, JahStagingCounters): asked once per
@@ -7814,6 +7822,7 @@ public:
     /// ...and whether the picture has converged (photon/Converged.h); on the old Photon, its arbiter's word.
     void publishConverged(ViewFrames &f);
     void noteSmoothed(bool open);   ///< this frame drew a smoothed SMAA open
+    bool convergedLast() const { return mConvergedLast; }   ///< the last published frame's word (ConvergedStatus::converged)
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8387,6 +8396,7 @@ private:
     /// last saw and since which frame.
     unsigned long long mSmoothedAt = 0ull, mConvergedSince = 0ull;
     unsigned mConvergedBound = 0u, mConvergedStill = 0u;
+    bool mConvergedLast = false;
     CameraPose mConvergedPose[2];
     unsigned long long mConvergedInput = 0ull;
     /// ATOM S3-DRAW: the shape the definition was built with, the listener that

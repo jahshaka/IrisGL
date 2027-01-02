@@ -260,9 +260,9 @@ jah_gpu_row(lab.dolly_matches_probe CLASS engine FRAMES 30
 set_tests_properties(lab.dolly_matches_probe PROPERTIES TIMEOUT 60 LABELS "lab")
 
 # lab.camera_cut (PHOTON-2 round 2, N3) — A CAMERA CUT RESTARTS THE HISTORIES (Lumen's rule: a view axis turning > 75
-# degrees or the eye moving > 100 m in a frame): on photon-glass a 150 m teleport and a 90 degree snap step the gather's
-# and the reflection's cut counters by one, a 50 m teleport by none (camera_cut.sh). Three door runs of 26 frames.
-jah_gpu_row(lab.camera_cut CLASS engine FRAMES 78
+# degrees or the eye moving > 100 m in a frame): on photon-glass, on the new Photon, a 150 m step and a 90 degree snap move the
+# view's cut count by one, a 50 m step by none (camera_cut.sh).
+jah_gpu_row(lab.camera_cut CLASS engine FRAMES 115
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/camera_cut.sh $<TARGET_FILE:jahlab>
             ${CMAKE_CURRENT_BINARY_DIR}/work/camera_cut
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})

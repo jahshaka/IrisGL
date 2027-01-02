@@ -17,7 +17,8 @@
 //       took it for the surface, and the wall seen through it lost its whole indirect light - measured on the base, the
 //       wall through an alpha-0 pane read 0.758 against the hole's 1.237: its direct light alone, on both tiers.
 //
-// THE LAW, at the ray tier (argv[1] "ray", High; the no-ray tier's row gi.glass_pass_noray archived by NO-RAY-CUT-1,
+// THE LAW, on the new Photon (the last argument `photon`), every picture read where the view has converged, at the ray tier
+// (argv[1] "ray", High; the no-ray tier's row gi.glass_pass_noray archived by NO-RAY-CUT-1,
 // 2026-10-30: the minimum GPU traces), from the HDR readback (the
 // linear scene radiance, before any grade), over the pane's pixels (its projected rectangle, 3 px in): (0) the hole (the pane
 // hidden) is the reference H; then for each mode the pane's MEAN equals the mode's pass of the hole's mean - Glass and Blend
@@ -73,6 +74,7 @@ int main(int argc, char **argv)
     if (!engine) { std::printf("FAIL: engine: %s\n", err.c_str()); return 1; }
     Engine *e = engine.get();
     int frames = 1;
+    if (!enginetest::photonTwin(e, argc, argv)) { std::printf("FAIL: the last argument is photon\n"); return 2; }
     const auto run = [&](int n) { enginetest::frames(e, n); frames += n; };
     View *view = e->createOffscreenView("glass_pass", 256, 256, Colour(0, 0, 0), OffscreenContract::StillPicture);
     Scene *scene = e->createScene("glass_pass");
@@ -127,22 +129,12 @@ int main(int argc, char **argv)
     const Vec3 eye(0.0f, 1.5f, 7.5f), at(0.0f, 1.5f, 0.0f);
     enginetest::testCameraLookAt(view, eye, at);
     e->waitForAsyncShaders();
+    enginetest::declareRoutes(view, scene, enginetest::Routes().gather().reflection().cards().photon().paused(), "gi.glass_pass");
 
-    // THE REST (gi.sealed_sky's): the chain owes nothing, the cache relit nothing, for 30 frames in a row
-    const auto settle = [&]() {
-        unsigned long long relights = ~0ull, admitted = ~0ull;
-        int quiet = 0, f = 0;
-        for (; f < 900 && quiet < 30; ++f) {
-            run(1);
-            const GiStatus g = scene->published().gi;
-            const bool cardsStill = (g.cards.built && g.cards.relights == relights &&
-                                                 g.cards.admitted == admitted && g.cards.queueLength == 0u);
-            const bool still = !g.chainOwed && !g.feedbackOwed && cardsStill && !g.ifdWorking;
-            relights = g.cards.relights;
-            admitted = g.cards.admitted;
-            quiet = still ? quiet + 1 : 0;
-        }
-        return quiet >= 30 ? f - quiet : -1;
+    const auto settle = [&](const char *what) {
+        const int n = enginetest::converge(e, view, scene, what);
+        frames += std::max(n, 0);
+        return n;
     };
     // the pane's rectangle in the picture (testCameraDescLookAt's basis: 45 degrees vertical, square aspect; the camera on
     // the pane's axis), 3 px in
@@ -175,7 +167,7 @@ int main(int argc, char **argv)
 
     // (0) THE HOLE
     scene->setNodeVisible(pane, false);
-    const int restHole = settle();
+    const int restHole = settle("the hole");
     const Pic hole = read();
     // the hole's own noise: two reads one frame apart at rest (the gather's rest mean is fixed: they agree to the bit
     // where nothing moves) - and its pixel spread, printed
@@ -205,7 +197,7 @@ int main(int argc, char **argv)
         p.alpha = a.alpha;
         if (!scene->setPbrMaterial(paneMat, p)) { check(false, "the arm's material"); continue; }
         e->waitForAsyncShaders();
-        const int rest = settle();
+        const int rest = settle(a.name);
         const Pic pic = read();
         // the bound per pixel: the blend's pass of the hole (Glass/Blend 1 - alpha, Additive 1, Modulate 0)
         const double pass = a.m == PbrAlphaMode::Additive ? 1.0 : a.m == PbrAlphaMode::Modulate ? 0.0 : 1.0 - a.alpha;
@@ -226,6 +218,13 @@ int main(int argc, char **argv)
                       "own (its mean within one code of the hole's pass)", a.name);
         check(rest >= 0 && pic.ok && pic.v.size() == hole.v.size() && std::fabs(meanExcess) <= code, what);
     }
+    // THE HOLE AGAIN, after the last pane: what every mode was judged against has not moved (a picture read before it converged
+    // brightens under the panes, and each of them then seems to add light)
+    scene->setNodeVisible(pane, false);
+    const int restAgain = settle("the hole again");
+    const Pic again = read();
+    std::printf("   the hole again: mean %.6f, %+.2f codes from the first\n", again.mean, code > 0.0 ? (again.mean - hole.mean) / code : -1.0);
+    check(restAgain >= 0 && again.ok && std::fabs(again.mean - hole.mean) <= code, "the hole is the same picture after the last pane");
     std::printf("\n%s (%d failures, %d frames)\n", g_fail ? "FAIL" : "PASS", g_fail, frames);
     return g_fail ? 1 : 0;
 }

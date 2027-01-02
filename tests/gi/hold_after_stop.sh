@@ -1,292 +1,225 @@
 #!/bin/bash
-# gi.hold_after_stop (PHOTON-2 stage 2 and its round, SPECS/PHOTON_2_SPEC.md rev 8's H4 as rev 9 restated it: J1-J5) —
-# THE GATHER SETTLES, THEN HOLDS.
-# jahlab's stillness door at 960x540, five sessions; the gather's four states (H1): MOVING, SETTLING (the camera still,
-# an input written or owed: the EMA, no hold), RESTING (the rest mean), HELD; the field's rest budget (H2):
-#   ROOM, a 1.2 m walk inside one lattice cell (the no-regression check; PHOTON-7 stage 5, 5-5, the lead's ruling - the
-#     demand's read-back lags, so a face the walk's last frames first hit arrives after the stop, and admitting it is
-#     right): (1) EVERY GI ROW AFTER THE STOP IS OWED BY THE MOTION, within its bound - a card row is a DEMAND ARRIVAL
-#     whose stamps all predate the stop, admitted within the demand's period + its read-back lag of it
-#     (CardCacheStatus::demandReadEvery + demandReadLag) and captured the frame after, or a ROUND whose every root is
-#     owed (PHOTON-7 stage 10, R3 (c): an owed arrival's card-to-card rounds, the rest's one decision - owed_rows.py);
-#     a field row is the REFINEMENT
-#     of a plane the window entered before the stop (no window move after it), within the restart's depth + the
-#     marks' lag (GiStatus::ifdRestartDepth + ifdMarkLag) - every post-stop row printed with its cause and its stamp,
-#     any other cause or a row past its bound RED; (2) the gather held <= the last such row + C + 17 (C since PHOTON-7
-#     stage 8B, B1: the cells' measured convergence after it - converge_after); the plaster's
-#     per-frame change <= 1 code from frame 1;
-#   ROOM, a lamp step 8 -> 12 at rest (f, J2): THE FIELD'S LAW (PHOTON-7 stage 5, 5-4: the 36 frames were the deleted
-#     rest budget's arithmetic) - its last write <= max(the voxel store's rest frame, the frame the integrations owed
-#     then run out at that frame's grant) + the restart's depth (4) + the marks' readback lag (4) + 1, and every frame
-#     while restarts are owed spends its whole grant (field_law, below) - the per-frame change non-increasing over
-#     10-frame windows to the hold -
-#     THE RISE LAW, tests/support/rise_law.py (PHOTON-7 stage 0's read R2: one robust noise figure for the whole
-#     series, never a window's own, and every window judged against it, its mean and each of its frames - a burst of
-#     any length is a rise - and each frame against the frame before, phase-free, a one-frame dip printed and judged past
-#     (URGENT #138); the tolerance THIS row's own, rule R3; J5's 0.01 is the court's (a) only), then the hold,
-#     and 0 codes after it;
-#   COURT, the 15 m crossing (cascade commits inside the walk), after the stop: (a) the per-frame change
-#     non-increasing over 10-frame windows until the hold (0.01-code tolerance, J5); (b) 0 codes after the hold - no
-#     burst; (c) THE GATHER's hold <= the last frame it waited on + 17 (the door's hold_key: since PHOTON-7 stage 8B (B1)
-#     an input reached a cell of the gather - its rest is per cell - and its hold is the LAST hold run's start: a hold
-#     an input ended after it does not count; its OWN hold,
-#     gather_held - PHOTON-7 stage 10, the contract: the view holds when EVERY reader holds, so the view's hold is at
-#     or after the gather's and the reflection's own, and (b) reads the view's); (g) NO READER
-#     WEIGHT BELOW 1 (PHOTON-7 stage 5, 5-5: the window's guard band keeps up with the eye) - the field's read region
-#     holds no empty probe (GiStatus::ifdReadUnheld) on any frame of the move's trail and after it; the field's
-#     law (the room's, above; the 40 frames deleted with the rest budget); the rest frames' GPU against the moving
-#     median and the walk's marks per outer commit printed;
-#     (d, J1) a step frame's extra GPU (the ifd.follow row: the entered planes invalidated, then integrated fresh at
-#     the budget in the guard band, 5-5) <= 3 ms, and on the move's last 60 frames the step frames (ifd.follow) step no
-#     more pixels beyond their 3x3 neighbourhood's motion change of the frame before (the door's step_px) than the same
-#     frames of the same crossing with the planes integrated in the step frame (the arm gi.fieldEnterInline) - by at
-#     most 2 % of that run's or 50 pixels;
-#     the rest budget's share of a settling frame's busy GPU printed (J4's bar, <= 0.5 ms, is Bistro's, measured in
-#     the lab);
-#   COURT, THE FOLIAGE CLASS (K5: foliage = the alpha-tested canopy, its leaf mask): the gather wrote its class on the
-#     canopy (>= 1000 foliage pixels in its own history at the stop - 0 when the class has no writer: the base), and
-#     the same crossing again under the class-off arm (gather.classOff: every pixel the 1 % rule, no class split) -
-#     the pixels whose history only the foliage rule accepted (a depth delta between the 1 % and the 3 % bounds: the
-#     door's foliage_rule) > 0 with the class and 0 under the arm (red on an inverted or missing class test, L8); the
-#     canopy's share of pixels restarting their history during the move's last 60 frames and its per-frame change
-#     after the stop, class vs no class, printed.
-# TWO ROWS, ONE PER SCENE (URGENT #147, 2026-11-02: the five sessions in one row were 38-40 s quiet, 55.94 s solo under the
-# shared box's load and a 60.06-s TIMEOUT in a master at load 7.6-8.8, with the frame lines identical between the runs -
-# only the GPU's ms moved; split by proof, every session, frame and assertion kept): `room` = gi.hold_after_stop (the
-# sub-cell walk's (1), (2) and the plaster; the lamp step's (f) - THE FIELD'S LAW and THE RISE LAW, unchanged), 817 frames;
-# `court` = gi.hold_after_stop.court (the crossing's (a), (b), (c), (g), (d) and the foliage class K5 / L8: court-x,
-# court-off, court-inline - the one crossing every court law reads), 1449 frames.
-# usage: hold_after_stop.sh <jahlab> <work dir> room|court
+# gi.hold_after_stop, .court, .firefly, .rest - AFTER ONE CHANGE OF THE LIGHT THE NEW GATHER ARRIVES AND STAYS, AND ONCE IT HAS CONVERGED NO
+# PIXEL STEPS (the arm photon.module; the lead repo's SPECS/PHOTON_REWRITE_SPEC.md section 4, P2, the three laws of one lamp's step, and
+# spikes/photon-rewrite/LEAD-RULINGS-RUN.md 88 and 91). The mean holds nothing: it goes on, and once the view reads `converged` it lengthens.
+# THE SCENES, the camera still while it is judged, 480x270: `room`, photon-room, the diffuse light alone (the photon diffuse view), its lamp
+# stepped 8 -> 12; `court`, photon-court, the same view, which has no lamp: the camera's 15 m crossing in 60 frames, then its stop; `firefly`,
+# photon-firefly, the photon reflections view: its walls, the probes' rough lobe about a small bright emitter (its plate, the traced
+# reflection's own, is rtreflect.steps_photon's); no change, laws (iii) and (iv) alone. `rest` has its own law (v).
+# THE FRAMES: k = 1..40 after the change, each one; then one every 40 frames to k = 960, then the view's own word (`converged`, inside its published
+# bound or the run fails); then 40 more, each one; then, the mean's longest count R later, 40 more, each one.
+# THE LAWS (N the gather's cap in frames and R its longest, read from PhotonGather.cpp's kCapFrames and kRestFrames; SE its published relative
+# error times the pixel's light; one code more for the 8-bit readback; over the picture's lit pixels the 99th percentile, three sigma leaving
+# 0.27 % of a correct one outside):
+#   (i) room: NO PIXEL REVERSES: the light rose, so on the 40 frames no pixel falls by more than a step's own error, 3 sqrt(2 / N) SE + 1 code
+#       (fast_update.sh derives it). The largest fall is printed: its law is gi.lamp_step_no_reversal's.
+#   (ii) THE SUMMED CHANGE FALLS ROUND BY ROUND: the picture's mean light m every 40 frames (a round of the cards and the far probes or more: checked),
+#       each round's |m - the one before| no larger than the last's beyond T = 3 sqrt(6) SE m / sqrt(P), P the lit pixels' screen probes, one a
+#       16 x 16 tile (two changes that share a reading differ by three readings weighted 1, 2, 1: a variance of 6).
+#   (iii) ONCE CONVERGED EVERY STEP IS INSIDE THE ERROR OF ITS OWN FRAME: on each of the 40 frames, 3 r SE + 1 code, SE that frame's, n that
+#       frame's count as published. A frame moves the mean by ( x - m ) / n, x's variance sigma^2 and m's V sigma^2, and SE^2 is
+#       V' sigma^2 after it: r = ( 1 / n ) sqrt( ( 1 + V ) / V' ), V' = ( 1 - 1 / n )^2 V + 1 / n^2 from the cap's 1 / ( 2N - 1 )
+#       (r = sqrt( 2 / N ) while n stays N). AND THE COUNT LENGTHENS: n rises by one a frame, to R.
+#   (iv) AT THE MEAN's LONGEST NO PIXEL STEPS: n reads R, and over the 40 frames NO PIXEL of the picture steps by more than K r SE + 1 code, K the
+#       normal's two-sided quantile at 0.01 over every comparison made (the lit pixels x 40): one family, so a correct mean fails once
+#       in a hundred runs. r at the count R. (RED on the mean that forgets for ever: 6,210 pixels of the court, the largest 15 codes.)
+#   (v) rest: A CHANGE AFTER A LONG REST IS FOLLOWED NO SLOWER. Two sessions of the room, R frames past `converged`, then the lamp's step: as shipped, and
+#       with the mean kept at its first cap all along (the arm gather.historyFrames). On the step's own frame the count reads N again, and on each of
+#       the 40 frames the shipped picture's mean light has come as far as the other's, less 3 sqrt(4) SE m / sqrt(P) (four readings of a mean).
+# FIREFLY's ERROR IS NOT NORMAL: about a small bright emitter a single frame's lobe is dark but for rare bright tiles, so no count of sigmas holds a
+#       share of its pixels, and the published error is one number for the picture. Its laws are measured on the float picture (hdr), against
+#       S = 31 single frames (the arm gather.historyFrames 1, after everything else): (iii) is the same identity in the mean square - a
+#       step's, times n^2 / ( 1 + V ), is one more draw of a single frame's about its mean: at most the S draws' mean plus Student's quantile
+#       (one-sided, 0.01 over the 40 frames) times their deviation times sqrt( 1 + 1 / S ); (iv) THE STEPS OVER ONE CODE ARE NO MORE THAN THE SAMPLES' OWN
+#       AT THE WEIGHT 1 / R: counted in 64 px blocks a frame (wider than the filter spreads one bright tile), the 40 frames' steps against the
+#       S single frames' ( x - their mean ) sqrt( 1 + V ) / R: two counts of one rare event, so the first is binomial in their sum with the
+#       chance 40 / ( 40 + S ): red where that is under 0.01.
+# THE CONTROL: the change moved the light (the picture before it against the converged one).
+# usage: hold_after_stop.sh <jahlab> <work dir> room|court|firefly|rest
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?room or court}
-case "$PART" in
-    room)  RUNS="room-sub:photon-room room-lamp:photon-room"; ROW=gi.hold_after_stop ;;
-    court) RUNS="court-x:photon-court court-off:photon-court court-inline:photon-court"; ROW=gi.hold_after_stop.court ;;
-    *) echo "usage: hold_after_stop.sh <jahlab> <work dir> room|court" >&2; exit 64 ;;
-esac
+LAB=${1:?jahlab}; WD=${2:?work dir}; PART=${3:?room, court, firefly or rest}; ROUNDS=24
+SRC=$(dirname "$0")/../../engine/src/photon/gather/PhotonGather.cpp
+N=$(sed -n 's/^constexpr unsigned kCapFrames = \([0-9]*\)u;$/\1/p' "$SRC")
+R=$(sed -n 's/^constexpr unsigned kRestFrames = \([0-9]*\)u;$/\1/p' "$SRC")
+[ -n "$N" ] && [ -n "$R" ] || { echo "FAIL: no kCapFrames or kRestFrames in $SRC"; exit 1; }
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
-HERE=$(cd "$(dirname "$0")" && pwd)
-rm -rf "$WD"; mkdir -p "$WD"
-ROOM=1.5,2,3,1.5,1.5,-4
-# (120 frames: R3 - the stop's whole consequence, its arrivals' card-to-card rounds and the rest's one decision, lies
-# before the hold, and (2)'s bound is the last owed row + 17: measured 74, past the old 60-frame window)
-printf 'stillness teleport:0.3,2,3,0.3,1.5,-4/hold:300/walk:%s:30 120 out=room-sub\nquit\n' "$ROOM" > "$WD/room-sub.lab"
-printf 'camera %s\nframes 300\nlamp lamp intensity 12\nstillness teleport:%s/hold:1 120 out=room-lamp\nquit\n' "$ROOM" "$ROOM" > "$WD/room-lamp.lab"
-printf 'stillness teleport:0,3,18,0,3,-6/hold:300/walk:0,3,3,0,3,-21:60 120 trail=60 restarts out=court-x\nquit\n' > "$WD/court-x.lab"
-printf 'arm gather.classOff 1\nstillness teleport:0,3,18,0,3,-6/hold:300/walk:0,3,3,0,3,-21:60 120 trail=60 restarts out=court-off\nquit\n' > "$WD/court-off.lab"
-printf 'arm gi.fieldEnterInline 1\nstillness teleport:0,3,18,0,3,-6/hold:300/walk:0,3,3,0,3,-21:60 120 trail=60 out=court-inline\nquit\n' > "$WD/court-inline.lab"
-for run in $RUNS; do
-    name=${run%%:*}; env=${run#*:}
-    sed -i '1i row aaDesktop 0' "$WD/$name.lab"   # the GI's own picture, before the AA (RLH1-S4 ruling 1; U.6's smoothed SMAA at rest is the AA's law, not this row's)
-    "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" \
-        > "$WD/$name.log" 2>&1
-    rc=$?
-    [ $rc -eq 0 ] || { echo "FAIL: jahlab ($name) exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$name.log" | head; tail -5 "$WD/$name.log"; exit 1; }
-    grep '^LAB STILLNESS walk' "$WD/$name.log" | cut -c1-300
-done
-python3 -I - "$WD" "$HERE/../support" "$PART" "$ROW" <<'PY'
-import csv, os, re, sys
-wd, part, row = sys.argv[1], sys.argv[3], sys.argv[4]
-sys.path.insert(0, sys.argv[2])
-import owed_rows, rise_law
-# THE CONVERGENCE AFTER A WRITE (PHOTON-7 stage 8B, B1, the lead's ruling: a cell's rest starts when no input reaches it
-# AND its history has caught up with its samples): C, the frames after frame f before the gather's rest begins again
-# (rest_frames 1 after 0, or a restart) - measured, so a hold's bound after a write is C + N + 1, never a fixed N + 1
-def converge_after(w, f):
-    for i in range(1, len(w)):
-        fr = int(w[i]["frame"])
-        if fr <= f: continue
-        now, before = int(w[i]["rest_frames"] or 0), int(w[i - 1]["rest_frames"] or 0)
-        if now >= 1 and (before == 0 or now < before): return fr - f - 1
-    return 0
-def handover_after(w, f, h):
-    # B3 (PHOTON-7 stage 8B): THE HAND-OVER's frames - a refinement on a held cell re-rests it in the background and then
-    # walks its picture to the new rest at a code a frame, M = ceil(delta / one code) frames (the engine's handover_m,
-    # the longest begun on a frame); the rest's completion includes the walk, so a hold lands M frames later
-    m = 0
-    for r in w:
-        fr = int(r["frame"])
-        if fr > f and (h is None or fr <= h): m = max(m, int(r.get("handover_m") or 0))
-    return m
-def window(name, part="walk"):
-    return [r for r in csv.DictReader(open(os.path.join(wd, "data", "stillness", name + ".tsv")), delimiter="\t") if r["window"] == part]
-rows_of = owed_rows.rows_of
-def held_from(w, col="held"):
-    return next((int(r["frame"]) for r in w if r[col] == "1"), None)
-# THE GATHER's HOLD IS ITS LAST HOLD RUN's START (PHOTON-7 stage 8B, B1, the lead's ruling: the gather rests per cell, so
-# an input reaching a cell after a hold ends that hold - the hold that counts lasts to the window's end; None: it ends
-# unheld) - the door's gatherHoldFrame, read the same way
-def last_held_from(w, col):
-    start = None
-    for r in w:
-        if r[col] == "1":
-            if start is None: start = int(r["frame"])
-        else:
-            start = None
-    return start
-def windows_to(w, h):
-    chg = [float(r["all_mean"]) for r in w]
-    end = h if h is not None else len(w)
-    return [sum(chg[a:min(a + 10, end)]) / max(1, min(10, end - a)) for a in range(1, end, 10)]
-def field_law(w):
-    # PHOTON-7 stage 5 (5-4), THE LEAD'S LAW for the field's last write (36 / 40 were B8's arithmetic, deleted with it):
-    # <= max(the voxel store's rest frame R - the first frame from which the chain owes nothing - and the frame the owed
-    # integrations run out at R's grant) + the restart's depth + the marks' readback lag + 1 (GiStatus::ifdRestartDepth,
-    # ifdMarkLag: the engine's constants, never a literal); and every frame while restarts are owed spends its whole grant
-    # (within one restart's depth).
-    fr = [int(r["frame"]) for r in w]
-    owed = [int(r["store_owed"]) for r in w]
-    R = next((fr[i] for i in range(len(w)) if not any(owed[i:])), None)
-    last = max([f for r, f in zip(w, fr) if any(n.startswith("ifd.") for n in rows_of(r))] or [-1])
-    short = [(fr[k], int(w[k]["ifd_spent"]), int(w[k]["ifd_grant"])) for k in range(1, len(w))
-             if int(w[k - 1]["ifd_owed_restarts"]) > 0 and int(w[k]["ifd_spent"]) + int(w[k]["ifd_restart_depth"]) <= int(w[k]["ifd_grant"])]
-    spend = " ".join("%d:%s/%s" % (fr[k], w[k]["ifd_spent"], w[k]["ifd_grant"]) for k in range(len(w)) if int(w[k]["ifd_grant"]))
-    if R is None:
-        return None, None, None, None, last, short, spend
-    i = fr.index(R)
-    W = int(w[i]["ifd_owed_integrations"])
-    grants = [int(r["ifd_grant"]) for r in w[i:] if int(r["ifd_grant"])]
-    G = grants[0] if grants else 0
-    exhaust = R + (-(-W // G) if W and G else 0)
-    return R, W, G, max(R, exhaust) + int(w[i]["ifd_restart_depth"]) + int(w[i]["ifd_mark_lag"]) + 1, last, short, spend
-def rises_of(wins):   # J5: a rise beyond 0.01 code (the court's (a) only - the lead's ruling for that law)
-    return [(i, round(wins[i], 3), round(wins[i + 1], 3)) for i in range(len(wins) - 1) if wins[i + 1] > wins[i] + 0.01]
-fails = list(rise_law.selfcheck())   # the law's instrument first: the read's synthetic bursts are rises, a flat tail none
-if part == "room":   # gi.hold_after_stop (URGENT #147: the room's two sessions)
-    # ROOM, the sub-cell walk: every post-stop GI row owed by the motion, within its bound (the lead's ruling, 5-5)
-    w = window("room-sub")
-    h = held_from(w)
-    over = [(int(r["frame"]), int(r["plaster_max"])) for r in w[1:] if int(r["plaster_max"]) > 1]
-    oj = owed_rows.judge(w)   # tests/support/owed_rows.py: the law, one implementation for both rows (read by name)
-    owed, stray, last = oj.owed, oj.stray, oj.last
-    # (2) IS THE GATHER's LAW, read on the GATHER's OWN hold - its last hold run's start, as (c) reads it (PHOTON-7 stage
-    # 10's contract: the view holds when EVERY reader holds, so the view's hold - `held`, printed - is at or after it; the
-    # reflection's own costs, its release's one re-rest per relit still pose (REDS-C8 ruling 1), are not the gather's)
-    hg = last_held_from(w, "gather_held")
-    C = converge_after(w, last)
-    M = handover_after(w, last, hg)
-    print("room sub-cell: post-stop rows owed by the motion %s; stray %s; the gather held from frame %s (the last owed row %d + C %d + 17 + the hand-over M %d = %d), the view from %s; plaster frames over a code: %s"
-          % (owed or "none", stray or "none", hg, last, C, M, last + C + 17 + M, h, over[:6]))
-    if stray: fails.append("(1) room sub-cell: every post-stop GI row owed by the motion within its bound: %s" % stray[:4])
-    if hg is None or hg > last + C + 17 + M: fails.append("(2) room sub-cell: the gather held by the last owed row + C + 17 + M: %s > %d" % (hg, last + C + 17 + M))
-    if over: fails.append("room sub-cell: the plaster <= 1 code a frame from frame 1: %s" % over[:6])
-    # ROOM, the lamp step (f)
-    w = window("room-lamp")
-    conv = [int(r["frame"]) for r in w if "ifd.converge" in rows_of(r)]
-    done = max(conv) + 1 if conv else 0
-    lR, lW, lG, lbound, llast, lshort, lspend = field_law(w)
-    h = held_from(w)
-    after = [int(r["frame"]) for r in w if h is not None and int(r["frame"]) > h and int(r["all_max"]) > 0]
-    # (the record prints a mean to 4 decimals: the quantum is the larger of that and one pixel-code over the pixels)
-    lj = rise_law.judge([float(r["all_mean"]) for r in w], 1, h if h is not None else len(w),
-                        max(1e-4, 1.0 / max(1, int(w[1]["all_px"]))))   # (a Judgement, read by name: URGENT #149)
-    lwins, lsigma, lrises, ldips = lj.means, lj.sigma, lj.rises, lj.dips
-    if ldips: print("%s: a one-frame DIP (the change fell and came back; not a rise - a skipped or partial update? the lead's leftover, URGENT #138): %s" % ("(f) room lamp step", " ".join(d.text() for d in ldips)))
-    print("room lamp step: the field's change on frames %s, done %d frames after the step; THE LAW: the store at rest from frame %s, %s integrations owed then at a grant of %s, so the last write <= %s - the field's last write %d; frames spending under the grant while restarts were owed: %s; 10-frame windows (sqrt of the mean change; its noise %.5f, the second differences') %s; held from %s; frames changing after the hold: %d"
-          % ("%d-%d" % (min(conv), max(conv)) if conv else "none", done, lR, lW, lG, lbound, llast, lshort[:6] or "none", lsigma,
-             " ".join("%.4f" % x for x in lwins), h, len(after)))
-    print("room lamp step: the grant spent per frame (frame:spent/grant): %s" % lspend)
-    if not conv: fails.append("room lamp step: the field never integrated the change")
-    elif lbound is None or llast > lbound: fails.append("(f) room lamp step: the field's last write within the law: %d > %s" % (llast, lbound))
-    if lshort: fails.append("(f) room lamp step: every frame while restarts are owed spends its grant: %s" % lshort[:6])
-    if lrises: fails.append("(f) room lamp step: the change non-increasing to the hold (the rise law): rises (kind, frame, from, to, bound) %s"
-                            % " ".join(r.text() for r in lrises[:8]))
-    if h is None: fails.append("(f) room lamp step: the picture never held")
-    elif after: fails.append("(f) room lamp step: no change after the hold: %d frames from %d" % (len(after), after[0]))
-if part == "court":   # gi.hold_after_stop.court (URGENT #147: the crossing's three sessions)
-    # COURT, the crossing
-    w = window("court-x")
-    h = held_from(w)
-    lastw = max([int(r["frame"]) for r in w[1:] if r["hold_key"] == "1"] or [0])
-    lastrow = max([int(r["frame"]) for r in w if rows_of(r)] or [-1])
-    lastf = max([int(r["frame"]) for r in w if any(n.startswith("ifd.") for n in rows_of(r))] or [-1])
-    cR, cW, cG, cbound, clast, cshort, cspend = field_law(w)
-    mv = sorted(float(r["frame_gpu_ms"]) for r in window("court-x", "walk-move") if float(r["frame_gpu_ms"]) >= 0)
-    mmed = mv[len(mv) // 2] if mv else -1.0
-    restg = [(int(r["frame"]), float(r["frame_gpu_ms"])) for r in w[1:] if float(r["frame_gpu_ms"]) >= 0]
-    # THE WALK'S MARKS PER OUTER COMMIT (PHOTON-7 stage 5, 5-4's baseline for the cone-shell commit's premise): the probes the
-    # accumulation marked over the move's trail and the window, against the outer cascades' commits (vct.scrollN /
-    # vct.cascadeN, N >= 1) in the same frames
-    both = window("court-x", "walk-move") + w
-    commits = sum(sum(1 for n in rows_of(r) if n[:10] in ("vct.scroll", "vct.cascad") and n[-1:].isdigit() and n[-1:] != "0") for r in both)
-    marked = int(both[-1]["ifd_marked"]) - int(both[0]["ifd_marked"]) if both else 0
-    wins = windows_to(w, h)
-    rises = rises_of(wins)
-    after = [int(r["frame"]) for r in w if h is not None and int(r["frame"]) > h and int(r["all_max"]) > 0]
-    print("court crossing: held from %s; the last frame the hold waited on %d (hold - that = %s; the last GI row %d); the field's last write %d; 10-frame windows %s; frames changing after the hold %d"
-          % (h, lastw, None if h is None else h - lastw, lastrow, lastf, " ".join("%.3f" % x for x in wins), len(after)))
-    if rises: fails.append("(a) court: the per-frame change non-increasing over 10-frame windows (0.01 tolerance): rises %s" % rises)
-    if h is None: fails.append("(b) court: the picture never held")
-    elif after: fails.append("(b) court: no change after the hold: %d frames from %d" % (len(after), after[0]))
-    # (c) THE GATHER's OWN HOLD against what it waited on; THE VIEW's (every reader's) at or after each reader's own
-    hg = last_held_from(w, "gather_held")
-    hr = held_from(w, "refl_held")
-    print("court crossing: the gather held from %s, the reflection from %s, the view from %s" % (hg, hr, h))
-    if hg is None: fails.append("(c) court: the gather never held")
-    Cw = converge_after(w, lastw)
-    Mw = handover_after(w, lastw, hg)
-    if hg is not None and hg > lastw + Cw + 17 + Mw: fails.append("(c) court: the gather's hold <= the last frame it waited on + C + 17 + M: %d > %d (M %d)" % (hg, lastw + Cw + 17 + Mw, Mw))
-    if hg is not None and hg <= lastw: fails.append("(c) court: the gather's hold after the last frame it waited on: %d <= %d" % (hg, lastw))
-    if h is not None and ((hg is not None and h < hg) or (hr is not None and h < hr)):
-        fails.append("(c) court: THE VIEW HOLDS WHEN EVERY READER HOLDS: the view's hold %d before a reader's (the gather %s, "
-                     "the reflection %s)" % (h, hg, hr))
-    print("court crossing: THE LAW: the store at rest from frame %s, %s integrations owed then at a grant of %s, so the field's last write <= %s - its last write %d; frames spending under the grant while restarts were owed: %s; the rest frames' GPU (information: stage 0's whole-frame law is the hitch guard) largest %.2f ms against the moving frames' median %.2f (twice it %.2f)"
-          % (cR, cW, cG, cbound, clast, cshort[:6] or "none", max([g for _, g in restg] or [-1.0]), mmed, 2.0 * mmed))
-    print("court crossing: the walk's marks (the cone-shell commit's baseline): %d probes marked by the moves over %d outer commits (%.0f a commit)"
-          % (marked, commits, marked / max(1, commits)))
-    print("court crossing: the grant spent per frame (frame:spent/grant): %s" % cspend)
-    if cbound is None or clast > cbound: fails.append("(c) court: the field's last write within the law: %d > %s" % (clast, cbound))
-    if cshort: fails.append("(c) court: every frame while restarts are owed spends its grant: %s" % cshort[:6])
-    # (g) NO READER WEIGHT BELOW 1 (5-5): the field's read region holds no empty probe over the move's trail and after it
-    unheld = [(r["window"], int(r["frame"]), int(r["ifd_read_unheld"])) for r in window("court-x", "walk-move") + w
-              if int(r["ifd_read_unheld"]) > 0]
-    steps = int(w[-1]["ifd_follows"]) - int(window("court-x", "walk-move")[0]["ifd_follows"])
-    print("court crossing: (g) the field's window moved %d times over the trail and after; read-region frames with an empty probe: %s"
-          % (steps, unheld[:6] or "none"))
-    if steps <= 0: fails.append("(g) court: the field's window steps with the walk")
-    if unheld: fails.append("(g) court: no reader weight below 1 (no empty probe in the read region): %s" % unheld[:6])
-    log = open(os.path.join(wd, "court-x.log")).read()
-    m = re.search(r"ifd\.follow=([\d.]+)\((\d+)\)", log)
-    if m:
-        extra = float(m.group(1))
-        print("court crossing: the step frames' ifd.follow %.3f ms GPU (%s frames; bar <= 3)" % (extra, m.group(2)))
-        if extra > 3.0: fails.append("(d) court: a follow frame's extra GPU <= 3 ms: %.2f" % extra)
-    else:
-        fails.append("(d) court: no follow frame measured (no GPU timing)")
-    inl = {r["frame"]: int(r["step_px"]) for r in window("court-inline", "walk-move")}
-    fill = [(r["frame"], int(r["step_px"]), inl.get(r["frame"], -1)) for r in window("court-x", "walk-move")
-            if int(r["step_px"]) >= 0 and "ifd.follow" in rows_of(r)]
-    over = [f for f in fill if f[2] < 0 or f[1] > f[2] + max(50, f[2] // 50)]
-    print("court crossing: steps beyond the neighbourhood's motion (step_px) on the %d fill frames: %d more than the inline arm's at most (max %s vs %s)"
-          % (len(fill), max([f[1] - f[2] for f in fill] or [0]), max([f[1] for f in fill] or [None]), max([f[2] for f in fill] or [None])))
-    if not fill: fails.append("(d) court: the move's trail carries no fill frame")
-    elif over: fails.append("(d) court: a fill frame steps more pixels than the same frame with the planes inline: %s" % over[:4])
-    sett = [r for r in w[1:] if r["held"] != "1" and float(r["frame_gpu_ms"]) >= 0]
-    withf = [float(r["frame_gpu_ms"]) for r in sett if any(n.startswith("ifd.") for n in rows_of(r))]
-    without = [float(r["frame_gpu_ms"]) for r in sett if not any(n.startswith("ifd.") for n in rows_of(r))]
-    if withf and without:
-        print("court crossing: a settling frame's busy GPU with the field's rest budget %.2f ms (%d), without %.2f (%d): it adds %.2f ms"
-              % (sum(withf) / len(withf), len(withf), sum(without) / len(without), len(without), sum(withf) / len(withf) - sum(without) / len(without)))
-    # COURT, THE FOLIAGE CLASS (K5)
-    def restarts(name):
-        tr = [r for r in window(name, "walk-move") if int(r["class_px"]) >= 0]
-        px = sum(int(r["class_px"]) for r in tr)
-        return len(tr), (sum(int(r["class_restart"]) for r in tr) / px if px else -1.0)
-    def canopy_after(w):
-        return max(int(r["foliage_max"]) for r in w[1:]), round(sum(float(r["foliage_mean"]) for r in w[1:]) / max(1, len(w) - 1), 4)
-    stop_px = int(w[0]["class_px"])
-    n_on, share_on = restarts("court-x")
-    woff = window("court-off")
-    n_off, share_off = restarts("court-off")
-    print("court foliage class: %d foliage pixels in the gather's history at the stop (bar >= 1000); the canopy restarting during the move's last 60 frames: class %.4f (%d frames read), no class %.4f (%d); after the stop, max/mean codes: class %s, no class %s; held from %s / %s"
-          % (stop_px, share_on, n_on, share_off, n_off, canopy_after(w), canopy_after(woff), held_from(w), held_from(woff)))
-    if stop_px < 1000: fails.append("K5 court: the gather's foliage class on the canopy (>= 1000 pixels at the stop): %d" % stop_px)
-    rule_on = sum(int(r["foliage_rule"]) for r in window("court-x", "walk-move") + window("court-x"))
-    rule_off = sum(int(r["foliage_rule"]) for r in window("court-off", "walk-move") + window("court-off"))
-    print("court foliage rule: the histories only the 3 %% bound accepted, over the move's trail and the window: class %d, class off %d (bars > 0 / 0)" % (rule_on, rule_off))
-    if rule_on <= 0: fails.append("L8 court: the foliage rule accepts some history with the class: %d" % rule_on)
-    if rule_off != 0: fails.append("L8 court: the foliage rule accepts none under gather.classOff: %d" % rule_off)
-for f in fails: print("FAIL:", f)
-print("%s: %s" % (row, "FAIL" if fails else "PASS"))
-sys.exit(1 if fails else 0)
+case "$PART" in
+    room)  ENV=photon-room;  ROW=gi.hold_after_stop; POSE=1.5,2,3,1.5,1.5,-4 ;;
+    court) ENV=photon-court; ROW=gi.hold_after_stop.court; POSE=0,3,18,0,3,-6 ;;
+    firefly) ENV=photon-firefly; ROW=gi.hold_after_stop.firefly ;;
+    rest)  ENV=photon-room;  ROW=gi.hold_after_stop.rest; POSE=1.5,2,3,1.5,1.5,-4 ;;
+    *) echo "usage: hold_after_stop.sh <jahlab> <work dir> room|court|firefly|rest" >&2; exit 64 ;;
+esac
+rm -rf "${WD:?}"; mkdir -p "$WD"
+on() { printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nrow aaDesktop 0\n'; }   # (the route it measures, asserted on the next frame: R16)
+each() { for k in $(seq 1 40); do printf 'frames 1\nstatus %s.json\nshot %s%d\n' "$1" "$1" "$k"; done; }   # <name>: 40 frames, each one
+session() {   # <name>: the script on the standard input
+  { on; cat; echo quit; } > "$WD/$1.lab"
+  "$LAB" --headless --no-stdin --size 480x270 --data-root "$WD/$1" --env "$ENV" --script "$WD/$1.lab" > "$WD/$1.log" 2>&1
+  local rc=$?
+  grep -E '^LAB CONVERGED' "$WD/$1.log"
+  [ $rc -eq 0 ] || { echo "FAIL: the run exited $rc"; grep -E 'LAB (REFUSED|FAILED)|ERROR' "$WD/$1.log" | head; tail -5 "$WD/$1.log"; exit 1; }
+}
+if [ "$PART" = rest ]; then
+  for arm in data first; do
+    { [ $arm = data ] || echo "arm gather.historyFrames $N"
+      printf 'photon diffuse\ncamera %s\nconverged\nframes %d\nstatus s.json\nshot before\nlamp lamp intensity 12\n' "$POSE" "$R"; each k; } | session $arm
+  done
+else
+  {
+    if [ "$PART" = firefly ]; then printf 'fog off\nhdr\nphoton reflections\n'
+    else printf 'photon diffuse\ncamera %s\nconverged\nshot before\nstatus s.json\n' "$POSE"; fi
+    case "$PART" in
+      room)  echo "lamp lamp intensity 12" ;;
+      court) python3 -I -c 'for k in range(1, 61): print("camera 0,3,%.4f,0,3,%.4f\nframes 1" % (18 - 15 * k / 60, -6 - 15 * k / 60))' ;;
+    esac
+    if [ "$PART" != firefly ]; then
+      printf 'shot s0\n'
+      for k in $(seq 1 40); do printf 'frames 1\nshot s%d\n' "$k"; done
+      for r in $(seq 2 "$ROUNDS"); do printf 'frames 40\nstatus s.json\nshot r%d\n' "$r"; done
+    fi
+    printf 'converged\nstatus s.json\nshot c0\n'; each c
+    printf 'frames %d\nshot h0\n' "$R"; each h
+    if [ "$PART" = firefly ]; then
+      printf 'arm gather.historyFrames 1\nframes 4\n'; for k in $(seq 1 31); do printf 'frames 1\nshot x%d\n' "$k"; done
+    fi
+  } | session data
+fi
+python3 -I - "$WD/data" "$PART" "$N" "$ROUNDS" "$ROW" "$R" "$WD/first" <<'PY'
+import json, math, os, statistics, sys
+import numpy as np
+from PIL import Image
+d, part, N, R, row, LONG, first = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5], int(sys.argv[6]), sys.argv[7]
+K = 40
+fails = []
+def check(ok, what):
+    print(("  ok: " if ok else "  FAIL: ") + what)
+    if not ok: fails.append(what)
+def done():
+    print("%s: %s" % (row, "FAILED (%d)" % len(fails) if fails else "PASSED"))
+    sys.exit(1 if fails else 0)
+def picture(name, of=d):
+    if part == "firefly":   # the float picture, in the same display codes, not rounded
+        c = np.clip(linear(name), 0.0, 1.0)
+        return 255.0 * np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
+    return np.asarray(Image.open(os.path.join(of, "shots", name + ".png")).convert("RGB")).astype(float)
+def linear(name):
+    with open(os.path.join(d, "shots", name + ".pfm"), "rb") as f:
+        f.readline(); w, h = map(int, f.readline().split()); s = float(f.readline())
+        return np.frombuffer(f.read(), "<f4" if s < 0 else ">f4").reshape(h, w, 3)[::-1].astype(float)
+def status(name, of=d):
+    return [json.loads(l)["gi"] for l in open(os.path.join(of, name + ".json"))]
+def light(code):   # sRGB's decode, the display code's light
+    v = code / 255.0
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+# (referee/displaycode.h's oneCodeAt: the width of the code a light falls in)
+def se_codes(code, rel):
+    c = np.minimum(np.floor(code), 254.0)
+    return rel * light(code) / (light(c + 1.0) - light(c))
+def student(p, v):   # Student's two-sided quantile at p, v even (its tail a finite sum in theta = atan( t / sqrt( v ) ))
+    lo, hi = 0.0, 1e3
+    for _ in range(100):
+        t = 0.5 * (lo + hi); c2 = v / (v + t * t); term = total = 1.0
+        for j in range(2, v, 2): term *= c2 * (j - 1) / j; total += term
+        lo, hi = (t, hi) if 1.0 - math.sqrt(1.0 - c2) * total > p else (lo, t)
+    return hi
+def over(a, b, k, fall=False):   # the 99th percentile of (the step - 1 code) over its error (k: the error over a light), and the largest step
+    m = 0.5 * (a + b)
+    lit = judged & (m >= 1.0)
+    step = (a - b if fall else np.abs(a - b))[lit]
+    return np.percentile(np.maximum(step - 1.0, 0.0) / se_codes(m, k)[lit], 99), step.max()
+def ratio(V, n):   # a step's deviation over the mean's after it, and that mean's variance (of a frame's)
+    W = (1.0 - 1.0 / n) ** 2 * V + 1.0 / n ** 2
+    return math.sqrt((1.0 + V) / W) / n, W
+judged = np.ones(picture("before" if part != "firefly" else "c0").shape, bool)
+if part == "firefly":   # all but the plate (3 x 3 m about 0, its top at y 0.02; 10 cm beyond it too), from the fixture's stop
+    H, W = judged.shape[:2]
+    e = np.array((0.0, 1.6, 2.4)); f = np.array((0.0, 0.0, -0.5)) - e; f /= np.linalg.norm(f); right = np.cross(f, (0, 1, 0)); right /= np.linalg.norm(right)
+    up = np.cross(right, f); ty = math.tan(math.radians(22.5)); ys, xs = np.mgrid[0:H, 0:W] + 0.5
+    ray = f + ((xs / (0.5 * W) - 1) * ty * W / H)[..., None] * right + ((1 - ys / (0.5 * H)) * ty)[..., None] * up
+    at = e + ray * ((0.02 - e[1]) / np.minimum(ray[..., 1], -1e-6))[..., None]
+    judged &= ~((ray[..., 1] < 0) & (abs(at[..., 0]) < 1.6) & (abs(at[..., 2]) < 1.6))[..., None]
+if part == "rest":
+    a, b = status("k"), status("k", first)
+    se = b[0]["gather"]["photonSe"]
+    light_of = lambda of: [light(picture(n, of)).mean() for n in ["before"] + ["k%d" % k for k in range(1, K + 1)]]
+    A, B = light_of(d), light_of(first)
+    was = status("s")[0]["gather"]["photonMeanFrames"]
+    T = 3.0 * 2.0 * se * B[-1] / ((picture("before", first) >= 1.0).any(axis=2).sum() / 256.0) ** 0.5
+    check(was == LONG and B[-1] - B[0] > 3 * T, "control: the mean had its longest count (%d frames) before the step, and the step moved the light by %.1f T" % (was, (B[-1] - B[0]) / T))
+    print("LAW rest.count %d <= %d (the frames in the mean on the step's own frame)" % (a[0]["gather"]["photonMeanFrames"], N))
+    check(a[0]["gather"]["photonMeanFrames"] == N, "(v) the step's own frame blends at 1 / %d" % N)
+    behind = max(((B[k] - B[0]) - (A[k] - A[0]), k) for k in range(1, K + 1))
+    print("  the light come, shipped / at the first cap, of the 40th frame's: %s" % " ".join("%d:%.3f/%.3f" % (k, (A[k] - A[0]) / (B[-1] - B[0]), (B[k] - B[0]) / (B[-1] - B[0])) for k in (1, 2, 5, 10, 20, 40)))
+    print("LAW rest.behind %.3f <= 1 (of T, the furthest behind the mean that never rested: k %d)" % (behind[0] / T, behind[1]))
+    check(behind[0] <= T, "(v) a change after a long rest is followed no slower")
+    done()
+if part != "firefly":
+    S = status("s")
+    se = S[-1]["gather"]["photonSe"]
+    rounds = [max(s["cards"]["bounceRound"], s["cards"]["directRound"], s["gather"]["farRound"]) for s in S]
+    before, held = picture("before"), picture("c0")
+    lit = 0.5 * (before + held) >= 1.0
+    moved = np.percentile(np.abs(before - held)[lit], 99)
+    check(moved > 2.0, "control: the change moved the light (p99 %.1f codes)" % moved)
+    check(se > 0.0 and max(rounds) <= K, "the mean publishes an error (%.4f) and a round is at most %d frames (%d)" % (se, K, max(rounds)))
+if part == "room":
+    q = max(over(picture("s%d" % (k - 1)), picture("s%d" % k), 3.0 * (2.0 / N) ** 0.5 * se, True) + (k,) for k in range(1, K + 1))
+    print("LAW reversal.p99 %.3f <= 1 (of 3 sqrt(2 / N) SE beyond 1 code, the worst of %d frames: k %d; its largest fall %.0f codes)" % (q[0], K, q[2], q[1]))
+    check(q[0] <= 1.0, "(i) no pixel reverses after the step")
+if part != "firefly":
+    m = [light(picture(n)).mean() for n in ["s0", "s%d" % K] + ["r%d" % r for r in range(2, R + 1)]]
+    change = [abs(b - a) for a, b in zip(m, m[1:])]
+    T = 3.0 * 6.0 ** 0.5 * se * m[-1] / (lit.any(axis=2).sum() / 256.0) ** 0.5
+    rise = max((b - a, r + 2) for r, (a, b) in enumerate(zip(change, change[1:])))
+    print("  the changes a round, over T %.6f of a light of %.4f: %s" % (T, m[-1], " ".join("%.2f" % (c / T) for c in change)))
+    print("LAW round.rise %.3f <= 1 (of T; the round %d over the one before)" % (rise[0] / T, rise[1]))
+    check(rise[0] <= T, "(ii) the summed change falls round by round")
+C = [s["gather"] for s in status("c")]
+V, q, seen = 1.0 / (2.0 * N - 1.0), (0.0, 0.0, 0), []
+for i in range(N + 1, C[0]["photonMeanFrames"]): V = ratio(V, i)[1]
+if part == "firefly":
+    S = 31
+    alone = np.stack([linear("x%d" % k) for k in range(1, S + 1)])
+    draws = [((a - alone.mean(axis=0))[judged] ** 2).mean() * S / (S - 1.0) for a in alone]
+    square, spread = np.mean(draws), np.std(draws, ddof=1)
+    allowed = square + student(0.02 / K, S - 1) * spread * math.sqrt(1.0 + 1.0 / S)
+for k, g in enumerate(C, 1):
+    count, was = g["photonMeanFrames"], V
+    r, V = ratio(V, count)
+    a, b = picture("c%d" % (k - 1)), picture("c%d" % k)
+    step = np.abs(a - b) * judged
+    if part == "firefly": q = max(q, ((((linear("c%d" % k) - linear("c%d" % (k - 1)))[judged] ** 2).mean() * count ** 2 / (1.0 + was)) / allowed, step.max(), k))
+    else: q = max(q, over(a, b, 3.0 * r * g["photonSe"]) + (k,))
+    seen.append(int((step > 1.0).any(axis=2).sum()))
+print("  the pixels over 1 code a frame after `converged`: %s" % " ".join("%d:%d" % (k, seen[k - 1]) for k in (1, 2, 5, 10, 20, 40)))
+if part == "firefly": print("LAW step.square %.3f <= 1 (of a single frame's mean square allowed, %.3f of its mean; the worst of the %d frames after `converged`: k %d; its largest %.0f codes)" % (q[0], allowed / square, K, q[2], q[1]))
+else: print("LAW step.p99 %.3f <= 1 (of 3 r SE beyond 1 code, the worst of the %d frames after `converged`: k %d; its largest %.0f codes)" % (q[0], K, q[2], q[1]))
+check(q[0] <= 1.0, "(iii) once converged every step is inside its own frame's error")
+n = [g["photonMeanFrames"] for g in C]
+check(all(b == min(a + 1, LONG) for a, b in zip(n[2:], n[3:])), "(iii) the mean lengthens by a frame a frame once the view has converged (%d .. %d)" % (n[0], n[-1]))
+G = [s["gather"] for s in status("h")]
+for i in range(LONG): V = ratio(V, min(C[-1]["photonMeanFrames"] + 1 + i, LONG))[1]
+r = ratio(V, LONG)[0]
+pictures = [picture("h%d" % k) for k in range(K + 1)]
+steps = [np.abs(b - a) * judged for a, b in zip(pictures, pictures[1:])]
+largest = max(s.max() for s in steps)
+check(G[0]["photonMeanFrames"] == LONG and G[-1]["photonMeanFrames"] == LONG, "(iv) the mean has its longest count (%d, %d)" % (G[0]["photonMeanFrames"], G[-1]["photonMeanFrames"]))
+if part == "firefly":
+    middle = alone.mean(axis=0); dim = judged & (picture("h0") < 254.0)
+    wide = se_codes(picture("h0"), 1.0) / np.maximum(light(picture("h0")), 1e-9)
+    def blocks(s):
+        at = np.nonzero(((s > 1.0) & dim).any(axis=2)); return len(set(zip(at[0] // 64, at[1] // 64)))
+    made = sum(blocks(s) for s in steps)
+    drawn = sum(blocks(np.abs(a - middle) * math.sqrt(1.0 + V) / LONG * wide) for a in alone)
+    chance = sum(math.comb(made + drawn, i) * (K / (K + S)) ** i * (S / (K + S)) ** (made + drawn - i) for i in range(made, made + drawn + 1))
+    print("LAW rest.chance %.4f >= 0.01 (%d blocks of %d frames held a step over 1 code at the count %d, %d of the %d single frames' at that weight; the largest step %.2f codes)" % (chance, made, K, LONG, drawn, S, largest))
+    check(chance >= 0.01, "(iv) at the mean's longest the steps over one code are the samples' own rare ones")
+else:
+    z = statistics.NormalDist().inv_cdf(1.0 - 0.5 * 0.01 / (K * int((judged & (pictures[0] >= 1.0)).sum())))
+    past = np.zeros(judged.shape[:2], bool)
+    for g, a, b, s in zip(G, pictures, pictures[1:], steps): past |= (s > z * r * se_codes(0.5 * (a + b), g["photonSe"]) + 1.0).any(axis=2)
+    print("LAW rest.pixels %d <= 0 (of %d pixels, over %.2f r SE + 1 code on a frame of %d at the count %d; the largest step %.0f codes)" % (past.sum(), judged.any(axis=2).sum(), z, K, LONG, largest))
+    check(past.sum() == 0, "(iv) at the mean's longest no pixel steps")
+done()
 PY

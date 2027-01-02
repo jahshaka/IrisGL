@@ -8,7 +8,7 @@
 //
 // THE PYRAMID (ATOM-3 stage 2; AlphaMasks.h, JahAlphaMaskPyramid_cs): the mask's levels one after the other, level
 // 0 the texture's first level no larger than 1024 on a side, each coarser level a COVERAGE-PRESERVING 1-bit
-// downsample of it (its set fraction is level 0's within one texel). A level is read NEAREST texel, wrapped. The
+// downsample of it (its set fraction is level 0's within one texel). A level is read NEAREST texel, in the slot's address mode. The
 // Atom passes read the level their fragment's UV footprint asks for (jahMaskSolidAtFootprint: Ogre's own mip rule,
 // log2 of the footprint's longer side in level-0 texels, rounded to the nearest level), so a minified cut-out keeps
 // its coverage; the rays read level 0 (jahMaskSolidAt: a ray carries no footprint). The table's header word 2 caps
@@ -33,6 +33,8 @@ const uint kJahMaskNone = 0xFFFFFFFFu;
 const uint kJahMaskConstant = 1u;
 const uint kJahMaskConstantSolid = 2u;
 const uint kJahMaskPending = 4u;
+const uint kJahMaskAddressShift = 3u;	// (0 wrap, 1 clamp, 2 mirror, 3 border)
+const uint kJahMaskBorderSolid = 32u;
 
 /// The word where (slot, submesh)'s record starts in the table, or kJahMaskNone (no table, a slot it does not cover,
 /// a submesh past the slot's).
@@ -79,7 +81,8 @@ uint jahMaskLevels( uvec2 s0 )
 	return uint( findMSB( max( max( s0.x, s0.y ), 1u ) ) ) + 1u;
 }
 
-/// The bit at the TRANSFORMED coordinate `tuv`, at pyramid level `level` (clamped to the pyramid), nearest, wrapped.
+/// The bit at the TRANSFORMED coordinate `tuv`, at pyramid level `level` (clamped to the pyramid), nearest, in the
+/// slot's address mode.
 bool jahMaskBit( uvec2 table, uint rec, vec2 tuv, uint level )
 {
 	JahMaskTableRef T = JahMaskTableRef( table );
@@ -92,7 +95,10 @@ bool jahMaskBit( uvec2 table, uint rec, vec2 tuv, uint level )
 		offset += ( sj.x * sj.y + 31u ) / 32u;
 	}
 	const uvec2 sk = uvec2( max( s0.x >> level, 1u ), max( s0.y >> level, 1u ) );
-	const vec2 f = fract( tuv );
+	const uint flags = T.u[rec + 3u], mode = ( flags >> kJahMaskAddressShift ) & 3u;
+	const vec2 f = mode == 0u ? fract( tuv ) : mode == 2u ? 1.0 - abs( mod( tuv, 2.0 ) - 1.0 ) : clamp( tuv, 0.0, 1.0 );
+	if( mode == 3u && f != tuv )
+		return ( flags & kJahMaskBorderSolid ) != 0u;
 	const uint x = min( uint( f.x * float( sk.x ) ), sk.x - 1u );
 	const uint y = min( uint( f.y * float( sk.y ) ), sk.y - 1u );
 	const uint i = y * sk.x + x;

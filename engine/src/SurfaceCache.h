@@ -501,6 +501,7 @@ struct CardCallCount { unsigned long long frame = 0ull, calls = 0ull, lampCalls 
 constexpr unsigned kCardReadsBlock = 65u;
 /// THE CARDS' BOUNCE, one frame's visits (photon/gather/PhotonGather.h recordCards): `visits` six vec4s a card
 /// (jah_photon_cards.glsl PhotonCardVisit), `side` the largest card's, the layers the fold writes and the open one it reads.
+/// A `count` of 0 makes no visit: the jobs of one are asked of the background compiler (true: all built).
 struct CardBounceTrace {
     const float *visits = nullptr;
     unsigned count = 0u, maxCount = 0u, maxSamples = 0u, side = 0u;
@@ -962,8 +963,9 @@ private:
     /// RGBA16F at the atlas's size, made the first time the ray tier gathers, and read by the relight's mode bit 4.
     Ogre::TextureGpu *mGather = nullptr;
     /// THE BOUNCE's MOMENTS (RG16F, 16 MB, once for both eyes): a texel's visits and its samples' deviation; made with the
-    /// first visit.
+    /// first visit, or as its jobs are asked ahead.
     Ogre::TextureGpu *mBounceMoments = nullptr;
+    bool mBounceAsked = false;   ///< the jobs of a visit, asked ahead of the first, were all built
     unsigned long long mBounceVisits = 0ull, mBounceRestarts = 0ull, mBounceWork = 0ull;
     unsigned long long mBounceMet = 0ull, mBounceChanges = 0ull;   ///< cards a scene change met; the changes at the last visits
     unsigned mAreaLights = 0u;   ///< the scene's, as a visit is charged for them (cards::callsARay)

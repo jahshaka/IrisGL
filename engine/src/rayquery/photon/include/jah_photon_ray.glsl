@@ -104,12 +104,12 @@ const uint kArmOriginLifted = 8u;
 /// THE ARM hit.legsShared: a continued ray's second leg draws with the first's numbers.
 const uint kArmLegsShared = 32u;
 
-/// Where a ray along `dir` leaves the surface point P (jah_ray_origin_line.glsl).
-JahRayStart photonStart( vec3 P, vec3 N, vec3 dir, float carried, float pointError, float drawn )
+/// Where a ray along `dir` leaves the surface point P of the geometric normal N and the shading normal Ns (jah_ray_origin_line.glsl).
+JahRayStart photonStart( vec3 P, vec3 N, vec3 Ns, vec3 dir, float carried, float pointError, float drawn )
 {
 	if( ( uint( pv.reach.w ) & kArmOriginLifted ) != 0u )
 		return jahRayStartAt( jahRayOrigin( P, N, carried, pointError + drawn ) );
-	return jahRayLineStart( P, N, dir, carried, pointError, drawn, 0x0Fu );
+	return jahRayLineStart( P, N, Ns, dir, carried, pointError, drawn, 0x0Fu );
 }
 
 /// The radiance arriving along `dir`, `at` its distance, or kPhotonNoSample less it. `share` the ray's share of the sphere: the cone its

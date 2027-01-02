@@ -4,17 +4,19 @@
 // relight, so a world whose cards were never relit while it compiled in the background - the startup gate's, whose
 // stand-in view reads no card - left them to the first frames that relit: the editor's (app.window_answers, a script
 // run's synchronous scene, parsed all three on the UI thread). The fix: a cache whose captures compile in the
-// background and whose cards were never relit asks for them ahead (SurfaceCache::requestRelightJobs).
+// background and whose cards were never relit asks for them ahead (SurfaceCache::requestRelightJobs), and ON THE NEW PHOTON (the
+// last argument `photon`) a card's first visit - its bounce's rays and their fold (PhotonCardFold) - the same way
+// (SurfaceCache::bounceCards, a job of no visit).
 // THE SCRIPT: one engine on the shared warm cache (every fixture's). One scene - a floor, a sun, the voxels and the
 // cards on, the ray tier's readers. PHASE A: the view compiles in the background and looks up at the sky (no reader
-// reads a card: none is resident, none relit), frames until the three card jobs' pipelines were built in the
-// background (or the cap). PHASE B: the view compiles blocking (a frame waits on what it lacks) and looks at the floor, frames
-// until the cards' first relight.
+// reads a card: none is resident, none relit), frames until the four card jobs' pipelines were built in the
+// background (or the cap), each frame's builds waited for: how many frames it takes is no function of a compile's wall-clock. PHASE B: the view compiles blocking (a frame waits on what it lacks) and looks at the floor, frames
+// until the cards' first relight and their first visit.
 // THE LAW: (1) phase B built no card job (the compile report's entries named Card during phase B, of every kind and
 // thread: a pipeline its blocking frames made from the warm cache's code is reported as a render-thread hit, never as
 // in a frame - measured, spikes/shader-reds/red-once/engine.card_relight_asked.arm1.txt).
 // THE PREMISE: (2) phase A relit no card. THE CONTROL: (3) phase A built the card jobs in the background (its
-// report entries named Card, none in a frame) - else (1) proves nothing; (4) phase B relit (the first relight ran).
+// report entries named Card, none in a frame) - else (1) proves nothing; (4) phase B relit and visited (the first of each ran).
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/PhotonStatus.h"
 #include "jahshaka/engine/Photon.h"
@@ -31,15 +33,15 @@ static int failures = 0;
 #define CHECK(cond, ...) do { if (cond) { std::printf("ok:   "); std::printf(__VA_ARGS__); std::printf("\n"); } \
     else { std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); ++failures; } std::fflush(stdout); } while (0)
 
-/// The card jobs a relight builds: CardLight, CardSensitivity and CardAccumulate (one compute pipeline each).
+/// The card jobs a relight builds: CardLight, CardSensitivity and CardAccumulate (one compute pipeline each); a visit's fold is the fourth.
 static constexpr unsigned kCardJobs = 3u;
 /// The hang guard of a phase (never a bar).
 static constexpr int kPhaseCap = 300;
 
-struct CardCompiles { unsigned all = 0, inFrame = 0, ahead = 0; };
+struct CardCompiles { unsigned all = 0, inFrame = 0, ahead = 0, fold = 0; };
 
 /// The report's entries from `from` on whose name names a card job: all of them, those a frame waited on (`inFrame`),
-/// and the compute pipelines no frame waited on (`ahead`). `phase` non-null: each entry printed.
+/// and the compute pipelines no frame waited on (the visits' fold, `fold`, the others, `ahead`). `phase` non-null: each entry printed.
 static CardCompiles cardCompiles(const CompileReport &r, size_t from, const char *phase)
 {
     CardCompiles c;
@@ -48,7 +50,7 @@ static CardCompiles cardCompiles(const CompileReport &r, size_t from, const char
         if (e.name.find("Card") == std::string::npos) continue;
         ++c.all;
         if (e.inFrame) ++c.inFrame;
-        else if (e.kind == "compute") ++c.ahead;
+        else if (e.kind == "compute") ++(e.name.find("PhotonCardFold") != std::string::npos ? c.fold : c.ahead);
         if (phase)
             std::printf("    %s: %s %s '%s' (%s)%s\n", phase, e.kind.c_str(), e.outcome.c_str(), e.name.c_str(),
                         e.thread.c_str(), e.inFrame ? " IN A FRAME" : "");
@@ -56,7 +58,7 @@ static CardCompiles cardCompiles(const CompileReport &r, size_t from, const char
     return c;
 }
 
-int main()
+int main(int argc, char **argv)
 {
     std::printf("== engine.card_relight_asked: the cards' first relight compiles nothing in its frames\n");
     EngineConfig cfg = enginetest::testEngineConfig("test-engine-card-relight-asked-ogre.log");
@@ -64,6 +66,7 @@ int main()
     auto engine = Engine::create(cfg, err);
     if (!engine) { std::printf("FAIL: engine (%s)\n", err.c_str()); return 1; }
     Engine *e = engine.get();
+    if (!enginetest::photonTwin(e, argc, argv)) { std::printf("FAIL: the last argument is photon\n"); return 2; }
     View *view = e->createOffscreenView("cards", 128, 128, Colour(0, 0, 0), OffscreenContract::Live);
     Scene *s = e->createScene("cards");
     if (!view || !s) { std::printf("FAIL: view/scene (%s)\n", e->lastError().c_str()); return 1; }
@@ -101,34 +104,37 @@ int main()
                        enginetest::addDirectionalLight(s, Vec3(0.3f, -1.0f, 0.2f), 2.0f) != 0 &&
                        s->setGlobalIllumination(gi);
     if (!built) { std::printf("FAIL: the scene (%s)\n", e->lastError().c_str()); return 1; }
-    // PHASE A: in the background, the sky in view, until the three card builds landed ahead (or the cap)
+    enginetest::declareRoutes(view, s, enginetest::Routes().gather().reflection().cards().photon(), "engine.card_relight_asked");
+    // PHASE A: in the background, the sky in view, until the four card builds landed ahead (or the cap)
     enginetest::testCameraLookAt(view, Vec3(0.0f, 3.0f, 0.0f), Vec3(0.1f, 50.0f, 0.0f));
     const size_t aFrom = e->compileReport().entries.size();
     int aFrames = 0;
     CardCompiles a;
     for (; aFrames < kPhaseCap; ++aFrames) {
         enginetest::frames(e, 1);
+        e->waitForAsyncShaders();
         a = cardCompiles(e->compileReport(), aFrom, nullptr);
-        if (a.ahead >= kCardJobs) { ++aFrames; break; }
+        if (a.ahead >= kCardJobs && a.fold) { ++aFrames; break; }
     }
     const unsigned long long aRelights = s->published().gi.cards.relights;
     const CompileReport ra = e->compileReport();
     a = cardCompiles(ra, aFrom, "phase A");
-    // PHASE B: blocking, the floor in view, until the first relight
+    // PHASE B: blocking, the floor in view, until the first relight and the first visit
     view->setAsyncShaders(false);
     enginetest::testCameraLookAt(view, Vec3(0.0f, 6.0f, 6.0f), Vec3(0.0f, 0.0f, 0.0f));
     const size_t bFrom = ra.entries.size();
     int bFrames = 0;
-    for (; bFrames < kPhaseCap && s->published().gi.cards.relights == 0u; ++bFrames) enginetest::frames(e, 1);
-    const unsigned long long bRelights = s->published().gi.cards.relights;
+    const auto cards = [s]() { return s->published().gi.cards; };
+    for (; bFrames < kPhaseCap && (!cards().relights || !cards().bounceVisits); ++bFrames) enginetest::frames(e, 1);
+    const unsigned long long bRelights = cards().relights, bVisits = cards().bounceVisits;
     const CardCompiles b = cardCompiles(e->compileReport(), bFrom, "phase B");
-    std::printf("    phase A: %d frames, relights %llu; phase B: %d frames, relights %llu\n", aFrames, aRelights, bFrames,
-                bRelights);
+    std::printf("    phase A: %d frames, relights %llu; phase B: %d frames, relights %llu, visits %llu\n", aFrames, aRelights, bFrames,
+                bRelights, bVisits);
     CHECK(aRelights == 0u, "(2) THE PREMISE: phase A (the sky in view) relit no card (%llu)", aRelights);
-    CHECK(a.ahead >= kCardJobs && a.inFrame == 0u, "(3) THE CONTROL: phase A built the %u card jobs' pipelines in the "
-                                                   "background (%u, %u entries in a frame)", kCardJobs, a.ahead, a.inFrame);
-    CHECK(bRelights > 0u, "(4) phase B's cards relit within %d frames (%llu)", kPhaseCap, bRelights);
-    CHECK(b.all == 0u, "(1) the first relight built %u card job entries (bar 0: asked ahead)", b.all);
+    CHECK(a.ahead >= kCardJobs && a.fold && a.inFrame == 0u, "(3) THE CONTROL: phase A built the %u relight jobs' pipelines and the "
+          "visits' fold in the background (%u, %u; %u entries in a frame)", kCardJobs, a.ahead, a.fold, a.inFrame);
+    CHECK(bRelights > 0u && bVisits > 0u, "(4) phase B's cards relit and were visited within %d frames (%llu, %llu)", kPhaseCap, bRelights, bVisits);
+    CHECK(b.all == 0u, "(1) the first relight and the first visit built %u card job entries (bar 0: asked ahead)", b.all);
     enginetest::poseRegistry().erase(s);
     engine.reset();
     std::printf("engine.card_relight_asked: %s\n", failures ? "FAIL" : "PASS");

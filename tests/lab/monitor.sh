@@ -1,14 +1,13 @@
 #!/bin/bash
 # lab.monitor (PHOTON-7, the step before stage 10) - `jahlab monitor <frames> <file>`: THE ENGINE'S OWN FRAME MONITOR,
-# per frame, from the lab. photon-area (one area light, the sun, the sky; Epic, rays on) at 960x540: the boot's
+# per frame, from the lab, on the new Photon (the arm photon.module). photon-area (one area light, the sun, the sky; Epic, rays on) at 960x540: the boot's
 # 30 frames (the GI's build: the cards' captures), then a lamp step after a 60-frame settle and 30 frames of its relight
-# (the injection, the bounce feedback, the cards' relight, the gather, the field, the reflection, the area visibility).
+# (the cards' relight and their bounce, the far cache, the gather, the reflection, the area visibility).
 # THE LAWS:
 #   (1) each file holds N frame lines (F) and the summary (# SUMMARY, S per name), every record with its GPU time;
-#   (2) every named GI phase ran with a positive time: the injection (vct.inject.*), the bounce (vct.feedback*), the
-#       cards' capture (their capture workspace's pass) and relight (cards.relight), the gather (gather.trace,
-#       gather.integrate), the field (ifd.*), the reflection (rq.reflect.trace, rq.reflect.resolve), the area
-#       visibility (area.vis, area.resolve);
+#   (2) every named GI phase ran with a positive time: the cards' capture (their capture workspace's pass), relight
+#       (cards.relight) and bounce (photon.cards.trace, .fold), the far cache (photon.far.trace, .fold), the gather (photon.place,
+#       .trace, .filter, .integrate), the reflection (photon.reflect, .reflect.filter), the area visibility (area.vis, area.resolve);
 #   (3) THE FRAME ADDS UP: on every frame the WORK - the top-level passes and rows less their measured bubbles
 #       (rbubble), and the unnamed gaps - plus the IDLE (the gaps that crossed a submission and the rows' measured
 #       bubbles) is the frame's GPU span within the timestamps' resolution: 1e-3 ms (law (5)'s rounding) a sample
@@ -63,7 +62,7 @@ set -u
 LAB=${1:?jahlab}; WD=${2:?work dir}
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "$WD"; mkdir -p "$WD"
-printf 'monitor 30 %s/boot.txt\nframes 60\nlamp area intensity 9\nmonitor 30 %s/step.txt\nquit\n' "$WD" "$WD" > "$WD/m.lab"
+printf 'arm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nmonitor 30 %s/boot.txt\nframes 60\nlamp area intensity 9\nmonitor 30 %s/step.txt\nquit\n' "$WD" "$WD" > "$WD/m.lab"
 "$LAB" --headless --no-stdin --size 960x540 --data-root "$WD/data" --env photon-area --script "$WD/m.lab" > "$WD/m.log" 2>&1
 rc=$?
 grep -E '^LAB (MONITOR|SCRIPT STOPPED|END)' "$WD/m.log"
@@ -171,11 +170,13 @@ for part, n in (('boot', 30), ('step', 30)):
               worst_own.get(part, 0.0)))
     for row, b in sorted(bubbles.get(part, {}).items(), key=lambda kv: -kv[1]):
         print('%s:   measured bubble %-44s worst %.4f ms a frame' % (part, row, b))
-want = [('the injection', r'vct\.inject\.'), ('the bounce feedback', r'vct\.feedback'),
-        ('the cards\' capture', r'^pass:JahCardCapture'), ('the cards\' relight', r'cards\.relight$'),
-        ('the gather\'s trace', r'gather\.trace$'), ('the gather\'s integrate', r'gather\.integrate$'),
-        ('the field', r'ifd\.'), ('the reflection\'s trace', r'rq\.reflect\.trace$'),
-        ('the reflection\'s resolve', r'rq\.reflect\.resolve$'), ('the area visibility\'s trace', r'area\.vis$'),
+want = [('the cards\' capture', r'^pass:JahCardCapture'), ('the cards\' relight', r'cards\.relight$'),
+        ('the cards\' bounce', r'photon\.cards\.trace$'), ('its fold', r'photon\.cards\.fold$'),
+        ('the far cache\'s trace', r'photon\.far\.trace$'), ('its fold', r'photon\.far\.fold$'),
+        ('the gather\'s probes placed', r'photon\.place$'), ('the gather\'s trace', r'photon\.trace$'),
+        ('the gather\'s filter', r'photon\.filter$'), ('the gather\'s integrate', r'photon\.integrate$'),
+        ('the reflection\'s trace', r'photon\.reflect$'), ('the reflection\'s filter', r'photon\.reflect\.filter$'),
+        ('the area visibility\'s trace', r'area\.vis$'),
         ('the area visibility\'s resolve', r'area\.resolve$')]
 for label, pat in want:
     hit = {k: v for k, v in names.items() if re.search(pat, k) and k.startswith(('pass:', 'nested:', 'row:', 'nested-row:'))}

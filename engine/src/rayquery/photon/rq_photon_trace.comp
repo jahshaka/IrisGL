@@ -41,7 +41,7 @@ void main()
 		const PhotonEye e = photonEye( eye );
 		const vec3 P = probe.posW.xyz;
 		const float carried = max( dot( P - e.pos.xyz, e.fwd.xyz ), 1e-3 );
-		const JahRayStart start = photonStart( P, probe.geomW.xyz, dir, carried, probe.geomW.w,
+		const JahRayStart start = photonStart( P, probe.geomW.xyz, probe.normalW.xyz, dir, carried, probe.geomW.w,
 											   jahViewDrawnBound( pv.proj.w, P, e.pos.xyz, e.rayDown.xyz, pv.size.y, e.pos.w > 0.5 ) );
 		const uint lane = index * 64u + uint( texel.y * kProbeSide + texel.x );
 		float at;

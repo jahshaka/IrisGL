@@ -4,7 +4,8 @@
 //   (2) p < 1, so N > 1, wherever a part of the answer was drawn: the hit's own ray, a fifth lamp, an area light; and a rough pixel (its
 //       own draw) keeps 12 whatever its hit;
 //   (3) N follows each drawn part, never falls as one grows, and no step of a sweep moves it by more than the sweep's own step x 11;
-//   (4) a pixel's state comes back from its word within half a step of each field, the reach right in the mean of its rounding.
+//   (4) a pixel's state comes back from its word within a step of each field, the two that are rounded by chance right in the mean.
+//   (5) the thing's place: `past` is thrown / ( thrown + dist ), 1 for the sky, and gives the length back.
 // RED ONCE: jahReflectMemory reading the pixel's part alone (a mirror of a rough hit then keeps one frame).
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,8 @@
 using std::max;
 using std::min;
 using uint = uint32_t;
+using std::exp2;
+using std::log2;
 static double clamp(double x, double lo, double hi) { return std::min(std::max(x, lo), hi); }
 #define float double
 #include "jah_reflect_memory.glsl"
@@ -44,15 +47,20 @@ int main()
     check(smooth, "(3) and moves by no more than 11 x the part's step");
     bool back = true;
     for (int i = 0; i < 4000; ++i) {
-        const double n = 1.0 + 11.0 * (i % 97) / 96.0, N = 1.0 + 11.0 * (i % 89) / 88.0, r = 7.8 * (i % 83) / 82.0, s = 7.9 * (i % 79) / 78.0;
-        const uint w = jahReflectPack(n, N, r, s, 0.5);
-        back = back && std::fabs(jahReflectHeld(w) - n) <= 0.1251 && std::fabs(jahReflectCap(w) - N) <= 0.1251 && std::fabs(jahReflectReach(w) - r) <= 0.0626 &&
-               std::fabs(jahReflectSpread(w) - s) <= 0.000245;
+        const double n = 1.0 + 11.0 * (i % 97) / 96.0, N = 1.0 + 11.0 * (i % 89) / 88.0, r = (i % 83) / 82.0, s = 7.9 * (i % 79) / 78.0;
+        const uint w = jahReflectPack(n, N, r, s, 0.5, 0.5);
+        back = back && std::fabs(jahReflectHeld(w) - n) <= 0.1251 && std::fabs(jahReflectCap(w) - N) <= 0.1251 && std::fabs(jahReflectPastOf(w) - r) <= 0.00049 &&
+               std::fabs(jahReflectSpread(w) - s) <= 0.0045 * s + 1e-9;
     }
     check(back, "(4) the state's fields come back within half a step");
-    double mean = 0.0;
-    for (int i = 0; i < 1000; ++i) mean += jahReflectReach(jahReflectPack(1.0, 1.0, 3.3, 0.0, (i + 0.5) / 1000.0)) / 1000.0;
-    check(std::fabs(mean - 3.3) < 1e-3, "(4) the reach is right in the mean");
+    double mean = 0.0, wide = 0.0;
+    for (int i = 0; i < 1000; ++i) {
+        const double u = (i + 0.5) / 1000.0;
+        mean += jahReflectPastOf(jahReflectPack(1.0, 1.0, 0.3303, 0.0, u, 0.0)) / 1000.0;
+        wide += jahReflectSpread(jahReflectPack(1.0, 1.0, 0.0, 0.1234, 0.0, u)) / 1000.0;
+    }
+    check(std::fabs(mean - 0.3303) < 2e-6 && std::fabs(wide / 0.1234 - 1.0) < 2e-5, "(4) the place and the spread are right in the mean");
+    check(jahReflectPast(0.0, 2.0) == 0.0 && jahReflectPast(1e6, 2.0) > 0.99999 && std::fabs(jahReflectThrow(jahReflectPast(7.0, 2.0), 2.0) - 7.0) < 1e-9, "(5) the thing's place");
     std::printf("engine.reflect_composed_memory: %s\n", gFail ? "FAILED" : "PASSED");
     return gFail ? 1 : 0;
 }

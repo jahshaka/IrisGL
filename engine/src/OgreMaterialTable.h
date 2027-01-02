@@ -17,6 +17,10 @@ namespace jahshaka::engine::detail {
 
 class TextureTable;
 
+/// The address mode map `map` of `db` is sampled in, as PbrParams::AddressMode's value (a slot's U, V and W are one mode: materialSamplerblock);
+/// 0 (wrap) where the slot has no sampler.
+uint32_t mapAddressOf(const Ogre::HlmsPbsDatablock *db, uint32_t map);
+
 class MaterialTable {
 public:
     /// `textures` names each map's array (it outlives the table: OgreEngine's teardown order); a map outside Ogre's
@@ -35,6 +39,7 @@ public:
     struct Unlit {
         float colour[3] = {};
         Ogre::TextureGpu *map = nullptr;
+        uint32_t address = 0u;   ///< its map's PbrParams::AddressMode
         bool cutout = false;
         float alphaCutoff = 0.0f;
         bool held = false;   ///< (the table's: a material holds the word)

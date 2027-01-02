@@ -3,6 +3,7 @@
 #include "AlphaMasks.h"
 #include "EnginePrivate.h"
 #include "GpuScene.h"
+#include "OgreMaterialTable.h"
 #include "AtomVulkan.h"
 #include "OgreVulkanDevice.h"
 #include "OgreVulkanQueue.h"
@@ -437,7 +438,8 @@ void OgreScene::updateMaskTable() {
                             e[0] = uint32_t(m.address & 0xFFFFFFFFu);
                             e[1] = uint32_t(m.address >> 32u);
                             e[2] = (m.w & 0xFFFFu) | ((m.h & 0xFFFFu) << 16u);
-                            flags = 0u;
+                            flags = mapAddressOf(pbs, Ogre::PBSM_DIFFUSE) << kMaskAddressShift |
+                                    (alphaTestKeeps(cmp, thr, 0.0f) ? kMaskBorderSolid : 0u);
                         }
                     }
                     // THE BASE-MAP UV TRANSFORM (OgreMaterials.cpp: user values 0 and 1)

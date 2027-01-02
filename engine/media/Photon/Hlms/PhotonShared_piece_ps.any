@@ -152,7 +152,8 @@
 			// (on its own true line: the pane's own face is passed, and the record's ray begins past it)
 			const JahViewDrawn drawn = jahLampViewDrawn();
 			jahLineOfPane = true;
-			const JahRayStart start = jahRayLineStart( wp, dot( wn, wd ) < 0.0f ? -wn : wn, wd, eye, 0.0f,
+			const float3 wf = dot( wn, wd ) < 0.0f ? -wn : wn;
+			const JahRayStart start = jahRayLineStart( wp, wf, wf, wd, eye, 0.0f,
 				jahViewDrawnBound( drawn.footprints, wp, drawn.eyePos, drawn.rayDown, drawn.height, drawn.perspective ), 0x0Fu );
 			jahLineOfPane = false;
 			const float3 origin = start.origin + wd * start.tMin;

@@ -674,6 +674,7 @@ void SurfaceCache::destroyAll() {
     mVct = nullptr;
     mLightJob = nullptr;
     mAskedRelightKey = ~0u;
+    mBounceAsked = false;
     for (unsigned i = 0; i < kCaptureBatch; ++i) mPassDef[i] = nullptr;
     for (unsigned i = 0; i < kCaptureBatch; ++i) {
         if (mCam[i] && mSceneMgr) mSceneMgr->destroyCamera(mCam[i]);
@@ -3218,7 +3219,9 @@ void SurfaceCache::bounceCards() {
     cards::Frame f = cards::schedule(std::move(due), cards::visitBudget(mTraceBudget - mCallPay, mCharge, mTraceBudget, largestVisit()),
                                       mAreaStrata, mCharge);
     if (f.served.size() > kMaxVisits) f.served.resize(kMaxVisits);
-    if (f.served.empty()) return;
+    // NO VISIT YET, IN A SCENE THAT COMPILES IN THE BACKGROUND: the visits' pipeline and their fold asked ahead, as the relight's jobs are
+    const bool ask = f.served.empty() && mAsyncShaders && !mBounceVisits && !mBounceAsked;
+    if (f.served.empty() && !ask) return;
     if (!mBounceMoments) {
         Ogre::TextureGpuManager *tm = Ogre::Root::getSingleton().getRenderSystem()->getTextureGpuManager();
         mBounceMoments = tm->createTexture(processUniqueName("cardBounceMoments"), Ogre::GpuPageOutStrategy::Discard,
@@ -3228,8 +3231,18 @@ void SurfaceCache::bounceCards() {
         mBounceMoments->setNumMipmaps(1u);
         mBounceMoments->_transitionTo(Ogre::GpuResidency::Resident, nullptr);
     }
-    mVisitCpu.assign(f.served.size() * 24u, 0.0f);
     CardBounceTrace job;
+    job.maxCount = kMaxVisits;
+    job.maxSamples = kMaxSamples;
+    job.open = mOpen;
+    job.indirect = mIndirect;
+    job.moments = mBounceMoments;
+    job.albedo = mAtlas[unsigned(CardLayer::Albedo)];
+    if (ask) {
+        mBounceAsked = mMoverHooks.bounce(job);
+        return;
+    }
+    mVisitCpu.assign(f.served.size() * 24u, 0.0f);
     const auto areaOf = [](const CardRec &c) { return std::max(4.0f * c.halfU * c.halfV, 1e-8f); };
     for (const cards::Card &k : f.served) job.area += areaOf(mCards[k.index]);
     unsigned at = 0u;
@@ -3250,12 +3263,6 @@ void SurfaceCache::bounceCards() {
     job.visits = mVisitCpu.data();
     job.count = unsigned(f.served.size());
     job.frame = mFrame;
-    job.maxCount = kMaxVisits;
-    job.maxSamples = kMaxSamples;
-    job.open = mOpen;
-    job.indirect = mIndirect;
-    job.moments = mBounceMoments;
-    job.albedo = mAtlas[unsigned(CardLayer::Albedo)];
     job.cards = owed;
     if (!mMoverHooks.bounce(job)) return;
     for (const cards::Card &k : f.served) {

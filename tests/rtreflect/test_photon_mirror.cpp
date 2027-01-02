@@ -6,8 +6,8 @@
 //   mirror (gi.rt_reflect_photon): one emitter over a mirror floor.
 //     (1) the floor shows it where the mirrored ray meets it, at its own radiance; 0 beside it. (2) moved away, 0; back, (1) again, three frames after
 //     each: a mirror remembers nothing. (3) moved 0.4 m, its image's centroid moves by the mirrored distance within half a pixel. (4) after a pan the
-//     live picture is the picture of a view that stood there. (5) PRINTED, it reads over: at roughness 0.3, at its cap, two following frames differ by no
-//     more than the error of a difference + 1 code. (6) a material's write empties the mean within its frames.
+//     live picture is the picture of a view that stood there. (5) at roughness 0.3, at its cap, two following frames differ by no more than the
+//     error of a difference + 1 code: an emitter far down a pixel's lobe is no flash. (6) a material's write empties the mean within its frames.
 //   share, half (ssr.engine_photon, .half): the floor in a closed room whose walls send one radiance L.
 //     (7) at every roughness, whoever answers the lobe, the floor shows L times what its lobe of F0 1 returns (the single scattering's own integral): the ray's share and the probes' sum to 1, nothing is counted twice, no pixel (at 0.8,
 //     the probes' alone, the mean within 1 code: its pixels read over, and are printed)
@@ -16,7 +16,7 @@
 //     a black cube the floor's umbra is black, within 1 code, and the floor beside it lit. (10) THE ROUGHNESS IS HANDED BACK AS IT WAS WRITTEN:
 //     a lamp's highlight on a normal-mapped metal at roughness 0.12 is the picture of a view without a prepass: at most 0.5 % of the pixels over 8 / 255.
 // usage: test_photon_mirror mirror|share|half|shadow|roughness [red]   (red of the last two: no shadow is drawn; the floor is at 0.18 where there is a prepass)
-// (red: the mirror's emitter is brighter than the law is told; the share's emission is counted twice)
+// (red: the mirror's emitter is brighter than the law is told, and no ray is drawn toward it; the share's emission is counted twice)
 #include "../gi/photon_stage.h"
 
 namespace {
@@ -207,7 +207,7 @@ void mirror(Engine *e, bool red)
     over = 0; apart = 0.0;
     for (size_t i = 0; i < a.size(); ++i) { const double d = std::fabs(a[i] - b[i]); apart = std::max(apart, d); over += d > quantile(0.01 / double(a.size())) * rough.s[i] * std::sqrt(2.0) + 1.0; }
     std::printf("LAW mirror.no_flicker: %zu pixels step past the error of a difference <= 0 (the largest step %.3f codes)\n", over, apart);
-    std::printf("  PRINTED, not judged: a glossy floor at its cap steps past its own error\n");   // (5)
+    check(over == 0u, "(5) a glossy floor at its cap does not flicker");
 }
 
 void share(Engine *e, int rays)
@@ -374,6 +374,7 @@ int main(int argc, char **argv)
     e->setArm("photon.module", 1.0);
     e->setArm("reflect.screenOff", 1.0);   // (the ray's own answer; the screen's is rtreflect.screen_source_unbiased's)
     if (red && (row == "share" || row == "half")) e->setArm("reflect.emitterTwice", 1.0);
+    if (red && row == "mirror") e->setArm("reflect.nee", 0.0);   // ((5): every emitter is left to the lobe's ray)
     run(e, 1);
     if (row == "mirror") mirror(e, red);
     else if (row == "shadow") shadowKept(e, red);

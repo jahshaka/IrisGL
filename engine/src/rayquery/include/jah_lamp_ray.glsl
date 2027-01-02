@@ -37,7 +37,7 @@ float jahLampRay( uvec2 tlasAddress, vec3 surface, vec3 geomN, float carried, Ja
 		return 0.0;	// (behind the face the eye sees: the face itself is between)
 	dir = ( lamp - surface ) / end;
 	const float bound = jahViewDrawnBound( drawn.footprints, surface, drawn.eyePos, drawn.rayDown, drawn.height, drawn.perspective );
-	const JahRayStart s = jahRayLineStart( surface, geomN, dir, carried, 0.0, bound, 0x0Fu );
+	const JahRayStart s = jahRayLineStart( surface, geomN, geomN, dir, carried, 0.0, bound, 0x0Fu );
 	if( s.tMin > s.back || s.tMin < s.back )
 	{
 		from = s.origin;

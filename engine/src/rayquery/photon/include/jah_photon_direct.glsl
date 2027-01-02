@@ -70,6 +70,6 @@ bool directSurface( ivec2 px, out DirectSurface s )
 	return true;
 }
 /// Where a ray along `dir` leaves it: its own surface found in every near copy, a caster or not.
-JahRayStart directStart( DirectSurface s, vec3 dir ) { return jahRayLineStart( s.P, s.G, dir, s.dist, s.err, s.drawn, 0x0Fu ); }
+JahRayStart directStart( DirectSurface s, vec3 dir ) { return jahRayLineStart( s.P, s.G, s.N, dir, s.dist, s.err, s.drawn, 0x0Fu ); }
 
 #endif   // JAH_PHOTON_DIRECT_GLSL

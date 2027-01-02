@@ -314,6 +314,8 @@ void FrameMonitor::endFrame(unsigned scenesUpdated) {
 
 void FrameMonitor::noteGpuBubble(unsigned sampleId, float ms) {
     if (!mRowParent.count(sampleId)) return;   // not a row (the frame's pair, a gap) or already forgotten
+    const auto lead = mRowLead.find(sampleId);
+    if (lead != mRowLead.end() && lead->second.left) { --lead->second.left; lead->second.ms += double(std::max(ms, 0.0f)); }
     double &b = mRowBubble[sampleId];
     if (ms < 0.0f || b < 0.0) b = -1.0;        // one unmeasured flush leaves the row's bubble unknowable
     else b += double(ms);
@@ -326,6 +328,7 @@ void FrameMonitor::forgetRow(unsigned id) {
     mRowChildSubmitted.erase(id);
     mRowAggregate.erase(id);
     mRowBubble.erase(id);
+    mRowLead.erase(id);
 }
 
 void FrameMonitor::noteGpuSample(unsigned sampleId, float ms, double beginMs) {
@@ -499,7 +502,10 @@ void FrameMonitor::retirePending(bool all) {
                 const auto c = childBubble.find(id);
                 const double cb = c != childBubble.end() ? c->second : 0.0;
                 whole = float(w);
-                selfB = (w < 0.0 || cb < 0.0) ? -1.0f : float(w - cb);
+                const auto ag = mRowAggregate.find(id);
+                const auto ld = mRowLead.find(id);
+                const double lead = ag != mRowAggregate.end() && ag->second && ld != mRowLead.end() ? ld->second.ms : 0.0;
+                selfB = (w < 0.0 || cb < 0.0) ? -1.0f : float(w - cb - lead);
                 const auto cs = mRowChildSubmitted.find(id);
                 inside = submitted || (cs != mRowChildSubmitted.end() && cs->second);
             };
@@ -651,7 +657,13 @@ unsigned FrameMonitor::beginRowSample(Ogre::RenderSystem *rs, const std::string 
     if (!mRowStack.empty() && tag != mRowStack.back().tag) mRowStack.back().submitted = true;
     if (!mRowStack.empty() && st != mRowStack.back().stagingAt) mRowStack.back().staging = true;
     mRowParent[id] = mRowStack.empty() ? 0u : mRowStack.back().id;
+    const unsigned long long flushes = mQueue ? (unsigned long long)mQueue[0] : 0ull;   // (JahQueueFlushes)
+    if (!mRowStack.empty() && !mRowStack.back().parent) {
+        mRowStack.back().parent = true;
+        if (flushes > mRowStack.back().flushesAt) mRowLead[mRowStack.back().id].left = unsigned(flushes - mRowStack.back().flushesAt);
+    }
     OpenRow open;
+    open.flushesAt = flushes;
     open.id = id;
     open.tag = tag;
     open.stagingAt = st;
@@ -1427,7 +1439,8 @@ constexpr ArmDef kArms[] = {
       "(8 at Epic, 16 at High and Medium)." },
     { ArmId::GatherHistory, 0.0, 0.0, 64.0,
       "The gather's pixel history floor in frames: a true mean that long, then an EMA at 1/N "
-      "(GatherTuning::historyFrames). 0 = the shipped value; clamped to the history count's range." },
+      "(GatherTuning::historyFrames). 0 = the shipped value; clamped to the history count's range. The new gather's "
+      "(photon.module): its mean's cap, kept once the view has converged too, so takes a few caps apart are independent." },
     { ArmId::GatherFilterRadius, 0.0, 0.0, 2.0,
       "The probe-space filter's reach (GatherTuning::filterRadius): 1 = the 3x3 neighbourhood, "
       "2 = plus the ring of eight at two cells (17 taps). 0 = the shipped reach." },
@@ -1866,6 +1879,9 @@ constexpr ArmDef kArms[] = {
     { ArmId::ReflectEmitterTwice, 0.0, 0.0, 1.0,
       "THE TRACED REFLECTION's DEFECT ARM (rq_photon_reflect.comp): 1 = an emitter's light is counted by the lobe's ray and by the light sampling "
       "both: rtreflect.decode_emitter must read red under it" },
+    { ArmId::ReflectSurfaceHistory, 0.0, 0.0, 1.0,
+      "THE TRACED REFLECTION's DEFECT ARM (rq_photon_reflect.comp): 1 = its mean is found at the surface's own point, not where the reflected "
+      "thing stood in it: rtreflect.walk_world_photon must read red under it" },
     { ArmId::ReflectScreenEverywhere, 0.0, 0.0, 1.0,
       "THE SCREEN SOURCE's DEFECT ARM (jah_reflect_screen.glsl): 1 = the eye's last picture answers every hit it holds a place for, whether it "
       "shows that surface or not and whatever the hit's lobe: rtreflect.screen_source_unbiased must read red under it" },
