@@ -30,6 +30,9 @@ constexpr uint32_t kCapVisits = 32u;     ///< its mean's cap (JahPhotonFarFold_c
 /// with one, the second visit moves the mean by half its difference, and a direction half on a light's edge blinks. A probe just
 /// made sends one, and its fade-in holds the same step down. Such a visit takes as many of the frame's places.
 constexpr uint32_t kFirstRays = 4u;
+/// A RESTARTED MEAN STARTS AGAIN SO MANY TIMES, each once every probe in use has been visited since: its first rays met surfaces lit by probes that
+/// still held the old light, and a mean that keeps them remembers it for its whole length. Each round leaves a bounce less of it.
+constexpr uint32_t kRestarts = 2u;
 
 struct Probe {
     Cell cell;
@@ -37,7 +40,8 @@ struct Probe {
     uint32_t visits = 0u;    ///< since its mean started
     uint32_t seen = 0u;      ///< since it was made, to kFadeVisits
     uint32_t draw = 0u;      ///< the next visit's draw
-    uint32_t since = 0u;     ///< its visits since the light last changed anywhere
+    uint32_t since = 0u;     ///< its visits since the light last changed anywhere, or its mean last started again
+    uint32_t again = 0u;     ///< the times its mean has still to start again (kRestarts)
     uint64_t lastRead = 0u, lastVisit = 0u;
 };
 
@@ -104,10 +108,10 @@ public:
         for (Probe &q : mProbes) {
             if (q.level < 0) continue;
             const double s = cellSize(q.level), x = probeAt(q.cell.x, q.level), y = probeAt(q.cell.y, q.level), z = probeAt(q.cell.z, q.level);
-            if (x + s >= lo.x && x - s <= hi.x && y + s >= lo.y && y - s <= hi.y && z + s >= lo.z && z - s <= hi.z) q.visits = q.draw = 0u;
+            if (x + s >= lo.x && x - s <= hi.x && y + s >= lo.y && y - s <= hi.y && z + s >= lo.z && z - s <= hi.z) { q.visits = q.draw = 0u; q.again = kRestarts; }
         }
     }
-    void restartAll() { for (Probe &q : mProbes) q.visits = q.draw = 0u; }
+    void restartAll() { for (Probe &q : mProbes) { q.visits = q.draw = 0u; q.again = kRestarts; } }
     void lightChanged() { for (Probe &q : mProbes) q.since = 0u; }
     /// The fewest visits since then of a probe read inside kKeepFrames (0 with none): what a reader waits for.
     uint32_t leastSince(uint64_t frame) const {
@@ -120,6 +124,7 @@ public:
     uint32_t raysOf(uint32_t place) const { return !mProbes[place].visits && mProbes[place].seen ? kFirstRays : 1u; }
     /// The places a frame visits, at most `most` rays a direction among them: `eyes` may be none (then the head's distance orders).
     std::vector<uint32_t> visit(const Point *eyes, int eyeCount, uint32_t most, uint64_t frame) {
+        startAgain(frame);
         std::vector<Turn> turns;
         for (uint32_t p = 0u; p < kPoolProbes; ++p) {
             const Probe &q = mProbes[p];
@@ -141,6 +146,19 @@ public:
             left -= raysOf(turns[i].place);
         }
         return out;
+    }
+    /// THE NEXT ROUND of the means that started again (kRestarts): once every probe in use has been visited since.
+    void startAgain(uint64_t frame) {
+        bool owed = false;
+        const auto used = [frame](const Probe &q) { return q.level >= 0 && q.lastRead + kKeepFrames >= frame; };
+        for (const Probe &q : mProbes) {
+            if (!used(q)) continue;
+            if (!q.visits) return;
+            owed = owed || q.again;
+        }
+        if (!owed) return;
+        for (Probe &q : mProbes)
+            if (used(q) && q.again) { q.visits = q.draw = q.since = 0u; --q.again; }
     }
     /// ...told once its rays were sent.
     void visited(uint32_t place, uint64_t frame) {

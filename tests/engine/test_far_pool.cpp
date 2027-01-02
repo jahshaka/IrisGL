@@ -130,7 +130,28 @@ int main()
             sent = std::max(sent, frame);
             over += frame > 10u;
         }
-        CHECK(restarted == met && !over && sent == 10u, "restart: %u first visits of %u probes met, at most %u rays a direction a frame of 10", restarted, met, sent);
+        // (its mean starts again twice more, each once every probe in use has been visited: no probe keeps a ray that met the old light)
+        CHECK(restarted == (1u + kRestarts) * met && !over && sent == 10u, "restart: %u first visits of %u probes met, %u each, at most %u rays a direction a frame of 10", restarted, met,
+              1u + kRestarts, sent);
+        unsigned old = 0u, early = 0u;
+        for (const Probe &q : pool.probes()) old += q.level >= 0 && q.again ? 1u : 0u;
+        pool.restartAll();
+        for (uint32_t round = 0u, f2 = 0u; round < 1u + kRestarts; ++round) {   // a round ends only when the last probe has been visited since
+            unsigned fresh = 0u;
+            for (const Probe &q : pool.probes()) fresh += q.level >= 0 && !q.visits ? 1u : 0u;
+            early += round == 0u && fresh != held ? 1u : 0u;
+            while (fresh) {
+                const uint64_t f = 4u + held + f2++;
+                pool.take(bits.data(), head, f, cleared);
+                for (uint32_t p : pool.visit(nullptr, 0, 400u, f)) { const uint32_t was = pool.probes()[p].visits; pool.visited(p, f); fresh -= was ? 0u : 1u; }
+            }
+            unsigned left = 0u;
+            for (const Probe &q : pool.probes()) left += q.level >= 0 && q.again != kRestarts - round ? 1u : 0u;
+            early += left;
+            pool.take(bits.data(), head, 4u + held + f2, cleared);
+            if (round < kRestarts) pool.startAgain(4u + held + f2);
+        }
+        CHECK(!old && !early, "restart: %u probes still owed a start, %u that started again before every probe was visited", old, early);
         pool.lightChanged();
         CHECK(met && met < held && !wrong && whole == 9u && pool.leastSince(2u) == 0u, "restart: %u of %u probes met, %u wrong; the least visits %u, after a change %u", met, held,
               wrong, whole, pool.leastSince(2u));

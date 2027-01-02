@@ -25,6 +25,9 @@
 // light through a small gap is under-read by the reflection's history and filter (a sparse sample: the strata pick the
 // hole's stratum ~1 % of the frames), not by the hit's direct. RED BEFORE 7-H: the spot under the hole read the light
 // whole.
+// ON THE NEW PHOTON (`photon`): the floor's light has a bounce from the far cache, which GiParams::bounces does not stop, so the law is judged with
+// every read of that cache 0 (the arm far.off: the hit's direct alone), over eight pictures 13 frames apart. PRINTED: the picture as shipped, 77
+// frames after the screen came (a probe's mean must not hold the light from before it: FarPool.h kRestarts) and once the view has converged.
 // A fixture (the engine alone, one offscreen view). Counted in frames.
 #include "jahshaka/engine/Engine.h"
 #include "jahshaka/engine/Photon.h"
@@ -169,9 +172,33 @@ int main(int argc, char **argv)
     enginetest::testCameraLookAt(v, eye, at);
     e->waitForAsyncShaders();
 
-    std::vector<float> pic[2];
+    std::vector<float> pic[2], shipped[2][2];
+    const auto read = [&](std::vector<float> &out, int pictures) {
+        out.assign(size_t(kWidth) * kHeight, 0.0f);
+        for (int k = 0; k < pictures; ++k) {
+            if (k) run(13);
+            ImageF img;
+            if (!v->readPixelsHdr(img) || img.width != kWidth || img.height != kHeight) { out.clear(); return false; }
+            for (unsigned y = 0; y < kHeight; ++y)
+                for (unsigned x = 0; x < kWidth; ++x) out[size_t(y) * kWidth + x] += lum(img.at(x, y)) / float(pictures);
+        }
+        return true;
+    };
     for (int arm = 0; arm < 2; ++arm) {
         for (NodeId n : screen) s->setNodeVisible(n, arm == 1);
+        if (photon) {
+            run(77);
+            CHECK(read(shipped[arm][0], 1), "%s arm: read 77 frames after the change", arm ? "the screen" : "the control");
+            int f = 77;
+            for (; f < 3000 && !v->published().converged.converged; f += 5) run(5);
+            CHECK(v->published().converged.converged && read(shipped[arm][1], 1), "%s arm: converged after %d frames, and read", arm ? "the screen" : "the control", f);
+            e->request([](Engine &x) { x.setArm("far.off", 1.0); });
+            run(64);
+            CHECK(read(pic[arm], 8), "%s arm: the hit's direct light alone, read", arm ? "the screen" : "the control");
+            e->request([](Engine &x) { x.setArm("far.off", 0.0); });
+            run(2);
+            continue;
+        }
         int rest = -1;
         for (int f = 0, quiet = 0; f < 400; ++f) {
             run(1);
@@ -209,7 +236,7 @@ int main(int argc, char **argv)
     R[2] /= rl;
     const double U[3] = { R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0] };
     const double tanY = std::tan(22.5 * 3.14159265358979 / 180.0), tanX = tanY * double(kWidth) / double(kHeight);
-    double sumC = 0.0, sumS = 0.0, sumRef = 0.0, sumD2 = 0.0, ratioMax = 0.0;
+    double sumC = 0.0, seen[2] = { 0.0, 0.0 }, sumS = 0.0, sumRef = 0.0, sumD2 = 0.0, ratioMax = 0.0;
     size_t n = 0;
     std::vector<double> dev;
     for (unsigned y = kHeight / 2; y < kHeight; ++y)
@@ -230,6 +257,7 @@ int main(int argc, char **argv)
             const double ratio = holeRatio(px, pz), ref = double(pic[0][i]) * ratio;
             ratioMax = std::max(ratioMax, ratio);
             sumC += pic[0][i];
+            if (photon) for (int k = 0; k < 2; ++k) seen[k] += shipped[1][k].empty() ? 0.0 : shipped[1][k][i];
             sumS += pic[1][i];
             sumRef += ref;
             dev.push_back(double(pic[1][i]) - ref);
@@ -245,8 +273,8 @@ int main(int argc, char **argv)
                 "%+.6f, %.2f SE (%.6f), q %.6f\n", double(peak), n, meanC, meanS, meanRef, ratioMax, meanS - meanRef,
                 seMean > 0 ? std::fabs(meanS - meanRef) / seMean : 0.0, seMean, q);
     CHECK(n > 1500u && meanC > 1e-3, "premise: the mirror shows the light's floor (%zu px, mean %.4f)", n, meanC);
-    if (photon) std::printf("PRINTED THE STRATA'S RATIO: %.6f off the analytic within %.6f\n", std::fabs(meanS - meanRef), q + 3.0 * seMean);
-    else CHECK(std::fabs(meanS - meanRef) <= q + 3.0 * seMean,
+    if (photon && n) std::printf("PRINTED THE SCREENED FLOOR WITH ITS BOUNCE: %.6f 77 frames after the change, %.6f converged, the direct alone %.6f\n", seen[0] / double(n), seen[1] / double(n), meanS);
+    CHECK(std::fabs(meanS - meanRef) <= q + 3.0 * seMean,
           "THE STRATA'S RATIO: the screened floor in the mirror the control's times the analytic form-factor ratio through "
           "the hole, the mean within q + 3 SE (L9)");
     v->setScene(nullptr);

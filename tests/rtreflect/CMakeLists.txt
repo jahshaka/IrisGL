@@ -608,7 +608,6 @@ foreach(_twin "emitters test_rtreflect_emitters 57" "far_record test_far_record 
     jah_gpu_row(rtreflect.${_name}_photon CLASS engine FRAMES ${_frames} COMMAND ${_exe} photon WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(rtreflect.${_name}_photon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 endforeach()
-set_tests_properties(rtreflect.hit_area_shadow_photon PROPERTIES LABELS "measure;engine")   # (its one law reads over, and is printed)
 
 # gi.rt_reflect_photon, ssr.engine_photon and their sanitised twins - THE NEW REFLECTION AGAINST CLOSED FORMS (test_photon_mirror.cpp). Red once: `red`.
 function(jah_photon_mirror target library)
