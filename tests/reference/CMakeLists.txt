@@ -49,7 +49,7 @@ endforeach()
 # and the piece each gates at): the environment at its stop, 256 x 256, at rest, the engine's own picture of the term
 # (whole; indirect_d: the Diffuse view; indirect_s: the Reflections view) against the box's STORED take
 # (reference_takes.sh, a `card` job; the store injected as JAH_REFERENCE_STORE) by the one law, bias / outside /
-# structure a channel printed. Each but photon-room.indirect_d and .indirect_d_edges is a MEASURE row (label `measure`: the full check and on demand): it is red when it
+# structure a channel printed. Each but photon-room.indirect_d, .indirect_d_edges and .indirect_d_close is a MEASURE row (label `measure`: the full check and on demand): it is red when it
 # cannot be judged (a refusal, by name), never by a law, until the piece that rebuilds its part drops the row's
 # `measure` word here and it GATES. flat-mirror.indirect_d and the two `whole` never gate: the caustic a mirror throws on
 # a matte floor, and a sum whose parts have rows of their own.
@@ -58,8 +58,14 @@ endforeach()
 # reference (the lines .left / .right), at the views of reference_views.sh:
 #   indirect_d         the stop, a bare wall. GATES: the light's amount (red once with the cards' bounce off)
 #   indirect_d_edges   a corner with its two floor lines. GATES: the interpolation at an edge (red once: gather.interpUnweighted)
-#   indirect_d_corner  that corner at the product's pixel density, on 16 px (a probe's cell) either side of its line: a print
+#   indirect_d_close   a bare piece of wall from 1 m, a card's texel over 4.8 x 4.8 pixels, the left eye. GATES: the cards' bounce, its texels near (bias 0.05 %
+#                      against 1.10, structure 0.23 % against 1; red once: cards.fixedDirections, bias 1.34 %, its structure unmoved: a pixel reads the
+#                      cards through a probe's 64 rays, which average the pattern)
+#   indirect_d_corner  that corner at the product's pixel density, on 16 px (a probe's cell) either side of its line: a print (bias 0.25 %, structure
+#                      0.89 %, both inside; OUTSIDE 1.06 % against 0.49)
 #   indirect_d_floor   a floor line seen at 16 degrees (a floor pixel spans 8 cm), on 8 rows either side of it: a print
+#   indirect_d_floor_near  that line at the product's pixel density, the left eye, on the same rows: a print (bias 0.27 % against 1.18, inside; structure
+#                      1.04 % against 1 in blue, 0.96 and 0.98 in red and green; OUTSIDE 11.6 % against 1.1: the rows at the line)
 #   indirect_d_uncarded  the stop again (indirect_d's take) with NO CARD ANSWERING A HIT (the arm cards.refuse): every hit is shaded from its
 #                      material, and every bounce after the first is the far cache's. A PRINT until its bias is inside its bar (+1.38 % against 1.29,
 #                      the left eye; +1.29 against 1.17, the right); then it gates (red once: far.off, about -21 %)
@@ -103,6 +109,8 @@ if(TARGET jahlab)
   set(_frames_photon-room.indirect_d_edges 1281)
   set(_frames_photon-room.indirect_d_corner 1281)
   set(_frames_photon-room.indirect_d_floor 688)
+  set(_frames_photon-room.indirect_d_floor_near 1581)
+  set(_frames_photon-room.indirect_d_close 1471)
   set(_frames_photon-room.indirect_d_uncarded 1650)
   set(_frames_photon-court 686)
   set(_frames_photon-seam 3815)
@@ -123,7 +131,7 @@ if(TARGET jahlab)
     elseif(_env STREQUAL photon-area)
       list(APPEND _terms indirect_d_underside indirect_d_underside_near)
     elseif(_env STREQUAL photon-room)
-      list(APPEND _terms indirect_d_edges indirect_d_corner indirect_d_floor indirect_d_uncarded)
+      list(APPEND _terms indirect_d_edges indirect_d_corner indirect_d_floor indirect_d_floor_near indirect_d_close indirect_d_uncarded)
     endif()
     foreach(_term ${_terms})
       set(_take ${_env})
@@ -138,6 +146,11 @@ if(TARGET jahlab)
         if(_term STREQUAL indirect_s)
           set(_region region 4,20,156,208 glint 178,100,197,115)
         endif()
+      elseif(_term STREQUAL indirect_d_floor_near)
+        set(_take photon-room.floor.near)
+        set(_region region 8,210,248,226)
+      elseif(_term STREQUAL indirect_d_close)
+        set(_take photon-room.close)
       elseif(_term STREQUAL indirect_d_uncarded)
         set(_take photon-room.eyes)
       elseif(_term STREQUAL indirect_d_floor)
@@ -162,7 +175,7 @@ if(TARGET jahlab)
       endif()
       set(_mode measure)
       set(_labels measure reference)
-      if(_env STREQUAL photon-room AND _term MATCHES "^indirect_d(_edges)?$")
+      if(_env STREQUAL photon-room AND _term MATCHES "^indirect_d(_(edges|close))?$")
         set(_mode)
         set(_labels reference)
       elseif(_env STREQUAL photon-pane)

@@ -13,7 +13,8 @@
 #                 mirror -> floor, found by BRDF draws alone): it never gates.
 # The twelve frames drawn first: the sky's tables are built for the camera's own height once it has stood eight
 # (OgreSky.cpp kRestFrames), and the key holds them.
-# After a take each gating term is compared with the take itself: the judge refuses a noisy take HERE, by jahlab's exit.
+# After a take each gating term is compared with the take itself: the judge refuses a noisy take HERE, by jahlab's exit
+# (`uncarded`: the picture twelve frames in, whose hits wait for their cards, is not what is judged).
 # Exit: 0 every take stored and quiet; 1 one was not; 64 usage.
 set -u
 LAB=${1:-}; STORE=${2:-}; ONLY=${3:-}
@@ -29,7 +30,7 @@ take() {   # <take> <env> <batches> <gating terms> [the rows' region]
     view_of "$name"
     [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || return 0
     printf 'fog off\nframes 12\nreference take %s/%s.jref batches %s paths 3072 %s\n' "$STORE" "$name" "$3" "$EYE" > "$WD/$name.lab"
-    for term in $4; do printf 'reference compare %s/%s.jref %s %s %s self\n' "$STORE" "$name" "$term" "$region" "$EYE" >> "$WD/$name.lab"; done
+    for term in $4; do printf 'reference compare %s/%s.jref %s %s %s self uncarded\n' "$STORE" "$name" "$term" "$region" "$EYE" >> "$WD/$name.lab"; done
     echo quit >> "$WD/$name.lab"
     t0=$(date +%s%N)
     "$LAB" --headless --no-stdin "${VIEW[@]}" --data-root "$WD/data" --env "$env" --script "$WD/$name.lab" > "$WD/$name.log" 2>&1
@@ -44,6 +45,8 @@ take photon-room.eyes photon-room 32 "indirect_d"
 take photon-room.edges.eyes photon-room 32 "indirect_d"
 take photon-room.corner.eyes photon-room 32 "indirect_d"
 take photon-room.floor.eyes photon-room 32 "indirect_d"
+take photon-room.floor.near photon-room 32 "indirect_d"
+take photon-room.close photon-room 32 "indirect_d"
 take photon-court photon-court 32 "indirect_d indirect_s"
 take photon-seam photon-seam 32 "indirect_d"
 take photon-rough photon-rough 32 "indirect_s"
