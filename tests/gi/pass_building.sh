@@ -25,8 +25,9 @@
 #       draw's own spread over 2040 probes of 64 rays is far under it.
 #   (3) SO DOES THE HISTORY: once settled, each pixel has found no history exactly once: the restarts are the picture's
 #       pixels.
-#   (4) THE PICTURE KEEPS ITS LAST LIGHT, the old gather's: on the last held frame no pixel is darker than half the settled
-#       picture's (the two gathers' light of one room; a texture no pass wrote holds none).
+#   (4) THE PICTURE KEEPS ITS LAST LIGHT WHERE A CHANGE MAKES THE VIEW's CHAIN AND ITS PROBES AGAIN (a live tier or anti-aliasing change): on
+#       the settled picture the chain is rebuilt and the probes take another density; on the next frame the mean holds N frames (1 = a new
+#       view's, its images black until they are written), and no pixel is darker than half the settled picture's.
 #   (5) A HELD FRAME IS PUBLISHED INCOMPLETE, by the reason it is held for: a ray job's build (bit 2) on every frame of A and C,
 #       a compute job's (bit 6) on every frame of B and D. A frame's reason is published by the next, and a stage's
 #       first frame is the one that asks: each stage is judged from its third frame; A from the first frame that says so,
@@ -34,7 +35,7 @@
 # THE CONTROL: the light came and settled at the cap, the cards made their visits, and the frame is complete.
 # (The settled picture: the frame complete first (a capture of an asynchronous scene waits out a material still building), then the
 # mean at its cap again (the cards' first light starts it over).)
-# RED with the ask removed (every frame goes on to its dispatches), (5) with the frames put off not told, (6) with the cap
+# RED with (4)'s chain taking the view with it, with the ask removed (every frame goes on to its dispatches), (5) with the frames put off not told, (6) with the cap
 # published as every frame's age: the lead repo's spikes/photon-rewrite/red-once/.
 # usage: pass_building.sh <jahlab> <work dir>
 set -u
@@ -51,14 +52,15 @@ stage() { for _ in $(seq 1 "$1"); do printf 'frames 1\nstatus s.json\n'; done; }
   stage $((3 * N))
   printf 'arm rays.buildHoldIds 384\n'
   stage $((6 * N))
-  printf 'shot held\nstatus s.json\n'
+  printf 'status s.json\n'
   printf 'until gi.gather.photonHits >= 1 20000\nstatus s.json\n'
   echo "routes gather reflection store photon"   # the route it measures, asserted on the next frame (R16)
   stage "$N"
   printf 'arm rays.buildHold 0\n'
   stage "$N"
   printf 'until gi.cards.bounceVisits >= 1 20000\narm shaders.serviceSlow 0\n'
-  printf 'until lab.incomplete == 0 6000\nuntil gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\nquit\n' "$N"
+  printf 'until lab.incomplete == 0 6000\nuntil gi.gather.photonFramesAtCap >= %d 600\nstatus s.json\nshot settled\n' "$N"
+  printf 'row aaDesktop 0\narm gather.stride 24\nframes 1\nstatus s.json\nshot again\nquit\n'
 } > "$WD/p.lab"
 "$LAB" --no-stdin --size 480x270 --arm rays.buildHold=100000 --arm rays.buildHoldIds=448 --data-root "$WD/data" --env photon-room --script "$WD/p.lab" > "$WD/p.log" 2>&1
 rc=$?
@@ -77,9 +79,11 @@ def check(ok, what):
 S = [json.loads(l) for l in open(os.path.join(sys.argv[1], "s.json"))]
 frame = [s["lab"]["frame"] for s in S]
 G = [s["gi"]["gather"] for s in S]
-A, B = slice(0, 3 * N), slice(3 * N, 9 * N)   # (B's last status is the shot's, after it)
+A, B = slice(0, 3 * N), slice(3 * N, 9 * N)   # (one status more after B)
 at = 9 * N + 1                                # the first light's status
 C, D = slice(at + 1, at + 1 + N), slice(at + 1 + N, at + 1 + 2 * N)
+again = S.pop()["gi"]["gather"]   # (the frame after the chain and the probes were made again)
+G.pop()
 hold, first, last = G[:at], G[at], G[-1]
 said = lambda g: "%d rays hit, error %.4f, %d frames at the cap" % (g["photonHits"], g["photonSe"], g["photonFramesAtCap"])
 moved = [k for k, g in enumerate(hold) if g["photonHits"] or g["photonSe"] >= 0.0 or g["photonFramesAtCap"]]
@@ -114,9 +118,9 @@ check(mid > 0.0 and max(abs(o / mid - 1.0) for o in own) <= 0.05, "(6) a frame's
 def light(name):   # sRGB's decode of the 8-bit picture
     v = np.asarray(Image.open(os.path.join(sys.argv[1], "shots", name + ".png")).convert("RGB")).astype(float) / 255.0
     return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4).mean(2)
-ratio = light("held") / np.maximum(light("settled"), 1e-6)
-check(ratio.min() >= 0.5, "(4) the held picture's light over the settled one's: %.3f at the least, %.3f the median"
-      % (ratio.min(), np.median(ratio)))
+ratio = light("again") / np.maximum(light("settled"), 1e-6)
+check(again["photonMeanFrames"] == N and ratio.min() >= 0.5, "(4) the chain and the probes made again: %d frames in the mean, the light over the settled one's %.3f at the least, %.3f the median"
+      % (again["photonMeanFrames"], ratio.min(), np.median(ratio)))
 check(visits[-1] > 0 and far[-1] > 0 and terms[-1] == 0, "control: the cards made %d visits, the far cache %d, the last frame's terms %d"
       % (visits[-1], far[-1], terms[-1]))
 check(last["photonFramesAtCap"] >= N and last["photonSe"] > 0.0, "control: the light came and settled: %s" % said(last))

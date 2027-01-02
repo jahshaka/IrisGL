@@ -306,10 +306,16 @@ bool PhotonGather::makeSet(VkDescriptorSet &set, std::string &err) {
 
 bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std::string &err) {
     const unsigned layers = in.stereo ? 2u : 1u;
-    if (v.probes && v.sceneId == in.scene->historyId() && v.w == in.width && v.h == in.height && v.layers == layers &&
-        v.stride == stride)
-        return true;
-    drop(v);
+    const bool same = v.probes && v.sceneId == in.scene->historyId() && v.w == in.width && v.h == in.height && v.layers == layers;
+    if (same && v.stride == stride) return true;
+    // ANOTHER DENSITY (a live change of the tier) IS ANOTHER GRID, NOT ANOTHER PICTURE: the pixels' light and its mean stay, and are what is
+    // drawn until the new grid's first
+    if (same) {
+        dropGrid(v);
+        v.still = 0u;
+        v.rests = false;
+    } else
+        drop(v);
     v.sceneId = in.scene->historyId();
     v.w = in.width;
     v.h = in.height;
@@ -332,6 +338,10 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
     };
     v.atlas = texture("JahPhotonProbes/", Ogre::PFG_RGBA16_FLOAT, v.gridW * kProbeSide, v.gridH * kProbeSide * layers, false);
     v.directional = texture("JahPhotonDirectional/", Ogre::PFG_RGBA16_FLOAT, v.gridW * kProbeSide, v.gridH * kProbeSide * layers, false);
+    Ogre::VaoManager *vao = rs->getVaoManager();
+    v.probes = vao->createUavBuffer(v.gridW * v.gridH * layers, kProbeBytes, 0, nullptr, false);
+    v.sh = vao->createUavBuffer(v.gridW * v.gridH * layers, kShBytes, 0, nullptr, false);
+    if (same) return true;
     v.irradiance = texture("JahPhotonIrradiance/", Ogre::PFG_RGBA16_FLOAT, v.w, v.h, true);
     v.skyVis = texture("JahPhotonSkyVis/", Ogre::PFG_R8_UNORM, v.w, v.h, true);
     for (unsigned k = 0; k < 2u; ++k) {
@@ -347,13 +357,20 @@ bool PhotonGather::ensure(View &v, const GatherInputs &in, unsigned stride, std:
         std::memset(v.counts[i].mapped, 0, sizeof(Rays));
         if (!makeSet(v.sets[i], err)) return false;
     }
-    // (last: what says the view is whole)
-    Ogre::VaoManager *vao = rs->getVaoManager();
     v.view = vao->createUavBuffer(1u, sizeof(ViewParams), 0, nullptr, false);
-    v.probes = vao->createUavBuffer(v.gridW * v.gridH * layers, kProbeBytes, 0, nullptr, false);
-    v.sh = vao->createUavBuffer(v.gridW * v.gridH * layers, kShBytes, 0, nullptr, false);
     v.errors = vao->createUavBuffer(kViewCounts, sizeof(uint32_t), 0, nullptr, false);
     return true;
+}
+
+void PhotonGather::dropGrid(View &v) {
+    for (Ogre::UavBufferPacked **b : { &v.probes, &v.sh }) {
+        if (*b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(*b);   // (Ogre's own delayed destruction)
+        *b = nullptr;
+    }
+    for (Ogre::TextureGpu **t : { &v.atlas, &v.directional }) {
+        if (*t) mHost.gatherRetireTexture(*t);
+        *t = nullptr;
+    }
 }
 
 void PhotonGather::drop(View &v) {
@@ -367,10 +384,11 @@ void PhotonGather::drop(View &v) {
         retire(v.rowOfSlot[i]);
         if (v.sets[i]) mHost.gatherRetireSet(v.sets[i], mPool);
     }
-    for (Ogre::UavBufferPacked *b : { v.view, v.probes, v.sh, v.errors })
-        if (b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(b);   // (Ogre's own delayed destruction)
+    for (Ogre::UavBufferPacked *b : { v.view, v.errors })
+        if (b) mHost.gatherRenderSystem()->getVaoManager()->destroyUavBuffer(b);
+    dropGrid(v);
     dropReflect(v);
-    for (Ogre::TextureGpu *t : { v.atlas, v.directional, v.irradiance, v.skyVis, v.mean[0], v.mean[1], v.surface[0], v.surface[1], v.rough[0], v.rough[1] })
+    for (Ogre::TextureGpu *t : { v.irradiance, v.skyVis, v.mean[0], v.mean[1], v.surface[0], v.surface[1], v.rough[0], v.rough[1] })
         if (t) mHost.gatherRetireTexture(t);
     v = View();
 }
@@ -402,12 +420,21 @@ void PhotonGather::drop(Glass &g) {
     g = Glass();
 }
 
-void PhotonGather::forget(const void *key) {
+void PhotonGather::chainGone(const void *key) {
     for (unsigned which = 0; which < 2u; ++which)
         if (const auto g = mGlass.find({ key, which }); g != mGlass.end()) {
             drop(g->second);
             mGlass.erase(g);
         }
+    const auto it = mViews.find(key);
+    if (it == mViews.end()) return;
+    unbind(it->second);
+    dropReflect(it->second);
+    it->second.lastPicture = false;
+}
+
+void PhotonGather::forget(const void *key) {
+    chainGone(key);
     auto it = mViews.find(key);
     if (it == mViews.end()) return;
     drop(it->second);
@@ -799,7 +826,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
         GlassJob::Block media;
         media.list[0] = float(in.reflect);
         media.list[1] = v.tracedAt && v.tracedAt == v.frame && v.tracedSide == in.reflect ? 1.0f : 0.0f;   // (the last frame traced too)
-        media.list[2] = in.lastPicture ? in.reflectScreen : 0.0f;
+        media.list[2] = in.lastPicture && v.lastPicture ? in.reflectScreen : 0.0f;
         media.list[3] = in.reflectStill ? 1.0f : 0.0f;
         std::memcpy(media.fog, in.reflectFog, sizeof(media.fog));
         std::memcpy(v.reflectMedia[ring].mapped, &media, sizeof(media));
@@ -919,6 +946,7 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     ++v.frame;
     v.tracedAt = reflect ? v.frame : 0u;
     v.tracedSide = in.reflect;
+    v.lastPicture = true;
     return true;
 }
 

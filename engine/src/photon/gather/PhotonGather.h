@@ -60,6 +60,8 @@ public:
     };
     bool recordGlass(const void *key, detail::OgreScene *scene, const HitSetSources &hits, const GlassJob &job);
     void forget(const void *key);
+    /// The view's chain is taken down to be made again (a tier, a pass more or less): what was made of its own images goes, the view's light stays.
+    void chainGone(const void *key);
     /// The view's images stand, black where new, and its passes bind them (bind) though no light of it was made yet.
     void hold(const void *key, const GatherInputs &in);
     /// Its sky's share, for the fog of its blended pass; null: it holds none.
@@ -128,6 +130,7 @@ private:
         /// frame they stand at and the pixels across a ray then: a history of neither is none.
         Ogre::TextureGpu *tracedMean[2] = {}, *tracedState[2] = {};
         unsigned tracedAt = 0u, tracedSide = 0u;
+        bool lastPicture = false;   ///< the chain standing drew the view's last frame: its last picture is one
         /// What the ray pass and the Ogre jobs share is Ogre's (the solver orders both kinds of pass): the view's
         /// parameters, the probes, the atlas.
         Ogre::UavBufferPacked *view = nullptr, *probes = nullptr, *sh = nullptr, *errors = nullptr;
@@ -213,6 +216,8 @@ private:
     View *viewOf(const void *key, const GatherInputs &in, std::string &err);
     bool fit(Buffer &b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host, std::string &err);
     void drop(View &v);
+    /// What the probes' density sizes: the probes, their light and its atlases.
+    void dropGrid(View &v);
     static void unbind(const View &v);
     void dropReflect(View &v);
     /// Whether the frame's rays read a world that changed since the view's last frame: a restart key, or a listed change

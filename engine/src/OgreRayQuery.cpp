@@ -1790,6 +1790,8 @@ public:
     /// Frees a view's gather resources (from ~ReflectPassListener, and when
     /// the row goes off).
     void forgetGather(const ReflectPassListener *key);
+    /// ...and what hangs on its chain alone, as the chain is taken down (dropReflectState): the new Photon's light stays.
+    void gatherChainGone(const ReflectPassListener *key);
     /// Takes this listener's shader registration away the moment its pass
     /// ends — the gather's binding is PASS-scoped (GATHER-0's D2).
     void releaseGatherBinding(const ReflectPassListener *key);
@@ -11248,8 +11250,13 @@ void RayQueryTier::releaseGatherBinding(const ReflectPassListener *key) {
 }
 
 void RayQueryTier::forgetGather(const ReflectPassListener *key) {
-    if (mGather) mGather->forget(key, key && key->mFoldsOnForget);
+    gatherChainGone(key);
     if (mPhotonGather) mPhotonGather->forget(key);
+}
+
+void RayQueryTier::gatherChainGone(const ReflectPassListener *key) {
+    if (mGather) mGather->forget(key, key && key->mFoldsOnForget);
+    if (mPhotonGather) mPhotonGather->chainGone(key);
     releaseGatherBinding(key);   // (P3: an ahead registration of the view's goes with it)
     mRoutesOwed.erase(key);
 }
@@ -14150,7 +14157,7 @@ void OgreView::dropReflectState() {
     // chain, so the flush costs nothing that was not already being paid.
     if (mRoot && mRoot->getRenderSystem()) mRoot->getRenderSystem()->flushCommands();
     mEngine->mRayTier->forgetReflect(mReflectListener.get());
-    mEngine->mRayTier->forgetGather(mReflectListener.get());
+    mEngine->mRayTier->gatherChainGone(mReflectListener.get());
     mEngine->mRayTier->forgetSunContact(mReflectListener.get());
     mEngine->mRayTier->forgetAreaVis(mReflectListener.get());
     mEngine->mRayTier->forgetHits(mReflectListener.get());
