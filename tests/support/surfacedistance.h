@@ -47,6 +47,10 @@ inline V3 add(const V3 &a, const V3 &b) { return { a[0] + b[0], a[1] + b[1], a[2
 inline V3 mul(const V3 &a, double k) { return { a[0] * k, a[1] * k, a[2] * k }; }
 inline double dot(const V3 &a, const V3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 inline double len(const V3 &a) { return std::sqrt(dot(a, a)); }
+inline V3 cross(const V3 &a, const V3 &b)
+{
+    return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+}
 
 /// The closest point of triangle abc to p (Ericson 5.1.5; a degenerate triangle falls to its edges).
 inline V3 closestOnTriangle(const V3 &p, const V3 &a, const V3 &b, const V3 &c)
@@ -152,6 +156,54 @@ struct Soup
         return best;
     }
 };
+
+/// WHERE A LINE MEETS A SOUP: p + t d (d unit) for t in [t0, t1], the triangles crossed in order of t, each with the
+/// cosine of d against its wound normal (`leaves` > 0: the line leaves it by its back). A hit on an edge counts for every
+/// triangle at it; a triangle the line lies in is none. The grid's cells along the line, each triangle tested once.
+struct Crossing { double t = 0.0, leaves = 0.0; int tri = -1; };
+inline void crossings(const Soup &s, const V3 &p, const V3 &d, double t0, double t1, std::vector<Crossing> &out)
+{
+    out.clear();
+    for (size_t k = 0; k < 3; ++k) {   // clipped to the grid's box
+        const double a = s.lo[k] - 1e-9, b = s.lo[k] + s.cell * double(s.n[k]) + 1e-9;
+        if (d[k] == 0.0) { if (p[k] < a || p[k] > b) return; continue; }
+        const double x = (a - p[k]) / d[k], y = (b - p[k]) / d[k];
+        t0 = std::max(t0, std::min(x, y));
+        t1 = std::min(t1, std::max(x, y));
+    }
+    if (!(t0 <= t1)) return;
+    int at[3], step[3];
+    double next[3];
+    for (int k = 0; k < 3; ++k) {
+        const double x = p[size_t(k)] + d[size_t(k)] * t0;
+        at[k] = s.coord(x, k);
+        step[k] = d[size_t(k)] > 0.0 ? 1 : -1;
+        next[k] = d[size_t(k)] == 0.0 ? 1e300
+                                      : (s.lo[size_t(k)] + s.cell * double(at[k] + (step[k] > 0)) - p[size_t(k)]) / d[size_t(k)];
+    }
+    ++s.now;
+    for (;;) {
+        for (int i : s.cells[s.index(at[0], at[1], at[2])]) {
+            if (s.stamp[size_t(i)] == s.now) continue;
+            s.stamp[size_t(i)] = s.now;
+            const Tri &T = s.tris[size_t(i)];
+            const V3 e1 = sub(T.p[1], T.p[0]), e2 = sub(T.p[2], T.p[0]), n = cross(e1, e2);
+            const double area = len(n), along = dot(n, d);
+            if (!(std::fabs(along) > 1e-9 * area)) continue;
+            const V3 o = sub(p, T.p[0]), q = cross(o, d);
+            const double u = dot(e2, q) / -along, v = dot(e1, q) / along;
+            if (u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9) continue;
+            const double t = -dot(o, n) / along;
+            if (t >= t0 && t <= t1) out.push_back({ t, along / area, i });
+        }
+        const int k = next[0] <= next[1] && next[0] <= next[2] ? 0 : (next[1] <= next[2] ? 1 : 2);
+        if (next[k] > t1) break;
+        at[k] += step[k];
+        if (at[k] < 0 || at[k] >= s.n[k]) break;
+        next[k] += s.cell / std::fabs(d[size_t(k)]);
+    }
+    std::sort(out.begin(), out.end(), [](const Crossing &a, const Crossing &b) { return a.t < b.t; });
+}
 
 /// A VIEW for the pixel reading: the eye at the origin looking down -Z, the frame's half-angle tangents and its size in
 /// pixels (square pixels), and the WINDOW - a disc of the frame (centre and radius in pixels) whose points count.

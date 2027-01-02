@@ -94,18 +94,22 @@ constexpr double kWindowFraction = 0.10;
 constexpr double kPixelRel = 1e-2, kPixelFloor = 1e-2, kWorldRel = 1e-3, kWorldFloorOfExtent = 1e-6;
 
 /// Group g's members (outputs false) or the clusters it produced (true) as triangles, the mesh translated by `t`.
-inline std::vector<sd::Tri> groupTris(const MeshData &d, int g, bool outputs, const double t[3])
+/// `normals`: each triangle's three vertex normals, in the same order.
+inline std::vector<sd::Tri> groupTris(const MeshData &d, int g, bool outputs, const double t[3],
+                                     std::vector<sd::Tri> *normals = nullptr)
 {
     std::vector<sd::Tri> out;
     for (const MeshCluster &c : d.clusters) {
         if ((outputs ? c.refined : c.group) != g) continue;
         for (unsigned i = 0; i + 2 < c.indexCount; i += 3) {
-            sd::Tri tri;
+            sd::Tri tri, normal;
             for (int k = 0; k < 3; ++k) {
                 const unsigned v = d.clusterIndices[c.firstIndex + i + unsigned(k)];
                 for (int a = 0; a < 3; ++a) tri.p[k][size_t(a)] = double(d.positions[size_t(v) * 3 + size_t(a)]) + t[a];
+                for (int a = 0; normals && a < 3; ++a) normal.p[k][size_t(a)] = double(d.normals[size_t(v) * 3 + size_t(a)]);
             }
             out.push_back(tri);
+            if (normals) normals->push_back(normal);
         }
     }
     return out;

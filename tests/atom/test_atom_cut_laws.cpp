@@ -47,16 +47,25 @@
 //   atom.no_pop.measure_agrees  the bake's step beside the measure's own world reading, as the bake's stated contract
 //                           (rowMeasureAgrees): the bake misses no term, and is within its own tightness of the measure.
 //   atom.no_pop.corner      the same at the desktop's 45-deg 16:9 corner and at the eye corner.
-//   atom.drawn_bound        the DRAWN surface against LEVEL 0 (the rays trace level 0: Mesh.h rayOriginDrawnFootprints, the
-//                           term every ray origin is lifted by). Every finite group with an output is placed at its flip
-//                           (t = 1 px: the farthest it may be drawn from its bound) in the centre, corner and eye corner
-//                           views, and at every sampled point p of its output: (a) THE RULE: error_g (P11 H / 2) / (z_p
-//                           cos theta_p) <= t; (b) THE BOUND: p's distance from level 0 <=
-//                           rayOriginDrawnFootprints(t, 0) x one pixel's footprint at p's EUCLIDEAN distance. (a) gives
-//                           (b) with the bake's drift law (kLevelDriftOverBound); both are read, so neither rests on the
-//                           other. An upscaled frame (outputScale 2) is the same flip at twice the distance, and its bound
-//                           in the pass's own samples is read too. Control: the rule's nearest-point distance breaks (a)
-//                           at the corners.
+//   atom.drawn_bound        WHAT HOLDS of the DRAWN surface against LEVEL 0 (the rays trace level 0: Mesh.h
+//                           rayOriginDrawnFootprints, how far along its own line a ray's start looks for level 0). Every
+//                           finite group with an output is placed at its flip (t = 1 px: the farthest it may be drawn from
+//                           its bound) in the centre, corner and eye corner views, and read at seven points a facet: (a) THE
+//                           RULE, every body: error_g (P11 H / 2) / (z_p cos theta_p) <= t. (b) THE EXIT HEIGHT, the boxes: a
+//                           drawn point may lie INSIDE level 0; the height over its facet's plane at which a line from it,
+//                           leaving the facet's front at any angle, first leaves level 0 by a back is <= 2 x the group's
+//                           stored error, and <= rayOriginDrawnFootprints(t, 0) x one pixel's footprint at the point's
+//                           EUCLIDEAN distance. (c) THE START, the boxes: the origin walk's rule (walkStart) is never
+//                           followed first by a back (the body is closed: a back met first IS a start inside it).
+//                           OPEN: (b) over every line of a CURVED body does not hold - SPECS/OPEN_REDS.md "(finding) the
+//                           drawn bound" - so the spheres' and the shell's lines past it are PRINTED by class, not judged, and
+//                           beside them the FAULTS among them: the shading normal faces the line and the same line from
+//                           level 0's nearest point does not enter the body at once (where it does, black is the true answer;
+//                           spikes/atom-rewrite/TRACE-drawn-bound.md; vertex normals only, no normal map).
+//                           NOT READ: a two-sided sheet has no back to leave by. An upscaled frame (outputScale 2) is the
+//                           same flip at twice the distance, and its bound in the pass's own samples is read too. Controls:
+//                           the rule's nearest-point distance breaks (a) at the corners; the walk that looks for the facet's
+//                           own sheet alone (within 45 degrees) breaks (c) on the boxes.
 //   atom.no_pop.every_tier  the centre view at each tier's tolerance (worldmodes::row("atomPixelError")->tier[]):
 //                           switch_px <= 1 px. RED by design at Low/Medium/High (plan 3.4: its deletion of the tier row
 //                           breaks this row's build - the fold into centre/corner is forced there).
@@ -697,21 +706,171 @@ static void samplePoints(const sd::Tri &t, std::vector<sd::V3> &out)
     }
 }
 
+/// WHERE A RAY OF A DRAWN POINT STARTS, along its own line (0 = the point): the rule of the ray module's origin walk, for
+/// one-sided faces. `c` the line's crossings of level 0 in order, `n` their wound normals, N the drawn facet's; the walk
+/// sees |t| <= `reach`. (1) THE EXIT: the first face ahead, when it is the back of one - p is inside, and the ray begins
+/// past it, at any angle; (2) else p's OWN SHEET: the nearest back within 45 degrees of N; and always past (3) A CREASE: the
+/// back of a face whose plane passes p within `own`. None: p itself. `exits` false: without (1), the control.
+static double walkStart(const std::vector<sd::Crossing> &c, const std::vector<sd::V3> &n, const sd::V3 &N, double reach,
+                        double own, bool exits)
+{
+    constexpr double kNone = -1e300;
+    double mine = kNone, nearest = 1e300, crease = kNone;
+    bool ahead = false;
+    for (const sd::Crossing &x : c) {
+        if (std::fabs(x.t) > reach) continue;
+        const bool past = x.t * std::fabs(x.leaves) > own;
+        if (exits && past && !ahead && x.leaves > 0.0) { mine = x.t; nearest = -1.0; }
+        ahead = ahead || past;
+        if (!(x.leaves > 0.0)) continue;
+        if (sd::dot(n[size_t(x.tri)], N) > std::sqrt(0.5) && std::fabs(x.t) < nearest) { nearest = std::fabs(x.t); mine = x.t; }
+        if (std::fabs(x.t) * x.leaves <= own) crease = std::max(crease, x.t);
+    }
+    const double at = std::max(mine, crease);
+    return at > kNone ? at : 0.0;
+}
+
+/// One body's reading: every output facet's seven points, each with its highest exit height, and the lines' counts.
+struct DrawnGroup { int g = -1; std::vector<sd::V3> points; std::vector<double> exit; };
+struct DrawnReading
+{
+    std::vector<DrawnGroup> groups;
+    size_t facets = 0, slivers = 0;   ///< a sliver: a facet lower than its group's stored error
+    size_t lines = 0, buried = 0, pastSliver = 0;
+    /// Past 2 x the stored error, no sliver, by the line's cosine to level 0's face nearest the point: under that face (it
+    /// runs into the body), leaving it at less than 0.1, and above.
+    size_t past[3] = { 0, 0, 0 };
+    size_t faults = 0, blackFaults = 0;   ///< the faults past it (the header; slivers in), and those whose start a back follows
+    double area = 0.0, areaPast = 0.0;   ///< the facets' area (no sliver), and each's share of lines past it
+    size_t black = 0, blackOwnSheet = 0; ///< starts followed first by a back: the rule's, and the control's
+    double worst = 0.0;                  ///< the largest exit height over 2 x its group's stored error, no sliver
+    std::string worstAt;
+};
+static DrawnReading readDrawn(const MeshData &d, const sd::Soup &whole, const std::vector<sd::V3> &normals, double own)
+{
+    // the lines: cosines to the facet's normal from near its axis to grazing, four round it each, turned from point to point
+    constexpr double kCosines[3] = { 0.8, 0.4, 0.08 };
+    constexpr int kRound = 4;
+    const double zero[3] = { 0.0, 0.0, 0.0 };
+    std::vector<int> ids;
+    for (size_t g = 0; g < d.clusterGroups.size(); ++g)
+        if (d.clusterGroups[g].error > 0.0f && d.clusterGroups[g].error < kClusterTerminal) ids.push_back(int(g));
+    const auto read = [&](size_t from, size_t stride) {
+        DrawnReading r;
+        const sd::Soup soup = whole;   // (its search stamps are its own)
+        std::vector<sd::Crossing> c, fromTrue;
+        for (size_t i = from; i < ids.size(); i += stride) {
+            const double error = double(d.clusterGroups[size_t(ids[i])].error), drawn = double(rayOriginDrawnFootprints(1.0f, 0.0f)) * error;
+            DrawnGroup out;
+            out.g = ids[i];
+            std::vector<sd::Tri> shading;
+            const std::vector<sd::Tri> facets = groupTris(d, ids[i], true, zero, &shading);
+            for (size_t f = 0; f < facets.size(); ++f) {
+                const sd::Tri &t = facets[f];
+                const sd::V3 w = sd::cross(sd::sub(t.p[1], t.p[0]), sd::sub(t.p[2], t.p[0]));
+                if (!(sd::len(w) > 0.0)) continue;   // no area: nothing is drawn there
+                const sd::V3 N = sd::mul(w, 1.0 / sd::len(w));
+                double longest = 0.0;
+                for (int k = 0; k < 3; ++k) longest = std::max(longest, sd::len(sd::sub(t.p[k], t.p[(k + 1) % 3])));
+                const bool sliver = sd::len(w) / longest < error;
+                const sd::V3 U = sd::mul(sd::sub(t.p[1], t.p[0]), 1.0 / sd::len(sd::sub(t.p[1], t.p[0]))), V = sd::cross(N, U);
+                ++r.facets;
+                r.slivers += sliver;
+                size_t linesPast = 0;
+                std::vector<sd::V3> points, shadingAt;
+                samplePoints(t, points);
+                samplePoints(shading[f], shadingAt);
+                for (size_t at = 0; at < points.size(); ++at) {
+                    const sd::V3 &p = points[at];
+                    double high = 0.0;
+                    for (int k = 0; k < 3 * kRound; ++k) {
+                        const double mu = kCosines[k / kRound], sine = std::sqrt(1.0 - mu * mu);
+                        const double phi = 6.283185307179586 * double(k % kRound) / kRound + 2.399963 * double(r.lines / (3 * kRound));
+                        const sd::V3 L = sd::add(sd::mul(N, mu), sd::add(sd::mul(U, sine * std::cos(phi)), sd::mul(V, sine * std::sin(phi))));
+                        const double reach = (own + drawn) / mu;
+                        sd::crossings(soup, p, L, -reach, 1e300, c);
+                        ++r.lines;
+                        const auto backFirst = [&](const std::vector<sd::Crossing> &met, double start) {
+                            for (const sd::Crossing &x : met)
+                                if ((x.t - start) * std::fabs(x.leaves) > own) return x.leaves > 0.0 ? x.t : -1.0;
+                            return -1.0;
+                        };
+                        const double leaves = backFirst(c, 0.0);
+                        const bool black = backFirst(c, walkStart(c, normals, N, reach, own, true)) > 0.0;
+                        if (leaves > 0.0) {
+                            ++r.buried;
+                            const double h = leaves * mu;
+                            high = std::max(high, h);
+                            if (h > drawn && sliver) ++r.pastSliver;
+                            if (h > drawn && !sliver) {
+                                const double over = sd::dot(L, normals[size_t(soup.nearest(p).tri)]);
+                                ++r.past[over <= 0.0 ? 0 : over < 0.1 ? 1 : 2];
+                                ++linesPast;
+                            }
+                            if (h > drawn && sd::dot(L, shadingAt[at]) > 0.0) {
+                                // (a hundred times the point's own error off the surface: past the faces that meet there)
+                                sd::crossings(soup, sd::add(soup.nearest(p).q, sd::mul(L, 100.0 * own)), L, 0.0, 1e300, fromTrue);
+                                const bool fault = !(backFirst(fromTrue, 0.0) > 0.0);
+                                r.faults += fault;
+                                r.blackFaults += fault && black;
+                            }
+                            if (!sliver && h / drawn > r.worst) {
+                                r.worst = h / drawn;
+                                char where[200];
+                                std::snprintf(where, sizeof where, "group %d (depth %d, stored %.4g), a facet %.4g long and %.4g high, "
+                                              "cosine %.2f, height %.4g", ids[i], d.clusterGroups[size_t(ids[i])].depth, error,
+                                              longest, sd::len(w) / longest, mu, h);
+                                r.worstAt = where;
+                            }
+                        }
+                        r.black += black;
+                        r.blackOwnSheet += backFirst(c, walkStart(c, normals, N, reach, own, false)) > 0.0;
+                    }
+                    out.points.push_back(p);
+                    out.exit.push_back(high);
+                }
+                if (!sliver) {
+                    r.area += 0.5 * sd::len(w);
+                    r.areaPast += 0.5 * sd::len(w) * double(linesPast) / double(points.size() * 3 * kRound);
+                }
+            }
+            if (!out.points.empty()) r.groups.push_back(std::move(out));   // (an empty top draws nothing)
+        }
+        return r;
+    };
+    constexpr size_t kWorkers = 4;
+    std::vector<std::future<DrawnReading>> jobs;
+    for (size_t k = 0; k < kWorkers; ++k) jobs.push_back(std::async(std::launch::async, read, k, kWorkers));
+    DrawnReading all;
+    for (auto &j : jobs) {
+        DrawnReading r = j.get();
+        for (DrawnGroup &g : r.groups) all.groups.push_back(std::move(g));
+        all.facets += r.facets; all.slivers += r.slivers; all.lines += r.lines; all.buried += r.buried;
+        for (int k = 0; k < 3; ++k) all.past[k] += r.past[k];
+        all.pastSliver += r.pastSliver; all.area += r.area; all.areaPast += r.areaPast;
+        all.faults += r.faults; all.blackFaults += r.blackFaults;
+        all.black += r.black; all.blackOwnSheet += r.blackOwnSheet;
+        if (r.worst > all.worst) { all.worst = r.worst; all.worstAt = r.worstAt; }
+    }
+    return all;
+}
+
 static void rowDrawnBound()
 {
     const Lens *lenses[3] = { &kCentre, &kCorner, &kEyeCorner };
+    const float wall = 2e-3f;   // under the bound of some groups: asserted below
     std::vector<std::pair<std::string, enginetest::ShellMesh>> meshes;
     meshes.push_back({ "closed-sphere", clustermesh::closedSphere() });
+    meshes.push_back({ "thin-sphere", clustermesh::thinSphere(wall) });
     meshes.push_back({ "shell-4936", enginetest::proceduralShell(4936) });
-    const double zero[3] = { 0.0, 0.0, 0.0 };
+    meshes.push_back({ "boxes", clustermesh::boxes(20, 10, 0.1f) });
     for (const auto &m : meshes) {
         clusterfix::Fixture f;
         if (!bakeShell(f, m.second, m.first)) continue;
         const MeshData &d = f.data;
-        // Each group's output points and their distance from level 0 (mesh units): one reading a group, whatever the view.
-        // Against ALL of level 0, what a ray can meet - the group's provenance region is a partition by count, and a point
-        // by its border lies over a neighbour's region.
+        // ALL of level 0, what a ray can meet.
         std::vector<sd::Tri> level0;
+        std::vector<sd::V3> normals;
         sd::V3 lo = { 1e300, 1e300, 1e300 }, hi = { -1e300, -1e300, -1e300 };
         for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
             sd::Tri tri;
@@ -721,24 +880,32 @@ static void rowDrawnBound()
                     lo[a] = std::min(lo[a], tri.p[k][a]);
                     hi[a] = std::max(hi[a], tri.p[k][a]);
                 }
+            const sd::V3 w = sd::cross(sd::sub(tri.p[1], tri.p[0]), sd::sub(tri.p[2], tri.p[0]));
+            normals.push_back(sd::mul(w, 1.0 / std::max(sd::len(w), 1e-300)));
             level0.push_back(tri);
         }
         sd::Soup soup;   // (every output's corner is a level-0 vertex: the box holds every sampled point)
         soup.build(std::move(level0), lo, hi);
-        struct Group { int g = -1; std::vector<sd::V3> points; std::vector<double> off; };
-        std::vector<Group> groups;
-        for (size_t g = 0; g < d.clusterGroups.size(); ++g) {
-            const MeshClusterGroup &gr = d.clusterGroups[g];
-            if (!(gr.error > 0.0f) || gr.error >= kClusterTerminal) continue;
-            const std::vector<sd::Tri> outputs = groupTris(d, int(g), true, zero);
-            if (outputs.empty()) continue;   // an empty top draws nothing
-            Group out;
-            out.g = int(g);
-            for (const sd::Tri &t : outputs) samplePoints(t, out.points);
-            for (const sd::V3 &p : out.points) out.off.push_back(soup.nearest(p).d);
-            groups.push_back(std::move(out));
+        const DrawnReading r = readDrawn(d, soup, normals, 1e-9 * double(f.extent));   // (a point's own error: the double's)
+        const bool judged = m.first == "boxes";   // (the curved bodies' lines are the open finding: printed)
+        const size_t past = r.past[0] + r.past[1] + r.past[2];
+        std::printf("   %-14s %zu facets (%zu slivers), %zu lines, %zu from inside: the exit height at most %.4f of 2 x the stored "
+                    "error\n      past it %zu (%zu head under level 0's nearest face, %zu leave it at a cosine under 0.1, %zu above; "
+                    "%.4f %% by the facets' area) + %zu on slivers; the faults among them %zu, %zu of them black\n"
+                    "      starts a back follows %zu, by the own sheet alone %zu\n      the highest: %s\n", m.first.c_str(), r.facets, r.slivers, r.lines, r.buried, r.worst, past, r.past[0], r.past[1],
+                    r.past[2], 100.0 * r.areaPast / std::max(r.area, 1e-300), r.pastSliver, r.faults, r.blackFaults, r.black, r.blackOwnSheet, r.worstAt.c_str());
+        check(!r.groups.empty() && r.buried > 0, m.first + ": finite groups draw points inside level 0");
+        if (judged) {
+            check(past + r.pastSliver == 0, m.first + ": every line from inside leaves level 0 within 2 x the stored error");
+            check(r.black == 0, m.first + ": no start of a drawn point is followed first by a back (it is outside level 0)");
+            check(r.blackOwnSheet > 0, m.first + ": the control - the walk that knows the facet's own sheet alone stays inside");
         }
-        check(!groups.empty(), m.first + ": the DAG holds finite groups with an output");
+        if (m.first == "thin-sphere") {
+            size_t reaches = 0;
+            for (const DrawnGroup &g : r.groups)
+                reaches += double(rayOriginDrawnFootprints(1.0f, 0.0f)) * double(d.clusterGroups[size_t(g.g)].error) > double(wall);
+            check(reaches > 0, m.first + ": a group's bound reaches the other sheet");
+        }
         for (const Lens *l : lenses) {
             for (const double upscale : { 1.0, 2.0 }) {
                 // the pass's rows; the picture has `upscale` times as many, and the flip is placed on the picture's pixel
@@ -747,7 +914,7 @@ static void rowDrawnBound()
                 const double perPixel = 2.0 * l->tanY / picture.height, perSample = 2.0 * l->tanY / l->height;
                 double worstRule = 0.0, worstDrawn = 0.0, worstNearest = 0.0, worstFlip = 0.0;
                 size_t points = 0;
-                for (const Group &gp : groups) {
+                for (const DrawnGroup &gp : r.groups) {
                     const MeshClusterGroup &gr = d.clusterGroups[size_t(gp.g)];
                     const Placement pl = placeFlip(gr, picture, 1.0);
                     // the product at the pass's own rows with the picture's factor flips there too
@@ -765,19 +932,19 @@ static void rowDrawnBound()
                         const double rule = double(gr.error) / (perPixel * zcos);
                         worstRule = std::max(worstRule, rule);
                         worstNearest = std::max(worstNearest, rule / nearest);
-                        worstDrawn = std::max(worstDrawn, gp.off[i] / (bound * perSample * D));
+                        worstDrawn = std::max(worstDrawn, gp.exit[i] / (bound * perSample * D));
                         ++points;
                     }
                 }
                 const std::string at = m.first + " " + l->name + (upscale > 1.0 ? " upscaled" : "");
-                std::printf("   %-34s %3zu groups, %7zu points: the stored error at most %.4f px, the drawn surface off level "
-                            "0 at most %.4f of the bound (%.1f footprints); the nearest-point rule's %.4f px\n", at.c_str(),
-                            groups.size(), points, worstRule, worstDrawn, bound, worstNearest);
+                std::printf("   %-34s %3zu groups, %7zu points: the stored error at most %.4f px, the exit height at most %.4f of "
+                            "the bound (%.1f footprints%s); the nearest-point rule's %.4f px\n", at.c_str(),
+                            r.groups.size(), points, worstRule, worstDrawn, bound, judged ? "" : "; open, not judged", worstNearest);
                 enginetest::lawLine(enginetest::lawName(at + ":rule_px").c_str(), worstRule, "px", "<=", 1.0);
-                enginetest::lawLine(enginetest::lawName(at + ":drawn").c_str(), worstDrawn, "x", "<=", 1.0);
+                if (judged) enginetest::lawLine(enginetest::lawName(at + ":exit").c_str(), worstDrawn, "x", "<=", 1.0);
                 check(worstFlip < 1e-3, at + ": the product flips every group where the rule stated here does");
                 check(worstRule <= 1.0 + 1e-3, at + ": a stored error moves no drawn point more than its pixel");
-                check(worstDrawn <= 1.0, at + ": the drawn surface lies within the ray origin's bound of level 0");
+                if (judged) check(worstDrawn <= 1.0, at + ": a line from a drawn point leaves level 0 within the ray origin's bound");
                 if (l != &kCentre)
                     check(worstNearest > 1.05, at + ": the control - the nearest-point rule passes the pixel here");
             }

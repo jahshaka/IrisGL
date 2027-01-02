@@ -67,6 +67,48 @@ inline Mesh closedSphere(int seg = 100, int ring = 100, float radius = 0.5f, int
     return m;
 }
 
+/// THE THIN SPHERE (atom.drawn_bound): the closed sphere and the same sphere `wall` smaller, wound inward - one mesh, a
+/// hollow body whose two sheets face opposite ways `wall` apart.
+inline Mesh thinSphere(float wall, int seg = 100, int ring = 100, float radius = 0.5f)
+{
+    Mesh m = closedSphere(seg, ring, radius), in = closedSphere(seg, ring, radius - wall);
+    const uint32_t base = uint32_t(m.positions.size() / 3);
+    m.positions.insert(m.positions.end(), in.positions.begin(), in.positions.end());
+    for (float n : in.normals) m.normals.push_back(-n);
+    m.uvs.insert(m.uvs.end(), in.uvs.begin(), in.uvs.end());
+    for (size_t i = 0; i + 2 < in.indices.size(); i += 3)
+        m.indices.insert(m.indices.end(), { base + in.indices[i], base + in.indices[i + 2], base + in.indices[i + 1] });
+    return m;
+}
+
+/// BOXES (atom.drawn_bound): `columns` x `rows` closed cubes of edge `edge`, three edges apart, every face its own four
+/// vertices and its own normal, wound outward - 12 triangles each. Their first level cuts corners off: a facet through a
+/// corner's three neighbours stands 54.7 degrees from every face of the cube.
+inline Mesh boxes(int columns, int rows, float edge)
+{
+    Mesh m;
+    for (int b = 0; b < columns * rows; ++b)
+        for (int face = 0; face < 6; ++face) {
+            const int axis = face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;   // u x v = +axis
+            const float side = face % 2 ? -1.0f : 1.0f;
+            const uint32_t base = uint32_t(m.positions.size() / 3);
+            for (int k = 0; k < 4; ++k) {
+                const float s = k == 1 || k == 2 ? 1.0f : -1.0f, t = k >= 2 ? 1.0f : -1.0f;
+                float p[3] = { 3.0f * edge * float(b % columns), 3.0f * edge * float(b / columns), 0.0f }, n[3] = { 0, 0, 0 };
+                p[axis] += 0.5f * edge * side;
+                p[u] += 0.5f * edge * s;
+                p[v] += 0.5f * edge * t;
+                n[axis] = side;
+                m.positions.insert(m.positions.end(), p, p + 3);
+                m.normals.insert(m.normals.end(), n, n + 3);
+                m.uvs.insert(m.uvs.end(), { 0.5f + 0.5f * s, 0.5f + 0.5f * t });
+            }
+            if (side > 0.0f) m.indices.insert(m.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+            else m.indices.insert(m.indices.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
+        }
+    return m;
+}
+
 /// THE SPLIT SPHERE (atom.cut_closed.multi_mesh): the closed sphere cut at its equator into TWO MESHES, each its own
 /// vertex buffer; the equator ring is in both, at bit-identical positions (spherePoint), so the halves weld by position
 /// along one seam. Baked as one model they share one DAG; baked apart each half's open border moves on its own (the

@@ -620,9 +620,9 @@ constexpr float kLodBudgetPixels = 1.0f;
 //   * A CARD: its captured level's bound in world units (CardRec::levelBound).
 // THE BOUND IS THE STORED ERROR x kLevelDriftOverBound. What the LOD rule spends is the bake's STORED error, Nanite's
 // max(children, this step) over each step's measured deviation from its INPUT (import/atomdag/measure.h), not a
-// distance from level 0: the uniform cut's drift from level 0 measured 1.154x its stored error on the rough sheet and
-// 1.117x on the curved shell (atom2.one_step_drift_bound's fixtures, 2026-10-23), and the bake's SHIP law is that it
-// stays within 2x at every depth. That law is this constant; the row asserts it (tests/meshbake/atom2_rows.h).
+// distance from level 0. 2 IS MEASURED, as that drift (1.154x the rough sheet, 1.117x the curved shell; at every depth:
+// atom2.one_step_drift_bound). AS THE HEIGHT A LINE FROM A DRAWN POINT NEEDS TO LEAVE LEVEL 0 IT IS OPEN: curved bodies
+// pass it on some lines (SPECS/OPEN_REDS.md "(finding) the drawn bound"; atom.drawn_bound asserts the boxes alone).
 // At Epic's 1 px the view's term is 2.2 footprints on axis (the sun contact's tolerance + 1 was 2, and its "+1"
 // margin for a convex caster's sign is this term now - the float bound covers a start exactly on level 0).
 constexpr float kLevelDriftOverBound = 2.0f;
