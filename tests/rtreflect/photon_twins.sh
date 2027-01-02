@@ -5,6 +5,7 @@
 # eight pictures of one light, past one another's memory (13 frames, the memory 12), and reads the error off them.
 #   nee_pair        photon-firefly and photon-rough with the light sampling and without (reflect.nee): one mean
 #   nee_firefly     photon-firefly so: the sampling's variance, and the published error against the pictures' own
+#   steps           flat-mirror's panel made rough (0.3) and photon-firefly's plate, at rest: a frame's step against the pixel's own error
 #   blend           photon-glass's mirror from 3 m up at three poses, the screen's answer on and off: no seam
 #   walk_rays       photon-glass, eight walks of 60 frames, the screen's answer off: against the light converged at the walk's poses
 #   walk_hybrid     the same as shipped
@@ -50,6 +51,12 @@ nee_pair|nee_firefly)
         [ "$PART/$env" != nee_firefly/photon-rough ] || continue
         { red 'reflect.emitterTwice 1'; printf 'photon reflections\n%s\n' "$CAP"; shots on; echo 'status s_on.json'
           echo 'arm reflect.nee 0'; echo 'frames 26'; shots off; echo 'status s_off.json'; } | run $env --stereo
+    done ;;
+steps)
+    for env in flat-mirror photon-firefly; do
+        { red 'reflect.nee 0'; echo 'photon reflections'
+          [ $env != flat-mirror ] || printf 'camera -0.2,0.5,0.6,0,1.3,-1\nmaterial mirror roughness 0.3\nframes 60\n'
+          echo "$CAP"; shots e; for k in 0 1 2 3 4 5 6 7 8 9 10 11; do printf 'frames 1\nshot f%d\n' $k; done; echo 'status s_e.json'; } | run $env --stereo
     done ;;
 blend)
     { red 'reflect.screenEverywhere 1'; echo 'photon reflections'

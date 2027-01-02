@@ -4,6 +4,12 @@
 #                (each of the sixteen pictures gives one mean, so what its pixels share is in the error) and a half float's half step, 2^-12.
 #   nee_firefly  the sampling's variance, the median over the plate's pixels the emitter reaches, is at most a quarter of the lobe's ray's alone
 #                (the old row's quarter). PRINTED: the pictures' own root mean square relative error beside the published two.
+#   steps        NO FLICKER AT REST: two following frames differ by no more than K( 0.01 / n, 14 ) s sqrt( 2 ) + 1 code, s the PIXEL's own deviation off eight
+#                pictures past one another's memory (on the display's curve carried past white: a light over 1 is 255 in all eight, and its clipped
+#                deviation 0; the clip only shortens the step that is judged) and n every comparison the row makes (the pixels x 11 steps x 2 eyes x 2 scenes): never the view's mean
+#                error, which a dim pixel's is six times. Judged where the ray answers: the panel's view, the plate. PRINTED: photon-firefly's walls, the
+#                probes' lobe, which reads over. On the plate, which the ray answers alone, the published error is the pictures' own within a half:
+#                half the pictures' own <= it (the bar below, by its reciprocal) <= twice. The whole view's is not the ray's: the walls are the probes'.
 #   blend        D = the light with the screen's answer less the rays' alone. No two neighbours of the mirror, off the rays' picture's edges (a step of 4
 #                codes, 3 pixels about it), have | D | under 1 code on one and over 12 on the other. CONTROL: the screen answers (D is not 0).
 #   walk_*       at the walk's frames 14, 28, 59, W the eight walks' mean, C( k ) the light converged at frame k's pose:
@@ -100,6 +106,28 @@ def mirror_mask(x, H, W, side):   # photon-glass's far mirror (x -0.8 .. 0.8, y 
     return ~dilated(~((abs(P[..., 0]) < 0.74) & (abs(P[..., 1] - 1.4) < 0.94)), 4)
 
 
+def plate_mask(H, W, side):   # photon-firefly's plate (3 x 3 m about 0, its top at y 0.02), 10 cm inside, from its stop
+    e = np.array((0.0, 1.6, 2.4)); f = np.array((0.0, 0.0, -0.5)) - e; f /= np.linalg.norm(f); r = np.cross(f, (0, 1, 0)); r /= np.linalg.norm(r); u = np.cross(r, f)
+    e = e + side * 0.0315 * r; ty = math.tan(math.radians(22.5)); ys, xs = np.mgrid[0:H, 0:W] + 0.5
+    d = f + ((xs / (0.5 * W) - 1) * ty * W / H)[..., None] * r + ((1 - ys / (0.5 * H)) * ty)[..., None] * u
+    P = e + d * ((0.02 - e[1]) / np.minimum(d[..., 1], -1e-6))[..., None]
+    return (d[..., 1] < 0) & (abs(P[..., 0]) < 1.4) & (abs(P[..., 2]) < 1.4)
+
+
+def steps():
+    views = [(env, eye, e, f) for env in ("flat-mirror", "photon-firefly") for eye, (e, f) in eyes(eight(env, "e"), shots(env, ["f%d" % k for k in range(12)])[..., 1])]
+    lit = [e.mean(0) > 1e-4 for _, _, e, _ in views]; k = K(0.01 / (11 * sum(int(m.sum()) for m in lit)), 14)
+    for (env, eye, e, f), on in zip(views, lit):
+        need(on.sum() > 20000, "%d reflecting pixels" % on.sum()); s = (codes(e) + 255 * 1.055 * (np.maximum(e, 1.0) ** (1 / 2.4) - 1)).std(0, ddof=1); step = np.abs(np.diff(codes(f), axis=0))
+        past = step > k * math.sqrt(2) * s + 1; m = on & plate_mask(*on.shape, -1 if eye == "left" else 1) if env == "photon-firefly" else on
+        said = lambda q: "pixels and steps of %d x 11; the largest step %.1f codes, %.3f %% over 2 codes" % (q.sum(), step[:, q].max(), 100 * (step[:, q] > 2).mean())
+        law("%s.%s.over" % (env, eye), (m & past).sum(), 0, said(m))
+        if env == "photon-firefly":
+            print("PRINTED, NOT JUDGED %s.%s.walls: %d over, %s (the probes' lobe about a small bright emitter)" % (env, eye, (on & ~m & past).sum(), said(on & ~m)))
+            own, said = relative(e, m), published(env, "s_e")[0]; need(m.sum() > 20000, "%d plate pixels" % m.sum())
+            law("%s.%s.published" % (env, eye), max(own / said, said / own), 2, "the plate's own relative error %.4f, published %.4f" % (own, said))
+
+
 def blend():
     for x in ("1.2", "1.5", "1.8"):
         for eye, (b, r) in eyes(eight("photon-glass", "b" + x), eight("photon-glass", "r" + x)):
@@ -161,5 +189,5 @@ def mirror():
     need(MODE == "measure" or not bad, "flat_mirror.py's law")
 
 
-{"nee_pair": nee, "nee_firefly": nee, "blend": blend, "walk_rays": walk, "walk_hybrid": walk, "stop": stop, "walk_rough": walk, "walk_rough_nm": walk}.get(PART, mirror)()
+{"nee_pair": nee, "nee_firefly": nee, "steps": steps, "blend": blend, "walk_rays": walk, "walk_hybrid": walk, "stop": stop, "walk_rough": walk, "walk_rough_nm": walk}.get(PART, mirror)()
 sys.exit(1 if fails else 0)
