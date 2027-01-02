@@ -53,6 +53,8 @@
 
 namespace lab {
 
+bool engineMesh(iris::Mesh *mesh, jahshaka::engine::MeshData &out) { return SceneMirror::toMeshData(mesh, out); }
+
 using namespace jahshaka::engine;
 
 namespace {

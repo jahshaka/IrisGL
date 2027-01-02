@@ -550,6 +550,8 @@ std::string helpText()
          "  --env-list          the catalogue: each environment, its law and its prediction at 22/88/177/354 m; exits\n"
          "  --env-check         every environment (or --env NAME's) built and baked (timed, <= 5 s) and again: the same\n"
          "                      triangles, scene hash and bake hash; another seed another hash; exits 0 green, 1 red\n"
+         "  --env-counts        atom-city's four counts (the cut at 4/3/2/1 px, the eye pair's over-spend, the cluster\n"
+         "                      list's bound, the vertex runs of both draw forms) at 1 M and 5 M triangles; exits 0 green\n"
          "  --footprint N       the occlusion test's footprint (texels) the expectations assume (default 2: this base)\n"
          "  --bake-only         bake the file into the data root (or find its bake) and exit: CPU only, no engine\n"
          "                      (a run on a model whose bake is not cached refuses, exit 5: never a bake under the card)\n"

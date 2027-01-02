@@ -10,6 +10,8 @@ Env atomForest();
 Env atomOcclusion();
 Env atomSmall();
 Env atomFlat();
+Env atomCity();
+Env atomCityHeavy();
 Env photonRoom();
 Env photonCourt();
 Env photonGlass();
@@ -31,7 +33,7 @@ Env mirrorHold();
 const std::vector<Env> &catalogue()
 {
     static const std::vector<Env> c = { atomStreet(), atomArcade(), atomForest(), atomOcclusion(),
-                                        atomSmall(),  atomFlat(),   photonRoom(), photonCourt(),
+                                        atomSmall(),  atomFlat(),   atomCity(), atomCityHeavy(), photonRoom(), photonCourt(),
                                         photonGlass(), photonSealed(), photonRamp(), photonShells(), photonRoof(), photonRough(),
                                         photonRoughNm(), photonFirefly(), photonGlint(),
                                         photonArea(), photonContact(), photonFurnace(), photonSeam(), flatMirror(),

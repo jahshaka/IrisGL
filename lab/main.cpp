@@ -104,7 +104,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "jahlab: %s (jahlab --help)\n", why);
         return 2;
     };
-    bool envListWanted = false, envCheckWanted = false;
+    bool envListWanted = false, envCheckWanted = false, envCountsWanted = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         const auto next = [&]() -> const char * { return i + 1 < argc ? argv[++i] : nullptr; };
@@ -139,6 +139,7 @@ int main(int argc, char **argv)
         else if (a == "--env-list") envListWanted = true;
         else if (a == "--footprint") { const char *v = next(); if (!v || std::atoi(v) < 1) return usage("--footprint needs texels >= 1"); opt.footprint = std::atoi(v); }
         else if (a == "--env-check") envCheckWanted = true;
+        else if (a == "--env-counts") envCountsWanted = true;
         else if (a == "--data-root") { const char *v = next(); if (!v) return usage("--data-root needs a directory"); opt.dataRoot = QDir(QString::fromLocal8Bit(v)).absolutePath(); }
         else if (a == "--shader-cache-from") { const char *v = next(); if (!v) return usage("--shader-cache-from needs a directory"); opt.shaderCacheFrom = QDir(QString::fromLocal8Bit(v)).absolutePath(); }
         else if (a == "--script") { const char *v = next(); if (!v) return usage("--script needs a file"); opt.script = QString::fromLocal8Bit(v); }
@@ -158,6 +159,7 @@ int main(int argc, char **argv)
         else return usage("one scene file only");
     }
     if (envListWanted) return envList(opt.seed, opt.footprint);
+    if (envCountsWanted) return lab::envs::atomCityCounts(opt.seed);
     if (envCheckWanted) return envCheck(opt.seed, opt.env.toStdString());
     if (!opt.env.isEmpty() && !opt.file.isEmpty()) return usage("a file or --env, not both");
     if (!opt.env.isEmpty() && !lab::envs::find(opt.env.toStdString())) return usage("no such environment (--env-list)");

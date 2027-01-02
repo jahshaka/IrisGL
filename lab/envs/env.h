@@ -42,7 +42,13 @@
 #include <string>
 #include <vector>
 
+namespace jahshaka { namespace engine { struct MeshData; } }
+
 namespace lab {
+/// A document mesh as the engine takes it (SceneMirror::toMeshData), for an environment's CPU reading (labsession.cpp, the
+/// lab's one reader of the mirror).
+bool engineMesh(iris::Mesh *mesh, jahshaka::engine::MeshData &out);
+
 namespace envs {
 
 /// The camera and its optics at one dolly stop: what the closed form is evaluated for.
@@ -158,6 +164,10 @@ struct Env
 
 const std::vector<Env> &catalogue();
 const Env *find(const std::string &name);
+/// ATOM_REWRITE S1's FOUR COUNTS on atom-city and atom-city-heavy, printed (`jahlab --env-counts`; CPU, no engine): the cut's
+/// triangles at 4 / 3 / 2 / 1 px, the eye pair's over-spend, the cluster list's bound, the vertex runs of the instanced
+/// and the indexed draw - the view's frustum and the DAG rule, no occlusion. Returns 0 when every law holds.
+int atomCityCounts(unsigned seed);
 /// The dolly's stops (SPECS/LAB_1_SPEC.md: the flythrough's law stops, the smoke CAM's distance x 1, 4, 8, 16).
 const std::vector<double> &stops();
 /// The measured value of `quantity` from the probe's per-object readings (sums over the objects whose role the

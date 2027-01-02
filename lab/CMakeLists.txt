@@ -26,6 +26,7 @@ add_executable(jahlab
     envs/atom_occlusion.cpp
     envs/atom_small.cpp
     envs/atom_flat.cpp
+    envs/atom_city.cpp
     envs/photon_room.cpp
     envs/photon_rough.cpp
     envs/photon_area.cpp

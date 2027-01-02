@@ -64,6 +64,15 @@ add_test(NAME lab.envs_build COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/envs_build
 set_tests_properties(lab.envs_build PROPERTIES TIMEOUT 60 LABELS "lab" JAHSHAKA_TEST_FRAMES 0)
 jah_no_display(lab.envs_build)
 
+# atom.city_counts (ATOM_REWRITE S1) — THE REBUILT DRAW SIDE's FOUR COUNTS on atom-city at 1 M and 5 M triangles, on the CPU
+# (irisgl/lab/envs/atom_city.cpp says each law): the authored triangles and the list's bound at their closed forms, 2 px at
+# 1080 rows = 1 px at 540, a looser pixel never more triangles, the pair's cut never coarser than an eye's own nor finer than
+# the eye distance explains, a tower's three meshes one closed surface (its control: a seam vertex moved 1 mm).
+add_test(NAME atom.city_counts COMMAND jahlab --env-counts WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(atom.city_counts PROPERTIES TIMEOUT 60 LABELS "atom" JAHSHAKA_TEST_FRAMES 0
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+jah_no_display(atom.city_counts)
+
 # lab.sky_verb (PHOTON-7-9A) — THE SKY VERB's grammar and value rule (test_lab_sky_verb.cpp says the law): `sky
 # brightness|rayleigh <v>` parses, its value a plain decimal in the document's 0..10, refused outside it, never clamped.
 # The parser compiles alone (irisgl/lab/labcommands.cpp): a CPU code row.
