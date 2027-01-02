@@ -188,3 +188,31 @@ jah_gpu_row(atom.still_does_nothing CLASS engine FRAMES 26 COMMAND test_atom_cut
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(atom.cut_overflow_whole atom.still_does_nothing PROPERTIES TIMEOUT 60 LABELS "engine"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# ---------------------------------------------------------------------------
+# THE ROWS AHEAD OF THE REBUILD (ATOM_REWRITE G2): laws on what the passes LEAVE - the id image, the maps, the picture -, so the
+# same rows judge the new passes (G4, G5). Each source's head says its law and derives its bar and its frames.
+#   shadow.atom_cut         a caster through the light's cut casts its level-0 shadow to one texel of the map
+#   atom.two_sided          a two-sided item's back is drawn, lit and casts
+#   atom.coverage_trace     no black frame and no lost object through five changes, twice the longest cycle each
+#   atom.id_still           a still view's id image, word for word over 300 frames
+#   atom.stereo_equals_mono each eye of the pair is its mono eye given the pair's one cut. RED BY DESIGN on the old passes (a
+#                           stereo view carries no id pass); green with the rebuild's G4.
+foreach(_row_frames shadow.atom_cut=24 atom.two_sided=117 atom.coverage_trace=106 atom.id_still=317 atom.stereo_equals_mono=12)
+    string(REPLACE "=" ";" _rf "${_row_frames}")
+    list(GET _rf 0 _row)
+    list(GET _rf 1 _frames)
+    string(REPLACE "." "_" _src "${_row}")
+    if(_src STREQUAL "atom_two_sided")   # (its meshes are its own: no bake)
+        add_executable(test_${_src} test_${_src}.cpp)
+    else()
+        add_executable(test_${_src} test_${_src}.cpp cluster_fixtures.cpp ${JAH_IRISGL_DIR}/mirror/scenemirror.cpp)
+        target_include_directories(test_${_src} PRIVATE ${JAH_IRISGL_DIR}/thirdparty/bullet3/src)
+        target_link_libraries(test_${_src} PRIVATE IrisGL Qt6::Gui)
+        jah_document_graph(test_${_src})
+    endif()
+    jah_atom_engine_target(test_${_src})
+    set_source_files_properties(test_${_src}.cpp PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS)
+    jah_gpu_row(${_row} CLASS engine FRAMES ${_frames} COMMAND test_${_src} WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(${_row} PROPERTIES TIMEOUT 60 LABELS "engine" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
