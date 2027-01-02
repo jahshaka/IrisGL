@@ -3,7 +3,10 @@
 // line through the two inward of it, by row, by column, then by the diagonal: the picture's border has no probe past it), their E / pi at the pixel's shaded normal, folded into THE CAPPED RUNNING MEAN (blend
 // 1 / n up to the cap): the history is found through last frame's camera of the same eye and accepted by its distance off the
 // pixel's plane, its light tested by its bits as the sample is. A PIXEL NONE OF ITS PROBES ANSWERS takes the far cache's light at its own point
-// (jah_photon_far.glsl) as its sample; where that has no answer either it keeps its history as it stands.
+// (jah_photon_far.glsl) as its sample. WHERE THAT HAS NO ANSWER EITHER (a floor 2 cm under the plane of the plate beside it, which is
+// what every far probe met that way: a direction holds one plane) the probes of its four cells answer, those that face as it does
+// first, on its plane or not: each sent its own rays from within two cells, so a dark box stays dark. With none of them it keeps its
+// history as it stands.
 // THE ROUGH LOBE, jahRoughSpec: the lobe's mean light in HlmsPbs's TWO PARTS, L D G2 ( 1 - Fc ) / ( 4 N.V ) over A and L D G2 Fc / ( 4 N.V )
 // over B (Fc = ( 1 - V.H )^5), so that F0 A x the first + B x the second is the lobe's reflected light for any F0: one mean for both reads
 // the sky 10 % over on a dielectric seen at grazing. By FOUR DRAWS of the visible lobe a pixel, each reading the directional light of the
@@ -70,7 +73,7 @@ layout( std430, ogre_U2 ) readonly restrict buffer ProbeSh { vec4 probeSh[]; };
 @end
 vulkan_layout( ogre_t6 ) uniform texture2D directional;
 /// The frame's counts: the filter's two (JahPhotonFilter_cs), the surface pixels whose history was refused, those stored
-/// with no light: no history, no probe on their surface and no answer of the far cache's; those the far cache answered;
+/// with no light: no history, no probe in their four cells and no answer of the far cache's; those the far cache answered;
 /// the lobe's squared relative error added up (1/1024ths) over the pixels that have one, one a cell a frame.
 layout( std430, ogre_U3 ) restrict buffer Counts { uint errorSum; uint errorCount; uint restarts; uint unlit; uint far; uint roughSum; uint roughCount; };
 layout( ogre_u4, rgba16f ) uniform restrict writeonly jahPhotonImage irradianceOut;
@@ -94,6 +97,8 @@ float onSurface( ivec2 cell, int eye, vec3 P, vec3 G, float dist )
 							  : 1.0;
 }
 
+/// The share of a probe that faces another way, in a pixel nothing else answers: one that faces as the pixel does outweighs it.
+const float kOtherFacing = 1e-3;
 /// THE ARM lobe.mainDirection (pv.reach.w): every draw is the lobe's main direction, whole: a judge row's defect.
 const uint kArmLobeMain = 64u;
 /// A direction of a probe's map one step over its edge or not: the map folds about its edges' middles.
@@ -233,9 +238,29 @@ void main()
 		else
 		{
 			sampled = photonFarRead( P, P + G * ( 0.001 * dist ), G, N, answered );
-			roughSampled = mat2x3( sampled.xyz, sampled.xyz );
 			if( answered )
 				atomicAdd( far, 1u );
+			else
+			{
+				const mat3 y = photonSh9( N );
+				float near = 0.0;
+				for( int k = 0; k < 4; ++k )
+				{
+					const ivec2 corner = ivec2( k & 1, k >> 1 ), cell = base + corner;
+					if( photonCellInside( cell.x, cell.y, int( pv.grid.x ), int( pv.grid.y ) ) < 0.5 )
+						continue;
+					const uint at = photonProbeIndex( cell, eye );
+					if( probes[at].posW.w < 0.5 )
+						continue;
+					const float w = photonCellWeight( f.x, f.y, corner.x, corner.y ) * max( photonNormalWeight( dot( G, probes[at].geomW.xyz ) ), kOtherFacing );
+					@foreach( 9, n )
+					sampled += probeSh[at * 9u + @nu] * photonY@n( y ) * w;@end
+					near += w;
+				}
+				answered = near > 0.0;
+				sampled /= max( near, 1e-9 );
+			}
+			roughSampled = mat2x3( sampled.xyz, sampled.xyz );
 		}
 
 		// THE HISTORY: the pixel's point through last frame's camera of this eye, four texels, each tested on the plane

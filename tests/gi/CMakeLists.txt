@@ -1652,13 +1652,12 @@ if(TARGET jahlab)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.fast_update.smoothed PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.no_black_disocclusion - NO NEWLY SEEN PIXEL IS BLACK, over a mover's slide and a camera's turn (no_black_disocclusion.sh says
-    # the law). A MEASURE row, its counts printed: the far cache answers all but 4 pixels of one frame of the slide; at 0 it gates
-    # (P3's commit 4). One session.
+    # the law). One session.
     jah_gpu_row(gi.no_black_disocclusion CLASS engine FRAMES 900
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/no_black_disocclusion.sh $<TARGET_FILE:jahlab>
-                ${CMAKE_CURRENT_BINARY_DIR}/work/no_black_disocclusion measure
+                ${CMAKE_CURRENT_BINARY_DIR}/work/no_black_disocclusion
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "measure;engine")
+    set_tests_properties(gi.no_black_disocclusion PROPERTIES TIMEOUT 60 LABELS "engine")
     # gi.far_no_leak, gi.sealed_prebuild_dark.diffuse, gi.sealed_prebuild_dark.whole - A SEALED ROOM NEVER SHOWS THE SKY (photon.module; far_sealed.sh says the laws):
     # equal under two skies when every hit reads the far cache; black on every frame from the first with its lamp off;
     # gi.sealed_two_skies: equal under two skies on the build's first eight frames, its lamp and its cards standing.
