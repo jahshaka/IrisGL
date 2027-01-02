@@ -1007,6 +1007,18 @@ set_tests_properties(gi.mover_sky PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscr
 jah_gpu_row(gi.cardless_scene CLASS engine FRAMES 3150 COMMAND test_gi_photon_twins cardless
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(gi.cardless_scene PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.mirror_far_copy - a mirror shows the far copy past the near ray, never the sky: a floor's light, the wall at 260 m and at 130.
+jah_gpu_row(gi.mirror_far_copy CLASS engine FRAMES 3550 COMMAND test_gi_photon_twins far_copy
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.mirror_far_copy PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.rigged_bounce - a skinned mesh held at one pose lights a floor as the same static triangles do.
+jah_gpu_row(gi.rigged_bounce CLASS engine FRAMES 4150 COMMAND test_gi_photon_twins rigged
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.rigged_bounce PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
+# gi.far_world_anchored - the far cache's light at a wall is the same from two places of the head.
+jah_gpu_row(gi.far_world_anchored CLASS engine FRAMES 7500 COMMAND test_gi_photon_twins anchored
+         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(gi.far_world_anchored PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 LABELS "engine")
 # gi.window_light - THE TWIN of gi.photon_window: a room lit through a pane holds what the pane passes of the open room's light.
 jah_gpu_row(gi.window_light CLASS engine FRAMES 2841 COMMAND test_gi_photon_twins window
          WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
