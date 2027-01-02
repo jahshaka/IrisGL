@@ -37,6 +37,11 @@ jah_gpu_row(lab.card_set_binds CLASS engine FRAMES 2001
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_set_binds.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/card_set_binds
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(lab.card_set_binds PROPERTIES TIMEOUT 60 LABELS "lab")
+# ...and on the new Photon (the switch-over gives it the row's name): no decision, the longest prefix of the pose's order
+jah_gpu_row(lab.card_set_binds_photon CLASS engine FRAMES 1500
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/card_set_binds.sh $<TARGET_FILE:jahlab> ${CMAKE_CURRENT_BINARY_DIR}/work/card_set_binds_photon photon
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(lab.card_set_binds_photon PROPERTIES TIMEOUT 60 LABELS "lab")
 
 # lab.script_stops (URGENT #50) — A REFUSED SCRIPT LINE STOPS THE SCRIPT, nonzero, naming the line and its reason; a
 # `try` line opts out (script_stops.sh). Three sessions of a frame on photon-contact at 320x180.

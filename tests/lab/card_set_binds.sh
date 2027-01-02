@@ -17,22 +17,32 @@
 # hit in the rest span, ranked by one run-independent key (the rest indices that marked it, size, node, index), the
 # longest prefix the packer fits. B and C rest after the far pose's rest: a face only the far pose hit holds that rest's
 # indices, and they never count at the pose's decision (the rest masks' epoch, OgreSurfaceCache.cpp restMaskOf).
-# usage: card_set_binds.sh <jahlab> <work dir>
+# ON THE NEW PHOTON (`photon`; the switch-over gives it the row's name) the set is no decision's: while the cards wanted are more than
+# the pages hold it is the longest prefix of the pose's fixed order (OgreSurfaceCache.cpp 4a). Each stop waits until the view has
+# converged, one visit asked (the set is the demand's, and the light's limit no part of it), and laws (1) and (3) judge; (2) and (4)
+# are the old decision's.
+# usage: card_set_binds.sh <jahlab> <work dir> [photon]
 set -u
-LAB=${1:?jahlab}; WD=${2:?work dir}
+LAB=${1:?jahlab}; WD=${2:?work dir}; ARM=${3:-}
 [ -n "${DISPLAY:-}" ] || { echo "FAIL: no DISPLAY (the rig's)"; exit 1; }
 rm -rf "$WD"; mkdir -p "$WD"
 printf 'camera 0,3,22,0,3,-400\nframes 400\nstatus %s/s.txt\ncamera 0,3,-150,0,3,-400\nframes 400\nstatus %s/s.txt\ncamera 0,3,22,0,3,-400\nframes 400\nstatus %s/s.txt\ncamera 0,3,-150,0,3,-400\nframes 401\nstatus %s/s.txt\ncamera 0,3,22,0,3,-400\nframes 400\nstatus %s/s.txt\nquit\n' \
     "$WD" "$WD" "$WD" "$WD" "$WD" > "$WD/b.lab"
+if [ "$ARM" = photon ]; then
+    sed -i -e 's/^frames 400$/converged/' -e 's/^frames 401$/converged\nframes 1/' "$WD/b.lab"
+    sed -i '1i arm photon.module 1\narm converged.visits 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store cards photon\nframes 1' "$WD/b.lab"
+fi
 "$LAB" --headless --no-stdin --data-root "$WD/data" --env atom-street --script "$WD/b.lab" > "$WD/b.log" 2>&1
 rc=$?
 grep -E '^LAB (SCRIPT STOPPED|END)' "$WD/b.log"
 [ $rc -eq 0 ] || { echo "FAIL: jahlab exited $rc"; tail -5 "$WD/b.log"; exit 1; }
-python3 -I - "$WD/s.txt" <<'PY'
+grep -E '^LAB CONVERGED' "$WD/b.log"
+python3 -I - "$WD/s.txt" "$ARM" <<'PY'
 import json, sys
 L = [json.loads(l) for l in open(sys.argv[1]) if l.strip().startswith('{')]
 if len(L) != 5:
     print("FAIL: %d status lines, want 5" % len(L)); sys.exit(1)
+photon = sys.argv[2] == "photon"
 names = ("A (the pose)", "the far pose", "B (the pose again)", "the far pose at 401", "C (the pose, the other phase)")
 fails = []
 for n, d in zip(names, L):
@@ -42,7 +52,7 @@ for n, d in zip(names, L):
              c["decisionRefused"], c["residentHash"]), flush=True)
     if c["pagesUsed"] != c["pages"]:
         fails.append("%s: the atlas does not bind (%d of %d pages): the row measures nothing" % (n, c["pagesUsed"], c["pages"]))
-    if d["gi"]["settleStage"] < 1:
+    if not photon and d["gi"]["settleStage"] < 1:
         fails.append("%s: the stores not at rest (settle stage %d)" % (n, d["gi"]["settleStage"]))
 a, q, b, q2, c = (d["gi"]["cards"]["residentHash"] for d in L)
 if a == q or a == q2:
@@ -55,9 +65,9 @@ if a != c:
 # rest indices, so the cards the fit refused are as many at A, B and C, and at the two far rests - a face only an EARLIER
 # rest hit (its older epoch's indices) counted at a later decision adds candidates there (the resident prefix can hide it)
 ra, rq, rb, rq2, rc = (d["gi"]["cards"]["decisionRefused"] for d in L)
-if not (ra == rb == rc):
+if not photon and not (ra == rb == rc):
     fails.append("AN EARLIER REST's FACES COUNTED: the pose's decision refused %d at A, %d at B, %d at C" % (ra, rb, rc))
-if rq != rq2:
+if not photon and rq != rq2:
     fails.append("AN EARLIER REST's FACES COUNTED: the far pose's decision refused %d, then %d" % (rq, rq2))
 for f in fails: print("FAIL: " + f, flush=True)
 if fails: sys.exit(1)

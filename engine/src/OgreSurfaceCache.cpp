@@ -874,6 +874,22 @@ unsigned char bucketOf(const Ogre::Vector3 &n) {
 float projectedSize(const CardRec &c, const Ogre::Vector3 &eye) {
     return 2.0f * std::max(c.halfU, c.halfV) / std::max(0.05f, (c.centre - eye).length());
 }
+/// THE PAGES A SET OF CARDS CUTS: a page holds cards of ONE size, and compacted pages are full but each size's last, so a size's
+/// count over its slots a page, rounded up, added over the sizes.
+struct PageFit {
+    unsigned bySize[8] = {};   // log2( size / kCardMinSize )
+    size_t cut = 0;
+    static unsigned slots(unsigned q) {
+        const unsigned side = kCardPageSize / (kCardMinSize << q);
+        return side ? side * side : 1u;
+    }
+    void add(unsigned size) {
+        unsigned q = 0u;
+        while ((kCardMinSize << q) < size && q < 7u) ++q;
+        cut += bySize[q]++ % slots(q) == 0u ? 1u : 0u;   // (the first of a new page)
+    }
+    size_t pages() const { return cut; }
+};
 }   // namespace
 
 void SurfaceCache::releaseInstance(size_t idx) {
@@ -1129,9 +1145,11 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
     // 1. THE READ-BACKS THAT LANDED, at a fixed lag of the cache's frames (the feedback readings' rule: a function of
     //    the frames, never of the GPU's pace). mSlotCard is the table the stamps were written against (the last
     //    syncBuffers; residency changes only after this).
+    mDemandLanded = false;
     while (vao) {
         DemandTicket &t = mDemandReadings[mDemandNextTake];
         if (!t.ticket.get() || mFrame < t.frame || mFrame - t.frame <= vao->getDynamicBufferMultiplier()) break;
+        mDemandLanded = true;
         const Ogre::uint32 *w = static_cast<const Ogre::uint32 *>(t.ticket->map());
         for (unsigned k = 0; k < 4u; ++k) mDemandHits[k] = w[4u + k];   // the GPU's counts are cumulative
         const Ogre::uint32 *cell = w + 4u * kDemandHeadEntries;
@@ -1215,20 +1233,22 @@ void SurfaceCache::takeDemand(std::vector<uint32_t> &slots, const CardSceneView 
     // ...AND WHILE THE REST's DECISION IS PENDING, every slot a face of which was marked in its rest span (F3: the
     //    decision's set is every hit face's cards, kept and arriving alike - a face read early in the span is offered
     //    as one read late is, never only within the window of its reader's clock)
-    const bool restPending = mRestDue && !mRestDecided;
+    // (THE NEW PHOTON's over-full atlas: between two read-backs the marks are the last look's, and no arrival is built from them)
+    const bool restPending = mRestDue && !mRestDecided, seen = mDirectOnly && mAtlasOver && !mDemandLanded;
+    if (!seen)
     for (const uint32_t s : mMarkedSlots) {   // (a slot never marked is never wanted)
         bool wanted = false;
         for (unsigned r = 0; r < kDemandReaders && !wanted; ++r)
             for (unsigned b = 0; b < 6u && !wanted; ++b) {
                 // (the window offers what any hit marked; a pending decision, what its rest span marked)
                 const unsigned long long m = mFaceMarks[s * kFaceMarkStride + 8u * r + b];
-                wanted = (m && m + mDemandWindow >= mDemandNewest[r]) || (restPending && restMaskOf(r, s, b) != 0u);
+                wanted = wantedStamp(m, mDemandNewest[r], mDemandWindow) || (restPending && restMaskOf(r, s, b) != 0u);
             }
         if (wanted) slots.push_back(uint32_t(s));
     }
-    if (mDirectOnly)
+    if (mDirectOnly && !seen)
         for (size_t k = 0; k < mBounceMarks.size(); ++k)
-            if (mBounceMarks[k] && mBounceMarks[k] + bounceWindow() >= mBounceNewest) slots.push_back(uint32_t(k / 8u));
+            if (wantedStamp(mBounceMarks[k], mBounceNewest, bounceWindow())) slots.push_back(uint32_t(k / 8u));
     std::sort(slots.begin(), slots.end());
     slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
 }
@@ -1443,9 +1463,9 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
             // never evicted.
             bool fresh = !c.lastUpdated || c.lastUpdated + mDemandWindow >= std::max(mDemandNewest[0], mDemandNewest[1]);
             for (unsigned r = 0; r < kDemandReaders && !fresh; ++r)
-                fresh = c.readBy[r] && c.readBy[r] + mDemandWindow >= mDemandNewest[r];
+                fresh = wantedStamp(c.readBy[r], mDemandNewest[r], mDemandWindow);
             if (fresh) continue;
-            const bool bounce = mDirectOnly && c.readByBounce && c.readByBounce + bounceWindow() >= mBounceNewest;
+            const bool bounce = mDirectOnly && wantedStamp(c.readByBounce, mBounceNewest, bounceWindow());
             evictable.push_back(Evictable{ i, k, mDirectOnly ? std::max(c.lastRead, c.readByBounce) : c.lastRead,
                                            mDirectOnly ? -eyeDistance(c) : projectedSize(c, view.viewerPos),
                                            mInstances[i].node, c.index, bounce });
@@ -1465,7 +1485,10 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
     // demand re-built 3,500-8,200 refused arrivals a frame (each face's layout, the sort). The decision holds until the
     // room changes: a release, a drain, an eviction becoming due, a move.
     const bool drainDue = !demandOpen && !view.demandChanged && !mWindowDrained;
-    const bool roomPossible = decide || drainDue || view.forcedCardMode != 0 || !evictable.empty() || atlasHasRoom();
+    // (THE NEW PHOTON's over-full atlas is looked at when the marks moved, and only then: the same marks give the same set, 4a)
+    const bool roomPossible = mDirectOnly && mAtlasOver ? mDemandLanded || !moved.empty() || view.forcedCardMode != 0
+                                                        : decide || drainDue || view.forcedCardMode != 0 || !evictable.empty() ||
+                                                              (mDirectOnly && mDemandLanded) || atlasHasRoom();
     std::vector<Arrival> arriving;
     std::vector<CardRec> layout;
     for (const CardSceneView::Candidate &cand : view.candidates) {
@@ -1482,10 +1505,10 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
                     // a decision's frame, whose set is 4c's, kept and arriving alike)
                     const size_t k = cand.itemSlot * kFaceMarkStride + 8u * r + b;
                     const unsigned long long m = mFaceMarks[k];
-                    if (m && m + mDemandWindow >= mDemandNewest[r]) {
+                    if (wantedStamp(m, mDemandNewest[r], mDemandWindow)) {
                         marks[r][b] = m;
                         any = true;
-                        twice[b] = twice[b] || (mFacePrev[k] && mFacePrev[k] + mDemandWindow >= mDemandNewest[r]);
+                        twice[b] = twice[b] || wantedStamp(mFacePrev[k], mDemandNewest[r], mDemandWindow);
                     }
                 }
         unsigned long long bounceMark[6] = {};
@@ -1493,9 +1516,9 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         if (mDirectOnly && cand.itemSlot != size_t(-1) && (cand.itemSlot + 1u) * 8u <= mBounceMarks.size())
             for (unsigned b = 0; b < 6u; ++b) {
                 const size_t k = cand.itemSlot * 8u + b;
-                if (!mBounceMarks[k] || mBounceMarks[k] + bounceWindow() < mBounceNewest) continue;
+                if (!wantedStamp(mBounceMarks[k], mBounceNewest, bounceWindow())) continue;
                 bounceMark[b] = mBounceMarks[k];
-                bounceTwice[b] = mBouncePrev[k] && mBouncePrev[k] + bounceWindow() >= mBounceNewest;
+                bounceTwice[b] = wantedStamp(mBouncePrev[k], mBounceNewest, bounceWindow());
                 any = true;
             }
         // (THE TEST DOOR cards.force: a card held resident arrives whatever its demand; its instance's other cards keep the
@@ -1565,6 +1588,71 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         return a.card.index < b.card.index;
     });
 
+    // 4a. THE NEW PHOTON's ATLAS OVER ITS SIZE: ONE SET A POSE, whatever came first. While the cards wanted cut more pages than
+    //     there are they stand in a fixed order - what a view reads before what the bounce alone reads, the larger on screen first,
+    //     the node, the index - and the set is the longest prefix that fits (PageFit). A resident past it leaves, a wanted card in
+    //     it arrives, one past it never does. (A card in use never left before: the set was the order of arrival.)
+    if (mDirectOnly && roomPossible && view.forcedCardMode == 0) {
+        struct Ranked {
+            bool bounce = false;
+            float size = 0.0f;
+            NodeId node = 0;
+            unsigned index = 0u, texels = 0u;
+            size_t inst = size_t(-1), pos = 0;   // (an arrival: no instance, its place in `arriving`)
+        };
+        std::vector<Ranked> ranked;
+        PageFit all;
+        std::vector<std::vector<char>> stays(per.size());
+        for (size_t i = 0; i < per.size(); ++i) stays[i].assign(per[i].size(), 1);
+        for (const Evictable &e : evictable)
+            if (!e.bounce) stays[e.inst][e.pos] = 0;
+        for (size_t i = 0; i < per.size(); ++i)
+            for (size_t k = 0; k < per[i].size(); ++k) {
+                const CardRec &c = per[i][k];
+                if (!c.size || !stays[i][k]) continue;
+                stays[i][k] = 0;
+                bool byView = false;
+                for (unsigned r = 0; r < kDemandReaders; ++r)
+                    byView = byView || wantedStamp(c.readBy[r], mDemandNewest[r], mDemandWindow);
+                ranked.push_back(Ranked{ !byView, projectedSize(c, view.viewerPos), mInstances[i].node, c.index, c.size, i, k });
+                all.add(c.size);
+            }
+        for (size_t k = 0; k < arriving.size(); ++k) {
+            const Arrival &a = arriving[k];
+            if (!a.persistent) continue;
+            ranked.push_back(Ranked{ a.byBounce, a.size, a.cand->node, a.card.index, a.card.size, size_t(-1), k });
+            all.add(a.card.size);
+        }
+        mAtlasOver = all.pages() > mPageOwner.size();
+        if (mAtlasOver) {
+            std::sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
+                if (a.bounce != b.bounce) return b.bounce;
+                if (a.size != b.size) return a.size > b.size;
+                if (a.node != b.node) return a.node < b.node;
+                return a.index < b.index;
+            });
+            PageFit fit;
+            std::vector<Arrival> in;
+            for (const Ranked &r : ranked) {
+                fit.add(r.texels);
+                if (fit.pages() > mPageOwner.size()) break;
+                if (r.inst != size_t(-1)) stays[r.inst][r.pos] = 1;
+                else in.push_back(arriving[r.pos]);
+            }
+            arriving.swap(in);
+            for (size_t i = 0; i < per.size(); ++i)
+                for (size_t k = 0; k < per[i].size(); ++k) {
+                    CardRec &c = per[i][k];
+                    if (!c.size || stays[i][k]) continue;
+                    freeRect(c.atlasX, c.atlasY, c.size);
+                    c.size = 0u;
+                    ++mEvicted;
+                    changed = true;
+                    mDeparted = true;
+                    departedBox(i);
+                }
+        }
+    }
 
     // 4b. AT REST, THE POSE'S DEMAND ALONE (PHOTON-7 stage 10, 10-2d; the lead's ruling - residency is path-independent
     //     at rest): AT THE REST'S ONE DECISION (R3 (b)), a captured card NO VIEW READER read since the demand's last
@@ -1683,19 +1771,11 @@ void SurfaceCache::refreshResidency(const CardSceneView &view) {
         });
         // THE FIT: the longest prefix whose pages, size by size, fit the atlas
         const size_t pages = mPageOwner.size();
-        unsigned bySize[8] = {};   // log2(size / kCardMinSize)
+        PageFit taken;
         size_t fit = 0;
         for (; fit < wants.size(); ++fit) {
-            unsigned s = 0u;
-            while ((kCardMinSize << s) < wants[fit].card.size && s < 7u) ++s;
-            ++bySize[s];
-            size_t need = 0;
-            for (unsigned q = 0; q < 8u; ++q) {
-                const unsigned side = kCardPageSize / std::max(kCardMinSize << q, 1u);
-                const unsigned slots = side ? side * side : 1u;
-                need += (bySize[q] + slots - 1u) / slots;
-            }
-            if (need > pages) { --bySize[s]; break; }
+            taken.add(wants[fit].card.size);
+            if (taken.pages() > pages) break;
         }
         // the residents outside the prefix leave (a held one stays)
         std::vector<std::vector<char>> keep(per.size());

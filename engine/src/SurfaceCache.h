@@ -1102,6 +1102,12 @@ private:
     unsigned long long mBounceNewest = 0ull;
     unsigned mBounceRound = 1u, mDirectRound = 1u;
     unsigned bounceWindow() const { return mDemandWindow + 2u * mBounceRound; }
+    /// A stamp that still wants its card: within `window` frames of its reader's clock, and on the new Photon any since the last
+    /// change of the pose or the scene - its readers draw for ever, and a face read once in a hundred frames would come and go.
+    bool wantedStamp(unsigned long long stamp, unsigned long long newest, unsigned long long window) const {
+        return stamp && (stamp + window >= newest || (mDirectOnly && stamp > mDemandChangeFrame));
+    }
+    bool mAtlasOver = false, mDemandLanded = false;   ///< the cards wanted are more than the pages hold; a read-back landed this frame
 public:
     void setFixedDirections(bool on) { mFixedDirections = on; }   ///< the arm "cards.fixedDirections"
 private:
