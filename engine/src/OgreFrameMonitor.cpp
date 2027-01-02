@@ -1427,7 +1427,8 @@ constexpr ArmDef kArms[] = {
       "(8 at Epic, 16 at High and Medium)." },
     { ArmId::GatherHistory, 0.0, 0.0, 64.0,
       "The gather's pixel history floor in frames: a true mean that long, then an EMA at 1/N "
-      "(GatherTuning::historyFrames). 0 = the shipped value; clamped to the history count's range." },
+      "(GatherTuning::historyFrames). 0 = the shipped value; clamped to the history count's range. The new gather's "
+      "(photon.module): its mean's cap, kept once the view has converged too, so takes a few caps apart are independent." },
     { ArmId::GatherFilterRadius, 0.0, 0.0, 2.0,
       "The probe-space filter's reach (GatherTuning::filterRadius): 1 = the 3x3 neighbourhood, "
       "2 = plus the ring of eight at two cells (17 taps). 0 = the shipped reach." },

@@ -492,6 +492,7 @@ struct GatherInputs {
     Ogre::TextureGpu *lastPicture = nullptr, *lastDepth = nullptr;
     float reflectScreen = 1.0f;
     bool reflectStill = false;
+    bool converged = false;   ///< the view's last published frame read `converged` (ConvergedStatus)
 
     /// THE TIER TABLE'S GATHER ROW for this scene (Photon.h `GiGatherFacts`,
     /// through `giQualityFacts` — the quality dial and the document's Epic

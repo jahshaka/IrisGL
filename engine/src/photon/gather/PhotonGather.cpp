@@ -49,6 +49,10 @@ constexpr unsigned kProbeBytes = 48u;   // ...PhotonProbe's
 constexpr unsigned kShBytes = 9u * 16u;   // ...nine coefficients of E / pi and the sky's share
 /// THE MEAN's CAP in frames: the old gather's floor (OgreScreenProbeGather.cpp kHistoryFrames), Lumen's own.
 constexpr unsigned kCapFrames = 10u;
+/// ...ONCE THE VIEW HAS CONVERGED (GatherInputs::converged): nothing it averages changes any more, and a mean that forgets a
+/// tenth a frame steps by a tenth of each sample's error for ever. The longest the half float's store carries (its rounding walks
+/// 0.35 % at 512: jah_half_stochastic.glsl). Any change, or a camera's move, is the first cap again on its own frame.
+constexpr unsigned kRestFrames = 512u;
 constexpr unsigned kReflectFrames = 12u;   ///< jah_reflect_memory.glsl
 constexpr unsigned kViewCounts = 9u;   ///< JahPhotonIntegrate_cs.glsl's Counts, then JahPhotonReflect_cs.glsl's two
 /// THE ONE SET the ray pass binds: the hit set, then the gather's own.
@@ -490,11 +494,12 @@ PhotonGather::Status PhotonGather::status(const detail::OgreScene *scene) const 
         s.rays.refused += v.last.refused;
         s.reflect.texels += v.lastReflect.texels;
         s.reflect.calls += v.lastReflect.calls;
-        const unsigned at = v.still > kCapFrames ? v.still - kCapFrames : 0u;
+        const unsigned at = v.still > v.cap ? v.still - v.cap : 0u;
         s.framesAtCap = any ? std::min(s.framesAtCap, at) : at;
         const unsigned reflectAt = v.still > kReflectFrames ? v.still - kReflectFrames : 0u;
         s.reflectAtCap = any ? std::min(s.reflectAtCap, reflectAt) : reflectAt;
         s.se = std::max(s.se, v.se);
+        s.meanFrames = any ? std::min(s.meanFrames, v.meanFrames) : v.meanFrames;
         s.restarts = std::max(s.restarts, v.restarts);
         s.unlit = std::max(s.unlit, v.unlit);
         s.cuts = std::max(s.cuts, v.cuts);
@@ -511,7 +516,7 @@ bool PhotonGather::stillOf(const void *key, unsigned &still, unsigned &gatherCap
     const auto it = mViews.find(key);
     if (it == mViews.end() || !it->second.frame) return false;
     still = it->second.still;
-    gatherCap = kCapFrames;
+    gatherCap = it->second.cap;
     reflectCap = it->second.tracedAt ? kReflectFrames : 0u;
     return true;
 }
@@ -690,11 +695,14 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     if (v.frame && !follows) ++v.cuts;
     std::memcpy(p.last, v.eyes, sizeof(p.last));
     // THE MEAN's VARIANCE over one frame's, as if no pixel had lost its history since the last cut: 1 at its first frame, 1 / n
-    // up to the cap, then down to the cap's own 1 / ( 2N - 1 ). Published as the count h that jahProbeRelSe reads it from.
-    const unsigned meanFrames = follows ? std::min(v.meanFrames + 1u, kCapFrames) : 1u;
+    // up to the cap, then to the cap's own 1 / ( 2N - 1 ). Published as the count h that jahProbeRelSe reads it from.
+    // THE CAP, one for the view's two eyes. (`still` past the first cap: the word read is a frame late, and a change clears it at once)
+    const unsigned cap = in.tuning.historyFrames ? in.tuning.historyFrames : kCapFrames;
+    const bool rests = !moved && follows && !in.tuning.historyFrames && (v.rests || (in.converged && v.still >= cap));
+    const unsigned meanCap = rests ? kRestFrames : cap, meanFrames = follows ? std::min(v.meanFrames + 1u, meanCap) : 1u;
     const float blend = 1.0f / float(meanFrames), meanVar = (1.0f - blend) * (1.0f - blend) * v.meanVar + blend * blend;
     p.grid[3] = 0.5f * (1.0f / meanVar + 1.0f);
-    p.history[0] = float(kCapFrames);
+    p.history[0] = float(meanCap);
     p.history[1] = follows ? 1.0f : 0.0f;
     p.history[2] = unweighted ? 1.0f : 0.0f;
     p.history[3] = in.tuning.filterOff ? 0.0f : 1.0f;
@@ -858,6 +866,8 @@ bool PhotonGather::record(const void *key, const GatherInputs &in, bool unweight
     std::memcpy(v.reach, p.reach, sizeof(v.reach));
     v.restartKey = restartKey;
     v.inputClose = close;
+    v.cap = cap;
+    v.rests = rests;
     v.meanFrames = meanFrames;
     v.meanVar = meanVar;
     v.still = moved ? 0u : v.still + 1u;

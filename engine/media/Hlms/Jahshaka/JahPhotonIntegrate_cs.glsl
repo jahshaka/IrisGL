@@ -1,7 +1,7 @@
 // Jahshaka - THE NEW GATHER's INTEGRATE (photon/gather/PhotonGather.cpp), at every pixel: the four probes around it by the
 // weights of jah_photon_interp.glsl over the pixel's own geometric plane (in place of one that is not on it, the straight
 // line through the two inward of it, by row, by column, then by the diagonal: the picture's border has no probe past it), their E / pi at the pixel's shaded normal, folded into THE CAPPED RUNNING MEAN (blend
-// 1 / n up to the cap): the history is found through last frame's camera of the same eye and accepted by its distance off the
+// 1 / n up to the cap, longer once the view has converged: PhotonGather.cpp kRestFrames): the history is found through last frame's camera of the same eye and accepted by its distance off the
 // pixel's plane, its light tested by its bits as the sample is. A PIXEL NONE OF ITS PROBES ANSWERS takes the far cache's light at its own point
 // (jah_photon_far.glsl) as its sample; where that has no answer either it keeps its history as it stands.
 // THE ROUGH LOBE, jahRoughSpec: the lobe's mean light in HlmsPbs's TWO PARTS, L D G2 ( 1 - Fc ) / ( 4 N.V ) over A and L D G2 Fc / ( 4 N.V )
@@ -290,12 +290,13 @@ void main()
 			if( lobeIs && n > 0.5 && ( px.x & 7 ) == int( uint( pv.grid.z ) & 7u ) && ( px.y & 7 ) == int( uint( pv.grid.z ) >> 3u & 7u ) )
 			{
 				// THE LOBE's ERROR from what the frame differs by: of a mean of m frames it is s^2 ( 1 + 1 / m ), and the new mean's is
-				// s^2 / ( m + 1 ); at the cap N s^2 2N / ( 2N - 1 ) against s^2 / ( 2N - 1 )
+				// s^2 / ( m + 1 ); once the mean forgets, s^2 ( 1 + V ) against s^2 V, V the view's mean's variance over a frame's
+				// ( 1 / ( 2N - 1 ) at the cap N: pv.grid.w holds it as the count h of 1 / ( 2h - 1 ) )
 				const vec3 lum = vec3( 0.2126, 0.7152, 0.0722 );
 				const float held = dot( lum * rough, share ), off = dot( lum * roughSampled, share ) - held;
 				if( held > 1e-6 )
 				{
-					const float of = n > pv.history.x - 0.5 ? 1.0 / ( 2.0 * pv.history.x ) : n / ( ( n + 1.0 ) * ( n + 1.0 ) );
+					const float m = min( n, pv.history.x ), of = min( m / ( ( m + 1.0 ) * ( m + 1.0 ) ), 1.0 / ( 2.0 * pv.grid.w ) );
 					atomicAdd( roughSum, uint( min( off * off / ( held * held ) * of, 16.0 ) * 1024.0 ) );
 					atomicAdd( roughCount, 1u );
 				}

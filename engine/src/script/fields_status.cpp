@@ -318,6 +318,7 @@ const Table<GatherStatus> &Record<GatherStatus>::table()
         JAH_FIELD(GatherStatus, photonReflectFramesAtCap),
         JAH_FIELD(GatherStatus, photonReflectSe),
         JAH_FIELD(GatherStatus, photonFramesAtCap),
+        JAH_FIELD(GatherStatus, photonMeanFrames),
         JAH_FIELD(GatherStatus, photonUnlit),
         JAH_FIELD(GatherStatus, photonFarPixels),
         JAH_FIELD(GatherStatus, photonSe),

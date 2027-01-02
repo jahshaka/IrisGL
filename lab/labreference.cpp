@@ -163,18 +163,27 @@ bool readTake(const std::string &path, Take &t, std::string &why)
 }
 
 /// The view's radiance, three takes apart by THE GAP (labreference.h: 5 x the gather's published history, read live;
-/// its floor when none is published) - referencelaw.h's E1, E2, E3.
+/// its floor when none is published) - referencelaw.h's E1, E2, E3. THEIR NOISE IS INDEPENDENT: a converged view's mean goes on
+/// lengthening and its takes would share their frames, so they are drawn at the first cap (the arm gather.historyFrames), one gap after it is set.
 bool engineTakes(const ReferenceContext &ctx, ImageF (&takes)[3], std::string &why)
 {
     const unsigned h = ctx.scene->published().gi.gather.historyFrames;
     const int gap = h ? kReferenceTakeHistories * int(h) : kReferenceTakeGapFloorFrames;
     std::printf("LAB REFERENCE the takes %d frames apart (the gather's history %u)\n", gap, h);
     std::fflush(stdout);
-    for (int k = 0; k < 3; ++k) {
-        if (k) ctx.frames(gap);
-        if (!ctx.view->readPixelsHdr(takes[k])) { why = "the view's radiance: " + ctx.engine->lastError(); return false; }
+    double before = 0.0;
+    for (const ArmInfo &a : ctx.engine->arms())
+        if (a.name == "gather.historyFrames") before = a.value;
+    bool read = true;
+    const auto hold = [&](double v) { ctx.engine->request([&](Engine &e) { read = e.setArm("gather.historyFrames", v) && read; }); };
+    hold(before > 0.0 ? before : double(h ? h : 10u));
+    for (int k = 0; k < 3 && read; ++k) {
+        ctx.frames(gap);
+        read = ctx.view->readPixelsHdr(takes[k]);
     }
-    return true;
+    if (!read) why = "the view's radiance: " + ctx.engine->lastError();
+    hold(before);
+    return read;
 }
 
 /// The planes of one channel over a region [x0, x1) x [y0, y1) of a w-wide picture.

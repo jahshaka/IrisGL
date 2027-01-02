@@ -170,9 +170,9 @@ struct GatherStatus {
     /// them that returned no light: that met no valid card; that met the back of a one-sided surface. ...and the hits' shadow rays.
     unsigned photonRays = 0u, photonHits = 0u, photonHitsNoCard = 0u, photonHitsBack = 0u, photonShadowRays = 0u, photonHitsRefused = 0u;
     unsigned photonReflectRays = 0u, photonReflectCalls = 0u, photonReflectFramesAtCap = 0u; float photonReflectSe = -1.0f;   ///< ...and its reflection's: the pixels that sent a ray; all its trace calls; the frames since its memory was full; its error as shown, relative
-    /// ...its diffuse mean's frames at the cap (0 inside a cap after an input moved: the view, a mover, a light, a card), the pixels
+    /// ...the frames in its diffuse mean (at most 10, 512 once the view has converged); its frames at the cap (0 inside a cap after an input moved: the view, a mover, a light, a card), the pixels
     /// its last finished frame left BLACK (newly seen, no probe on their surface), those lit by the far cache at their own point, its error relative to the light (-1: none yet).
-    unsigned photonFramesAtCap = 0u, photonUnlit = 0u, photonFarPixels = 0u;
+    unsigned photonFramesAtCap = 0u, photonMeanFrames = 0u, photonUnlit = 0u, photonFarPixels = 0u;
     float photonSe = -1.0f, photonRoughSe = -1.0f /* its rough lobe's */; bool photonRan = false;   ///< (its job ran in a view of this scene)
     /// ...its FAR CACHE: the pool's probes held (of 8,192), those read lately, the cells asked for that found no place; the newest
     /// finished frame's rays and trace calls; the probes' visits made; the means' relative standard error (-1: none yet).

@@ -11249,6 +11249,7 @@ void RayQueryTier::gatherStatsInto(const OgreScene *scene, GatherStatus &out) co
         out.photonReflectFramesAtCap = s.reflectAtCap;
         out.photonReflectSe = s.reflectSe;
         out.photonFramesAtCap = s.framesAtCap;
+        out.photonMeanFrames = s.meanFrames;
         out.photonSe = s.se;
         out.photonRoughSe = s.roughSe;
         out.photonUnlit = s.unlit;
@@ -11381,6 +11382,7 @@ void RayQueryTier::recordGather(const ReflectPassListener *key, OgreView *view,
     in.depth = depthTex;
     in.shadowRough = shadowRoughTex;
     in.ownRough = ownRoughTex;
+    in.converged = view->convergedLast();
     // THE ROUGH SPECULAR'S GATE (7-3): where the view TRACES its reflection, the reflection owns the lobe up to the
     // hand-over less its feather (the composite's full confidence, rq_reflect_filter.comp's gate) and the probes' lobe is
     // the environment term above it; a view with no traced reflection (Low, Medium, the march alone) takes the lobe

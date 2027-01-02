@@ -24,7 +24,7 @@ case "$PART" in
 esac
 rm -rf "${WD:?}"; mkdir -p "$WD"
 CAP='converged'
-ON=$'row aaDesktop 0\nfog off\nhdr\narm photon.module 1\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nconverged'
+ON=$'row aaDesktop 0\nfog off\nhdr\narm photon.module 1\narm gather.historyFrames 10\nframes 2\ngi off\nframes 4\ngi on\nroutes gather reflection store photon\nconverged'
 shots() { for k in 0 1 2 3 4 5 6 7; do printf 'frames 13\nshot %s%d\n' "$1" $k; done; }   # <name>
 run() {   # <env> [jahlab arguments]: the script on the standard input
     local env=$1; shift

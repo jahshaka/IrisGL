@@ -1739,6 +1739,7 @@ void OgreView::noteSmoothed(bool open) { if (open) mSmoothedAt = mEngine->publis
 
 void OgreView::publishConverged(ViewFrames &f) {
     const unsigned long long now = mEngine->publishedFrames();
+    mConvergedLast = false;
     if (!mScene) { f.converged = ConvergedStatus(); return; }
     const PublishedFrame &frame = mScene->closedFrame();
     const bool complete = !frame.completeness.incomplete;
@@ -1773,6 +1774,7 @@ void OgreView::publishConverged(ViewFrames &f) {
     if (in.probes && !in.cards) in.reflectance = 0.0f;   // (no card: no light comes back)
     in.visitsAsked = unsigned(std::max(0.0, mEngine->armRegistry().value(ArmId::ConvergedVisits)));
     f.converged = convergedOf(in);
+    mConvergedLast = f.converged.converged;
     // THE BOUND COUNTS FROM THE CHANGE: the longest round since then (what leaves use later shortens the rounds to come alone);
     // one not known is published as that
     mConvergedBound = f.converged.bound && in.still > mConvergedStill ? std::max(mConvergedBound, f.converged.bound) : f.converged.bound;

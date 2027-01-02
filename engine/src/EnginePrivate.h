@@ -7807,6 +7807,7 @@ public:
     /// ...and whether the picture has converged (photon/Converged.h); on the old Photon, its arbiter's word.
     void publishConverged(ViewFrames &f);
     void noteSmoothed(bool open);   ///< this frame drew a smoothed SMAA open
+    bool convergedLast() const { return mConvergedLast; }   ///< the last published frame's word (ConvergedStatus::converged)
     void setAsyncShaders(bool on) override;
     bool asyncShaders() const override;
     /// Called by OgreEngine::renderOneFrame AFTER Root::renderOneFrame: counts
@@ -8380,6 +8381,7 @@ private:
     /// last saw and since which frame.
     unsigned long long mSmoothedAt = 0ull, mConvergedSince = 0ull;
     unsigned mConvergedBound = 0u, mConvergedStill = 0u;
+    bool mConvergedLast = false;
     CameraPose mConvergedPose[2];
     unsigned long long mConvergedInput = 0ull;
     /// ATOM S3-DRAW: the shape the definition was built with, the listener that

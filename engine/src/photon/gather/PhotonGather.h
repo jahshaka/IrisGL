@@ -88,7 +88,7 @@ public:
         unsigned long long restarts = 0ull;
         unsigned unlit = 0u, farPixels = 0u;
         unsigned cuts = 0u;           ///< the camera cuts a view restarted on, the gather's mean and the reflection's
-        unsigned framesAtCap = 0u;
+        unsigned framesAtCap = 0u, meanFrames = 0u;   ///< (the views' fewest: frames since the first cap was full, the mean's own count)
         unsigned reflectAtCap = 0u;   ///< (of the traced reflection's own memory)
         float se = -1.0f, roughSe = -1.0f, reflectSe = -1.0f;   ///< (the rough lobe's, the traced reflection's as shown: the root of the pixels' mean square)
         bool ran = false;
@@ -136,7 +136,9 @@ private:
         unsigned long long restartKey = 0ull;
         unsigned long long inputClose = 0ull;   ///< the scene's list of changes last read (PhotonComponent::regionCloseSerial)
         unsigned still = 0u;               ///< frames since an input moved (inputMoved)
-        unsigned meanFrames = 0u;          ///< the frames in the mean since the last cut, to the cap
+        unsigned cap = 0u;                 ///< the mean's cap where it does not rest (kCapFrames, or the arm gather.historyFrames)
+        bool rests = false;                ///< converged since the last change: the cap is kRestFrames
+        unsigned meanFrames = 0u;          ///< the frames in the mean since the last cut, to its cap
         float meanVar = 1.0f;              ///< the mean's variance over one frame's
         float reach[4] = {};               ///< its rays' ends (PhotonView::reach)
         Rays last, lastReflect;

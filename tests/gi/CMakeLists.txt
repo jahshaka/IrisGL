@@ -1707,20 +1707,30 @@ if(TARGET jahlab)
     set_tests_properties(gi.pass_building_writes_nothing PROPERTIES TIMEOUT 60 LABELS "engine")
 endif()
 
-# gi.hold_after_stop, .court - AFTER ONE CHANGE OF THE LIGHT THE NEW GATHER ARRIVES AND STAYS (photon.module): photon-room's lamp stepped 8 -> 12;
-# photon-court's 15 m crossing (it has no lamp). No pixel reverses (the room), the summed change falls round by round, and once the
-# view says `converged` every step is inside the published error (hold_after_stop.sh says the laws). One jahlab session each.
+# gi.hold_after_stop, .court, .firefly, .rest - AFTER ONE CHANGE OF THE LIGHT THE NEW GATHER ARRIVES AND STAYS (photon.module): photon-room's lamp
+# stepped 8 -> 12; photon-court's 15 m crossing (it has no lamp); photon-firefly's walls, no change. No pixel reverses (the room), the summed
+# change falls round by round, once the view says `converged` every step is inside that frame's own error, and at the mean's longest no pixel
+# steps. .rest: a lamp's step after a long rest is followed no slower (two sessions). hold_after_stop.sh says the laws. One jahlab session each.
 if(TARGET jahlab)
-    jah_gpu_row(gi.hold_after_stop CLASS engine FRAMES 3160
+    jah_gpu_row(gi.hold_after_stop CLASS engine FRAMES 3720
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/hold_after_stop.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/hold_after_stop room
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.hold_after_stop PROPERTIES TIMEOUT 60 LABELS "engine")
-    jah_gpu_row(gi.hold_after_stop.court CLASS engine FRAMES 3100
+    jah_gpu_row(gi.hold_after_stop.court CLASS engine FRAMES 3660
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/hold_after_stop.sh $<TARGET_FILE:jahlab>
                 ${CMAKE_CURRENT_BINARY_DIR}/work/hold_after_stop_court court
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(gi.hold_after_stop.court PROPERTIES TIMEOUT 60 LABELS "engine")
+    jah_gpu_row(gi.hold_after_stop.firefly CLASS engine FRAMES 2220
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/hold_after_stop.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/hold_after_stop_firefly firefly
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    jah_gpu_row(gi.hold_after_stop.rest CLASS engine FRAMES 3000
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/hold_after_stop.sh $<TARGET_FILE:jahlab>
+                ${CMAKE_CURRENT_BINARY_DIR}/work/hold_after_stop_rest rest
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gi.hold_after_stop.firefly gi.hold_after_stop.rest PROPERTIES TIMEOUT 60 LABELS "engine")
 endif()
 
 # gi.card_face_index (GT1-CARDINDEX) — THE GRID CARD PICK IS THE FULL SCAN's, BIT FOR BIT: over generated instances and
